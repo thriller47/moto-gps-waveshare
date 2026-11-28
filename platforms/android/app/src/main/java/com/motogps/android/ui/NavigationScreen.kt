@@ -54,8 +54,10 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import com.motogps.android.R
 import androidx.core.content.ContextCompat
+import com.motogps.android.ai.AiBackend
 import com.motogps.android.map.SavedMapInfo
 import com.motogps.android.routing.RoutePreferences
+import com.motogps.android.viewmodel.MotoAiTestUiState
 import com.motogps.android.viewmodel.NavigationReconnectPolicy
 import com.motogps.android.viewmodel.PlaceSearchResult
 import com.motogps.android.viewmodel.SavedCircularTour
@@ -651,6 +653,8 @@ fun OfflineMapsDialog(
     downloadProgress: Float = 0f,
     isDownloadingMap: Boolean = false,
     onCancelDownload: () -> Unit = {},
+    onBeforeDeleteAiModel: () -> Unit = {},
+    onAiModelStateChanged: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var showAdvancedImports by remember { mutableStateOf(false) }
@@ -762,6 +766,11 @@ fun OfflineMapsDialog(
                     }
                 }
 
+                ModelDownloadCard(
+                    onBeforeDeleteModel = onBeforeDeleteAiModel,
+                    onModelStateChanged = onAiModelStateChanged
+                )
+
                 OutlinedButton(
                     onClick = { showAdvancedImports = !showAdvancedImports },
                     modifier = Modifier.fillMaxWidth()
@@ -852,6 +861,32 @@ fun OfflineMapsDialog(
     )
 }
 
+@Composable
+private fun NavigationOverflowMenuItems(
+    onDismissMenu: () -> Unit,
+    onOpenCoffee: () -> Unit,
+    onOpenOfflineMaps: () -> Unit,
+    onOpenAiTest: () -> Unit,
+    onOpenRoadDnaKeys: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    onExportDiagnostics: () -> Unit,
+    onOpenInfo: () -> Unit
+) {
+    DropdownMenuItem(text = { Text("☕ Pausa caffè") },
+        onClick = { onDismissMenu(); onOpenCoffee() })
+    DropdownMenuItem(text = { Text("Mappe offline") },
+        onClick = { onDismissMenu(); onOpenOfflineMaps() })
+    DropdownMenuItem(text = { Text("AI Routing locale (Test)") },
+        onClick = { onDismissMenu(); onOpenAiTest() })
+    DropdownMenuItem(text = { Text("API Road DNA") },
+        onClick = { onDismissMenu(); onOpenRoadDnaKeys() })
+    DropdownMenuItem(text = { Text("Diagnostica e replay GPS") },
+        onClick = { onDismissMenu(); onOpenDiagnostics() })
+    DropdownMenuItem(text = { Text("Esporta diagnostica") },
+        onClick = { onDismissMenu(); onExportDiagnostics() })
+    DropdownMenuItem(text = { Text("Informazioni e licenze") },
+        onClick = { onDismissMenu(); onOpenInfo() })
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -977,7 +1012,17 @@ fun NavigationScreen(
     onExportDiagnostics: () -> Unit = {},
     replayRecording: Boolean = false,
     diagnosticMode: Int = 0,
-    onUnifiedDiagnosticModeChange: (Int) -> Unit = {}
+    onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
+    aiTestUiState: MotoAiTestUiState = MotoAiTestUiState(),
+    onAiSelectBackend: (AiBackend) -> Unit = {},
+    onAiAllowCpuFallbackChange: (Boolean) -> Unit = {},
+    onAiInitialize: () -> Unit = {},
+    onAiResetSession: () -> Unit = {},
+    onAiPromptChange: (String) -> Unit = {},
+    onAiSendPrompt: () -> Unit = {},
+    onAiCancelInference: () -> Unit = {},
+    onAiRefreshModel: () -> Unit = {},
+    onAiBeforeDeleteModel: () -> Unit = {}
 ) {
     var showRoadDnaDialog by remember { mutableStateOf(false) }
     var showRoadDnaResults by remember { mutableStateOf(false) }
@@ -2810,6 +2855,7 @@ fun NavigationScreen(
     var showInfoDialog by remember { mutableStateOf(false) }
     var showRoutePreferencesDialog by remember { mutableStateOf(false) }
     var showWaypointsSheet by remember { mutableStateOf(false) }
+    var showAiTestDialog by remember { mutableStateOf(false) }
 
     var centerOnLocationTrigger by remember { mutableStateOf(0) }
     var activeMapView by remember { mutableStateOf<MapView?>(null) }
@@ -3066,7 +3112,28 @@ fun NavigationScreen(
             downloadProgress = downloadProgress,
             isDownloadingMap = isDownloadingMap,
             onCancelDownload = onCancelDownload,
+            onBeforeDeleteAiModel = onAiBeforeDeleteModel,
+            onAiModelStateChanged = onAiRefreshModel,
             onDismiss = { showOfflineDialog = false }
+        )
+    }
+
+    if (showAiTestDialog) {
+        MotoAiTestScreen(
+            state = aiTestUiState,
+            onSelectBackend = onAiSelectBackend,
+            onAllowCpuFallbackChange = onAiAllowCpuFallbackChange,
+            onInitialize = onAiInitialize,
+            onResetSession = onAiResetSession,
+            onPromptChange = onAiPromptChange,
+            onSendPrompt = onAiSendPrompt,
+            onCancelInference = onAiCancelInference,
+            onOpenOfflineMaps = {
+                showAiTestDialog = false
+                showOfflineDialog = true
+            },
+            onRefreshModel = onAiRefreshModel,
+            onDismiss = { showAiTestDialog = false }
         )
     }
 
@@ -3125,18 +3192,19 @@ fun NavigationScreen(
                             }
                             DropdownMenu(expanded = showMoreMenu,
                                 onDismissRequest = { showMoreMenu = false }) {
-                                DropdownMenuItem(text = { Text("☕ Pausa caffè") },
-                                    onClick = { showMoreMenu = false; showCoffeeDialog = true })
-                                DropdownMenuItem(text = { Text("Mappe offline") },
-                                    onClick = { showMoreMenu = false; showOfflineDialog = true })
-                                DropdownMenuItem(text = { Text("API Road DNA") },
-                                    onClick = { showMoreMenu = false; showRoadDnaKeysDialog = true })
-                                DropdownMenuItem(text = { Text("Diagnostica e replay GPS") },
-                                    onClick = { showMoreMenu = false; showDiagnosticsDialog = true })
-                                DropdownMenuItem(text = { Text("Esporta diagnostica") },
-                                    onClick = { showMoreMenu = false; onExportDiagnostics() })
-                                DropdownMenuItem(text = { Text("Informazioni e licenze") },
-                                    onClick = { showMoreMenu = false; showInfoDialog = true })
+                                NavigationOverflowMenuItems(
+                                    onDismissMenu = { showMoreMenu = false },
+                                    onOpenCoffee = { showCoffeeDialog = true },
+                                    onOpenOfflineMaps = { showOfflineDialog = true },
+                                    onOpenAiTest = {
+                                        onAiRefreshModel()
+                                        showAiTestDialog = true
+                                    },
+                                    onOpenRoadDnaKeys = { showRoadDnaKeysDialog = true },
+                                    onOpenDiagnostics = { showDiagnosticsDialog = true },
+                                    onExportDiagnostics = onExportDiagnostics,
+                                    onOpenInfo = { showInfoDialog = true }
+                                )
                             }
                         }
                     }
@@ -3171,18 +3239,19 @@ fun NavigationScreen(
                             }
                             DropdownMenu(expanded = showMoreMenu,
                                 onDismissRequest = { showMoreMenu = false }) {
-                                DropdownMenuItem(text = { Text("☕ Pausa caffè") },
-                                    onClick = { showMoreMenu = false; showCoffeeDialog = true })
-                                DropdownMenuItem(text = { Text("Mappe offline") },
-                                    onClick = { showMoreMenu = false; showOfflineDialog = true })
-                                DropdownMenuItem(text = { Text("API Road DNA") },
-                                    onClick = { showMoreMenu = false; showRoadDnaKeysDialog = true })
-                                DropdownMenuItem(text = { Text("Diagnostica e replay GPS") },
-                                    onClick = { showMoreMenu = false; showDiagnosticsDialog = true })
-                                DropdownMenuItem(text = { Text("Esporta diagnostica") },
-                                    onClick = { showMoreMenu = false; onExportDiagnostics() })
-                                DropdownMenuItem(text = { Text("Informazioni e licenze") },
-                                    onClick = { showMoreMenu = false; showInfoDialog = true })
+                                NavigationOverflowMenuItems(
+                                    onDismissMenu = { showMoreMenu = false },
+                                    onOpenCoffee = { showCoffeeDialog = true },
+                                    onOpenOfflineMaps = { showOfflineDialog = true },
+                                    onOpenAiTest = {
+                                        onAiRefreshModel()
+                                        showAiTestDialog = true
+                                    },
+                                    onOpenRoadDnaKeys = { showRoadDnaKeysDialog = true },
+                                    onOpenDiagnostics = { showDiagnosticsDialog = true },
+                                    onExportDiagnostics = onExportDiagnostics,
+                                    onOpenInfo = { showInfoDialog = true }
+                                )
                             }
                         }
                     }
