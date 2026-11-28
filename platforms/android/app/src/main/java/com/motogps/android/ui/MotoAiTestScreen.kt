@@ -1,6 +1,11 @@
 package com.motogps.android.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -31,6 +37,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -47,13 +54,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import com.motogps.android.ai.AiBackend
+import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.ai.MotoAudioRecorder
 import com.motogps.android.viewmodel.AiEngineInitState
 import com.motogps.android.viewmodel.MotoAiTestUiState
 
@@ -64,12 +81,91 @@ private val PRESET_PROMPTS = listOf(
 )
 
 /**
- * Full-screen Dark Touring test console for local Gemma 4 E2B inference via LiteRT-LM.
+ * Custom microphone icon rendered on Compose Canvas to stay strictly within `material-icons-core`.
+ */
+@Composable
+private fun MicrophoneGlyph(
+    tint: Color,
+    modifier: Modifier = Modifier.size(22.dp)
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = w * 0.11f
+        val capsuleW = w * 0.34f
+        val capsuleH = h * 0.46f
+        val capsuleLeft = (w - capsuleW) / 2f
+        val capsuleTop = h * 0.08f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(capsuleLeft, capsuleTop),
+            size = Size(capsuleW, capsuleH),
+            cornerRadius = CornerRadius(capsuleW / 2f, capsuleW / 2f)
+        )
+        val arcLeft = w * 0.22f
+        val arcTop = h * 0.26f
+        val arcW = w * 0.56f
+        val arcH = h * 0.44f
+        drawArc(
+            color = tint,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(arcLeft, arcTop),
+            size = Size(arcW, arcH),
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w / 2f, arcTop + arcH),
+            end = Offset(w / 2f, h * 0.88f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.32f, h * 0.88f),
+            end = Offset(w * 0.68f, h * 0.88f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+private fun IntentSummaryRow(
+    label: String,
+    value: String,
+    valueColor: Color = MotoChatColors.Text
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MotoChatColors.TextMuted
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall,
+            color = valueColor
+        )
+    }
+}
+
+/**
+ * Full-screen Dark Touring console for local Gemma 4 E2B inference (text + native voice)
+ * and direct launch into Valhalla / Circular Tour routing.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MotoAiTestScreen(
     state: MotoAiTestUiState,
+    isNavigating: Boolean = false,
     onSelectBackend: (AiBackend) -> Unit,
     onAllowCpuFallbackChange: (Boolean) -> Unit,
     onInitialize: () -> Unit,
@@ -77,20 +173,39 @@ fun MotoAiTestScreen(
     onPromptChange: (String) -> Unit,
     onSendPrompt: () -> Unit,
     onCancelInference: () -> Unit,
+    onToggleVoiceRecording: () -> Unit = {},
+    onCancelVoiceRecording: () -> Unit = {},
+    onAudioPermissionDenied: () -> Unit = {},
+    onApplyRouteIntent: (AiRouteIntent) -> Unit = {},
     onOpenOfflineMaps: () -> Unit,
     onRefreshModel: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
-    val isBusy = state.initState == AiEngineInitState.INITIALIZING || state.isGenerating
+    val isBusy = state.initState == AiEngineInitState.INITIALIZING ||
+        state.isGenerating || state.isRecordingAudio
     val isReady = state.initState == AiEngineInitState.READY
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onToggleVoiceRecording()
+        } else {
+            onAudioPermissionDenied()
+        }
+    }
 
     LaunchedEffect(Unit) {
         onRefreshModel()
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            onCancelVoiceRecording()
+            onDismiss()
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Scaffold(
@@ -105,10 +220,13 @@ fun MotoAiTestScreen(
                         navigationIconContentColor = MotoChatColors.Text
                     ),
                     navigationIcon = {
-                        IconButton(onClick = onDismiss) {
+                        IconButton(onClick = {
+                            onCancelVoiceRecording()
+                            onDismiss()
+                        }) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Chiudi test AI"
+                                contentDescription = "Chiudi assistente AI"
                             )
                         }
                     },
@@ -117,13 +235,14 @@ fun MotoAiTestScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("AI Locale · Test", style = MaterialTheme.typography.titleLarge)
-                            val (pillLabel, pillColor) = when (state.initState) {
-                                AiEngineInitState.READY ->
+                            Text("AI Routing Locale", style = MaterialTheme.typography.titleLarge)
+                            val (pillLabel, pillColor) = when {
+                                state.isRecordingAudio -> "VOCE" to MotoChatColors.Error
+                                state.initState == AiEngineInitState.READY ->
                                     (state.activeBackend?.label ?: "READY") to MotoChatColors.Green
-                                AiEngineInitState.INITIALIZING -> "INIT" to MotoChatColors.Warning
-                                AiEngineInitState.ERROR -> "ERRORE" to MotoChatColors.Error
-                                AiEngineInitState.UNINITIALIZED -> "OFF" to MotoChatColors.TextMuted
+                                state.initState == AiEngineInitState.INITIALIZING -> "INIT" to MotoChatColors.Warning
+                                state.initState == AiEngineInitState.ERROR -> "ERRORE" to MotoChatColors.Error
+                                else -> "OFF" to MotoChatColors.TextMuted
                             }
                             Surface(
                                 color = MotoChatColors.SurfaceRaised,
@@ -187,7 +306,10 @@ fun MotoAiTestScreen(
                                 color = MotoChatColors.TextMuted
                             )
                             OutlinedButton(
-                                onClick = onOpenOfflineMaps,
+                                onClick = {
+                                    onCancelVoiceRecording()
+                                    onOpenOfflineMaps()
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp),
@@ -348,7 +470,7 @@ fun MotoAiTestScreen(
                     }
                 }
 
-                // 3. Prompt input card
+                // 3. Native voice + text prompt card
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -362,10 +484,104 @@ fun MotoAiTestScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            "PROMPT PERCORSO MOTO",
+                            "COMANDO VOCALE E PROMPT",
                             style = MaterialTheme.typography.labelSmall,
                             color = MotoChatColors.TextMuted
                         )
+
+                        // Large glove-friendly Microphone CTA for direct Gemma 4 E2B audio inference.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val micEnabled = isReady && !state.isGenerating &&
+                                state.initState != AiEngineInitState.INITIALIZING
+                            val micBorderColor = when {
+                                state.isRecordingAudio -> MotoChatColors.Error
+                                micEnabled -> MotoChatColors.Green
+                                else -> MotoChatColors.Outline
+                            }
+                            val micContainer = when {
+                                state.isRecordingAudio -> MotoChatColors.Error.copy(alpha = 0.16f)
+                                micEnabled -> MotoChatColors.GreenSoft
+                                else -> MotoChatColors.Surface
+                            }
+                            val micContentColor = when {
+                                state.isRecordingAudio -> MotoChatColors.Error
+                                micEnabled -> MotoChatColors.Green
+                                else -> MotoChatColors.TextMuted
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    if (state.isRecordingAudio) {
+                                        onToggleVoiceRecording()
+                                    } else {
+                                        val granted = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.RECORD_AUDIO
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (granted) {
+                                            onToggleVoiceRecording()
+                                        } else {
+                                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        }
+                                    }
+                                },
+                                enabled = micEnabled || state.isRecordingAudio,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 64.dp),
+                                shape = RoundedCornerShape(20.dp),
+                                border = BorderStroke(if (state.isRecordingAudio) 2.dp else 1.dp, micBorderColor),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = micContainer,
+                                    contentColor = micContentColor,
+                                    disabledContainerColor = MotoChatColors.Surface,
+                                    disabledContentColor = MotoChatColors.TextMuted
+                                )
+                            ) {
+                                MicrophoneGlyph(tint = micContentColor)
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = if (state.isRecordingAudio) {
+                                        "In ascolto... Tocca per inviare (${state.recordingSeconds}s / ${MotoAudioRecorder.MAX_DURATION_SECONDS}s)"
+                                    } else {
+                                        "Tocca per parlare (max ${MotoAudioRecorder.MAX_DURATION_SECONDS}s)"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                            }
+                            if (state.isRecordingAudio) {
+                                OutlinedButton(
+                                    onClick = onCancelVoiceRecording,
+                                    modifier = Modifier.heightIn(min = 64.dp),
+                                    shape = RoundedCornerShape(20.dp),
+                                    border = BorderStroke(1.dp, MotoChatColors.Outline),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor = MotoChatColors.TextMuted
+                                    )
+                                ) {
+                                    Text("Annulla", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+
+                        if (state.isRecordingAudio) {
+                            LinearProgressIndicator(
+                                progress = {
+                                    (state.recordingSeconds.toFloat() / MotoAudioRecorder.MAX_DURATION_SECONDS)
+                                        .coerceIn(0f, 1f)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp),
+                                color = MotoChatColors.Error,
+                                trackColor = MotoChatColors.Surface
+                            )
+                        }
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -375,7 +591,7 @@ fun MotoAiTestScreen(
                             PRESET_PROMPTS.forEach { (title, text) ->
                                 FilterChip(
                                     selected = state.promptText == text,
-                                    enabled = !state.isGenerating,
+                                    enabled = !state.isGenerating && !state.isRecordingAudio,
                                     onClick = { onPromptChange(text) },
                                     label = { Text(title, maxLines = 1) },
                                     colors = FilterChipDefaults.filterChipColors(
@@ -392,7 +608,7 @@ fun MotoAiTestScreen(
                             value = state.promptText,
                             onValueChange = onPromptChange,
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = !state.isGenerating,
+                            enabled = !state.isGenerating && !state.isRecordingAudio,
                             minLines = 2,
                             maxLines = 4,
                             shape = RoundedCornerShape(14.dp),
@@ -414,7 +630,9 @@ fun MotoAiTestScreen(
                             keyboardActions = KeyboardActions(
                                 onSend = {
                                     focusManager.clearFocus()
-                                    if (isReady && !state.isGenerating && state.promptText.isNotBlank()) {
+                                    if (isReady && !state.isGenerating && !state.isRecordingAudio &&
+                                        state.promptText.isNotBlank()
+                                    ) {
                                         onSendPrompt()
                                     }
                                 }
@@ -430,7 +648,8 @@ fun MotoAiTestScreen(
                                     focusManager.clearFocus()
                                     onSendPrompt()
                                 },
-                                enabled = isReady && !state.isGenerating && state.promptText.isNotBlank(),
+                                enabled = isReady && !state.isGenerating && !state.isRecordingAudio &&
+                                    state.promptText.isNotBlank(),
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 52.dp),
@@ -459,7 +678,90 @@ fun MotoAiTestScreen(
                     }
                 }
 
-                // 4. Streaming JSON output & latency card
+                // 4. Readable Dark Touring summary card + direct Map launch CTA
+                val parsedIntent = state.parsedIntent
+                if (parsedIntent != null && !state.isGenerating) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.5.dp, MotoChatColors.Green),
+                        colors = CardDefaults.cardColors(containerColor = MotoChatColors.SurfaceRaised)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "RIEPILOGO PERCORSO VALHALLA",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MotoChatColors.Green
+                            )
+                            IntentSummaryRow(
+                                label = "Destinazione",
+                                value = parsedIntent.destination
+                                    ?: if (parsedIntent.isRoundTrip) "Partenza GPS (anello)" else "Non specificata"
+                            )
+                            IntentSummaryRow(
+                                label = "Tipo giro",
+                                value = if (parsedIntent.isRoundTrip) "Giro ad anello" else "Destinazione diretta"
+                            )
+                            IntentSummaryRow(
+                                label = "Livello Curve",
+                                value = parsedIntent.curvyLevel.labelIt,
+                                valueColor = MotoChatColors.Green
+                            )
+                            IntentSummaryRow(
+                                label = "Autostrade",
+                                value = if (parsedIntent.avoidHighways) "No (evitate)" else "Sì (consentite)",
+                                valueColor = if (parsedIntent.avoidHighways) MotoChatColors.Warning else MotoChatColors.Text
+                            )
+                            IntentSummaryRow(
+                                label = "Durata max",
+                                value = parsedIntent.maxDurationMin?.let { "$it min" } ?: "Non specificata"
+                            )
+
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 2.dp),
+                                color = MotoChatColors.Outline
+                            )
+
+                            if (isNavigating) {
+                                Text(
+                                    "Termina prima la navigazione attiva per avviare un nuovo percorso.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MotoChatColors.Warning
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    onCancelVoiceRecording()
+                                    onApplyRouteIntent(parsedIntent)
+                                },
+                                enabled = !isNavigating,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp),
+                                shape = RoundedCornerShape(28.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MotoChatColors.Green,
+                                    contentColor = MotoChatColors.OnGreen
+                                )
+                            ) {
+                                Icon(Icons.Default.Place, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Calcola percorso sulla mappa",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 5. Streaming JSON output & latency card
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
@@ -478,7 +780,7 @@ fun MotoAiTestScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "OUTPUT JSON STREAMING",
+                                if (state.lastInputWasAudio) "OUTPUT JSON · VOCE" else "OUTPUT JSON STREAMING",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MotoChatColors.Green
                             )
@@ -510,9 +812,10 @@ fun MotoAiTestScreen(
                             )
                         }
 
-                        if (!state.errorMessage.isNullOrBlank()) {
+                        val visibleError = state.errorMessage ?: state.parseError
+                        if (!visibleError.isNullOrBlank()) {
                             Text(
-                                state.errorMessage,
+                                visibleError,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MotoChatColors.Error
                             )
@@ -530,7 +833,7 @@ fun MotoAiTestScreen(
                                 else MotoChatColors.TextMuted,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 140.dp)
+                                    .heightIn(min = 120.dp)
                             )
                         }
                     }
