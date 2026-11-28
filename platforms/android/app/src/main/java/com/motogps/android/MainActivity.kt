@@ -418,6 +418,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onAiCancelInference = { aiTestViewModel.cancelInference() },
                     onAiRefreshModel = { aiTestViewModel.refreshModelAvailability() },
                     onAiBeforeDeleteModel = { aiTestViewModel.releaseForModelDeletion() },
+                    onAiToggleVoice = { aiTestViewModel.toggleVoiceRecording() },
+                    onAiCancelVoice = { aiTestViewModel.cancelAudioRecording() },
+                    onAiAudioPermissionDenied = { aiTestViewModel.onAudioPermissionDenied() },
+                    onAiApplyRouteIntent = { intent ->
+                        viewModel.applyAiRouteIntent(this@MainActivity, intent)
+                    },
                     onSearch = { query ->
                         viewModel.searchDestination(query)
                     },
