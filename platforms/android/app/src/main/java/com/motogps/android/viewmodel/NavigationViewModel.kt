@@ -10,6 +10,10 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.ai.CurvyLevel
+import com.motogps.android.ai.MappedAiRouteAction
+import com.motogps.android.ai.MotoAiRouteMapper
 import com.motogps.android.ble.MotoBLEManager
 import com.motogps.android.diagnostics.DiagnosticLog
 import com.motogps.android.diagnostics.ReplayTraceRecorder
@@ -402,6 +406,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     fun updateRoutePreferences(context: Context, preferences: RoutePreferences) {
         if (_isNavigating.value || _routePreferences.value == preferences) return
+        persistRoutePreferences(context, preferences)
+        _routePreview.value?.let { previewRoute(it) }
+    }
+
+    private fun persistRoutePreferences(context: Context, preferences: RoutePreferences) {
         _routePreferences.value = preferences
         context.applicationContext.getSharedPreferences(
             "moto_route_preferences", Context.MODE_PRIVATE).edit()
@@ -411,7 +420,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             .putBoolean("avoid_ferries", preferences.avoidFerries)
             .putInt("curve_level", preferences.curveLevel)
             .apply()
-        _routePreview.value?.let { previewRoute(it) }
     }
 
     private val _routeOptions = MutableStateFlow<List<RouteOption>>(emptyList())
@@ -1634,6 +1642,104 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 _errorMessage.value = _routePreviewError.value
             } finally {
                 if (isActive) _isLoading.value = false
+            }
+        }
+    }
+
+    /**
+     * Connects a parsed Gemma 4 E2B route intent directly to circular-tour generation
+     * or destination resolution + Valhalla preview routing.
+     */
+    fun applyAiRouteIntent(context: Context, intent: AiRouteIntent) {
+        if (_isNavigating.value) {
+            _errorMessage.value = "Termina prima la navigazione attiva per avviare un percorso AI"
+            return
+        }
+        val action = MotoAiRouteMapper.map(intent, _routePreferences.value).getOrElse { error ->
+            _errorMessage.value = error.message ?: "Parametri percorso AI non validi"
+            return
+        }
+
+        destinationSearchJob?.cancel()
+        activeSearchSignal?.cancel()
+        activeSearchSignal = null
+        routePreviewJob?.cancel()
+        _isLoading.value = false
+
+        when (action) {
+            is MappedAiRouteAction.CircularTourPlan -> {
+                persistRoutePreferences(context, action.preferences)
+                _searchResults.value = emptyList()
+                _circularMandatoryStops.value = emptyList()
+                DiagnosticLog.event(
+                    "AI_ROUTE_INTENT",
+                    "type=round_trip km=${action.distanceKm} curvy=${action.curvyLevel} avoid_hw=${action.preferences.avoidHighways}"
+                )
+                val offlineReady = OfflineValhallaRouter.hasTiles(context.applicationContext)
+                if (offlineReady && action.curvyLevel != CurvyLevel.LOW) {
+                    previewRoadDnaExplorer(
+                        distanceKm = action.distanceKm,
+                        orientationDegrees = action.orientationDegrees,
+                        profile = action.explorerProfile,
+                        useRoadIndex = _roadIndexBytes.value > 0L
+                    )
+                } else {
+                    previewCircularTour(
+                        distanceKm = action.distanceKm,
+                        orientationDegrees = action.orientationDegrees
+                    )
+                }
+            }
+
+            is MappedAiRouteAction.DestinationRoutePlan -> {
+                persistRoutePreferences(context, action.preferences)
+                clearRoutePreview()
+                DiagnosticLog.event(
+                    "AI_ROUTE_INTENT",
+                    "type=destination curvy=${action.preferences.curveLevel} avoid_hw=${action.preferences.avoidHighways}"
+                )
+                val query = action.destinationQuery
+                OfflineCoordinateSearch.parse(query)?.let { destination ->
+                    _searchResults.value = listOf(destination)
+                    _errorMessage.value = null
+                    previewRoute(destination)
+                    return
+                }
+                val signal = CancellationSignal()
+                activeSearchSignal = signal
+                destinationSearchJob = viewModelScope.launch {
+                    _isLoading.value = true
+                    _errorMessage.value = null
+                    try {
+                        val results = withContext(Dispatchers.IO) {
+                            searchPhotonPlaces(query, signal)
+                        }
+                        if (activeSearchSignal !== signal) return@launch
+                        _searchResults.value = results
+                        val candidate = results.firstOrNull { !it.requiresRoadAccess }
+                        if (candidate != null) {
+                            activeSearchSignal = null
+                            _isLoading.value = false
+                            previewRoute(candidate)
+                        } else if (results.isEmpty()) {
+                            _errorMessage.value = "Nessun risultato trovato per '$query'"
+                        } else {
+                            _errorMessage.value = "Seleziona manualmente un accesso stradale per '$query'"
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (activeSearchSignal === signal) {
+                            _errorMessage.value = "Errore durante la ricerca: " +
+                                (e.message ?: "query non disponibile")
+                        }
+                    } finally {
+                        if (activeSearchSignal === signal) {
+                            _isLoading.value = false
+                            activeSearchSignal = null
+                        }
+                    }
+                }
             }
         }
     }
