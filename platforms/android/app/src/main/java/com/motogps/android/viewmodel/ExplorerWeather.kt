@@ -18,18 +18,33 @@ internal object ExplorerWeather {
     private const val MAX_BYTES = 2 * 1024 * 1024
     private const val MAX_CACHE_AGE = 6 * 3600L
     private const val FRESH_CACHE_AGE = 30 * 60L
-    private const val VARIABLES = "temperature_2m,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code"
+    private const val VARIABLES = "temperature_2m,apparent_temperature,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code"
 
     data class Sample(val lat: Double, val lon: Double, val km: Double, val elapsed: Long)
     data class Plan(val name: String, val samples: List<Sample>)
     data class Reading(val temperature: Double, val probability: Double, val precipitation: Double,
-                       val wind: Double, val gust: Double, val direction: Double, val code: Int)
+                       val wind: Double, val gust: Double, val direction: Double, val code: Int,
+                       val apparent: Double? = null)
+    enum class Warning { COLD, ICE, COLD_PRECIPITATION, WIND, STORM, SNOW, FREEZING_PRECIPITATION }
     data class Point(val sample: Sample, val eta: Long, val reading: Reading?)
     data class Profile(val name: String, val points: List<Point>) {
         val readings get() = points.mapNotNull { it.reading }
         val complete get() = points.isNotEmpty() && readings.size == points.size
         val maxProbability get() = readings.maxOfOrNull { it.probability }
         val maxGust get() = readings.maxOfOrNull { it.gust }
+        /** Conservative indicators on individual samples, not a road-surface forecast. */
+        val warnings: Set<Warning> get() = buildSet {
+            for (r in readings) {
+                if (r.temperature < 5) add(Warning.COLD)
+                if (r.temperature <= 0) add(Warning.ICE)
+                if (r.temperature <= 3 && (r.precipitation >= 0.1 || r.code in 51..86))
+                    add(Warning.COLD_PRECIPITATION)
+                if (r.gust >= 40) add(Warning.WIND)
+                if (r.code in setOf(95, 96, 99)) add(Warning.STORM)
+                if (r.code in setOf(71, 73, 75, 77, 85, 86)) add(Warning.SNOW)
+                if (r.code in setOf(56, 57, 66, 67)) add(Warning.FREEZING_PRECIPITATION)
+            }
+        }
     }
     data class Forecast(val plans: List<Plan>, val locations: JSONArray, val fetchedAt: Long, val cached: Boolean) {
         fun profiles(departure: Long): List<Profile> {
@@ -46,7 +61,7 @@ internal object ExplorerWeather {
     /** Sample the actual geometry, including the return to origin of a circular tour.
      * ETA uses total Valhalla driving time apportioned by distance; no stop time or traffic. */
     fun sample(shape: List<Pair<Double, Double>>, duration: Long): List<Sample> {
-        if (shape.size < 2 || duration <= 0 || duration > 86400 ||
+        if (shape.size < 2 || duration <= 0 || duration > 6 * 86400L ||
             shape.any { !it.first.isFinite() || !it.second.isFinite() ||
                 it.first !in -90.0..90.0 || it.second !in -180.0..180.0 }) return emptyList()
         val chain = DoubleArray(shape.size)
@@ -73,8 +88,16 @@ internal object ExplorerWeather {
         }
     }
 
+    /** Shared by regular, circular and Explorer previews (currently 1 or 3 options). */
     fun plans(options: List<RouteOption>): List<Plan> = options.take(3).map {
         Plan(it.name, sample(RoadDnaAnalysis.geometry(it.rawRouteJson), it.durationSeconds))
+    }
+
+    /** Include the latest selectable departure (+6h), the next hourly bucket
+     * and UTC midnight rollover; keep the usual short-trip request unchanged. */
+    internal fun forecastDays(plans: List<Plan>): Int {
+        val duration = plans.maxOfOrNull { it.samples.lastOrNull()?.elapsed ?: 0L } ?: 0L
+        return (ceil((duration + 7 * 3600L) / 86400.0).toInt() + 1).coerceIn(3, 8)
     }
 
     /** Precipitation and gust refer to the preceding hour: choose the hour ending
@@ -95,7 +118,8 @@ internal object ExplorerWeather {
         val gust = value("wind_gusts_10m", 0.0..500.0) ?: return null
         val direction = value("wind_direction_10m", 0.0..360.0) ?: return null
         val code = value("weather_code", 0.0..99.0)?.toInt() ?: return null
-        return Reading(temperature, probability, precipitation, wind, gust, direction, code)
+        return Reading(temperature, probability, precipitation, wind, gust, direction, code,
+            value("apparent_temperature", -120.0..90.0))
     }
 
     /** Only compare complete forecasts; no recommendation when tied. Not a safety score. */
@@ -117,7 +141,10 @@ internal object ExplorerWeather {
         require(plans.isNotEmpty() && plans.all { it.samples.isNotEmpty() } && points.size <= 63)
         val lat = coordinates(points, true)
         val lon = coordinates(points, false)
-        val key = MessageDigest.getInstance("SHA-256").digest(("v1|" + lat + "|" + lon).toByteArray())
+        val days = forecastDays(plans)
+        // Keep short-route cache keys compatible with the earlier implementation.
+        val keyPrefix = if (days == 3) "v1|" else "v1-days$days|"
+        val key = MessageDigest.getInstance("SHA-256").digest((keyPrefix + lat + "|" + lon).toByteArray())
             .joinToString("") { "%02x".format(it.toInt() and 255) }
         val file = AtomicFile(File(context.cacheDir, "explorer-weather-v1.json"))
         val now = System.currentTimeMillis() / 1000
@@ -134,7 +161,7 @@ internal object ExplorerWeather {
         try {
             val url = URL("https://api.open-meteo.com/v1/forecast?latitude=" + lat +
                 "&longitude=" + lon + "&hourly=" + VARIABLES +
-                "&timezone=GMT&timeformat=unixtime&forecast_days=3&wind_speed_unit=kmh")
+                "&timezone=GMT&timeformat=unixtime&forecast_days=$days&wind_speed_unit=kmh")
             val conn = url.openConnection() as HttpURLConnection
             val data = try {
                 conn.connectTimeout = 5000
