@@ -3430,7 +3430,8 @@ fun NavigationScreen(
                             CircularProgressIndicator()
                         }
                     } else if (routeOptions.isNotEmpty()) {
-                        ExplorerWeatherPreview(routeOptions)
+                        val routeWeather = rememberRouteWeather(if (isNavigating) emptyList() else routeOptions)
+                        RouteWeatherPreview(routeWeather)
                         LazyColumn(modifier = Modifier.weight(1f)) {
                             itemsIndexed(routeOptions) { index, option ->
                                 val isSelected = index == selectedRouteIndex
@@ -3495,6 +3496,9 @@ fun NavigationScreen(
                                                 " curve stimate",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MotoChatColors.Green)
+                                        }
+                                        routeWeather.profiles.getOrNull(index)?.let { profile ->
+                                            RouteWeatherIndicators(profile, index == routeWeather.best)
                                         }
                                     }
                                 }
