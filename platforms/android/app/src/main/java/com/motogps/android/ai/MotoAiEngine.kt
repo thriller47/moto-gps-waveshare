@@ -3,6 +3,7 @@ package com.motogps.android.ai
 import android.content.Context
 import android.util.Log
 import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
@@ -24,6 +25,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -50,6 +52,8 @@ sealed interface AiStreamEvent {
  * Every JNI operation (`initialize`, `createConversation`, `sendMessageAsync`,
  * `cancelProcess`, `close`) executes exclusively on a single dedicated thread
  * ([aiDispatcher]) backed by [Executors.newSingleThreadExecutor].
+ * Keeps `audioBackend = Backend.CPU()` and `visionBackend = null` to limit RAM on 8 GB phones,
+ * and resets [Conversation] before every text or audio request to avoid context/KV-cache growth.
  */
 class MotoAiEngine(context: Context) {
     private val appContext = context.applicationContext
@@ -75,7 +79,7 @@ class MotoAiEngine(context: Context) {
     private var activeGenerationLatch: CountDownLatch? = null
 
     fun isInitialized(): Boolean =
-        !isReleased.get() && engine?.isInitialized() == true && conversation?.isAlive == true
+        !isReleased.get() && engine?.isInitialized() == true
 
     fun currentBackend(): AiBackend? = activeBackend
 
@@ -141,21 +145,40 @@ class MotoAiEngine(context: Context) {
         check(!isReleased.get()) { "Motore AI già rilasciato" }
         val currentEngine = engine?.takeIf { it.isInitialized() }
             ?: throw IllegalStateException("Motore AI non inizializzato")
-        closeConversationLocked()
-        conversation = currentEngine.createConversation(buildConversationConfig())
+        resetConversationLocked(currentEngine)
+    }
+
+    fun askStream(prompt: String): Flow<String> =
+        generateRouteJson(prompt).mapNotNull { (it as? AiStreamEvent.Chunk)?.textChunk }
+
+    fun askAudioStream(wavBytes: ByteArray): Flow<String> =
+        generateRouteJsonFromAudio(wavBytes).mapNotNull { (it as? AiStreamEvent.Chunk)?.textChunk }
+
+    /**
+     * Resets the [Conversation] and streams JSON chunks for a text prompt.
+     */
+    fun generateRouteJson(prompt: String): Flow<AiStreamEvent> {
+        val trimmedPrompt = prompt.trim()
+        require(trimmedPrompt.isNotEmpty()) { "Il prompt non può essere vuoto" }
+        return streamRouteEvents(Contents.of(trimmedPrompt))
     }
 
     /**
-     * Streams JSON chunks asynchronously from [Conversation.sendMessageAsync].
+     * Resets the [Conversation] and streams JSON chunks directly from a 16 kHz WAV audio buffer.
      */
-    fun generateRouteJson(prompt: String): Flow<AiStreamEvent> = callbackFlow {
-        val trimmedPrompt = prompt.trim()
-        if (trimmedPrompt.isEmpty()) {
-            throw IllegalArgumentException("Il prompt non può essere vuoto")
+    fun generateRouteJsonFromAudio(wavBytes: ByteArray): Flow<AiStreamEvent> {
+        require(wavBytes.size > MotoAudioRecorder.WAV_HEADER_SIZE) {
+            "Audio WAV non valido o troppo breve"
         }
-        if (isReleased.get()) {
-            throw IllegalStateException("Motore AI già rilasciato")
-        }
+        val contents = Contents.of(
+            Content.AudioBytes(wavBytes),
+            Content.Text(AUDIO_ROUTE_PROMPT)
+        )
+        return streamRouteEvents(contents)
+    }
+
+    private fun streamRouteEvents(contents: Contents): Flow<AiStreamEvent> = callbackFlow {
+        check(!isReleased.get()) { "Motore AI già rilasciato" }
 
         val startNs = System.nanoTime()
         val generationLatch = CountDownLatch(1)
@@ -167,16 +190,20 @@ class MotoAiEngine(context: Context) {
                     close(IllegalStateException("Motore AI già rilasciato"))
                     return@launch
                 }
-                val conv = conversation
-                if (conv == null || !conv.isAlive) {
+                val currentEngine = engine?.takeIf { it.isInitialized() }
+                if (currentEngine == null) {
                     generationLatch.countDown()
-                    close(IllegalStateException("Conversazione AI non inizializzata"))
+                    close(IllegalStateException("Motore AI non inizializzato"))
                     return@launch
                 }
 
-                if (isGenerating.get()) {
-                    runCatching { conv.cancelProcess() }
-                    runCatching { activeGenerationLatch?.await(1500, TimeUnit.MILLISECONDS) }
+                val conv = try {
+                    // Reset conversation before every independent request to keep RAM bounded.
+                    resetConversationLocked(currentEngine)
+                } catch (t: Throwable) {
+                    generationLatch.countDown()
+                    close(t)
+                    return@launch
                 }
 
                 activeGenerationLatch = generationLatch
@@ -207,7 +234,7 @@ class MotoAiEngine(context: Context) {
                 }
 
                 try {
-                    conv.sendMessageAsync(trimmedPrompt, callback)
+                    conv.sendMessageAsync(contents, callback)
                 } catch (t: Throwable) {
                     isGenerating.set(false)
                     generationLatch.countDown()
@@ -270,6 +297,8 @@ class MotoAiEngine(context: Context) {
         val engineConfig = EngineConfig(
             modelPath = modelPath,
             backend = backend,
+            visionBackend = null,
+            audioBackend = Backend.CPU(),
             cacheDir = cachePath
         )
         val newEngine = Engine(engineConfig)
@@ -283,6 +312,13 @@ class MotoAiEngine(context: Context) {
                 runCatching { newEngine.close() }
             }
             throw t
+        }
+    }
+
+    private fun resetConversationLocked(currentEngine: Engine): Conversation {
+        closeConversationLocked()
+        return currentEngine.createConversation(buildConversationConfig()).also {
+            conversation = it
         }
     }
 
@@ -325,6 +361,9 @@ class MotoAiEngine(context: Context) {
 
     companion object {
         private const val TAG = "MotoAiEngine"
+
+        const val AUDIO_ROUTE_PROMPT =
+            "Ascolta la richiesta vocale del motociclista ed estrai esclusivamente il JSON dei parametri Valhalla."
 
         const val SYSTEM_PROMPT = """You are a motorcycle route parser for Valhalla routing.
 Respond ONLY with a single valid JSON object and nothing else. Do not wrap in markdown code fences, do not add explanations or extra text.
