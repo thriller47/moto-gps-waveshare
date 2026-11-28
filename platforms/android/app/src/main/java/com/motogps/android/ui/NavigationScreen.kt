@@ -55,6 +55,7 @@ import android.graphics.ColorMatrixColorFilter
 import com.motogps.android.R
 import androidx.core.content.ContextCompat
 import com.motogps.android.ai.AiBackend
+import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.map.SavedMapInfo
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.viewmodel.MotoAiTestUiState
@@ -1022,7 +1023,11 @@ fun NavigationScreen(
     onAiSendPrompt: () -> Unit = {},
     onAiCancelInference: () -> Unit = {},
     onAiRefreshModel: () -> Unit = {},
-    onAiBeforeDeleteModel: () -> Unit = {}
+    onAiBeforeDeleteModel: () -> Unit = {},
+    onAiToggleVoice: () -> Unit = {},
+    onAiCancelVoice: () -> Unit = {},
+    onAiAudioPermissionDenied: () -> Unit = {},
+    onAiApplyRouteIntent: (AiRouteIntent) -> Unit = {}
 ) {
     var showRoadDnaDialog by remember { mutableStateOf(false) }
     var showRoadDnaResults by remember { mutableStateOf(false) }
@@ -3121,6 +3126,7 @@ fun NavigationScreen(
     if (showAiTestDialog) {
         MotoAiTestScreen(
             state = aiTestUiState,
+            isNavigating = isNavigating,
             onSelectBackend = onAiSelectBackend,
             onAllowCpuFallbackChange = onAiAllowCpuFallbackChange,
             onInitialize = onAiInitialize,
@@ -3128,12 +3134,23 @@ fun NavigationScreen(
             onPromptChange = onAiPromptChange,
             onSendPrompt = onAiSendPrompt,
             onCancelInference = onAiCancelInference,
+            onToggleVoiceRecording = onAiToggleVoice,
+            onCancelVoiceRecording = onAiCancelVoice,
+            onAudioPermissionDenied = onAiAudioPermissionDenied,
+            onApplyRouteIntent = { intent ->
+                showAiTestDialog = false
+                onAiApplyRouteIntent(intent)
+            },
             onOpenOfflineMaps = {
+                onAiCancelVoice()
                 showAiTestDialog = false
                 showOfflineDialog = true
             },
             onRefreshModel = onAiRefreshModel,
-            onDismiss = { showAiTestDialog = false }
+            onDismiss = {
+                onAiCancelVoice()
+                showAiTestDialog = false
+            }
         )
     }
 
