@@ -18,6 +18,30 @@ class ExplorerWeatherTest {
         assertTrue(ExplorerWeather.sample(emptyList(), 100).isEmpty())
     }
 
+    @Test fun ordinaryRouteWithoutExplorerMetricsGetsWeatherPlan() {
+        val route = JSONObject("""{"geometry_gcj02":[[7.0,45.0],[7.1,45.1],[7.2,45.2]]}""")
+        val option = RouteOption("valhalla-0","Percorso Valhalla",30000,1800,emptyList(),route)
+        assertNull(option.explorerMetrics)
+        val plans = ExplorerWeather.plans(listOf(option))
+        assertEquals(1, plans.size)
+        assertEquals(option.name, plans.single().name)
+        val samples = plans.single().samples
+        assertTrue(samples.size >= 2)
+        assertEquals(45.0,samples.first().lat,0.000001)
+        assertEquals(45.2,samples.last().lat,0.000001)
+        assertEquals(7.2,samples.last().lon,0.000001)
+        assertEquals(1800L,samples.last().elapsed)
+        assertEquals(3,ExplorerWeather.forecastDays(plans))
+    }
+
+    @Test fun longerRouteUsesBoundedSamplesAndExtendedForecast() {
+        val samples = ExplorerWeather.sample(listOf(45.0 to 7.0,45.1 to 7.1), 3 * 86400L)
+        assertEquals(21,samples.size)
+        assertEquals(3 * 86400L,samples.last().elapsed)
+        assertEquals(5,ExplorerWeather.forecastDays(listOf(ExplorerWeather.Plan("Lungo",samples))))
+        assertTrue(ExplorerWeather.sample(listOf(45.0 to 7.0,45.1 to 7.1),7 * 86400L).isEmpty())
+    }
+
     @Test fun precedingHourAndMissingForecastAreHandled() {
         val location = JSONObject("""{"hourly":{"time":[3600,7200],"temperature_2m":[10,12],
             "precipitation_probability":[20,80],"precipitation":[0,3],"wind_speed_10m":[10,20],
@@ -27,6 +51,23 @@ class ExplorerWeatherTest {
         assertNull(ExplorerWeather.reading(location,7201))
         location.getJSONObject("hourly").getJSONArray("wind_gusts_10m").put(1,JSONObject.NULL)
         assertNull(ExplorerWeather.reading(location,3601))
+    }
+
+    @Test fun warningsUseIndividualSamplesAndThresholds() {
+        val sample = ExplorerWeather.Sample(45.0,7.0,0.0,0)
+        fun p(vararg readings: ExplorerWeather.Reading) = ExplorerWeather.Profile("A",
+            readings.map { ExplorerWeather.Point(sample,0,it) })
+        fun r(t: Double, precipitation: Double = 0.0, gust: Double = 0.0, code: Int = 0) =
+            ExplorerWeather.Reading(t,20.0,precipitation,5.0,gust,90.0,code)
+        assertTrue(p(r(0.0)).warnings.containsAll(setOf(
+            ExplorerWeather.Warning.ICE, ExplorerWeather.Warning.COLD)))
+        assertFalse(ExplorerWeather.Warning.COLD_PRECIPITATION in p(r(1.0),r(15.0,1.0)).warnings)
+        assertTrue(ExplorerWeather.Warning.COLD_PRECIPITATION in p(r(3.0,0.1)).warnings)
+        assertTrue(ExplorerWeather.Warning.WIND in p(r(5.0,gust=40.0)).warnings)
+        assertTrue(ExplorerWeather.Warning.STORM in p(r(10.0,code=95)).warnings)
+        assertTrue(ExplorerWeather.Warning.SNOW in p(r(1.0,code=71)).warnings)
+        assertTrue(ExplorerWeather.Warning.FREEZING_PRECIPITATION in p(r(1.0,code=66)).warnings)
+        assertTrue(p(r(5.0,gust=39.9)).warnings.isEmpty())
     }
 
     @Test fun incompleteOrTiedProfilesDoNotGetRecommendation() {
