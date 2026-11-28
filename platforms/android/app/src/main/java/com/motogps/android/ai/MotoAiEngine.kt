@@ -1,0 +1,346 @@
+package com.motogps.android.ai
+
+import android.content.Context
+import android.util.Log
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
+import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class AiBackend(val label: String) {
+    GPU("GPU"),
+    CPU("CPU")
+}
+
+data class AiInitResult(
+    val activeBackend: AiBackend,
+    val usedCpuFallback: Boolean = false,
+    val fallbackReason: String? = null,
+    val initDurationMs: Long = 0L
+)
+
+sealed interface AiStreamEvent {
+    data class Chunk(val textChunk: String, val elapsedMs: Long) : AiStreamEvent
+    data class Completed(val elapsedMs: Long) : AiStreamEvent
+}
+
+/**
+ * Thread-safe Android wrapper around Google AI Edge LiteRT-LM for Gemma 4 E2B.
+ *
+ * Every JNI operation (`initialize`, `createConversation`, `sendMessageAsync`,
+ * `cancelProcess`, `close`) executes exclusively on a single dedicated thread
+ * ([aiDispatcher]) backed by [Executors.newSingleThreadExecutor].
+ */
+class MotoAiEngine(context: Context) {
+    private val appContext = context.applicationContext
+
+    private val aiExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "moto-ai-jni").apply { isDaemon = true }
+    }
+    private val aiDispatcher: CoroutineDispatcher = aiExecutor.asCoroutineDispatcher()
+
+    @Volatile
+    private var engine: Engine? = null
+
+    @Volatile
+    private var conversation: Conversation? = null
+
+    @Volatile
+    private var activeBackend: AiBackend? = null
+
+    private val isGenerating = AtomicBoolean(false)
+    private val isReleased = AtomicBoolean(false)
+
+    @Volatile
+    private var activeGenerationLatch: CountDownLatch? = null
+
+    fun isInitialized(): Boolean =
+        !isReleased.get() && engine?.isInitialized() == true && conversation?.isAlive == true
+
+    fun currentBackend(): AiBackend? = activeBackend
+
+    /**
+     * Loads `gemma-4-E2B-it.litertlm` from `getExternalFilesDir("models")` on
+     * [aiDispatcher], supporting [Backend.GPU] with optional fallback to [Backend.CPU].
+     */
+    suspend fun initialize(
+        preferredBackend: AiBackend = AiBackend.GPU,
+        allowCpuFallback: Boolean = true
+    ): AiInitResult = withContext(aiDispatcher) {
+        check(!isReleased.get()) { "Motore AI già rilasciato" }
+
+        val modelFile = MotoAiModelStorage.finalModelFile(appContext)
+            ?.takeIf { it.isFile && it.length() > 0L }
+            ?: throw IllegalStateException("Modello AI non trovato su disco")
+
+        closeNativeResourcesLocked()
+
+        val startNs = System.nanoTime()
+        val cachePath = appContext.cacheDir.absolutePath
+
+        if (preferredBackend == AiBackend.GPU) {
+            try {
+                initializeBackendLocked(modelFile.absolutePath, cachePath, Backend.GPU())
+                activeBackend = AiBackend.GPU
+                val durationMs = (System.nanoTime() - startNs) / 1_000_000L
+                return@withContext AiInitResult(
+                    activeBackend = AiBackend.GPU,
+                    usedCpuFallback = false,
+                    initDurationMs = durationMs
+                )
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (!allowCpuFallback) throw t
+                Log.w(TAG, "GPU backend initialization failed; falling back to CPU", t)
+                initializeBackendLocked(modelFile.absolutePath, cachePath, Backend.CPU())
+                activeBackend = AiBackend.CPU
+                val durationMs = (System.nanoTime() - startNs) / 1_000_000L
+                return@withContext AiInitResult(
+                    activeBackend = AiBackend.CPU,
+                    usedCpuFallback = true,
+                    fallbackReason = t.message ?: t::class.java.simpleName,
+                    initDurationMs = durationMs
+                )
+            }
+        } else {
+            initializeBackendLocked(modelFile.absolutePath, cachePath, Backend.CPU())
+            activeBackend = AiBackend.CPU
+            val durationMs = (System.nanoTime() - startNs) / 1_000_000L
+            return@withContext AiInitResult(
+                activeBackend = AiBackend.CPU,
+                usedCpuFallback = false,
+                initDurationMs = durationMs
+            )
+        }
+    }
+
+    /**
+     * Recreates a clean [Conversation] between independent routing prompts.
+     */
+    suspend fun resetConversation() = withContext(aiDispatcher) {
+        check(!isReleased.get()) { "Motore AI già rilasciato" }
+        val currentEngine = engine?.takeIf { it.isInitialized() }
+            ?: throw IllegalStateException("Motore AI non inizializzato")
+        closeConversationLocked()
+        conversation = currentEngine.createConversation(buildConversationConfig())
+    }
+
+    /**
+     * Streams JSON chunks asynchronously from [Conversation.sendMessageAsync].
+     */
+    fun generateRouteJson(prompt: String): Flow<AiStreamEvent> = callbackFlow {
+        val trimmedPrompt = prompt.trim()
+        if (trimmedPrompt.isEmpty()) {
+            throw IllegalArgumentException("Il prompt non può essere vuoto")
+        }
+        if (isReleased.get()) {
+            throw IllegalStateException("Motore AI già rilasciato")
+        }
+
+        val startNs = System.nanoTime()
+        val generationLatch = CountDownLatch(1)
+
+        val startJob = try {
+            launch(aiDispatcher) {
+                if (isReleased.get()) {
+                    generationLatch.countDown()
+                    close(IllegalStateException("Motore AI già rilasciato"))
+                    return@launch
+                }
+                val conv = conversation
+                if (conv == null || !conv.isAlive) {
+                    generationLatch.countDown()
+                    close(IllegalStateException("Conversazione AI non inizializzata"))
+                    return@launch
+                }
+
+                if (isGenerating.get()) {
+                    runCatching { conv.cancelProcess() }
+                    runCatching { activeGenerationLatch?.await(1500, TimeUnit.MILLISECONDS) }
+                }
+
+                activeGenerationLatch = generationLatch
+                isGenerating.set(true)
+
+                val callback = object : MessageCallback {
+                    override fun onMessage(message: Message) {
+                        val textChunk = message.toString()
+                        if (textChunk.isNotEmpty()) {
+                            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                            trySend(AiStreamEvent.Chunk(textChunk, elapsedMs))
+                        }
+                    }
+
+                    override fun onDone() {
+                        isGenerating.set(false)
+                        generationLatch.countDown()
+                        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                        trySend(AiStreamEvent.Completed(elapsedMs))
+                        close()
+                    }
+
+                    override fun onError(throwable: Throwable) {
+                        isGenerating.set(false)
+                        generationLatch.countDown()
+                        close(throwable)
+                    }
+                }
+
+                try {
+                    conv.sendMessageAsync(trimmedPrompt, callback)
+                } catch (t: Throwable) {
+                    isGenerating.set(false)
+                    generationLatch.countDown()
+                    close(t)
+                }
+            }
+        } catch (e: RejectedExecutionException) {
+            generationLatch.countDown()
+            close(e)
+            null
+        }
+
+        awaitClose {
+            startJob?.cancel()
+            if (isGenerating.get()) {
+                cancelGeneration()
+            }
+        }
+    }
+
+    /**
+     * Requests cancellation of any ongoing inference on the dedicated JNI thread.
+     */
+    fun cancelGeneration() {
+        if (isReleased.get() || !isGenerating.get()) return
+        try {
+            aiExecutor.execute {
+                val conv = conversation
+                if (conv != null && conv.isAlive && isGenerating.get()) {
+                    runCatching { conv.cancelProcess() }
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            // Executor already shut down.
+        }
+    }
+
+    /**
+     * Releases native resources in strict order (`conversation`, then `engine`,
+     * then `aiExecutor.shutdown()`) without depending on any external coroutine scope.
+     */
+    fun release() {
+        if (!isReleased.compareAndSet(false, true)) return
+        try {
+            aiExecutor.execute {
+                closeNativeResourcesLocked()
+            }
+        } catch (_: RejectedExecutionException) {
+            // Executor already shut down.
+        } finally {
+            aiExecutor.shutdown()
+        }
+    }
+
+    private fun initializeBackendLocked(
+        modelPath: String,
+        cachePath: String,
+        backend: Backend
+    ) {
+        val engineConfig = EngineConfig(
+            modelPath = modelPath,
+            backend = backend,
+            cacheDir = cachePath
+        )
+        val newEngine = Engine(engineConfig)
+        try {
+            newEngine.initialize()
+            val newConversation = newEngine.createConversation(buildConversationConfig())
+            engine = newEngine
+            conversation = newConversation
+        } catch (t: Throwable) {
+            if (newEngine.isInitialized()) {
+                runCatching { newEngine.close() }
+            }
+            throw t
+        }
+    }
+
+    private fun buildConversationConfig(): ConversationConfig = ConversationConfig(
+        systemInstruction = Contents.of(SYSTEM_PROMPT),
+        samplerConfig = SamplerConfig(
+            topK = 10,
+            topP = 0.9,
+            temperature = 0.2
+        ),
+        thinkingConfig = ThinkingConfig(
+            enableThinking = false
+        )
+    )
+
+    private fun closeNativeResourcesLocked() {
+        closeConversationLocked()
+        engine?.let { currentEngine ->
+            if (currentEngine.isInitialized()) {
+                runCatching { currentEngine.close() }
+            }
+        }
+        engine = null
+        activeBackend = null
+    }
+
+    private fun closeConversationLocked() {
+        val conv = conversation
+        if (conv != null && conv.isAlive) {
+            if (isGenerating.get()) {
+                runCatching { conv.cancelProcess() }
+                runCatching { activeGenerationLatch?.await(1500, TimeUnit.MILLISECONDS) }
+            }
+            runCatching { conv.close() }
+        }
+        conversation = null
+        isGenerating.set(false)
+        activeGenerationLatch = null
+    }
+
+    companion object {
+        private const val TAG = "MotoAiEngine"
+
+        const val SYSTEM_PROMPT = """You are a motorcycle route parser for Valhalla routing.
+Respond ONLY with a single valid JSON object and nothing else. Do not wrap in markdown code fences, do not add explanations or extra text.
+Required JSON schema:
+{
+  "destination": string or null,
+  "avoid_highways": boolean,
+  "curvy_level": "low" | "medium" | "high",
+  "is_round_trip": boolean,
+  "max_duration_min": integer or null
+}
+Rules:
+- "destination": target place, mountain pass, city, or address extracted from the user request, or null for a round trip without a specific destination.
+- "avoid_highways": true if the user wants scenic/secondary/curvy roads or explicitly avoids highways; false otherwise.
+- "curvy_level": "high" for very twisty, mountain pass, or hairpin rides; "medium" for balanced scenic touring; "low" for fast or direct rides.
+- "is_round_trip": true if the user asks for a loop, circular tour, or returning to the start; false otherwise.
+- "max_duration_min": maximum riding duration in minutes if specified (convert hours to minutes), or null if unspecified."""
+    }
+}
