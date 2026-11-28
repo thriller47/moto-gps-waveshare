@@ -5,15 +5,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.motogps.android.ai.AiBackend
+import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.AiStreamEvent
 import com.motogps.android.ai.MotoAiEngine
 import com.motogps.android.ai.MotoAiModelStorage
+import com.motogps.android.ai.MotoAiRouteParser
+import com.motogps.android.ai.MotoAudioRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class AiEngineInitState {
@@ -34,19 +39,26 @@ data class MotoAiTestUiState(
     val initState: AiEngineInitState = AiEngineInitState.UNINITIALIZED,
     val initDurationMs: Long? = null,
     val promptText: String = "",
+    val isRecordingAudio: Boolean = false,
+    val recordingSeconds: Int = 0,
+    val lastInputWasAudio: Boolean = false,
     val isGenerating: Boolean = false,
     val streamedOutput: String = "",
     val inferenceDurationMs: Long? = null,
     val jsonValid: Boolean? = null,
+    val parsedIntent: AiRouteIntent? = null,
+    val parseError: String? = null,
     val statusMessage: String = "Modello non inizializzato",
     val errorMessage: String? = null
 )
 
 class MotoAiTestViewModel(context: Context) : ViewModel() {
     private val appContext = context.applicationContext
+    private val audioRecorder = MotoAudioRecorder(appContext)
     private var aiEngine: MotoAiEngine? = null
     private var initJob: Job? = null
     private var generationJob: Job? = null
+    private var audioRecordingJob: Job? = null
 
     private val _uiState = MutableStateFlow(MotoAiTestUiState())
     val uiState: StateFlow<MotoAiTestUiState> = _uiState.asStateFlow()
@@ -78,14 +90,16 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     fun selectBackend(backend: AiBackend) {
-        if (_uiState.value.initState == AiEngineInitState.INITIALIZING || _uiState.value.isGenerating) {
+        val state = _uiState.value
+        if (state.initState == AiEngineInitState.INITIALIZING || state.isGenerating || state.isRecordingAudio) {
             return
         }
         _uiState.update { it.copy(selectedBackend = backend, errorMessage = null) }
     }
 
     fun setAllowCpuFallback(enabled: Boolean) {
-        if (_uiState.value.initState == AiEngineInitState.INITIALIZING || _uiState.value.isGenerating) {
+        val state = _uiState.value
+        if (state.initState == AiEngineInitState.INITIALIZING || state.isGenerating || state.isRecordingAudio) {
             return
         }
         _uiState.update { it.copy(allowCpuFallback = enabled) }
@@ -93,6 +107,14 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     fun updatePrompt(prompt: String) {
         _uiState.update { it.copy(promptText = prompt) }
+    }
+
+    fun onAudioPermissionDenied() {
+        _uiState.update {
+            it.copy(
+                errorMessage = "Permesso microfono negato. Abilita RECORD_AUDIO per usare i comandi vocali."
+            )
+        }
     }
 
     fun initializeModel() {
@@ -109,6 +131,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
         if (current.initState == AiEngineInitState.INITIALIZING) return
 
+        cancelAudioRecording()
         generationJob?.cancel()
         aiEngine?.cancelGeneration()
         initJob?.cancel()
@@ -124,7 +147,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     usedCpuFallback = false,
                     fallbackReason = null,
                     errorMessage = null,
-                    statusMessage = "Inizializzazione ${preferred.label} in corso..."
+                    statusMessage = "Inizializzazione ${preferred.label} + Audio CPU in corso..."
                 )
             }
             try {
@@ -145,7 +168,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         statusMessage = if (result.usedCpuFallback) {
                             "Pronto su CPU (fallback da GPU) in ${result.initDurationMs} ms"
                         } else {
-                            "Pronto su ${result.activeBackend.label} in ${result.initDurationMs} ms"
+                            "Pronto su ${result.activeBackend.label} (audio CPU) in ${result.initDurationMs} ms"
                         }
                     )
                 }
@@ -168,6 +191,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         val engine = aiEngine ?: return
         if (_uiState.value.initState != AiEngineInitState.READY) return
 
+        cancelAudioRecording()
         generationJob?.cancel()
         engine.cancelGeneration()
 
@@ -180,6 +204,9 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         streamedOutput = "",
                         inferenceDurationMs = null,
                         jsonValid = null,
+                        parsedIntent = null,
+                        parseError = null,
+                        lastInputWasAudio = false,
                         errorMessage = null,
                         statusMessage = "Sessione resettata"
                     )
@@ -200,7 +227,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     fun sendPrompt() {
         val state = _uiState.value
         val engine = aiEngine
-        if (engine == null || state.initState != AiEngineInitState.READY || state.isGenerating) {
+        if (engine == null || state.initState != AiEngineInitState.READY || state.isGenerating || state.isRecordingAudio) {
             return
         }
         val prompt = state.promptText.trim()
@@ -208,7 +235,100 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             _uiState.update { it.copy(errorMessage = "Inserisci un prompt testuale prima di inviare.") }
             return
         }
+        launchRouteStream(engine = engine, isAudio = false) {
+            engine.generateRouteJson(prompt)
+        }
+    }
 
+    fun toggleVoiceRecording() {
+        val state = _uiState.value
+        val engine = aiEngine
+        if (state.isRecordingAudio) {
+            audioRecorder.requestStop()
+            _uiState.update { it.copy(statusMessage = "Finalizzazione audio e invio al modello...") }
+            return
+        }
+        if (engine == null || state.initState != AiEngineInitState.READY || state.isGenerating) {
+            return
+        }
+        if (!audioRecorder.hasRecordPermission()) {
+            onAudioPermissionDenied()
+            return
+        }
+
+        generationJob?.cancel()
+        audioRecordingJob?.cancel()
+        audioRecordingJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isRecordingAudio = true,
+                    recordingSeconds = 0,
+                    streamedOutput = "",
+                    inferenceDurationMs = null,
+                    jsonValid = null,
+                    parsedIntent = null,
+                    parseError = null,
+                    errorMessage = null,
+                    statusMessage = "In ascolto (max ${MotoAudioRecorder.MAX_DURATION_SECONDS} s)..."
+                )
+            }
+            try {
+                val wavBytes = audioRecorder.recordWavUntilStopped { elapsedSec ->
+                    _uiState.update { it.copy(recordingSeconds = elapsedSec) }
+                }
+                _uiState.update {
+                    it.copy(isRecordingAudio = false, recordingSeconds = 0)
+                }
+                val currentEngine = aiEngine
+                if (isActive && currentEngine != null && _uiState.value.initState == AiEngineInitState.READY) {
+                    launchRouteStream(engine = currentEngine, isAudio = true) {
+                        currentEngine.generateRouteJsonFromAudio(wavBytes)
+                    }
+                }
+            } catch (_: CancellationException) {
+                _uiState.update {
+                    it.copy(
+                        isRecordingAudio = false,
+                        recordingSeconds = 0,
+                        statusMessage = "Registrazione vocale annullata"
+                    )
+                }
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isRecordingAudio = false,
+                        recordingSeconds = 0,
+                        errorMessage = t.message ?: t::class.java.simpleName,
+                        statusMessage = "Errore acquisizione audio"
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelAudioRecording() {
+        audioRecorder.requestStop()
+        audioRecordingJob?.cancel()
+        audioRecordingJob = null
+        _uiState.update {
+            if (it.isRecordingAudio) {
+                it.copy(
+                    isRecordingAudio = false,
+                    recordingSeconds = 0,
+                    statusMessage = "Registrazione vocale annullata"
+                )
+            } else {
+                it
+            }
+        }
+    }
+
+    private fun launchRouteStream(
+        engine: MotoAiEngine,
+        isAudio: Boolean,
+        streamFactory: () -> Flow<AiStreamEvent>
+    ) {
+        val state = _uiState.value
         generationJob?.cancel()
         val buffer = StringBuilder()
 
@@ -216,15 +336,22 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             _uiState.update {
                 it.copy(
                     isGenerating = true,
+                    lastInputWasAudio = isAudio,
                     streamedOutput = "",
                     inferenceDurationMs = 0L,
                     jsonValid = null,
+                    parsedIntent = null,
+                    parseError = null,
                     errorMessage = null,
-                    statusMessage = "Generazione in streaming (${state.activeBackend?.label ?: state.selectedBackend.label})..."
+                    statusMessage = if (isAudio) {
+                        "Analisi vocale in corso (${state.activeBackend?.label ?: state.selectedBackend.label})..."
+                    } else {
+                        "Generazione in streaming (${state.activeBackend?.label ?: state.selectedBackend.label})..."
+                    }
                 )
             }
             try {
-                engine.generateRouteJson(prompt).collect { event ->
+                streamFactory().collect { event ->
                     when (event) {
                         is AiStreamEvent.Chunk -> {
                             buffer.append(event.textChunk)
@@ -238,13 +365,16 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         }
                         is AiStreamEvent.Completed -> {
                             val finalOutput = buffer.toString()
-                            val valid = MotoAiModelStorage.isValidRouteJson(finalOutput)
+                            val parsed = MotoAiRouteParser.parse(finalOutput)
+                            val intent = parsed.getOrNull()
                             _uiState.update {
                                 it.copy(
                                     isGenerating = false,
                                     streamedOutput = finalOutput,
                                     inferenceDurationMs = event.elapsedMs,
-                                    jsonValid = valid,
+                                    jsonValid = intent != null,
+                                    parsedIntent = intent,
+                                    parseError = parsed.exceptionOrNull()?.message,
                                     statusMessage = "Completato in ${event.elapsedMs} ms"
                                 )
                             }
@@ -282,6 +412,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     fun releaseForModelDeletion() {
+        cancelAudioRecording()
         initJob?.cancel()
         generationJob?.cancel()
         aiEngine?.release()
@@ -296,12 +427,16 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 fallbackReason = null,
                 initDurationMs = null,
                 isGenerating = false,
+                parsedIntent = null,
+                parseError = null,
+                jsonValid = null,
                 statusMessage = "Modello eliminato"
             )
         }
     }
 
     override fun onCleared() {
+        cancelAudioRecording()
         initJob?.cancel()
         generationJob?.cancel()
         aiEngine?.release()
