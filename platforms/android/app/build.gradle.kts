@@ -1,6 +1,6 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
+    id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
 }
 
 // The CI run number is monotonically increasing across builds in this repo.
@@ -117,4 +117,10 @@ dependencies {
     // Keep Android and JVM test versions in sync.
     implementation("com.github.luben:zstd-jni:1.5.7-13@aar")
     testImplementation("com.github.luben:zstd-jni:1.5.7-13")
+
+    // On-device LLM inference (Gemma 4 E2B via LiteRT-LM) and resumable background download.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }
