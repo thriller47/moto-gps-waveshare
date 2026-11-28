@@ -1,0 +1,64 @@
+package com.motogps.android.ai
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class MotoAiRouteParserTest {
+    @Test fun parsesCleanRoundTripJson() {
+        val raw = """
+            {"destination":null,"avoid_highways":true,"curvy_level":"high","is_round_trip":true,"max_duration_min":120}
+        """.trimIndent()
+
+        val result = MotoAiRouteParser.parse(raw)
+        assertTrue(result.isSuccess)
+        val intent = result.getOrThrow()
+        assertNull(intent.destination)
+        assertTrue(intent.avoidHighways)
+        assertEquals(CurvyLevel.HIGH, intent.curvyLevel)
+        assertTrue(intent.isRoundTrip)
+        assertEquals(120, intent.maxDurationMin)
+    }
+
+    @Test fun stripsMarkdownFencesAndSurroundingProse() {
+        val raw = """
+            Ecco i parametri estratti per il tuo giro:
+            ```json
+            {
+              "destination": "Passo dello Stelvio",
+              "avoid_highways": true,
+              "curvy_level": "HIGH",
+              "is_round_trip": false,
+              "max_duration_min": null
+            }
+            ```
+            Buona strada!
+        """.trimIndent()
+
+        val result = MotoAiRouteParser.parse(raw)
+        assertTrue(result.isSuccess)
+        val intent = result.getOrThrow()
+        assertEquals("Passo dello Stelvio", intent.destination)
+        assertTrue(intent.avoidHighways)
+        assertEquals(CurvyLevel.HIGH, intent.curvyLevel)
+        assertFalse(intent.isRoundTrip)
+        assertNull(intent.maxDurationMin)
+    }
+
+    @Test fun appliesSafeDefaultsWhenOptionalFieldsAreMissingOrNull() {
+        val raw = """{"destination": "  Torino  ", "curvy_level": null}"""
+
+        val result = MotoAiRouteParser.parse(raw)
+        assertTrue(result.isSuccess)
+        val intent = result.getOrThrow()
+        assertEquals("Torino", intent.destination)
+        assertFalse(intent.avoidHighways)
+        assertEquals(CurvyLevel.MEDIUM, intent.curvyLevel)
+        assertFalse(intent.isRoundTrip)
+        assertNull(intent.maxDurationMin)
+    }
+
+    @Test fun rejectsOutputWithoutJsonObject() {
+        assertTrue(MotoAiRouteParser.parse("Solo testo senza parentesi graffe").isFailure)
+        assertTrue(MotoAiRouteParser.parse("{malformed json").isFailure)
+    }
+}
