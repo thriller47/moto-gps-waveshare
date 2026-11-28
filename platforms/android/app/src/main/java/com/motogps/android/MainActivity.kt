@@ -40,6 +40,8 @@ import com.motogps.android.ui.MotoChatDarkColorScheme
 import com.motogps.android.ui.MotoChatTypography
 import com.motogps.android.ui.MotoChatShapes
 import com.motogps.android.ui.NavigationScreen
+import com.motogps.android.viewmodel.MotoAiTestViewModel
+import com.motogps.android.viewmodel.MotoAiTestViewModelFactory
 import com.motogps.android.viewmodel.NavigationViewModel
 import com.motogps.android.viewmodel.NavigationViewModelFactory
 import com.motogps.android.viewmodel.NavigationReconnectPolicy
@@ -151,6 +153,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val viewModel: NavigationViewModel by viewModels {
         // Keep the same BLE manager as the retained ViewModel across rotation.
         NavigationViewModelFactory(applicationContext)
+    }
+
+    private val aiTestViewModel: MotoAiTestViewModel by viewModels {
+        MotoAiTestViewModelFactory(applicationContext)
     }
 
     private fun hasLocationPermission(): Boolean =
@@ -377,6 +383,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val valhallaInstalledBytes = viewModel.valhallaInstalledBytes.collectAsState().value
             val valhallaImporting = viewModel.valhallaImporting.collectAsState().value
             val valhallaStatus = viewModel.valhallaStatus.collectAsState().value
+            val aiTestUiState = aiTestViewModel.uiState.collectAsState().value
 
             var mapsUpdateTrigger by remember { mutableStateOf(0) }
             val savedMaps = viewModel.savedMaps.collectAsState().value
@@ -401,6 +408,16 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     replayRecording = replayRecording,
                     diagnosticMode = diagnosticMode,
                     onUnifiedDiagnosticModeChange = { mode -> setCompleteDiagnosticMode(mode) },
+                    aiTestUiState = aiTestUiState,
+                    onAiSelectBackend = { backend -> aiTestViewModel.selectBackend(backend) },
+                    onAiAllowCpuFallbackChange = { enabled -> aiTestViewModel.setAllowCpuFallback(enabled) },
+                    onAiInitialize = { aiTestViewModel.initializeModel() },
+                    onAiResetSession = { aiTestViewModel.resetSession() },
+                    onAiPromptChange = { prompt -> aiTestViewModel.updatePrompt(prompt) },
+                    onAiSendPrompt = { aiTestViewModel.sendPrompt() },
+                    onAiCancelInference = { aiTestViewModel.cancelInference() },
+                    onAiRefreshModel = { aiTestViewModel.refreshModelAvailability() },
+                    onAiBeforeDeleteModel = { aiTestViewModel.releaseForModelDeletion() },
                     onSearch = { query ->
                         viewModel.searchDestination(query)
                     },
