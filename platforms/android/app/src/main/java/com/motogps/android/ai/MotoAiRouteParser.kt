@@ -1,0 +1,110 @@
+package com.motogps.android.ai
+
+import org.json.JSONObject
+import kotlin.math.roundToInt
+
+enum class CurvyLevel(val labelIt: String) {
+    LOW("Basso (diretto)"),
+    MEDIUM("Medio (touring)"),
+    HIGH("Alto (curve e passi)")
+}
+
+data class AiRouteIntent(
+    val destination: String?,
+    val avoidHighways: Boolean,
+    val curvyLevel: CurvyLevel,
+    val isRoundTrip: Boolean,
+    val maxDurationMin: Int?
+)
+
+/**
+ * Tolerant JSON parser extracting Valhalla motorcycle routing intents from Gemma 4 E2B output.
+ * Uses the project's built-in `org.json` parser with no duplicate serialization dependencies.
+ */
+object MotoAiRouteParser {
+    private val MARKDOWN_FENCE_REGEX = Regex("""```(?:json)?\s*""", RegexOption.IGNORE_CASE)
+
+    fun parse(rawOutput: String): Result<AiRouteIntent> = runCatching {
+        val cleanedJson = extractJsonObject(rawOutput)
+        val json = JSONObject(cleanedJson)
+
+        val destination = extractOptionalString(json, "destination")
+        val avoidHighways = extractBoolean(json, "avoid_highways", "avoidHighways", default = false)
+        val curvyLevel = parseCurvyLevel(extractOptionalString(json, "curvy_level", "curvyLevel"))
+        val isRoundTrip = extractBoolean(json, "is_round_trip", "isRoundTrip", default = false)
+        val maxDurationMin = extractPositiveInt(json, "max_duration_min", "maxDurationMin")
+
+        AiRouteIntent(
+            destination = destination,
+            avoidHighways = avoidHighways,
+            curvyLevel = curvyLevel,
+            isRoundTrip = isRoundTrip,
+            maxDurationMin = maxDurationMin
+        )
+    }
+
+    internal fun extractJsonObject(rawOutput: String): String {
+        val stripped = rawOutput
+            .replace(MARKDOWN_FENCE_REGEX, "")
+            .replace("```", "")
+            .trim()
+        val firstBrace = stripped.indexOf('{')
+        val lastBrace = stripped.lastIndexOf('}')
+        require(firstBrace >= 0 && lastBrace > firstBrace) {
+            "Nessun oggetto JSON valido trovato nell'output del modello"
+        }
+        return stripped.substring(firstBrace, lastBrace + 1)
+    }
+
+    private fun extractOptionalString(json: JSONObject, vararg keys: String): String? {
+        for (key in keys) {
+            if (!json.has(key) || json.isNull(key)) continue
+            val value = json.opt(key) ?: continue
+            if (value === JSONObject.NULL) continue
+            val text = value.toString().trim()
+            if (text.isNotEmpty() && !text.equals("null", ignoreCase = true)) {
+                return text
+            }
+        }
+        return null
+    }
+
+    private fun extractBoolean(json: JSONObject, vararg keys: String, default: Boolean): Boolean {
+        for (key in keys) {
+            if (!json.has(key) || json.isNull(key)) continue
+            when (val raw = json.opt(key)) {
+                is Boolean -> return raw
+                is Number -> return raw.toInt() != 0
+                is String -> when (raw.trim().lowercase()) {
+                    "true", "1", "yes", "si", "sì" -> return true
+                    "false", "0", "no" -> return false
+                }
+            }
+        }
+        return default
+    }
+
+    private fun extractPositiveInt(json: JSONObject, vararg keys: String): Int? {
+        for (key in keys) {
+            if (!json.has(key) || json.isNull(key)) continue
+            val value = when (val raw = json.opt(key)) {
+                is Int -> raw
+                is Long -> raw.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+                is Number -> raw.toDouble().takeIf { it.isFinite() }?.roundToInt()
+                is String -> raw.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.roundToInt()
+                else -> null
+            }
+            if (value != null) {
+                return value.takeIf { it > 0 }
+            }
+        }
+        return null
+    }
+
+    private fun parseCurvyLevel(raw: String?): CurvyLevel = when (raw?.trim()?.lowercase()) {
+        "low", "basso" -> CurvyLevel.LOW
+        "high", "alto" -> CurvyLevel.HIGH
+        "medium", "med", "moderate", "medio" -> CurvyLevel.MEDIUM
+        else -> CurvyLevel.MEDIUM
+    }
+}
