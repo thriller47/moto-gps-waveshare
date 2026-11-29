@@ -86,8 +86,8 @@ internal class RouteProgressStallPolicy {
             confirmedUntilMs = -1L
             return false
         }
-        val progress = matchedProgressM!!
-        val heading = courseDeg!!
+        val progress = matchedProgressM ?: return false
+        val heading = courseDeg ?: return false
         if (confirmedUntilMs >= nowMs) {
             // If the matcher catches up on its own, cancel the reroute signal.
             if (progress > confirmedProgressM + 50.0) {
