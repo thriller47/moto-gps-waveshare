@@ -62,6 +62,7 @@ import androidx.core.content.ContextCompat
 import com.motogps.android.ai.AiBackend
 import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.ai.RouteComparisonOption
 import com.motogps.android.map.SavedMapInfo
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.viewmodel.MotoAiTestUiState
@@ -1028,6 +1029,7 @@ fun NavigationScreen(
     onAiDismissVoiceSheet: () -> Unit = {},
     onAiRetryVoiceModelInit: () -> Unit = {},
     onAiSelectPoiCandidate: (Int) -> Unit = {},
+    onAiSelectRouteComparison: (Int) -> Unit = {},
     onAiSelectBackend: (AiBackend) -> Unit = {},
     onAiAllowCpuFallbackChange: (Boolean) -> Unit = {},
     onAiInitialize: () -> Unit = {},
@@ -1041,7 +1043,7 @@ fun NavigationScreen(
     onAiCancelVoice: () -> Unit = {},
     onAiAudioPermissionDenied: () -> Unit = {},
     onAiCheckWeather: () -> Unit = {},
-    onAiApplyRouteIntent: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?) -> Unit = { _, _, _ -> }
+    onAiApplyRouteIntent: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?, RouteComparisonOption?) -> Unit = { _, _, _, _ -> }
 ) {
     var showRoadDnaDialog by remember { mutableStateOf(false) }
     var showRoadDnaResults by remember { mutableStateOf(false) }
@@ -3179,10 +3181,11 @@ fun NavigationScreen(
             onCancelVoiceRecording = onAiCancelVoice,
             onAudioPermissionDenied = onAiAudioPermissionDenied,
             onSelectPoiCandidate = onAiSelectPoiCandidate,
+            onSelectRouteComparison = onAiSelectRouteComparison,
             onCheckWeather = onAiCheckWeather,
-            onApplyRouteIntent = { intent, preselectedDna, selectedServicePoi ->
+            onApplyRouteIntent = { intent, preselectedDna, selectedServicePoi, selectedComparisonOption ->
                 showAiTestDialog = false
-                onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi)
+                onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi, selectedComparisonOption)
             },
             onOpenOfflineMaps = {
                 onAiCancelVoice()
@@ -3235,16 +3238,17 @@ fun NavigationScreen(
                 showAiVoiceSheet = false
             },
             onSelectPoiCandidate = onAiSelectPoiCandidate,
+            onSelectRouteComparison = onAiSelectRouteComparison,
             onCheckWeather = onAiCheckWeather,
             onOpenOfflineMaps = {
                 onAiDismissVoiceSheet()
                 showAiVoiceSheet = false
                 showOfflineDialog = true
             },
-            onStartRoute = { intent, preselectedDna, selectedServicePoi ->
+            onStartRoute = { intent, preselectedDna, selectedServicePoi, selectedComparisonOption ->
                 showAiVoiceSheet = false
                 onAiDismissVoiceSheet()
-                onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi)
+                onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi, selectedComparisonOption)
             },
             onDismiss = {
                 onAiDismissVoiceSheet()
