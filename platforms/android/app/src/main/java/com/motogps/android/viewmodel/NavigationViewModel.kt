@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.CurvyLevel
 import com.motogps.android.ai.MappedAiRouteAction
@@ -1652,7 +1653,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
      * (supporting 0, 1, or more mandatory waypoints via [CircularTourPlanner])
      * or ordered sequential waypoint + destination resolution + Valhalla preview routing.
      */
-    fun applyAiRouteIntent(context: Context, intent: AiRouteIntent) {
+    fun applyAiRouteIntent(
+        context: Context,
+        intent: AiRouteIntent,
+        preselectedDna: AiDnaSelection? = null
+    ) {
         if (_isNavigating.value) {
             _errorMessage.value = "Termina prima la navigazione attiva per avviare un percorso AI"
             return
@@ -1673,7 +1678,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 persistRoutePreferences(context, action.preferences)
                 _searchResults.value = emptyList()
                 val offlineReady = OfflineValhallaRouter.hasTiles(context.applicationContext)
-                val needsDna = intent.preferHairpins ||
+                val needsDna = preselectedDna != null ||
+                    intent.preferHairpins ||
+                    intent.avoidRain ||
                     intent.touristCategories.isNotEmpty() ||
                     action.curvyLevel != CurvyLevel.LOW
                 if (action.waypointQueries.isEmpty() && !needsDna) {
@@ -1717,15 +1724,15 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             } else {
                                 Result.success(emptyList())
                             }
-                            val dna = if (needsDna) {
-                                MotoAiRouteMapper.selectDnaStops(
+                            val dna = when {
+                                preselectedDna != null -> preselectedDna
+                                needsDna -> MotoAiRouteMapper.selectDnaStopsAsync(
                                     context = context.applicationContext,
                                     intent = intent,
                                     centerLat = initialBias.first,
                                     centerLon = initialBias.second
                                 )
-                            } else {
-                                null
+                                else -> null
                             }
                             waypointsResult to dna
                         }
@@ -1799,15 +1806,17 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 searchPhotonPlaces(query, signal, bias)
                             }
                             val dna = planResult.getOrNull()?.let { resolved ->
-                                if (intent.touristCategories.isNotEmpty() || intent.preferHairpins) {
-                                    MotoAiRouteMapper.selectDnaStops(
-                                        context = context.applicationContext,
-                                        intent = intent,
-                                        centerLat = resolved.destination.latitude,
-                                        centerLon = resolved.destination.longitude
-                                    )
-                                } else {
-                                    null
+                                when {
+                                    preselectedDna != null -> preselectedDna
+                                    intent.touristCategories.isNotEmpty() || intent.preferHairpins || intent.avoidRain -> {
+                                        MotoAiRouteMapper.selectDnaStopsAsync(
+                                            context = context.applicationContext,
+                                            intent = intent,
+                                            centerLat = resolved.destination.latitude,
+                                            centerLon = resolved.destination.longitude
+                                        )
+                                    }
+                                    else -> null
                                 }
                             }
                             planResult to dna
