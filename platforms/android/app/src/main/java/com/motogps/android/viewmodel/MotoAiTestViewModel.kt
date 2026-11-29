@@ -16,11 +16,14 @@ import com.motogps.android.ai.MotoAiModelStorage
 import com.motogps.android.ai.MotoAiRouteMapper
 import com.motogps.android.ai.MotoAiRouteParser
 import com.motogps.android.ai.MotoAudioRecorder
+import com.motogps.android.ai.MotoSpeechRecognizerHelper
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
 enum class AiEngineInitState {
@@ -62,6 +66,8 @@ data class MotoAiTestUiState(
     val initDurationMs: Long? = null,
     val promptText: String = "",
     val recognizedText: String? = null,
+    val livePartialTranscript: String = "",
+    val sttHypotheses: List<String> = emptyList(),
     val isRecordingAudio: Boolean = false,
     val recordingSeconds: Int = 0,
     val lastInputWasAudio: Boolean = false,
@@ -86,6 +92,7 @@ data class MotoAiTestUiState(
 class MotoAiTestViewModel(context: Context) : ViewModel() {
     private val appContext = context.applicationContext
     private val audioRecorder = MotoAudioRecorder(appContext)
+    private val speechRecognizer = MotoSpeechRecognizerHelper(appContext)
     private val aiEngine: MotoAiEngine = MotoAiEngine.shared(appContext)
 
     private var initJob: Job? = null
@@ -97,7 +104,12 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     private var weatherCheckJob: Job? = null
 
     @Volatile
+    private var activeSpeechStt: Boolean = false
+
+    @Volatile
     private var currentCenterLocation: Pair<Double, Double>? = null
+
+    private class SttFallbackToAudioException(message: String) : Exception(message)
 
     private val _uiState = MutableStateFlow(MotoAiTestUiState())
     val uiState: StateFlow<MotoAiTestUiState> = _uiState.asStateFlow()
@@ -341,6 +353,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         dnaSelection = null,
                         poiSelection = null,
                         recognizedText = null,
+                        livePartialTranscript = "",
+                        sttHypotheses = emptyList(),
                         weatherCompactSummary = null,
                         weatherBriefing = null,
                         weatherError = null,
@@ -394,6 +408,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         previousAudioJob?.cancel()
         previousVoiceJob?.cancel()
         aiEngine.cancelGeneration()
+        activeSpeechStt = false
+        speechRecognizer.cancel()
         audioRecorder.requestStop()
         return previousAudioJob to previousVoiceJob
     }
@@ -408,8 +424,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
      * - If model is [AiModelState.NotDownloaded] or [AiModelState.Error] (unless retrying), keeps the
      *   sheet open in that informative state without touching the microphone.
      * - If the model file is present ([AiModelState.Idle], [AiModelState.Initializing], or
-     *   [AiModelState.Ready]), immediately starts recording audio while letting warm-up finish in
-     *   parallel; if Gemma is still loading after recording ends, awaits `initializeIfNeeded()`.
+     *   [AiModelState.Ready]), immediately starts STT / audio recording while letting warm-up finish
+     *   in parallel; if Gemma is still loading after recording ends, awaits `initializeIfNeeded()`.
      */
     fun startVoiceSheetFlow(forceRetryInit: Boolean = false) {
         val previousVoiceJobs = cancelActiveWorkForNewRecording()
@@ -432,6 +448,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     dnaSelection = null,
                     poiSelection = null,
                     recognizedText = null,
+                    livePartialTranscript = "",
+                    sttHypotheses = emptyList(),
                     weatherCompactSummary = null,
                     weatherBriefing = null,
                     weatherError = null,
@@ -488,9 +506,16 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     fun stopVoiceRecordingAndProcess() {
         if (!_uiState.value.isRecordingAudio) return
-        audioRecorder.requestStop()
-        _uiState.update {
-            it.copy(statusMessage = "Finalizzazione audio e invio al modello...")
+        if (activeSpeechStt) {
+            speechRecognizer.stopListening()
+            _uiState.update {
+                it.copy(statusMessage = "Finalizzazione trascrizione vocale...")
+            }
+        } else {
+            audioRecorder.requestStop()
+            _uiState.update {
+                it.copy(statusMessage = "Finalizzazione audio e invio al modello...")
+            }
         }
     }
 
@@ -509,6 +534,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             it.copy(
                 isRecordingAudio = false,
                 recordingSeconds = 0,
+                livePartialTranscript = "",
                 isGenerating = false,
                 isCopilotSelecting = false,
                 isSearchingPoi = false,
@@ -545,6 +571,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     dnaSelection = null,
                     poiSelection = null,
                     recognizedText = null,
+                    livePartialTranscript = "",
+                    sttHypotheses = emptyList(),
                     isCopilotSelecting = false,
                     isSearchingPoi = false,
                     isCheckingWeather = false,
@@ -559,65 +587,134 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
+    private suspend fun captureSttHypothesesAsync(): List<String> =
+        suspendCancellableCoroutine { cont ->
+            activeSpeechStt = true
+            cont.invokeOnCancellation {
+                activeSpeechStt = false
+                speechRecognizer.cancel()
+            }
+            speechRecognizer.startListening(
+                onPartialTranscript = { partial ->
+                    _uiState.update { state ->
+                        if (state.isRecordingAudio) {
+                            state.copy(
+                                livePartialTranscript = partial,
+                                recognizedText = partial
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                },
+                onHypotheses = { hypotheses ->
+                    activeSpeechStt = false
+                    if (cont.isActive) {
+                        cont.resume(hypotheses)
+                    }
+                },
+                onError = { _, message, shouldFallbackToAudio ->
+                    activeSpeechStt = false
+                    if (cont.isActive) {
+                        val ex = if (shouldFallbackToAudio) {
+                            SttFallbackToAudioException(message)
+                        } else {
+                            IllegalStateException(message)
+                        }
+                        cont.resumeWith(Result.failure(ex))
+                    }
+                }
+            )
+        }
+
     private suspend fun recordAndProcessVoiceInternal() {
         _uiState.update {
             it.copy(
                 voicePhase = AiVoicePhase.LISTENING,
                 isRecordingAudio = true,
                 recordingSeconds = 0,
+                livePartialTranscript = "",
+                sttHypotheses = emptyList(),
                 statusMessage = "In ascolto (max ${MotoAudioRecorder.MAX_DURATION_SECONDS} s)..."
             )
         }
         try {
+            var sttHypotheses: List<String>? = null
+            if (speechRecognizer.isAvailable()) {
+                val elapsedTimerJob = viewModelScope.launch {
+                    for (sec in 1..MotoAudioRecorder.MAX_DURATION_SECONDS) {
+                        delay(1_000L)
+                        if (!_uiState.value.isRecordingAudio || !activeSpeechStt) break
+                        _uiState.update { it.copy(recordingSeconds = sec) }
+                    }
+                }
+                sttHypotheses = try {
+                    captureSttHypothesesAsync()
+                } catch (_: SttFallbackToAudioException) {
+                    null
+                } finally {
+                    activeSpeechStt = false
+                    elapsedTimerJob.cancel()
+                }
+            }
+
+            if (sttHypotheses != null && sttHypotheses.isNotEmpty()) {
+                val primaryHypothesis = sttHypotheses.first()
+                val compactPrompt = MotoSpeechRecognizerHelper.formatSttPromptForGemma(sttHypotheses)
+                _uiState.update {
+                    it.copy(
+                        isRecordingAudio = false,
+                        recordingSeconds = 0,
+                        livePartialTranscript = "",
+                        sttHypotheses = sttHypotheses,
+                        recognizedText = primaryHypothesis
+                    )
+                }
+                if (!currentCoroutineContextActive()) return
+                if (!ensureEngineInitializedForVoice()) return
+
+                executeRouteStream(
+                    isAudio = true,
+                    explicitPrompt = primaryHypothesis,
+                    sttHypotheses = sttHypotheses
+                ) {
+                    aiEngine.generateRouteJson(compactPrompt)
+                }
+                return
+            }
+
             val wavBytes = audioRecorder.recordWavUntilStopped { elapsedSec ->
                 _uiState.update { it.copy(recordingSeconds = elapsedSec) }
             }
             _uiState.update {
-                it.copy(isRecordingAudio = false, recordingSeconds = 0)
+                it.copy(isRecordingAudio = false, recordingSeconds = 0, livePartialTranscript = "")
             }
             if (!currentCoroutineContextActive()) return
-
-            if (!aiEngine.isInitialized()) {
-                _uiState.update {
-                    it.copy(
-                        voicePhase = AiVoicePhase.WAITING_FOR_MODEL,
-                        statusMessage = "Avvio Gemma in corso..."
-                    )
-                }
-                val initResult = aiEngine.initializeIfNeeded(
-                    preferredBackend = _uiState.value.selectedBackend,
-                    allowCpuFallback = _uiState.value.allowCpuFallback
-                )
-                if (initResult == null) {
-                    _uiState.update {
-                        it.copy(
-                            voicePhase = AiVoicePhase.IDLE,
-                            statusMessage = "Modello non installato"
-                        )
-                    }
-                    return
-                }
-            }
+            if (!ensureEngineInitializedForVoice()) return
 
             executeRouteStream(isAudio = true, explicitPrompt = null) {
                 aiEngine.generateRouteJsonFromAudio(wavBytes)
             }
         } catch (e: CancellationException) {
+            activeSpeechStt = false
             _uiState.update {
                 it.copy(
                     voicePhase = AiVoicePhase.IDLE,
                     isRecordingAudio = false,
                     recordingSeconds = 0,
+                    livePartialTranscript = "",
                     statusMessage = "Registrazione vocale annullata"
                 )
             }
             throw e
         } catch (t: Throwable) {
+            activeSpeechStt = false
             _uiState.update {
                 it.copy(
                     voicePhase = AiVoicePhase.ERROR,
                     isRecordingAudio = false,
                     recordingSeconds = 0,
+                    livePartialTranscript = "",
                     errorMessage = t.message ?: t::class.java.simpleName,
                     statusMessage = "Errore acquisizione audio"
                 )
@@ -625,10 +722,36 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
+    private suspend fun ensureEngineInitializedForVoice(): Boolean {
+        if (aiEngine.isInitialized()) return true
+        _uiState.update {
+            it.copy(
+                voicePhase = AiVoicePhase.WAITING_FOR_MODEL,
+                statusMessage = "Avvio Gemma in corso..."
+            )
+        }
+        val initResult = aiEngine.initializeIfNeeded(
+            preferredBackend = _uiState.value.selectedBackend,
+            allowCpuFallback = _uiState.value.allowCpuFallback
+        )
+        if (initResult == null) {
+            _uiState.update {
+                it.copy(
+                    voicePhase = AiVoicePhase.IDLE,
+                    statusMessage = "Modello non installato"
+                )
+            }
+            return false
+        }
+        return true
+    }
+
     private suspend fun currentCoroutineContextActive(): Boolean =
         kotlinx.coroutines.currentCoroutineContext().isActive
 
     fun cancelAudioRecording() {
+        activeSpeechStt = false
+        speechRecognizer.cancel()
         audioRecorder.requestStop()
         audioRecordingJob?.cancel()
         audioRecordingJob = null
@@ -638,6 +761,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     voicePhase = AiVoicePhase.IDLE,
                     isRecordingAudio = false,
                     recordingSeconds = 0,
+                    livePartialTranscript = "",
                     statusMessage = "Registrazione vocale annullata"
                 )
             } else {
@@ -850,6 +974,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     private suspend fun executeRouteStream(
         isAudio: Boolean,
         explicitPrompt: String?,
+        sttHypotheses: List<String> = emptyList(),
         streamFactory: () -> Flow<AiStreamEvent>
     ) {
         val state = _uiState.value
@@ -867,6 +992,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 dnaSelection = null,
                 poiSelection = null,
                 recognizedText = explicitPrompt,
+                livePartialTranscript = "",
+                sttHypotheses = sttHypotheses,
                 isCopilotSelecting = false,
                 isSearchingPoi = false,
                 isCheckingWeather = false,
@@ -1023,6 +1150,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 dnaSelection = null,
                 poiSelection = null,
                 recognizedText = null,
+                livePartialTranscript = "",
+                sttHypotheses = emptyList(),
                 weatherCompactSummary = null,
                 weatherBriefing = null,
                 weatherError = null,
@@ -1042,6 +1171,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         warmUpJob?.cancel()
         generationJob?.cancel()
         aiEngine.cancelGeneration()
+        speechRecognizer.cancel()
         super.onCleared()
     }
 }
