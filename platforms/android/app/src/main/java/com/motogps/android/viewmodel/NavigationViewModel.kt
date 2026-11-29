@@ -1648,7 +1648,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     /**
      * Connects a parsed Gemma 4 E2B route intent directly to circular-tour generation
-     * or destination resolution + Valhalla preview routing.
+     * or ordered intermediate-waypoint + destination resolution + Valhalla preview routing.
      */
     fun applyAiRouteIntent(context: Context, intent: AiRouteIntent) {
         if (_isNavigating.value) {
@@ -1696,36 +1696,31 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 clearRoutePreview()
                 DiagnosticLog.event(
                     "AI_ROUTE_INTENT",
-                    "type=destination curvy=${action.preferences.curveLevel} avoid_hw=${action.preferences.avoidHighways}"
+                    "type=destination stops=${action.waypointQueries.size} curvy=${action.preferences.curveLevel} avoid_hw=${action.preferences.avoidHighways}"
                 )
-                val query = action.destinationQuery
-                OfflineCoordinateSearch.parse(query)?.let { destination ->
-                    _searchResults.value = listOf(destination)
-                    _errorMessage.value = null
-                    previewRoute(destination)
-                    return
-                }
                 val signal = CancellationSignal()
                 activeSearchSignal = signal
                 destinationSearchJob = viewModelScope.launch {
                     _isLoading.value = true
                     _errorMessage.value = null
                     try {
-                        val results = withContext(Dispatchers.IO) {
-                            searchPhotonPlaces(query, signal)
+                        val resolvedResult = withContext(Dispatchers.IO) {
+                            MotoAiRouteMapper.resolveDestinationPlan(action) { query ->
+                                searchPhotonPlaces(query, signal)
+                            }
                         }
                         if (activeSearchSignal !== signal) return@launch
-                        _searchResults.value = results
-                        val candidate = results.firstOrNull { !it.requiresRoadAccess }
-                        if (candidate != null) {
-                            activeSearchSignal = null
-                            _isLoading.value = false
-                            previewRoute(candidate)
-                        } else if (results.isEmpty()) {
-                            _errorMessage.value = "Nessun risultato trovato per '$query'"
-                        } else {
-                            _errorMessage.value = "Seleziona manualmente un accesso stradale per '$query'"
+                        activeSearchSignal = null
+                        _isLoading.value = false
+                        val resolved = resolvedResult.getOrElse { error ->
+                            _routeWaypoints.value = emptyList()
+                            _errorMessage.value = error.message
+                                ?: "Errore durante la risoluzione di tappe o destinazione"
+                            return@launch
                         }
+                        _routeWaypoints.value = resolved.waypoints
+                        _searchResults.value = resolved.destinationCandidates
+                        previewRoute(resolved.destination)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
