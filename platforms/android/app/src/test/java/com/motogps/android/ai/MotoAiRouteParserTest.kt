@@ -310,6 +310,38 @@ class MotoAiRouteParserTest {
         assertFalse(directTorino.deferredService)
     }
 
+    @Test fun parsesRoundTripWithMidpointCoffeeStopAndNamedStop() {
+        val midpointLoopRaw = """
+            {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"cafe","poiStopLocation":"MIDPOINT"}
+        """.trimIndent()
+        val midpointLoop = MotoAiRouteParser.parse(midpointLoopRaw).getOrThrow()
+        assertNull(midpointLoop.destination)
+        assertTrue(midpointLoop.isRoundTrip)
+        assertTrue(midpointLoop.avoidHighways)
+        assertEquals(CurvyLevel.HIGH, midpointLoop.curvyLevel)
+        assertEquals(120, midpointLoop.maxDurationMin)
+        assertEquals("cafe", midpointLoop.poiCategory)
+        assertEquals("MIDPOINT", midpointLoop.poiStopLocation)
+        assertTrue(midpointLoop.isRoundTripPoiStop)
+        assertTrue(midpointLoop.deferredService)
+        assertTrue(midpointLoop.serviceAlongRoute)
+        assertTrue(midpointLoop.hasRouteTarget)
+        assertEquals("MIDPOINT", MotoAiRouteMapper.effectivePoiStopLocation(midpointLoop))
+
+        val namedTownLoopRaw = """
+            {"destination":null,"waypoints":["Alba"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"poiCategory":"restaurant","poiStopLocation":"Alba","serviceAlongRoute":true}
+        """.trimIndent()
+        val namedTownLoop = MotoAiRouteParser.parse(namedTownLoopRaw).getOrThrow()
+        assertNull(namedTownLoop.destination)
+        assertTrue(namedTownLoop.isRoundTrip)
+        assertEquals(listOf("Alba"), namedTownLoop.waypoints)
+        assertEquals("restaurant", namedTownLoop.poiCategory)
+        assertEquals("Alba", namedTownLoop.poiStopLocation)
+        assertTrue(namedTownLoop.isRoundTripPoiStop)
+        assertTrue(namedTownLoop.serviceAlongRoute)
+        assertEquals("Alba", MotoAiRouteMapper.effectivePoiStopLocation(namedTownLoop))
+    }
+
     @Test fun normalizesItalianServicePoiVariantsAndRejectsUnknownOrTouristCategories() {
         assertEquals("restaurant", MotoAiRouteParser.normalizePoiCategory("ristorante"))
         assertEquals("restaurant", MotoAiRouteParser.normalizePoiCategory("Trattoria"))
