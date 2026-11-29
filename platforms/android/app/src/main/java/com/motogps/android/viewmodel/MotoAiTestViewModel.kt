@@ -374,8 +374,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     /**
      * Triggered strictly by the manual "Controlla meteo" button on the Dark Touring card.
-     * Queries Open-Meteo on the proposed route points (3s timeout) and summarizes into one
-     * Gemma 4 E2B briefing sentence without affecting default offline operation.
+     * Queries Open-Meteo on the proposed route points (3s timeout) including min temperature,
+     * max gusts, snow and fog indicators, and summarizes into one Gemma 4 E2B briefing sentence.
      */
     fun checkRouteWeatherManual() {
         val state = _uiState.value
@@ -419,19 +419,14 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         timeoutMs = 3_000
                     )
                 }
-                val dep = ExplorerWeather.formatCompactPointSummary(
-                    "Partenza",
-                    readings.getOrNull(0)?.getOrNull(0)
+                val depReading = readings.getOrNull(0)?.getOrNull(0)
+                val midReading = readings.getOrNull(1)?.getOrNull(1) ?: readings.getOrNull(1)?.getOrNull(0)
+                val arrReading = readings.getOrNull(2)?.getOrNull(2) ?: readings.getOrNull(2)?.getOrNull(0)
+                val compact = ExplorerWeather.buildManualBriefingInput(
+                    departure = depReading,
+                    midpoint = midReading,
+                    arrival = arrReading
                 )
-                val mid = ExplorerWeather.formatCompactPointSummary(
-                    "Metà giro",
-                    readings.getOrNull(1)?.getOrNull(1) ?: readings.getOrNull(1)?.getOrNull(0)
-                )
-                val arr = ExplorerWeather.formatCompactPointSummary(
-                    "Arrivo",
-                    readings.getOrNull(2)?.getOrNull(2) ?: readings.getOrNull(2)?.getOrNull(0)
-                )
-                val compact = "$dep | $mid | $arr"
 
                 val engine = aiEngine
                 val briefing = if (engine != null && engine.isInitialized() && !_uiState.value.isGenerating) {
@@ -500,7 +495,9 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             _uiState.update { state ->
                 if (state.parsedIntent == intent) {
                     state.copy(
-                        dnaSelection = selection.takeIf { it.hasAny || it.weatherOfflineNotice != null }
+                        dnaSelection = selection.takeIf {
+                            it.hasAny || it.weatherOfflineNotice != null || it.weatherResidualWarning != null
+                        }
                     )
                 } else {
                     state
