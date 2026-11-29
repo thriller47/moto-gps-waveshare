@@ -524,6 +524,7 @@ object MotoAiRouteMapper {
         intent: AiRouteIntent,
         basePreferences: RoutePreferences = RoutePreferences()
     ): Result<MappedAiRouteAction> = runCatching {
+        require(intent.hasRouteTarget) { "Richiesta senza una meta o un giro valido. Specifica una destinazione, un servizio o un giro ad anello." }
         val preferences = toRoutePreferences(intent, basePreferences)
         val waypointQueries = intent.waypoints
             .mapNotNull { it.trim().takeIf(String::isNotEmpty) }

@@ -320,6 +320,20 @@ class MotoAiRouteParserTest {
         )
     }
 
+    @Test fun routeTargetValidationAndDeferredService() {
+        val empty = MotoAiRouteParser.parse("""{"avoidBadWeather":true}""").getOrThrow()
+        assertFalse(empty.hasRouteTarget)
+        val refusal = MotoAiRouteParser.parse("""{"destination":"Torino","noAction":true}""").getOrThrow()
+        assertFalse(refusal.hasRouteTarget)
+        val named = MotoAiRouteParser.parse("""{"destination":"Asti","poiCategory":"hotel"}""").getOrThrow()
+        assertTrue(named.hasRouteTarget)
+        assertFalse(named.deferredService)
+        val along = MotoAiRouteParser.parse("""{"destination":"Alba","poiCategory":"restaurant","serviceAlongRoute":true}""").getOrThrow()
+        assertTrue(along.deferredService)
+        val loop = MotoAiRouteParser.parse("""{"isRoundTrip":true,"poiCategory":"restaurant"}""").getOrThrow()
+        assertTrue(loop.deferredService)
+    }
+
     @Test fun rejectsOutputWithoutJsonObject() {
         assertTrue(MotoAiRouteParser.parse("Solo testo senza parentesi graffe").isFailure)
         assertTrue(MotoAiRouteParser.parse("{malformed json").isFailure)

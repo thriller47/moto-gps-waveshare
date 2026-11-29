@@ -657,7 +657,16 @@ fun MotoAiTestScreen(
                                 )
                             }
 
+                            if (!parsedIntent.hasRouteTarget) {
+                                Text("Nessuna richiesta di navigazione valida. Riprova indicando una meta o un giro.",
+                                    style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Warning)
+                            } else if (parsedIntent.deferredService) {
+                                Text("La sosta verrà cercata lungo il percorso calcolato.",
+                                    style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Green)
+                            }
+
                             val missingPoiTarget = parsedIntent.poiCategory != null &&
+                                !parsedIntent.deferredService &&
                                 !parsedIntent.isRoundTrip &&
                                 parsedIntent.destination.isNullOrBlank() &&
                                 selectedServicePoi == null
@@ -667,7 +676,8 @@ fun MotoAiTestScreen(
                                     onCancelVoiceRecording()
                                     onApplyRouteIntent(parsedIntent, dnaSelection, selectedServicePoi)
                                 },
-                                enabled = !isNavigating && !state.isSearchingPoi && !missingPoiTarget,
+                                enabled = parsedIntent.hasRouteTarget && !isNavigating &&
+                                    !state.isCopilotSelecting && !state.isSearchingPoi && !state.isCheckingWeather && !missingPoiTarget,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 56.dp),

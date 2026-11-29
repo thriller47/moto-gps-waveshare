@@ -747,10 +747,15 @@ Required JSON schema:
   "asphaltOnly": boolean,
   "touristCategories": ["..."],
   "avoidBadWeather": boolean,
-  "poiCategory": "restaurant" | "bar" | "cafe" | "hotel" | "fuel" | null
+  "poiCategory": "restaurant" | "bar" | "cafe" | "hotel" | "fuel" | null,
+  "serviceAlongRoute": boolean,
+  "noAction": boolean
 }
 Rules:
 - "transcript": for voice audio input, concise faithful Italian transcription of what the rider said; for text input, null.
+- "noAction": true for conversation without a travel/service request, refusal to travel, or unclear intent. In that case destination=null, waypoints=[], isRoundTrip=false, poiCategory=null. Never invent a trip. Respect negations and corrections; use the requested alternative, not the rejected target.
+- "serviceAlongRoute": true only when a service is requested as a stop DURING a trip (e.g. "andiamo ad Alba e fermiamoci a pranzo"). False for a service search centered at a named town ("hotel ad Asti") or a nearby service. A circular ride with a service is always a stop along the trip.
+- A requested ride with no named final destination ("giro in montagna dove non nevica", "facciamo un giro con un castello e una sosta a pranzo") is a round trip, even without the word "anello".
 - "destination": final target city, town, mountain pass, or address extracted from the user request, or null for a round trip or an implicit/nearby service request ("qui vicino") without a named place.
 - "waypoints": ordered JSON array of single-location strings in exact travel order (one place per element, NEVER combine multiple cities in the same string) for intermediate stops requested with "passando da", "via", "facendo tappa a", "toccando". Do NOT include the final "destination" inside "waypoints". "waypoints" can be non-empty even when "isRoundTrip" is true (with "destination": null). Use [] if there are no intermediate stops.
 - "avoidHighways": true if the user wants scenic/secondary/curvy roads or explicitly avoids highways; false otherwise.
@@ -763,7 +768,7 @@ Rules:
 - "avoidBadWeather": true ONLY if the user explicitly asks to avoid rain, snow, ice, freezing cold, strong wind, fog, or bad weather, OR asks for good/sunny/dry weather ("dove non piove", "senza pioggia", "niente neve", "evita vento", "bel tempo", "sole"); false otherwise.
 - "poiCategory": everyday service category chosen strictly from ["restaurant","bar","cafe","hotel","fuel"], or null if none requested. Keep "destination": null unless a place is named.
 - Interpret explicit requests AND implicit/colloquial rider needs into "poiCategory":
-  - "restaurant": ristorante/fast food, "ho fame", "mangiamo qualcosa", "fermiamoci a pranzo/cena", "cerco una trattoria o pizzeria", "dove si mangia bene"
+  - "restaurant": ristorante/fast food, "ho fame", "ho un languorino", "mi brontola lo stomaco", "mangiamo qualcosa", "fermiamoci a pranzo/cena", "cerco una trattoria o pizzeria", "dove si mangia bene"
   - "fuel": benzinaio/carburante, "sono in riserva", "sto finendo la benzina", "devo fare il pieno", "sono a secco", "cerco un distributore"
   - "cafe": caffetteria, "pausa caffè", "ho bisogno di un caffè", "facciamo colazione", "mi prendo un cappuccino", "fermiamoci per un espresso"
   - "bar": bar, "beviamo una birra", "facciamo aperitivo", "ho sete, fermiamoci a bere qualcosa", "cerco un pub", "una bevuta veloce"

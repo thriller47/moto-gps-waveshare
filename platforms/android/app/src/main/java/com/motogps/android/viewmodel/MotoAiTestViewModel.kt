@@ -654,6 +654,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     fun checkRouteWeatherManual() {
         val state = _uiState.value
         val intent = state.parsedIntent ?: return
+        if (!intent.hasRouteTarget) return
         val center = currentCenterLocation ?: state.poiSelection?.selectedPlace?.let {
             it.latitude to it.longitude
         }
@@ -739,13 +740,13 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     private suspend fun refreshPreviewEnrichmentAsync(intent: AiRouteIntent) {
         val center = currentCenterLocation
-        val needsDna = center != null && (
+        val needsDna = intent.hasRouteTarget && center != null && (
             MotoAiRouteMapper.isExploratoryRequest(intent) ||
                 intent.preferHairpins ||
                 intent.avoidBadWeather ||
                 intent.touristCategories.isNotEmpty()
             )
-        val needsPoi = intent.poiCategory != null
+        val needsPoi = intent.hasRouteTarget && intent.poiCategory != null && !intent.deferredService
 
         if (!needsDna && !needsPoi) {
             _uiState.update { state ->

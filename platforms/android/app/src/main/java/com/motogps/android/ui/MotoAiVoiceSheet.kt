@@ -1029,7 +1029,7 @@ fun MotoAiVoiceSheet(
                                 weatherError = state.weatherError,
                                 weatherBriefing = state.weatherBriefing,
                                 weatherCompactSummary = state.weatherCompactSummary,
-                                enabled = !state.isGenerating && !state.isRecordingAudio,
+                                enabled = parsedIntent.hasRouteTarget && !state.isGenerating && !state.isRecordingAudio,
                                 onCheckWeather = onCheckWeather
                             )
 
@@ -1041,7 +1041,16 @@ fun MotoAiVoiceSheet(
                                 )
                             }
 
+                            if (!parsedIntent.hasRouteTarget) {
+                                Text("Nessuna richiesta di navigazione valida. Riprova indicando una meta o un giro.",
+                                    style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Warning)
+                            } else if (parsedIntent.deferredService) {
+                                Text("La sosta verrà cercata lungo il percorso calcolato.",
+                                    style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Green)
+                            }
+
                             val missingPoiTarget = parsedIntent.poiCategory != null &&
+                                !parsedIntent.deferredService &&
                                 !parsedIntent.isRoundTrip &&
                                 parsedIntent.destination.isNullOrBlank() &&
                                 selectedServicePoi == null
@@ -1050,9 +1059,9 @@ fun MotoAiVoiceSheet(
                                 onClick = {
                                     onStartRoute(parsedIntent, state.dnaSelection, selectedServicePoi)
                                 },
-                                enabled = !isNavigating &&
+                                enabled = parsedIntent.hasRouteTarget && !isNavigating &&
                                     !state.isCopilotSelecting &&
-                                    !state.isSearchingPoi &&
+                                    !state.isSearchingPoi && !state.isCheckingWeather &&
                                     !missingPoiTarget,
                                 modifier = Modifier
                                     .fillMaxWidth()

@@ -22,8 +22,15 @@ data class AiRouteIntent(
     val touristCategories: List<String> = emptyList(),
     val avoidBadWeather: Boolean = false,
     val transcript: String? = null,
-    val poiCategory: String? = null
-)
+    val poiCategory: String? = null,
+    val serviceAlongRoute: Boolean = false,
+    val noAction: Boolean = false
+) {
+    val hasRouteTarget: Boolean
+        get() = !noAction && (isRoundTrip || !destination.isNullOrBlank() || poiCategory != null)
+    val deferredService: Boolean
+        get() = poiCategory != null && (isRoundTrip || (serviceAlongRoute && !destination.isNullOrBlank()))
+}
 
 data class AiCopilotChoice(
     val selectedDnaIds: List<String>,
@@ -187,7 +194,9 @@ object MotoAiRouteParser {
             touristCategories = touristCategories,
             avoidBadWeather = avoidBadWeather,
             transcript = transcript,
-            poiCategory = poiCategory
+            poiCategory = poiCategory,
+            serviceAlongRoute = extractBoolean(json, "serviceAlongRoute", "service_along_route", false),
+            noAction = extractBoolean(json, "noAction", "no_action", false)
         )
     }
 
