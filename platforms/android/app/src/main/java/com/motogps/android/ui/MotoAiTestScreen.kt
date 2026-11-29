@@ -74,7 +74,6 @@ import org.json.JSONObject
 import com.motogps.android.ai.AiBackend
 import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiRouteIntent
-import com.motogps.android.ai.MotoAudioRecorder
 import com.motogps.android.viewmodel.AiEngineInitState
 import com.motogps.android.viewmodel.MotoAiTestUiState
 import com.motogps.android.viewmodel.PlaceSearchResult
@@ -467,6 +466,7 @@ fun MotoAiTestScreen(
                                 micEnabled -> MotoChatColors.Green
                                 else -> MotoChatColors.TextMuted
                             }
+                            val maxDurationSec = state.voiceMaxDurationSeconds.coerceAtLeast(1)
                             OutlinedButton(
                                 onClick = {
                                     focusManager.clearFocus()
@@ -501,9 +501,9 @@ fun MotoAiTestScreen(
                                 Spacer(Modifier.width(10.dp))
                                 Text(
                                     text = if (state.isRecordingAudio) {
-                                        "In ascolto... Tocca per inviare (${state.recordingSeconds}s / ${MotoAudioRecorder.MAX_DURATION_SECONDS}s)"
+                                        "In ascolto... (${state.recordingSeconds}s / ${maxDurationSec}s)"
                                     } else {
-                                        "Tocca per parlare (max ${MotoAudioRecorder.MAX_DURATION_SECONDS}s)"
+                                        "Tocca per parlare (brevi pause ok)"
                                     },
                                     style = MaterialTheme.typography.titleSmall
                                 )
@@ -524,9 +524,10 @@ fun MotoAiTestScreen(
                         }
 
                         if (state.isRecordingAudio) {
+                            val maxDurationSec = state.voiceMaxDurationSeconds.coerceAtLeast(1)
                             LinearProgressIndicator(
                                 progress = {
-                                    (state.recordingSeconds.toFloat() / MotoAudioRecorder.MAX_DURATION_SECONDS)
+                                    (state.recordingSeconds.toFloat() / maxDurationSec)
                                         .coerceIn(0f, 1f)
                                 },
                                 modifier = Modifier
@@ -535,6 +536,13 @@ fun MotoAiTestScreen(
                                 color = MotoChatColors.Error,
                                 trackColor = MotoChatColors.Surface
                             )
+                            if (state.livePartialTranscript.isNotBlank()) {
+                                Text(
+                                    state.livePartialTranscript,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MotoChatColors.Text
+                                )
+                            }
                         }
 
                         Row(
