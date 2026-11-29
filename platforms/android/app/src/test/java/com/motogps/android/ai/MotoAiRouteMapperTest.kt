@@ -352,6 +352,145 @@ class MotoAiRouteMapperTest {
         assertEquals("Torino", finalDest.name)
     }
 
+    @Test fun anchorsRoundTripPoiAtLoopApexAndInsertsSelectedCandidateAtMidLoop() = runBlocking {
+        val start = 45.0703 to 7.6869
+        val intent = AiRouteIntent(
+            destination = null,
+            avoidHighways = true,
+            curvyLevel = CurvyLevel.HIGH,
+            isRoundTrip = true,
+            maxDurationMin = 120,
+            poiCategory = "cafe",
+            poiStopLocation = "MIDPOINT",
+            serviceAlongRoute = true
+        )
+        val baseStops = MotoAiRouteMapper.buildCircularBaseStops(
+            origin = start,
+            distanceKm = 96,
+            orientationDegrees = 0,
+            mandatoryStops = emptyList()
+        )
+        val expectedAnchor = MotoAiRouteMapper.computeCircularLoopAnchor(
+            origin = start,
+            loopWaypoints = baseStops,
+            fallbackDistanceKm = 96,
+            orientationDegrees = 0
+        )
+        val apexIdx = baseStops.indices.maxBy { idx ->
+            OfflinePoiCategorySearch.haversineMeters(
+                start.first,
+                start.second,
+                baseStops[idx].latitude,
+                baseStops[idx].longitude
+            )
+        }
+        assertEquals(baseStops[apexIdx].latitude, expectedAnchor.first, 1e-6)
+        assertEquals(baseStops[apexIdx].longitude, expectedAnchor.second, 1e-6)
+
+        val cafeCandidates = listOf(
+            PlaceSearchResult("Caffe Alpino", "TO", "Piemonte", expectedAnchor.first, expectedAnchor.second, 450.0),
+            PlaceSearchResult("Bar Colle", "TO", "Piemonte", expectedAnchor.first + 0.005, expectedAnchor.second, 900.0),
+            PlaceSearchResult("Pasticceria Curva", "TO", "Piemonte", expectedAnchor.first, expectedAnchor.second + 0.005, 1300.0),
+            PlaceSearchResult("Caffe Belvedere", "TO", "Piemonte", expectedAnchor.first - 0.005, expectedAnchor.second, 1750.0),
+            PlaceSearchResult("Quinto Bar", "TO", "Piemonte", expectedAnchor.first + 0.02, expectedAnchor.second, 3200.0)
+        )
+        var capturedCenter: Triple<String, Double, Double>? = null
+        val selection = MotoAiRouteMapper.resolveServicePoiSelectionWithSearch(
+            intent = intent,
+            gpsCenter = start,
+            roundTripMandatoryStops = emptyList(),
+            roundTripOrientationDegrees = 0,
+            searchPlace = { _, _ -> emptyList() },
+            searchCategoryPois = { category, lat, lon, _ ->
+                capturedCenter = Triple(category, lat, lon)
+                OfflinePoiCategorySearch.ExactCategoryQueryResult(
+                    indexAvailable = true,
+                    radiusKmUsed = 15.0,
+                    candidates = cafeCandidates
+                )
+            }
+        )
+
+        val resolved = requireNotNull(selection)
+        assertTrue(resolved.isIntermediateStop)
+        assertEquals("MIDPOINT", resolved.stopLocationQuery)
+        assertEquals("Sosta a metà giro (apice anello)", resolved.stopHeaderLabel)
+        assertEquals(4, resolved.candidates.size)
+        assertEquals(0, resolved.selectedIndex)
+        assertEquals("cafe", capturedCenter?.first)
+        assertEquals(expectedAnchor.first, requireNotNull(capturedCenter).second, 1e-5)
+        assertEquals(expectedAnchor.second, requireNotNull(capturedCenter).third, 1e-5)
+
+        val userPickedPoi = resolved.candidates[2]
+        val withPoi = MotoAiRouteMapper.insertPoiIntoCircularWaypoints(
+            waypoints = baseStops,
+            origin = start,
+            selectedPoi = userPickedPoi,
+            stopLocationQuery = "MIDPOINT"
+        )
+        assertEquals(baseStops.size + 1, withPoi.size)
+        val expectedInsertIdx = if (baseStops.size == 1) 1 else (apexIdx + 1).coerceIn(1, baseStops.size)
+        assertEquals("Pasticceria Curva", withPoi[expectedInsertIdx].name)
+
+        val noDuplicate = MotoAiRouteMapper.insertPoiIntoCircularWaypoints(
+            waypoints = withPoi,
+            origin = start,
+            selectedPoi = userPickedPoi,
+            stopLocationQuery = "MIDPOINT"
+        )
+        assertEquals(withPoi, noDuplicate)
+    }
+
+    @Test fun anchorsRoundTripPoiAtNamedTownAndReplacesTownInLoopWaypoints() = runBlocking {
+        val start = 45.0703 to 7.6869
+        val asti = PlaceSearchResult("Asti", "AT", "Piemonte", 44.9007, 8.2064)
+        val alba = PlaceSearchResult("Alba", "CN", "Piemonte", 44.7007, 8.0357)
+        val bra = PlaceSearchResult("Bra", "CN", "Piemonte", 44.6982, 7.8548)
+        val albaCafe = PlaceSearchResult("Caffe del Corso", "Alba", "Piemonte", 44.7012, 8.0361, 220.0)
+
+        val namedIntent = AiRouteIntent(
+            destination = null,
+            avoidHighways = true,
+            curvyLevel = CurvyLevel.HIGH,
+            isRoundTrip = true,
+            maxDurationMin = 150,
+            waypoints = listOf("Alba"),
+            poiCategory = "cafe",
+            poiStopLocation = "Alba",
+            serviceAlongRoute = true
+        )
+
+        var searchedLatLon: Pair<Double, Double>? = null
+        val selection = MotoAiRouteMapper.resolveServicePoiSelectionWithSearch(
+            intent = namedIntent,
+            gpsCenter = start,
+            roundTripMandatoryStops = listOf(alba),
+            searchPlace = { q, _ -> if (q == "Alba") listOf(alba) else emptyList() },
+            searchCategoryPois = { _, lat, lon, _ ->
+                searchedLatLon = lat to lon
+                OfflinePoiCategorySearch.ExactCategoryQueryResult(
+                    indexAvailable = true,
+                    radiusKmUsed = 15.0,
+                    candidates = listOf(albaCafe)
+                )
+            }
+        )
+
+        val resolved = requireNotNull(selection)
+        assertTrue(resolved.isIntermediateStop)
+        assertEquals("Sosta a Alba · anello", resolved.stopHeaderLabel)
+        assertEquals(alba.latitude, requireNotNull(searchedLatLon).first, 1e-5)
+        assertEquals(alba.longitude, requireNotNull(searchedLatLon).second, 1e-5)
+
+        val loopWithReplacedTown = MotoAiRouteMapper.insertPoiIntoCircularWaypoints(
+            waypoints = listOf(asti, alba, bra),
+            origin = start,
+            selectedPoi = resolved.selectedPlace,
+            stopLocationQuery = "Alba"
+        )
+        assertEquals(listOf("Asti", "Caffe del Corso", "Bra"), loopWithReplacedTown.map { it.name })
+    }
+
     @Test fun copilotLevel2TimeoutFallsBackSilentlyToLevel1() = runBlocking {
         val intent = AiRouteIntent(
             destination = null,
