@@ -148,9 +148,10 @@ internal object OfflinePhotonPlaceSearch {
         } else emptyList()
         signal?.throwIfCanceled()
         val q = PhotonOfflineRanking.normalize(query)
+        val isRoad = PhotonOfflineRanking.isRoadQuery(q)
         val exactLocal = local.filter {
             PhotonOfflineRanking.normalize(it.name) == q &&
-                !PhotonOfflineRanking.startsWithRoadPrefix(it.name)
+                (isRoad || !PhotonOfflineRanking.startsWithRoadPrefix(it.name))
         }
         // Keep routable Photon candidates ahead of non-routable tourist polygons so an area hit
         // named like a city ("Torino") can never crowd out or hijack route destination resolution.
@@ -280,9 +281,9 @@ internal object OfflinePhotonPlaceSearch {
         val isRoad = PhotonOfflineRanking.isRoadQuery(normalized)
         val candidates = ArrayList<PhotonOfflineRanking.Candidate>()
 
-        // Phase 1: Targeted exact-name lookup (`lower(p.name) = lower(?)`) prioritizing urban
-        // settlements (`city`, `town`, `municipality`, `village`, `locality`) so homonymous
-        // streets ("Via Torino", "Corso Torino") cannot saturate the FTS LIMIT and hide Torino.
+        // Phase 1 (non-road queries only): Targeted exact-name lookup (`lower(p.name) = lower(?)`)
+        // prioritizing urban settlements (`city`, `town`, `municipality`, `village`, `locality`)
+        // so homonymous streets ("Via Torino", "Corso Torino") cannot saturate FTS LIMIT.
         val exactCitySql = """
             SELECT p.name,p.street,p.house,c.name,r.name,p.postcode,
                    p.kind,p.importance,p.lat,p.lon
@@ -328,6 +329,32 @@ internal object OfflinePhotonPlaceSearch {
                       p.importance DESC
              LIMIT 8000
         """.trimIndent()
+
+        // Street/house queries ("Via Torino", "Corso Torino 12", "SS 36") never boost cities;
+        // exact LOWER(p.name) = LOWER(?) and `street`/`house` kinds take strict priority.
+        val roadSql = """
+            SELECT p.name,p.street,p.house,c.name,r.name,p.postcode,
+                   p.kind,p.importance,p.lat,p.lon
+              FROM places_fts JOIN places p ON p.id = places_fts.docid
+              JOIN cities c ON c.id=p.city_id
+              JOIN regions r ON r.id=p.region_id
+             WHERE places_fts MATCH ?
+             ORDER BY CASE WHEN ? = '1' AND lower(?) = lower(p.name||' '||c.name)
+                           THEN 0 WHEN ? = '1' THEN 1 ELSE 0 END,
+                      CASE WHEN lower(p.kind) IN ('street','house') THEN 0
+                           WHEN lower(p.kind) = 'other' THEN 1
+                           ELSE 2 END,
+                      CASE WHEN lower(p.name) = lower(?) THEN 0
+                           WHEN lower(p.name) LIKE lower(?||' %') THEN 1
+                           ELSE 2 END,
+                      CASE WHEN ? = '1' THEN
+                          (p.lat - ?) * (p.lat - ?) +
+                          (p.lon - ?) * (p.lon - ?) * ? * ?
+                      ELSE 0 END,
+                      p.importance DESC
+             LIMIT 8000
+        """.trimIndent()
+
         val validGps = gps?.takeIf {
             it.first.isFinite() && it.second.isFinite() &&
                 it.first in -90.0..90.0 && it.second in -180.0..180.0
@@ -339,44 +366,55 @@ internal object OfflinePhotonPlaceSearch {
         val latStr = lat.toString()
         val lonStr = lon.toString()
         val scaleStr = longitudeScale.toString()
+        val commonArgs = arrayOf(
+            match,
+            if (cityQualified) "1" else "0", normalized,
+            if (cityQualified) "1" else "0",
+            normalized, normalized,
+            hasGpsFlag,
+            latStr, latStr, lonStr, lonStr,
+            scaleStr, scaleStr
+        )
 
         withReadOnlyDb(context) { db ->
-            if (!cityQualified && !isRoad) {
+            if (!isRoad) {
+                if (!cityQualified) {
+                    readCandidates(
+                        db = db,
+                        sql = exactCitySql,
+                        args = arrayOf(
+                            match,
+                            query.trim(),
+                            hasGpsFlag,
+                            latStr,
+                            latStr,
+                            lonStr,
+                            lonStr,
+                            scaleStr,
+                            scaleStr
+                        ),
+                        cancellationSignal = cancellationSignal,
+                        out = candidates
+                    )
+                }
+                val hasPrimaryCityHit = candidates.any {
+                    it.kind.lowercase(Locale.ROOT) in PhotonOfflineRanking.primarySettlementKinds &&
+                        PhotonOfflineRanking.normalize(it.name) == normalized
+                }
+                if (!hasPrimaryCityHit) {
+                    readCandidates(
+                        db = db,
+                        sql = sql,
+                        args = commonArgs,
+                        cancellationSignal = cancellationSignal,
+                        out = candidates
+                    )
+                }
+            } else {
                 readCandidates(
                     db = db,
-                    sql = exactCitySql,
-                    args = arrayOf(
-                        match,
-                        query.trim(),
-                        hasGpsFlag,
-                        latStr,
-                        latStr,
-                        lonStr,
-                        lonStr,
-                        scaleStr,
-                        scaleStr
-                    ),
-                    cancellationSignal = cancellationSignal,
-                    out = candidates
-                )
-            }
-            val hasPrimaryCityHit = candidates.any {
-                it.kind.lowercase(Locale.ROOT) in PhotonOfflineRanking.primarySettlementKinds &&
-                    PhotonOfflineRanking.normalize(it.name) == normalized
-            }
-            if (!hasPrimaryCityHit) {
-                readCandidates(
-                    db = db,
-                    sql = sql,
-                    args = arrayOf(
-                        match,
-                        if (cityQualified) "1" else "0", normalized,
-                        if (cityQualified) "1" else "0",
-                        normalized, normalized,
-                        hasGpsFlag,
-                        latStr, latStr, lonStr, lonStr,
-                        scaleStr, scaleStr
-                    ),
+                    sql = roadSql,
+                    args = commonArgs,
                     cancellationSignal = cancellationSignal,
                     out = candidates
                 )
@@ -396,6 +434,7 @@ internal object OfflinePhotonPlaceSearch {
                 latStr = latStr,
                 lonStr = lonStr,
                 scaleStr = scaleStr,
+                isRoadQuery = isRoad,
                 cancellationSignal = cancellationSignal
             )
             val fuzzyRanked = PhotonOfflineRanking.rankFuzzyMatches(fuzzyCandidates, query, gps)
@@ -438,53 +477,56 @@ internal object OfflinePhotonPlaceSearch {
         latStr: String,
         lonStr: String,
         scaleStr: String,
+        isRoadQuery: Boolean,
         cancellationSignal: CancellationSignal?
     ): List<PhotonOfflineRanking.Candidate> {
         val compactQuery = PhotonOfflineRanking.compactNormalize(query)
         if (compactQuery.length < 3) return emptyList()
         val collected = ArrayList<PhotonOfflineRanking.Candidate>()
 
-        // 1) Fast scan of distinct `cities` names (~10k rows) catching merged/split STT mistakes
-        // such as "domo ossola" -> "Domodossola" without touching millions of `places` rows.
-        val cityNames = ArrayList<Pair<String, Int>>()
-        db.rawQuery("SELECT name FROM cities WHERE name <> ''", null, cancellationSignal).use { rows ->
-            while (rows.moveToNext()) {
-                val cityName = rows.getString(0).orEmpty()
-                if (PhotonOfflineRanking.isFuzzyMatch(query, cityName)) {
-                    val dist = PhotonOfflineRanking.levenshtein(
-                        compactQuery,
-                        PhotonOfflineRanking.compactNormalize(cityName)
-                    )
-                    cityNames.add(cityName to dist)
+        // 1) For non-road queries, fast scan of distinct `cities` names (~10k rows) catching
+        // merged/split STT mistakes such as "domo ossola" -> "Domodossola".
+        if (!isRoadQuery) {
+            val cityNames = ArrayList<Pair<String, Int>>()
+            db.rawQuery("SELECT name FROM cities WHERE name <> ''", null, cancellationSignal).use { rows ->
+                while (rows.moveToNext()) {
+                    val cityName = rows.getString(0).orEmpty()
+                    if (PhotonOfflineRanking.isFuzzyMatch(query, cityName)) {
+                        val dist = PhotonOfflineRanking.levenshtein(
+                            compactQuery,
+                            PhotonOfflineRanking.compactNormalize(cityName)
+                        )
+                        cityNames.add(cityName to dist)
+                    }
                 }
             }
+            val topMatchedCities = cityNames
+                .sortedWith(compareBy<Pair<String, Int>> { it.second }.thenBy { it.first.length })
+                .distinctBy { PhotonOfflineRanking.normalize(it.first) }
+                .take(5)
+            for ((cityName, _) in topMatchedCities) {
+                val cityMatch = tokenize(cityName)
+                if (cityMatch.isBlank()) continue
+                readCandidates(
+                    db = db,
+                    sql = exactCitySql,
+                    args = arrayOf(
+                        cityMatch,
+                        cityName,
+                        hasGpsFlag,
+                        latStr,
+                        latStr,
+                        lonStr,
+                        lonStr,
+                        scaleStr,
+                        scaleStr
+                    ),
+                    cancellationSignal = cancellationSignal,
+                    out = collected
+                )
+            }
+            if (collected.isNotEmpty()) return collected
         }
-        val topMatchedCities = cityNames
-            .sortedWith(compareBy<Pair<String, Int>> { it.second }.thenBy { it.first.length })
-            .distinctBy { PhotonOfflineRanking.normalize(it.first) }
-            .take(5)
-        for ((cityName, _) in topMatchedCities) {
-            val cityMatch = tokenize(cityName)
-            if (cityMatch.isBlank()) continue
-            readCandidates(
-                db = db,
-                sql = exactCitySql,
-                args = arrayOf(
-                    cityMatch,
-                    cityName,
-                    hasGpsFlag,
-                    latStr,
-                    latStr,
-                    lonStr,
-                    lonStr,
-                    scaleStr,
-                    scaleStr
-                ),
-                cancellationSignal = cancellationSignal,
-                out = collected
-            )
-        }
-        if (collected.isNotEmpty()) return collected
 
         // 2) Secondary bounded FTS prefix probe (for landmarks/passes like "passio dello stelio")
         // plus exact compact `REPLACE(LOWER(p.name), ' ', '') = ?` lookup.
@@ -507,20 +549,36 @@ internal object OfflinePhotonPlaceSearch {
             if (collected.size >= 400) break
         }
         if (collected.none { PhotonOfflineRanking.isFuzzyMatch(query, it.name) }) {
-            val compactSql = """
-                SELECT p.name,p.street,p.house,c.name,r.name,p.postcode,
-                       p.kind,p.importance,p.lat,p.lon
-                  FROM places p
-                  JOIN cities c ON c.id=p.city_id
-                  JOIN regions r ON r.id=p.region_id
-                 WHERE REPLACE(LOWER(p.name), ' ', '') = ?
-                 ORDER BY CASE WHEN lower(p.kind) IN ('city','town','municipality') THEN 0
-                               WHEN lower(p.kind) IN ('village','locality') THEN 1
-                               WHEN lower(p.kind) IN ('street','house') THEN 3
-                               ELSE 2 END,
-                          p.importance DESC
-                 LIMIT 50
-            """.trimIndent()
+            val compactSql = if (isRoadQuery) {
+                """
+                    SELECT p.name,p.street,p.house,c.name,r.name,p.postcode,
+                           p.kind,p.importance,p.lat,p.lon
+                      FROM places p
+                      JOIN cities c ON c.id=p.city_id
+                      JOIN regions r ON r.id=p.region_id
+                     WHERE REPLACE(LOWER(p.name), ' ', '') = ?
+                     ORDER BY CASE WHEN lower(p.kind) IN ('street','house') THEN 0
+                                   WHEN lower(p.kind) = 'other' THEN 1
+                                   ELSE 2 END,
+                              p.importance DESC
+                     LIMIT 50
+                """.trimIndent()
+            } else {
+                """
+                    SELECT p.name,p.street,p.house,c.name,r.name,p.postcode,
+                           p.kind,p.importance,p.lat,p.lon
+                      FROM places p
+                      JOIN cities c ON c.id=p.city_id
+                      JOIN regions r ON r.id=p.region_id
+                     WHERE REPLACE(LOWER(p.name), ' ', '') = ?
+                     ORDER BY CASE WHEN lower(p.kind) IN ('city','town','municipality') THEN 0
+                                   WHEN lower(p.kind) IN ('village','locality') THEN 1
+                                   WHEN lower(p.kind) IN ('street','house') THEN 3
+                                   ELSE 2 END,
+                              p.importance DESC
+                     LIMIT 50
+                """.trimIndent()
+            }
             readCandidates(db, compactSql, arrayOf(compactQuery), cancellationSignal, collected)
         }
         return collected
@@ -549,7 +607,10 @@ internal object PhotonOfflineRanking {
     )
     private val tokenPattern = Regex("""[\p{L}\p{N}]+""")
     private val combiningMarksPattern = Regex("""\p{M}+""")
-    private val roadPrefixes = setOf("via", "viale", "piazza", "corso", "strada", "vicolo")
+    private val houseNumberOrRouteCodePattern = Regex("""(?:ss|sp)?\d+[a-z]?""")
+    private val roadPrefixes = setOf(
+        "via", "viale", "corso", "piazza", "piazzale", "largo", "strada", "vicolo", "ss", "sp"
+    )
     internal val primarySettlementKinds = setOf("city", "town", "municipality")
     internal val secondarySettlementKinds = setOf("village", "locality")
     private val roadKinds = setOf("street", "house")
@@ -569,11 +630,39 @@ internal object PhotonOfflineRanking {
 
     fun words(text: String): List<String> = normalize(text).split(' ').filter { it.isNotEmpty() }
 
-    fun isRoadQuery(normalizedQuery: String): Boolean =
-        normalizedQuery.substringBefore(' ') in roadPrefixes
+    fun startsWithRoadPrefix(name: String): Boolean {
+        val norm = normalize(name)
+        return norm.isNotEmpty() && norm.substringBefore(' ') in roadPrefixes
+    }
 
-    fun startsWithRoadPrefix(name: String): Boolean =
-        normalize(name).substringBefore(' ') in roadPrefixes
+    fun containsHouseNumber(normalizedQuery: String): Boolean =
+        normalizedQuery.split(' ').any { it.isNotEmpty() && houseNumberOrRouteCodePattern.matches(it) }
+
+    fun isRoadQuery(normalizedQuery: String): Boolean =
+        normalizedQuery.isNotEmpty() &&
+            (normalizedQuery.substringBefore(' ') in roadPrefixes ||
+                containsHouseNumber(normalizedQuery))
+
+    private fun kindSortOrder(
+        kindLower: String,
+        roadQuery: Boolean,
+        hasHouseNumber: Boolean
+    ): Int = if (roadQuery) {
+        when (kindLower) {
+            "house" -> if (hasHouseNumber) 0 else 1
+            "street" -> if (hasHouseNumber) 1 else 0
+            "other" -> 2
+            else -> 3
+        }
+    } else {
+        when (kindLower) {
+            in primarySettlementKinds -> 0
+            in secondarySettlementKinds -> 1
+            "other" -> 2
+            "street" -> 3
+            else -> 4
+        }
+    }
 
     fun levenshtein(a: String, b: String): Int {
         if (a == b) return 0
@@ -618,14 +707,17 @@ internal object PhotonOfflineRanking {
     ): List<Candidate> {
         val qCompact = compactNormalize(query)
         if (qCompact.isEmpty() || limit <= 0) return emptyList()
-        val roadQuery = isRoadQuery(normalize(query))
+        val normalizedQuery = normalize(query)
+        val roadQuery = isRoadQuery(normalizedQuery)
+        val hasHouseNumber = containsHouseNumber(normalizedQuery)
         val validGps = gps?.takeIf {
             it.first.isFinite() && it.second.isFinite() &&
                 it.first in -90.0..90.0 && it.second in -180.0..180.0
         }
         val filtered = candidates.filter { candidate ->
             val kindLower = candidate.kind.lowercase(Locale.ROOT)
-            (roadQuery || kindLower !in roadKinds) && isFuzzyMatch(query, candidate.name)
+            val kindAllowed = if (roadQuery) kindLower in roadKinds else kindLower !in roadKinds
+            kindAllowed && isFuzzyMatch(query, candidate.name)
         }
         data class FuzzyScored(
             val candidate: Candidate,
@@ -636,13 +728,7 @@ internal object PhotonOfflineRanking {
         )
         val ordered = filtered.map { candidate ->
             val kindLower = candidate.kind.lowercase(Locale.ROOT)
-            val kindOrder = when (kindLower) {
-                in primarySettlementKinds -> 0
-                in secondarySettlementKinds -> 1
-                !in roadKinds -> 2
-                "street" -> 3
-                else -> 4
-            }
+            val kindOrder = kindSortOrder(kindLower, roadQuery, hasHouseNumber)
             val dist = if (validGps == null) 0.0 else {
                 val dLat = candidate.lat - validGps.first
                 val dLon = candidate.lon - validGps.second
@@ -673,13 +759,14 @@ internal object PhotonOfflineRanking {
         if (q.isBlank()) return emptyList()
         val queryWords = q.split(' ').toSet()
         val roadQuery = isRoadQuery(q)
+        val hasHouseNumber = containsHouseNumber(q)
         val validGps = gps?.takeIf {
             it.first.isFinite() && it.second.isFinite() &&
                 it.first in -90.0..90.0 && it.second in -180.0..180.0
         }
-        // Explicit city qualifiers beat GPS distance. For ordinary searches
+        // Explicit city qualifiers beat GPS distance. For non-road searches
         // an exact city/landmark beats nearby streets with the same words.
-        // Street-prefix queries retain proximity priority for house numbers.
+        // Street-prefix and house-number queries disable city boosting and favor `street`/`house`.
         val norms = candidates.map { candidate ->
             Triple(normalize(candidate.name), normalize(candidate.street),
                    normalize(candidate.city))
@@ -692,7 +779,9 @@ internal object PhotonOfflineRanking {
         }
         data class Scored(val candidate: Candidate, val quality: Int,
                           val importancePriority: Double,
-                          val distance: Double, val kindOrder: Int)
+                          val distance: Double,
+                          val exactRoadPenalty: Int,
+                          val kindOrder: Int)
         val scored = candidates.mapIndexed { i, candidate ->
             val (name, street, city) = norms[i]
             val nw = name.split(' ').toSet()
@@ -727,25 +816,20 @@ internal object PhotonOfflineRanking {
                 val scale = cos(Math.toRadians(validGps.first))
                 dLat * dLat + dLon * dLon * scale * scale
             }
-            val kindOrder = when (kindLower) {
-                in primarySettlementKinds -> 0
-                in secondarySettlementKinds -> 1
-                "other" -> 2
-                "street" -> 3
-                else -> 4
-            }
-            // For exact city/settlement searches without a road prefix, prefer the major
-            // municipality (`importance`) before GPS distance to a minor homonym.
+            val exactRoadPenalty = if (roadQuery && !exact) 1 else 0
+            val kindOrder = kindSortOrder(kindLower, roadQuery, hasHouseNumber)
+            // Only apply settlement importance priority when query is NOT a street/house-number search.
             val importancePriority = if (!roadQuery && !qualifiedCity && quality <= 1) {
                 -candidate.importance
             } else {
                 0.0
             }
-            Scored(candidate, quality, importancePriority, distance, kindOrder)
+            Scored(candidate, quality, importancePriority, distance, exactRoadPenalty, kindOrder)
         }.sortedWith(
             compareBy<Scored> { it.quality }
                 .thenBy { it.importancePriority }
                 .thenBy { it.distance }
+                .thenBy { it.exactRoadPenalty }
                 .thenBy { it.kindOrder }
                 .thenByDescending { it.candidate.importance }
                 .thenBy { it.candidate.name.length }
