@@ -184,7 +184,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         val stateNow = _uiState.value
         val needsDnaRefresh = previous == null && intent != null && stateNow.dnaSelection == null
         val needsPoiRefresh = previous == null && intent?.poiCategory != null &&
-            intent.destination.isNullOrBlank() && stateNow.poiSelection == null
+            (intent.destination.isNullOrBlank() || intent.isIntermediatePoiStop) &&
+            stateNow.poiSelection == null
         if (needsDnaRefresh || needsPoiRefresh) {
             dnaPreviewJob?.cancel()
             dnaPreviewJob = viewModelScope.launch {
@@ -871,7 +872,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 intent.avoidBadWeather ||
                 intent.touristCategories.isNotEmpty()
             )
-        val needsPoi = intent.hasRouteTarget && intent.poiCategory != null && !intent.deferredService
+        val needsPoi = intent.hasRouteTarget && intent.poiCategory != null && !intent.isRoundTrip
 
         if (!needsDna && !needsPoi) {
             _uiState.update { state ->
@@ -905,13 +906,14 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
         val (selection, poiSelection) = coroutineScope {
             val dnaDeferred = if (needsDna) {
+                val dnaCenter = requireNotNull(center)
                 async(Dispatchers.IO) {
                     try {
                         MotoAiRouteMapper.selectDnaStopsAsync(
                             context = appContext,
                             intent = intent,
-                            centerLat = center.first,
-                            centerLon = center.second,
+                            centerLat = dnaCenter.first,
+                            centerLon = dnaCenter.second,
                             askCopilot = copilotEngine?.let { activeEngine ->
                                 { prompt -> activeEngine.generateCopilotSelection(prompt) }
                             }
@@ -1088,14 +1090,29 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 append("Giro ad anello")
                 intent.maxDurationMin?.let { append(" di $it min") }
             }
+            intent.poiCategory != null && intent.isIntermediatePoiStop && intent.destination != null -> {
+                val stopLabel = MotoAiRouteMapper.effectivePoiStopLocation(intent)
+                val catLabel = MotoAiRouteParser.poiCategoryDisplayLabel(intent.poiCategory).lowercase()
+                if (stopLabel.equals("MIDPOINT", ignoreCase = true)) {
+                    "${intent.destination} · sosta $catLabel a metà strada"
+                } else {
+                    "${intent.destination} · sosta $catLabel a ${stopLabel ?: ""}".trim()
+                }
+            }
             intent.poiCategory != null && intent.destination == null ->
                 "${MotoAiRouteParser.poiCategoryDisplayLabel(intent.poiCategory)} nelle vicinanze"
             intent.poiCategory != null && intent.destination != null ->
                 "${MotoAiRouteParser.poiCategoryDisplayLabel(intent.poiCategory)} vicino a ${intent.destination}"
             else -> intent.destination?.let { "Percorso verso $it" } ?: "Percorso personalizzato"
         }
-        val via = if (intent.waypoints.isNotEmpty()) {
-            " passando da ${intent.waypoints.joinToString(" → ")}"
+        val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(intent)
+        val filteredWaypoints = if (intent.isIntermediatePoiStop && stopQuery != null) {
+            intent.waypoints.filterNot { it.equals(stopQuery, ignoreCase = true) }
+        } else {
+            intent.waypoints
+        }
+        val via = if (filteredWaypoints.isNotEmpty()) {
+            " passando da ${filteredWaypoints.joinToString(" → ")}"
         } else {
             ""
         }
