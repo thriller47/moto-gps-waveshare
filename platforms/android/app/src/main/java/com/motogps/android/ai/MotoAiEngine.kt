@@ -370,7 +370,7 @@ Respond ONLY with a single valid JSON object and nothing else. Do not wrap in ma
 Required JSON schema:
 {
   "destination": string or null,
-  "waypoints": [string],
+  "waypoints": ["..."],
   "avoid_highways": boolean,
   "curvy_level": "low" | "medium" | "high",
   "is_round_trip": boolean,
@@ -378,13 +378,15 @@ Required JSON schema:
 }
 Rules:
 - "destination": final target place, mountain pass, city, or address extracted from the user request, or null for a round trip without a specific destination.
-- "waypoints": ordered list of intermediate stops requested with phrases like "passando da", "via", "facendo tappa a", "toccando"; use an empty array [] if there are no intermediate stops.
+- "waypoints": ordered JSON array of single-location strings in exact travel order (one place per element, NEVER combine multiple cities in the same string) for intermediate stops requested with "passando da", "via", "facendo tappa a", "toccando". Do NOT include the final "destination" inside "waypoints". "waypoints" can be non-empty even when "is_round_trip" is true (with "destination": null). Use [] if there are no intermediate stops.
 - "avoid_highways": true if the user wants scenic/secondary/curvy roads or explicitly avoids highways; false otherwise.
 - "curvy_level": "high" for very twisty, mountain pass, or hairpin rides; "medium" for balanced scenic touring; "low" for fast or direct rides.
 - "is_round_trip": true if the user asks for a loop, circular tour, or returning to the start; false otherwise.
 - "max_duration_min": maximum riding duration in minutes if specified (convert hours to minutes), or null if unspecified.
-Example:
-Input: "Andiamo a Torino passando da Asti senza autostrada"
-Output: {"destination":"Torino","waypoints":["Asti"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null}"""
+Examples:
+Input: "Andiamo a Torino passando da Asti e Alba senza autostrada"
+Output: {"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null}
+Input: "Giro circolare passando da Passo del Vivione"
+Output: {"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null}"""
     }
 }
