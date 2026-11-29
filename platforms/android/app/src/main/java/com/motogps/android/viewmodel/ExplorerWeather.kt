@@ -11,6 +11,7 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 internal object ExplorerWeather {
@@ -132,6 +133,76 @@ internal object ExplorerWeather {
 
     private fun coordinates(points: List<Sample>, latitude: Boolean): String =
         points.joinToString(",") { String.format(Locale.US, "%.4f", if (latitude) it.lat else it.lon) }
+
+    /**
+     * Explicit on-demand Open-Meteo query with strict short timeout (default 3s) for AI routing
+     * (`avoidRain` candidate filtering and manual AI weather check). Never called unless triggered
+     * explicitly by the user.
+     */
+    fun fetchQuickReadings(
+        latLons: List<Pair<Double, Double>>,
+        targetEpochs: List<Long>,
+        timeoutMs: Int = 3_000
+    ): List<List<Reading>> {
+        if (latLons.isEmpty() || targetEpochs.isEmpty()) return emptyList()
+        val clampedLatLons = latLons.take(MAX_POINTS)
+        val latParam = clampedLatLons.joinToString(",") { String.format(Locale.US, "%.4f", it.first) }
+        val lonParam = clampedLatLons.joinToString(",") { String.format(Locale.US, "%.4f", it.second) }
+        val url = URL(
+            "https://api.open-meteo.com/v1/forecast?latitude=$latParam&longitude=$lonParam" +
+                "&hourly=$VARIABLES&timezone=GMT&timeformat=unixtime&forecast_days=1&wind_speed_unit=kmh"
+        )
+        val conn = url.openConnection() as HttpURLConnection
+        val rawBody = try {
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("Accept", "application/json")
+            if (conn.responseCode !in 200..299) throw IOException("HTTP " + conn.responseCode)
+            conn.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    if (out.size() + n > MAX_BYTES) throw IOException("Risposta meteo troppo grande")
+                    out.write(buffer, 0, n)
+                }
+                out.toString(Charsets.UTF_8.name())
+            }
+        } finally {
+            conn.disconnect()
+        }
+        val trimmed = rawBody.trim()
+        val locations = if (trimmed.startsWith("[")) {
+            JSONArray(trimmed)
+        } else {
+            JSONArray().put(JSONObject(trimmed))
+        }
+        if (locations.length() != clampedLatLons.size) {
+            throw IOException("Risposta meteo incompleta")
+        }
+        return (0 until locations.length()).map { idx ->
+            val obj = locations.optJSONObject(idx)
+            targetEpochs.mapNotNull { eta -> reading(obj, eta) }
+        }
+    }
+
+    fun hasRainThreat(readings: List<Reading>): Boolean = readings.any { r ->
+        r.precipitation >= 0.2 || r.probability >= 50.0 || r.code in 51..99
+    }
+
+    fun formatCompactPointSummary(label: String, reading: Reading?): String {
+        if (reading == null) return "$label: n.d."
+        val temp = reading.temperature.roundToInt()
+        val rainPct = reading.probability.roundToInt()
+        val windKmh = maxOf(reading.wind, reading.gust).roundToInt()
+        return if (windKmh >= 20) {
+            "$label: ${temp}°C, pioggia ${rainPct}%, vento $windKmh km/h"
+        } else {
+            "$label: ${temp}°C, pioggia ${rainPct}%"
+        }
+    }
 
     /** Explicit preview only. One batched request for at most 63 samples.
      * One bounded cache entry, keyed to the exact ordered query coordinates.
