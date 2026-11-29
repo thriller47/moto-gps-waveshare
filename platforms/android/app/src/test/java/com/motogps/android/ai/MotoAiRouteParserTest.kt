@@ -24,6 +24,7 @@ class MotoAiRouteParserTest {
         assertTrue(intent.asphaltOnly)
         assertTrue(intent.touristCategories.isEmpty())
         assertFalse(intent.avoidBadWeather)
+        assertNull(intent.poiCategory)
     }
 
     @Test fun parsesOptionalVoiceTranscriptAlongsideRouteFields() {
@@ -227,6 +228,89 @@ class MotoAiRouteParserTest {
         assertTrue(intent.asphaltOnly)
         assertTrue(intent.touristCategories.isEmpty())
         assertFalse(intent.avoidBadWeather)
+        assertNull(intent.poiCategory)
+    }
+
+    @Test fun parsesAllWhitelistedPhotonPoiCategoriesAndExamples() {
+        for (category in MotoAiRouteParser.VALID_POI_CATEGORIES) {
+            val parsed = MotoAiRouteParser.parse("""{"destination":null,"poiCategory":"$category"}""").getOrThrow()
+            assertEquals(category, parsed.poiCategory)
+        }
+
+        val nearbyRestaurant = MotoAiRouteParser.parse(
+            """{"destination":null,"waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"restaurant"}"""
+        ).getOrThrow()
+        assertNull(nearbyRestaurant.destination)
+        assertFalse(nearbyRestaurant.isRoundTrip)
+        assertEquals("restaurant", nearbyRestaurant.poiCategory)
+
+        val fuelNearAsti = MotoAiRouteParser.parse(
+            """{"destination":"Asti","waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"fuel"}"""
+        ).getOrThrow()
+        assertEquals("Asti", fuelNearAsti.destination)
+        assertEquals("fuel", fuelNearAsti.poiCategory)
+
+        val snakeAlias = MotoAiRouteParser.parse(
+            """{"destination":null,"poi_category":"  FUEL  "}"""
+        ).getOrThrow()
+        assertEquals("fuel", snakeAlias.poiCategory)
+    }
+
+    @Test fun normalizesItalianServicePoiVariantsAndRejectsUnknownOrTouristCategories() {
+        assertEquals("restaurant", MotoAiRouteParser.normalizePoiCategory("ristorante"))
+        assertEquals("restaurant", MotoAiRouteParser.normalizePoiCategory("Trattoria"))
+        assertEquals("restaurant", MotoAiRouteParser.normalizePoiCategory("pizzeria"))
+        assertEquals("restaurant", MotoAiRouteParser.normalizePoiCategory("un ristorante"))
+        assertEquals("fuel", MotoAiRouteParser.normalizePoiCategory("benzinaio"))
+        assertEquals("fuel", MotoAiRouteParser.normalizePoiCategory("distributore"))
+        assertEquals("fuel", MotoAiRouteParser.normalizePoiCategory("carburante"))
+        assertEquals("fuel", MotoAiRouteParser.normalizePoiCategory("stazione di servizio"))
+        assertEquals("fuel", MotoAiRouteParser.normalizePoiCategory("il benzinaio"))
+        assertEquals("hotel", MotoAiRouteParser.normalizePoiCategory("albergo"))
+        assertEquals("hotel", MotoAiRouteParser.normalizePoiCategory("B&B"))
+        assertEquals("hotel", MotoAiRouteParser.normalizePoiCategory("ostello"))
+        assertEquals("hotel", MotoAiRouteParser.normalizePoiCategory("motel"))
+        assertEquals("bar", MotoAiRouteParser.normalizePoiCategory("pub"))
+        assertEquals("bar", MotoAiRouteParser.normalizePoiCategory("bar"))
+        assertEquals("cafe", MotoAiRouteParser.normalizePoiCategory("caffetteria"))
+        assertEquals("cafe", MotoAiRouteParser.normalizePoiCategory("caffè"))
+        assertEquals("cafe", MotoAiRouteParser.normalizePoiCategory("pasticceria"))
+
+        assertNull(MotoAiRouteParser.normalizePoiCategory("belvedere"))
+        assertNull(MotoAiRouteParser.normalizePoiCategory("cascata"))
+        assertNull(MotoAiRouteParser.normalizePoiCategory("supermercato"))
+        assertNull(MotoAiRouteParser.normalizePoiCategory("null"))
+        assertNull(MotoAiRouteParser.normalizePoiCategory("   "))
+        assertNull(MotoAiRouteParser.normalizePoiCategory(null))
+
+        val touristOnly = MotoAiRouteParser.parse(
+            """{"destination":null,"poiCategory":"belvedere","touristCategories":["belvedere"]}"""
+        ).getOrThrow()
+        assertNull(touristOnly.poiCategory)
+        assertEquals(listOf("belvedere"), touristOnly.touristCategories)
+    }
+
+    @Test fun formatsOfflinePoiNotFoundMessagesCleanly() {
+        assertEquals(
+            "Nessun distributore trovato nelle vicinanze offline",
+            MotoAiRouteParser.poiCategoryNotFoundMessage("fuel")
+        )
+        assertEquals(
+            "Nessun ristorante trovato nelle vicinanze offline",
+            MotoAiRouteParser.poiCategoryNotFoundMessage("restaurant")
+        )
+        assertEquals(
+            "Nessun bar trovato nelle vicinanze offline",
+            MotoAiRouteParser.poiCategoryNotFoundMessage("bar")
+        )
+        assertEquals(
+            "Nessun caffè trovato nelle vicinanze offline",
+            MotoAiRouteParser.poiCategoryNotFoundMessage("cafe")
+        )
+        assertEquals(
+            "Nessun hotel trovato nelle vicinanze offline",
+            MotoAiRouteParser.poiCategoryNotFoundMessage("hotel")
+        )
     }
 
     @Test fun rejectsOutputWithoutJsonObject() {
