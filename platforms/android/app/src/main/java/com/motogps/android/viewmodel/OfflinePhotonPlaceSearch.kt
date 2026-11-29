@@ -5,12 +5,17 @@ import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.CancellationSignal
 import android.provider.OpenableColumns
+import android.util.Log
 import java.io.File
 import java.io.IOException
 import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** SQLite FTS4 index generated from the Photon/Nominatim Italian JSONL dump. */
 internal object OfflinePhotonPlaceSearch {
@@ -84,6 +89,86 @@ internal object OfflinePhotonPlaceSearch {
 
     fun tokenize(query: String): String = PhotonOfflineRanking.words(query)
         .take(8).joinToString(" ") { it.take(32) + "*" }
+
+    /**
+     * Attaches straight-line geodesic distance in meters to each search candidate when [gps]
+     * is valid, leaving items unchanged when no valid fix/reference is available.
+     */
+    internal fun withDistances(
+        places: List<PlaceSearchResult>,
+        gps: Pair<Double, Double>?
+    ): List<PlaceSearchResult> {
+        val fix = gps?.takeIf {
+            it.first.isFinite() && it.second.isFinite() &&
+                it.first in -90.0..90.0 && it.second in -180.0..180.0
+        } ?: return places
+        val lat1 = Math.toRadians(fix.first)
+        val lon1 = Math.toRadians(fix.second)
+        return places.map { place ->
+            val dLat = Math.toRadians(place.latitude) - lat1
+            val dLon = Math.toRadians(place.longitude) - lon1
+            val a = sin(dLat / 2).let { it * it } +
+                cos(lat1) * cos(Math.toRadians(place.latitude)) *
+                sin(dLon / 2).let { it * it }
+            val distance = 6371000.0 * 2.0 *
+                atan2(sqrt(a.coerceIn(0.0, 1.0)), sqrt((1.0 - a).coerceAtLeast(0.0)))
+            place.copy(distanceMeters = distance)
+        }
+    }
+
+    /**
+     * Shared offline-first named place lookup (Offline Tourist name match + Offline Photon v2 FTS,
+     * falling back to online Photon only when local hits lack confidence).
+     */
+    internal fun searchHybridPlaces(
+        context: Context?,
+        query: String,
+        gps: Pair<Double, Double>?,
+        signal: CancellationSignal? = null,
+        onHybridDecision: ((localCount: Int, onlineCount: Int, decision: String) -> Unit)? = null
+    ): List<PlaceSearchResult> {
+        val touristHits = if (context != null) try {
+            OfflineTouristPlaceSearch.searchNames(context, query, gps)
+        } catch (e: Exception) {
+            Log.w("MotoGPS_Photon", "Tourist name search unavailable", e)
+            emptyList()
+        } else emptyList()
+        val local = if (context != null && installed(context)) {
+            try {
+                search(context, query, gps, signal)
+            } catch (e: Exception) {
+                signal?.throwIfCanceled()
+                if (e is CancellationException) throw e
+                Log.w("MotoGPS_Photon", "Offline Photon v2 search failed; using online", e)
+                emptyList()
+            }
+        } else emptyList()
+        signal?.throwIfCanceled()
+        val q = PhotonOfflineRanking.normalize(query)
+        val exactLocal = local.filter {
+            PhotonOfflineRanking.normalize(it.name) == q &&
+                !it.name.startsWith("Via ", ignoreCase = true) &&
+                !it.name.startsWith("Viale ", ignoreCase = true)
+        }
+        val offline = (exactLocal + touristHits + local.filterNot { it in exactLocal })
+            .map { it.copy(searchSource = "Offline") }
+        val confident = offline.any { HybridPlaceSearch.confident(query, it) }
+        if (confident) {
+            onHybridDecision?.invoke(offline.size, 0, "offline_confident")
+            return withDistances(HybridPlaceSearch.merge(query, offline, emptyList()), gps)
+        }
+        val remote = try {
+            PhotonPlaceSearch.search(query, gps).map { it.copy(searchSource = "Online") }
+        } catch (e: Exception) {
+            signal?.throwIfCanceled()
+            if (e is CancellationException) throw e
+            Log.w("MotoGPS_Photon", "Online Photon fallback unavailable", e)
+            emptyList()
+        }
+        signal?.throwIfCanceled()
+        onHybridDecision?.invoke(offline.size, remote.size, "merge")
+        return withDistances(HybridPlaceSearch.merge(query, offline, remote), gps)
+    }
 
     /** Store an imported index atomically; never touch MotoMap or Valhalla files. */
     fun install(context: Context, uri: Uri, progress: (Long) -> Unit = {}): Long {
