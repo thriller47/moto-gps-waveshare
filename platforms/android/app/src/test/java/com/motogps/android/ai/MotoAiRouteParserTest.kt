@@ -342,6 +342,27 @@ class MotoAiRouteParserTest {
         assertEquals("Alba", MotoAiRouteMapper.effectivePoiStopLocation(namedTownLoop))
     }
 
+    @Test fun parsesPointToPointHighwayThresholdWithMaxDurationMin() {
+        val raw = """
+            {"destination":"Torino","waypoints":[],"avoidHighways":true,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":20,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null,"poiStopLocation":null}
+        """.trimIndent()
+
+        val result = MotoAiRouteParser.parse(raw)
+        assertTrue(result.isSuccess)
+        val intent = result.getOrThrow()
+        assertEquals("Torino", intent.destination)
+        assertTrue(intent.avoidHighways)
+        assertEquals(CurvyLevel.LOW, intent.curvyLevel)
+        assertFalse(intent.isRoundTrip)
+        assertEquals(20, intent.maxDurationMin)
+        assertTrue(intent.supportsHighwayComparison)
+        assertTrue(intent.hasRouteTarget)
+
+        assertFalse(intent.copy(maxDurationMin = null).supportsHighwayComparison)
+        assertFalse(intent.copy(isRoundTrip = true, destination = null).supportsHighwayComparison)
+        assertFalse(intent.copy(avoidHighways = false).supportsHighwayComparison)
+    }
+
     @Test fun normalizesItalianServicePoiVariantsAndRejectsUnknownOrTouristCategories() {
         assertEquals("restaurant", MotoAiRouteParser.normalizePoiCategory("ristorante"))
         assertEquals("restaurant", MotoAiRouteParser.normalizePoiCategory("Trattoria"))
