@@ -33,6 +33,27 @@ class ValhallaWaypointsTest {
         }
     }
 
+    @Test fun rejectedIntermediateStopRetainsItsOrderedIndex() {
+        val legs = JSONArray()
+            .put(JSONObject().put("shape", "???o}@"))
+            .put(JSONObject().put("shape", "???o}@"))
+        val response = JSONObject().put("trip", JSONObject().put("legs", legs))
+        try {
+            ValhallaRouteValidation.requireValid(
+                response, listOf(0.0 to 0.0, 0.0 to 0.009, 0.0 to 0.001), false
+            )
+            fail("Intermediate stop with distant correlation must be rejected")
+        } catch (e: ValhallaAccessMismatch) {
+            assertEquals(1, e.locationIndex)
+            assertEquals(0.0 to 0.009, e.requested)
+            val candidate = requireNotNull(RoadDnaAreaAccess.pointCandidate(e.roadPoint, e.distanceMeters))
+            val replacement = RoadDnaAreaAccess.roadPlace("Venezia", candidate)
+            assertEquals("Venezia · sosta stradale", replacement.name)
+            assertEquals(0.001, replacement.longitude, 0.000001)
+            assertFalse(replacement.requiresRoadAccess)
+        }
+    }
+
     @Test fun distantCoverageFailureDoesNotOfferArbitraryRoadPoint() {
         assertNull(RoadDnaAreaAccess.pointCandidate(45.0 to 7.0, 3000.0))
         assertNull(RoadDnaAreaAccess.pointCandidate(Double.NaN to 7.0, 848.0))

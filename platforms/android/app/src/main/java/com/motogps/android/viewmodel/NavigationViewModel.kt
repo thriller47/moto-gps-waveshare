@@ -1419,6 +1419,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private var activeSearchSignal: CancellationSignal? = null
 
     fun searchDestination(query: String) {
+        _routeAccessIssue.value = null
+        clearRoadDnaAreaAccesses()
         destinationSearchJob?.cancel()
         activeSearchSignal?.cancel()
         activeSearchSignal = null
@@ -1550,6 +1552,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         val preferences = _routePreferences.value.copy(
             style = if (profile == ExplorerProfile.PANORAMA) RouteStyle.PANORAMIC else RouteStyle.TOURING,
             curveLevel = if (profile == ExplorerProfile.CURVES) 3 else 1)
+        _routeAccessIssue.value = null
         invalidateRoadDna()
         resetRoutePreviewElevation()
         routePreviewJob?.cancel()
@@ -2198,7 +2201,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
-    fun previewRoute(place: PlaceSearchResult) = previewRouteInternal(place, null)
+    fun previewRoute(place: PlaceSearchResult) = previewRouteInternal(
+        place, _routeAccessIssue.value?.takeIf { _routePreview.value == place }?.maxDurationMin
+    )
 
     private fun publishRouteAccessIssue(
         target: PlaceSearchResult, index: Int?, distance: Double?,

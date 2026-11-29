@@ -230,7 +230,8 @@ fun RouteMapView(
     onMapReady: ((MapView) -> Unit)? = null,
     zoneFocus: RoadDnaZoneFocus? = null,
     modifier: Modifier = Modifier,
-    speedPackMarkers: List<SpeedPackPreviewMarker> = emptyList()
+    speedPackMarkers: List<SpeedPackPreviewMarker> = emptyList(),
+    accessFocusPoints: List<GeoPoint> = emptyList()
 ) {
     // Route-fitting is deliberately one-shot per route ID, not per recomposition.\n    // The AndroidView.update callback runs on unrelated Compose changes (GPS,
     // dialog state, theme). Fit the whole route only when its identity changes.
@@ -406,8 +407,9 @@ fun RouteMapView(
             }
             if (lastFitKey[0] != routeFitKey) {
                 lastFitKey[0] = routeFitKey
-                if (viewPoints.size >= 2) {
-                    val bounds = BoundingBox.fromGeoPoints(viewPoints)
+                val fitPoints = accessFocusPoints.ifEmpty { viewPoints }.distinctBy { it.latitude to it.longitude }
+                if (fitPoints.size >= 2) {
+                    val bounds = BoundingBox.fromGeoPoints(fitPoints)
                     mapView.post {
                         // If a newer preview replaced this one before the UI
                         // callback runs, never refit an obsolete route.
@@ -415,8 +417,8 @@ fun RouteMapView(
                             mapView.zoomToBoundingBox(bounds, true, 64)
                         }
                     }
-                } else if (viewPoints.size == 1) {
-                    mapView.controller.setCenter(viewPoints.first())
+                } else if (fitPoints.size == 1) {
+                    mapView.controller.setCenter(fitPoints.first())
                     mapView.controller.setZoom(15.0)
                 }
             }
@@ -1765,13 +1767,7 @@ fun NavigationScreen(
                         HorizontalDivider()
                         Text(access.name + " · " + access.category)
                         Button(onClick = {
-                            val place = PlaceSearchResult(
-                                name = access.name,
-                                address = access.category + " · Geoapify",
-                                displayArea = "Road DNA · punto d'accesso indicativo",
-                                latitude = access.latitude,
-                                longitude = access.longitude
-                            )
+                            val place = RoadDnaAreaAccess.onlinePlace(access)
                             if (routePreview == null) onRouteSelected(place)
                             else onAddWaypoint(place)
                             showOnlineSuggestionsMap = false
@@ -3401,7 +3397,19 @@ fun NavigationScreen(
                         nightMode = nightMapEnabled,
                         geoPoints = geoPoints,
                         routeFitKey = selectedRoute?.let { it.id + ":" + it.rawRouteJson.optString("route_id") }
-                            ?: "preview-without-route",
+                            ?: routeAccessIssue?.let { issue ->
+                                "access:${issue.target.latitude}:${issue.target.longitude}:" +
+                                    "${issue.roadCandidate}:${roadDnaAreaAccesses.hashCode()}"
+                            } ?: "preview-without-route",
+                        accessFocusPoints = routeAccessIssue?.let { issue ->
+                            buildList {
+                                add(GeoPoint(issue.target.latitude, issue.target.longitude))
+                                issue.roadCandidate?.let { add(GeoPoint(it.latitude, it.longitude)) }
+                                roadDnaAreaAccesses.take(6).forEach {
+                                    add(GeoPoint(it.latitude, it.longitude))
+                                }
+                            }
+                        }.orEmpty(),
                         currentLocation = currentLocation,
                         destinationLocation = Pair(routePreview.latitude, routePreview.longitude),
                         waypoints = routeWaypoints,
