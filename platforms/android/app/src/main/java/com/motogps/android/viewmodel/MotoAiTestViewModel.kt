@@ -52,6 +52,11 @@ data class MotoAiTestUiState(
     val jsonValid: Boolean? = null,
     val parsedIntent: AiRouteIntent? = null,
     val dnaSelection: AiDnaSelection? = null,
+    val isCopilotSelecting: Boolean = false,
+    val isCheckingWeather: Boolean = false,
+    val weatherCompactSummary: String? = null,
+    val weatherBriefing: String? = null,
+    val weatherError: String? = null,
     val parseError: String? = null,
     val statusMessage: String = "Modello non inizializzato",
     val errorMessage: String? = null
@@ -65,6 +70,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     private var generationJob: Job? = null
     private var audioRecordingJob: Job? = null
     private var dnaPreviewJob: Job? = null
+    private var weatherCheckJob: Job? = null
 
     @Volatile
     private var currentCenterLocation: Pair<Double, Double>? = null
@@ -155,6 +161,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         if (current.initState == AiEngineInitState.INITIALIZING) return
 
         cancelAudioRecording()
+        weatherCheckJob?.cancel()
         dnaPreviewJob?.cancel()
         generationJob?.cancel()
         aiEngine?.cancelGeneration()
@@ -168,6 +175,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 it.copy(
                     initState = AiEngineInitState.INITIALIZING,
                     isGenerating = false,
+                    isCopilotSelecting = false,
+                    isCheckingWeather = false,
                     usedCpuFallback = false,
                     fallbackReason = null,
                     errorMessage = null,
@@ -216,6 +225,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         if (_uiState.value.initState != AiEngineInitState.READY) return
 
         cancelAudioRecording()
+        weatherCheckJob?.cancel()
         dnaPreviewJob?.cancel()
         generationJob?.cancel()
         engine.cancelGeneration()
@@ -226,11 +236,16 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 _uiState.update {
                     it.copy(
                         isGenerating = false,
+                        isCopilotSelecting = false,
+                        isCheckingWeather = false,
                         streamedOutput = "",
                         inferenceDurationMs = null,
                         jsonValid = null,
                         parsedIntent = null,
                         dnaSelection = null,
+                        weatherCompactSummary = null,
+                        weatherBriefing = null,
+                        weatherError = null,
                         parseError = null,
                         lastInputWasAudio = false,
                         errorMessage = null,
@@ -282,6 +297,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             return
         }
 
+        weatherCheckJob?.cancel()
         dnaPreviewJob?.cancel()
         generationJob?.cancel()
         audioRecordingJob?.cancel()
@@ -295,6 +311,11 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     jsonValid = null,
                     parsedIntent = null,
                     dnaSelection = null,
+                    isCopilotSelecting = false,
+                    isCheckingWeather = false,
+                    weatherCompactSummary = null,
+                    weatherBriefing = null,
+                    weatherError = null,
                     parseError = null,
                     errorMessage = null,
                     statusMessage = "In ascolto (max ${MotoAudioRecorder.MAX_DURATION_SECONDS} s)..."
@@ -351,16 +372,136 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
+    /**
+     * Triggered strictly by the manual "Controlla meteo" button on the Dark Touring card.
+     * Queries Open-Meteo on the proposed route points (3s timeout) and summarizes into one
+     * Gemma 4 E2B briefing sentence without affecting default offline operation.
+     */
+    fun checkRouteWeatherManual() {
+        val state = _uiState.value
+        val intent = state.parsedIntent ?: return
+        val center = currentCenterLocation
+        if (center == null) {
+            _uiState.update {
+                it.copy(weatherError = "Attendi un fix GPS per verificare il meteo lungo il giro.")
+            }
+            return
+        }
+        weatherCheckJob?.cancel()
+        weatherCheckJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCheckingWeather = true,
+                    weatherError = null,
+                    weatherCompactSummary = null,
+                    weatherBriefing = null
+                )
+            }
+            try {
+                val dnaStops = state.dnaSelection?.toMandatoryPlaces().orEmpty()
+                val sampleLatLons = listOf(
+                    center,
+                    dnaStops.firstOrNull()?.let { it.latitude to it.longitude } ?: center,
+                    dnaStops.lastOrNull()?.let { it.latitude to it.longitude } ?: center
+                )
+                val nowEpoch = System.currentTimeMillis() / 1000L
+                val totalSeconds = ((intent.maxDurationMin ?: 120) * 60L).coerceIn(3600L, 6 * 3600L)
+                val targetEpochs = listOf(
+                    nowEpoch,
+                    nowEpoch + totalSeconds / 2L,
+                    nowEpoch + totalSeconds
+                )
+
+                val readings = withContext(Dispatchers.IO) {
+                    ExplorerWeather.fetchQuickReadings(
+                        latLons = sampleLatLons,
+                        targetEpochs = targetEpochs,
+                        timeoutMs = 3_000
+                    )
+                }
+                val dep = ExplorerWeather.formatCompactPointSummary(
+                    "Partenza",
+                    readings.getOrNull(0)?.getOrNull(0)
+                )
+                val mid = ExplorerWeather.formatCompactPointSummary(
+                    "Metà giro",
+                    readings.getOrNull(1)?.getOrNull(1) ?: readings.getOrNull(1)?.getOrNull(0)
+                )
+                val arr = ExplorerWeather.formatCompactPointSummary(
+                    "Arrivo",
+                    readings.getOrNull(2)?.getOrNull(2) ?: readings.getOrNull(2)?.getOrNull(0)
+                )
+                val compact = "$dep | $mid | $arr"
+
+                val engine = aiEngine
+                val briefing = if (engine != null && engine.isInitialized() && !_uiState.value.isGenerating) {
+                    runCatching { engine.generateWeatherBriefing(compact) }.getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+
+                _uiState.update { current ->
+                    if (current.parsedIntent == intent) {
+                        current.copy(
+                            isCheckingWeather = false,
+                            weatherCompactSummary = compact,
+                            weatherBriefing = briefing ?: compact,
+                            weatherError = null
+                        )
+                    } else {
+                        current
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { current ->
+                    current.copy(
+                        isCheckingWeather = false,
+                        weatherError = MotoAiRouteMapper.WEATHER_OFFLINE_BADGE
+                    )
+                }
+            }
+        }
+    }
+
     private fun refreshDnaPreview(intent: AiRouteIntent) {
         val center = currentCenterLocation ?: return
         dnaPreviewJob?.cancel()
         dnaPreviewJob = viewModelScope.launch {
-            val selection = withContext(Dispatchers.IO) {
-                MotoAiRouteMapper.selectDnaStops(appContext, intent, center.first, center.second)
+            val engine = aiEngine
+            val canCopilot = MotoAiRouteMapper.isExploratoryRequest(intent) &&
+                engine != null && engine.isInitialized()
+            if (canCopilot) {
+                _uiState.update { state ->
+                    if (state.parsedIntent == intent) state.copy(isCopilotSelecting = true) else state
+                }
+            }
+            val selection = try {
+                withContext(Dispatchers.IO) {
+                    MotoAiRouteMapper.selectDnaStopsAsync(
+                        context = appContext,
+                        intent = intent,
+                        centerLat = center.first,
+                        centerLon = center.second,
+                        askCopilot = if (canCopilot) {
+                            { prompt -> engine!!.generateCopilotSelection(prompt) }
+                        } else {
+                            null
+                        }
+                    )
+                }
+            } finally {
+                _uiState.update { state ->
+                    if (state.parsedIntent == intent) state.copy(isCopilotSelecting = false) else state
+                }
             }
             _uiState.update { state ->
                 if (state.parsedIntent == intent) {
-                    state.copy(dnaSelection = selection.takeIf { it.hasAny })
+                    state.copy(
+                        dnaSelection = selection.takeIf { it.hasAny || it.weatherOfflineNotice != null }
+                    )
                 } else {
                     state
                 }
@@ -374,6 +515,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         streamFactory: () -> Flow<AiStreamEvent>
     ) {
         val state = _uiState.value
+        weatherCheckJob?.cancel()
         dnaPreviewJob?.cancel()
         generationJob?.cancel()
         val buffer = StringBuilder()
@@ -388,6 +530,11 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     jsonValid = null,
                     parsedIntent = null,
                     dnaSelection = null,
+                    isCopilotSelecting = false,
+                    isCheckingWeather = false,
+                    weatherCompactSummary = null,
+                    weatherBriefing = null,
+                    weatherError = null,
                     parseError = null,
                     errorMessage = null,
                     statusMessage = if (isAudio) {
@@ -464,6 +611,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     fun releaseForModelDeletion() {
         cancelAudioRecording()
+        weatherCheckJob?.cancel()
         dnaPreviewJob?.cancel()
         initJob?.cancel()
         generationJob?.cancel()
@@ -479,8 +627,13 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 fallbackReason = null,
                 initDurationMs = null,
                 isGenerating = false,
+                isCopilotSelecting = false,
+                isCheckingWeather = false,
                 parsedIntent = null,
                 dnaSelection = null,
+                weatherCompactSummary = null,
+                weatherBriefing = null,
+                weatherError = null,
                 parseError = null,
                 jsonValid = null,
                 statusMessage = "Modello eliminato"
@@ -490,6 +643,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     override fun onCleared() {
         cancelAudioRecording()
+        weatherCheckJob?.cancel()
         dnaPreviewJob?.cancel()
         initJob?.cancel()
         generationJob?.cancel()
