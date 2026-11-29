@@ -5,13 +5,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.motogps.android.ai.AiBackend
+import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.AiStreamEvent
 import com.motogps.android.ai.MotoAiEngine
 import com.motogps.android.ai.MotoAiModelStorage
+import com.motogps.android.ai.MotoAiRouteMapper
 import com.motogps.android.ai.MotoAiRouteParser
 import com.motogps.android.ai.MotoAudioRecorder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AiEngineInitState {
     UNINITIALIZED,
@@ -47,6 +51,7 @@ data class MotoAiTestUiState(
     val inferenceDurationMs: Long? = null,
     val jsonValid: Boolean? = null,
     val parsedIntent: AiRouteIntent? = null,
+    val dnaSelection: AiDnaSelection? = null,
     val parseError: String? = null,
     val statusMessage: String = "Modello non inizializzato",
     val errorMessage: String? = null
@@ -59,12 +64,30 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     private var initJob: Job? = null
     private var generationJob: Job? = null
     private var audioRecordingJob: Job? = null
+    private var dnaPreviewJob: Job? = null
+
+    @Volatile
+    private var currentCenterLocation: Pair<Double, Double>? = null
 
     private val _uiState = MutableStateFlow(MotoAiTestUiState())
     val uiState: StateFlow<MotoAiTestUiState> = _uiState.asStateFlow()
 
     init {
         refreshModelAvailability()
+    }
+
+    fun updateCurrentLocation(latitude: Double, longitude: Double) {
+        if (!latitude.isFinite() || !longitude.isFinite() ||
+            latitude !in -85.0..85.0 || longitude !in -180.0..180.0
+        ) {
+            return
+        }
+        val previous = currentCenterLocation
+        currentCenterLocation = latitude to longitude
+        val intent = _uiState.value.parsedIntent
+        if (previous == null && intent != null && _uiState.value.dnaSelection == null) {
+            refreshDnaPreview(intent)
+        }
     }
 
     fun refreshModelAvailability() {
@@ -132,6 +155,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         if (current.initState == AiEngineInitState.INITIALIZING) return
 
         cancelAudioRecording()
+        dnaPreviewJob?.cancel()
         generationJob?.cancel()
         aiEngine?.cancelGeneration()
         initJob?.cancel()
@@ -192,6 +216,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         if (_uiState.value.initState != AiEngineInitState.READY) return
 
         cancelAudioRecording()
+        dnaPreviewJob?.cancel()
         generationJob?.cancel()
         engine.cancelGeneration()
 
@@ -205,6 +230,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         inferenceDurationMs = null,
                         jsonValid = null,
                         parsedIntent = null,
+                        dnaSelection = null,
                         parseError = null,
                         lastInputWasAudio = false,
                         errorMessage = null,
@@ -256,6 +282,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             return
         }
 
+        dnaPreviewJob?.cancel()
         generationJob?.cancel()
         audioRecordingJob?.cancel()
         audioRecordingJob = viewModelScope.launch {
@@ -267,6 +294,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     inferenceDurationMs = null,
                     jsonValid = null,
                     parsedIntent = null,
+                    dnaSelection = null,
                     parseError = null,
                     errorMessage = null,
                     statusMessage = "In ascolto (max ${MotoAudioRecorder.MAX_DURATION_SECONDS} s)..."
@@ -323,12 +351,30 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
+    private fun refreshDnaPreview(intent: AiRouteIntent) {
+        val center = currentCenterLocation ?: return
+        dnaPreviewJob?.cancel()
+        dnaPreviewJob = viewModelScope.launch {
+            val selection = withContext(Dispatchers.IO) {
+                MotoAiRouteMapper.selectDnaStops(appContext, intent, center.first, center.second)
+            }
+            _uiState.update { state ->
+                if (state.parsedIntent == intent) {
+                    state.copy(dnaSelection = selection.takeIf { it.hasAny })
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
     private fun launchRouteStream(
         engine: MotoAiEngine,
         isAudio: Boolean,
         streamFactory: () -> Flow<AiStreamEvent>
     ) {
         val state = _uiState.value
+        dnaPreviewJob?.cancel()
         generationJob?.cancel()
         val buffer = StringBuilder()
 
@@ -341,6 +387,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     inferenceDurationMs = 0L,
                     jsonValid = null,
                     parsedIntent = null,
+                    dnaSelection = null,
                     parseError = null,
                     errorMessage = null,
                     statusMessage = if (isAudio) {
@@ -374,9 +421,13 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                                     inferenceDurationMs = event.elapsedMs,
                                     jsonValid = intent != null,
                                     parsedIntent = intent,
+                                    dnaSelection = null,
                                     parseError = parsed.exceptionOrNull()?.message,
                                     statusMessage = "Completato in ${event.elapsedMs} ms"
                                 )
+                            }
+                            if (intent != null) {
+                                refreshDnaPreview(intent)
                             }
                         }
                     }
@@ -413,6 +464,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     fun releaseForModelDeletion() {
         cancelAudioRecording()
+        dnaPreviewJob?.cancel()
         initJob?.cancel()
         generationJob?.cancel()
         aiEngine?.release()
@@ -428,6 +480,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 initDurationMs = null,
                 isGenerating = false,
                 parsedIntent = null,
+                dnaSelection = null,
                 parseError = null,
                 jsonValid = null,
                 statusMessage = "Modello eliminato"
@@ -437,6 +490,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     override fun onCleared() {
         cancelAudioRecording()
+        dnaPreviewJob?.cancel()
         initJob?.cancel()
         generationJob?.cancel()
         aiEngine?.release()
