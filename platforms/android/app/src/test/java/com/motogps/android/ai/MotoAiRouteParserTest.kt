@@ -1,5 +1,6 @@
 package com.motogps.android.ai
 
+import com.motogps.android.viewmodel.ExplorerWeather
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -21,7 +22,7 @@ class MotoAiRouteParserTest {
         assertFalse(intent.preferHairpins)
         assertTrue(intent.asphaltOnly)
         assertTrue(intent.touristCategories.isEmpty())
-        assertFalse(intent.avoidRain)
+        assertFalse(intent.avoidBadWeather)
     }
 
     @Test fun stripsMarkdownFencesAndSurroundingProse() {
@@ -48,7 +49,7 @@ class MotoAiRouteParserTest {
         assertFalse(intent.isRoundTrip)
         assertNull(intent.maxDurationMin)
         assertTrue(intent.waypoints.isEmpty())
-        assertFalse(intent.avoidRain)
+        assertFalse(intent.avoidBadWeather)
     }
 
     @Test fun parsesAndDefensivelyNormalizesWaypoints() {
@@ -65,7 +66,7 @@ class MotoAiRouteParserTest {
         assertEquals(CurvyLevel.MEDIUM, intent.curvyLevel)
         assertFalse(intent.isRoundTrip)
         assertNull(intent.maxDurationMin)
-        assertFalse(intent.avoidRain)
+        assertFalse(intent.avoidBadWeather)
     }
 
     @Test fun parsesAndWhitelistsDnaRoutingAndTouristFields() {
@@ -89,23 +90,71 @@ class MotoAiRouteParserTest {
         assertTrue(intent.preferHairpins)
         assertFalse(intent.asphaltOnly)
         assertEquals(listOf("belvedere", "terme_naturali", "cascata"), intent.touristCategories)
-        assertFalse(intent.avoidRain)
+        assertFalse(intent.avoidBadWeather)
     }
 
-    @Test fun parsesAvoidRainExplicitFlagAndDefaultFalse() {
-        val rainRaw = """
-            {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"avoidRain":true}
+    @Test fun parsesAvoidBadWeatherAndLegacyAvoidRainFallback() {
+        val primaryRaw = """
+            {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"avoidBadWeather":true}
         """.trimIndent()
-        val rainResult = MotoAiRouteParser.parse(rainRaw)
-        assertTrue(rainResult.isSuccess)
-        assertTrue(rainResult.getOrThrow().avoidRain)
+        val primaryResult = MotoAiRouteParser.parse(primaryRaw)
+        assertTrue(primaryResult.isSuccess)
+        assertTrue(primaryResult.getOrThrow().avoidBadWeather)
 
-        val snakeCaseRaw = """
-            {"destination":null,"is_round_trip":true,"avoid_rain":"true"}
+        val snakeBadWeatherRaw = """
+            {"destination":null,"is_round_trip":true,"avoid_bad_weather":"true"}
         """.trimIndent()
-        val snakeResult = MotoAiRouteParser.parse(snakeCaseRaw)
-        assertTrue(snakeResult.isSuccess)
-        assertTrue(snakeResult.getOrThrow().avoidRain)
+        assertTrue(MotoAiRouteParser.parse(snakeBadWeatherRaw).getOrThrow().avoidBadWeather)
+
+        val legacyAvoidRainRaw = """
+            {"destination":null,"is_round_trip":true,"avoidRain":true}
+        """.trimIndent()
+        assertTrue(MotoAiRouteParser.parse(legacyAvoidRainRaw).getOrThrow().avoidBadWeather)
+    }
+
+    @Test fun classifiesMotorcycleWeatherRisksForRainSnowFreezingWindAndFog() {
+        val clear = ExplorerWeather.Reading(
+            temperature = 18.0, probability = 10.0, precipitation = 0.0,
+            wind = 12.0, gust = 20.0, direction = 180.0, code = 1, snowfall = 0.0
+        )
+        assertEquals(ExplorerWeather.RiskLevel.NONE, ExplorerWeather.assessReadingRisk(clear).riskLevel)
+
+        val fog = clear.copy(code = 45)
+        val fogRisk = ExplorerWeather.assessReadingRisk(fog)
+        assertEquals(ExplorerWeather.RiskLevel.MEDIUM, fogRisk.riskLevel)
+        assertEquals("Attenzione: nebbia fitta", fogRisk.warningLabel)
+
+        val rain = clear.copy(probability = 45.0, precipitation = 0.1, code = 61)
+        val rainRisk = ExplorerWeather.assessReadingRisk(rain)
+        assertEquals(ExplorerWeather.RiskLevel.HIGH, rainRisk.riskLevel)
+        assertTrue(rainRisk.warningLabel!!.contains("pioggia", ignoreCase = true))
+
+        val windGusts = clear.copy(wind = 30.0, gust = 48.0, code = 2)
+        val windRisk = ExplorerWeather.assessReadingRisk(windGusts)
+        assertEquals(ExplorerWeather.RiskLevel.HIGH, windRisk.riskLevel)
+        assertEquals("Attenzione: vento forte (48 km/h)", windRisk.warningLabel)
+
+        val freezingCold = clear.copy(temperature = 1.0, code = 2)
+        val iceRisk = ExplorerWeather.assessReadingRisk(freezingCold)
+        assertEquals(ExplorerWeather.RiskLevel.CRITICAL, iceRisk.riskLevel)
+        assertEquals("Rischio ghiaccio (1°C)", iceRisk.warningLabel)
+
+        val snow = clear.copy(temperature = 0.0, code = 73, snowfall = 1.5)
+        val snowRisk = ExplorerWeather.assessReadingRisk(snow)
+        assertEquals(ExplorerWeather.RiskLevel.CRITICAL, snowRisk.riskLevel)
+        assertEquals("Rischio neve (0°C)", snowRisk.warningLabel)
+        assertTrue(snowRisk.riskScore > windRisk.riskScore)
+        assertTrue(rainRisk.riskScore > fogRisk.riskScore)
+
+        val window = ExplorerWeather.assessWindowRisk(listOf(clear, fog, freezingCold))
+        assertEquals(ExplorerWeather.RiskLevel.CRITICAL, window.riskLevel)
+        assertEquals("Rischio ghiaccio (1°C)", window.warningLabel)
+
+        val manualSummary = ExplorerWeather.buildManualBriefingInput(clear, windGusts, freezingCold)
+        assertTrue(manualSummary.contains("Tmin 1°C"))
+        assertTrue(manualSummary.contains("raffiche max 48 km/h"))
+        assertTrue(manualSummary.contains("neve=no"))
+        assertTrue(manualSummary.contains("nebbia=no"))
     }
 
     @Test fun parsesValidLevel2CopilotSelectionAndFiltersUnknownIds() {
@@ -163,7 +212,7 @@ class MotoAiRouteParserTest {
         assertFalse(intent.preferHairpins)
         assertTrue(intent.asphaltOnly)
         assertTrue(intent.touristCategories.isEmpty())
-        assertFalse(intent.avoidRain)
+        assertFalse(intent.avoidBadWeather)
     }
 
     @Test fun rejectsOutputWithoutJsonObject() {
