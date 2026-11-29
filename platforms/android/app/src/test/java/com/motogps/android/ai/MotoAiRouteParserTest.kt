@@ -25,6 +25,7 @@ class MotoAiRouteParserTest {
         assertTrue(intent.touristCategories.isEmpty())
         assertFalse(intent.avoidBadWeather)
         assertNull(intent.poiCategory)
+        assertNull(intent.poiStopLocation)
     }
 
     @Test fun parsesOptionalVoiceTranscriptAlongsideRouteFields() {
@@ -229,6 +230,7 @@ class MotoAiRouteParserTest {
         assertTrue(intent.touristCategories.isEmpty())
         assertFalse(intent.avoidBadWeather)
         assertNull(intent.poiCategory)
+        assertNull(intent.poiStopLocation)
     }
 
     @Test fun parsesAllWhitelistedPhotonPoiCategoriesAndExamples() {
@@ -261,6 +263,51 @@ class MotoAiRouteParserTest {
             """{"destination":null,"poi_category":"  FUEL  "}"""
         ).getOrThrow()
         assertEquals("fuel", snakeAlias.poiCategory)
+    }
+
+    @Test fun parsesIntermediatePoiStopMidpointAndFossanoDistinguishingDirectSearch() {
+        val midpointRaw = """
+            {"destination":"Torino","waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"restaurant","poiStopLocation":"MIDPOINT"}
+        """.trimIndent()
+        val midpoint = MotoAiRouteParser.parse(midpointRaw).getOrThrow()
+        assertEquals("Torino", midpoint.destination)
+        assertEquals("restaurant", midpoint.poiCategory)
+        assertEquals("MIDPOINT", midpoint.poiStopLocation)
+        assertTrue(midpoint.isIntermediatePoiStop)
+        assertTrue(midpoint.serviceAlongRoute)
+
+        val italianAliasRaw = """
+            {"destination":"Torino","poiCategory":"restaurant","poi_stop_location":"a metà strada"}
+        """.trimIndent()
+        val alias = MotoAiRouteParser.parse(italianAliasRaw).getOrThrow()
+        assertEquals("MIDPOINT", alias.poiStopLocation)
+        assertTrue(alias.isIntermediatePoiStop)
+
+        val fossanoRaw = """
+            {"destination":"Torino","waypoints":["Fossano"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"restaurant","poiStopLocation":"Fossano"}
+        """.trimIndent()
+        val fossano = MotoAiRouteParser.parse(fossanoRaw).getOrThrow()
+        assertEquals("Torino", fossano.destination)
+        assertEquals(listOf("Fossano"), fossano.waypoints)
+        assertEquals("Fossano", fossano.poiStopLocation)
+        assertTrue(fossano.isIntermediatePoiStop)
+        assertTrue(fossano.serviceAlongRoute)
+
+        val missingStopLocWithWaypoint = MotoAiRouteParser.parse(
+            """{"destination":"Torino","waypoints":["Fossano"],"poiCategory":"restaurant","poiStopLocation":null}"""
+        ).getOrThrow()
+        assertTrue(missingStopLocWithWaypoint.isIntermediatePoiStop)
+        assertNull(missingStopLocWithWaypoint.poiStopLocation)
+
+        val directTorinoRaw = """
+            {"destination":"Torino","waypoints":[],"poiCategory":"restaurant","poiStopLocation":null}
+        """.trimIndent()
+        val directTorino = MotoAiRouteParser.parse(directTorinoRaw).getOrThrow()
+        assertEquals("Torino", directTorino.destination)
+        assertEquals("restaurant", directTorino.poiCategory)
+        assertNull(directTorino.poiStopLocation)
+        assertFalse(directTorino.isIntermediatePoiStop)
+        assertFalse(directTorino.deferredService)
     }
 
     @Test fun normalizesItalianServicePoiVariantsAndRejectsUnknownOrTouristCategories() {
@@ -330,6 +377,7 @@ class MotoAiRouteParserTest {
         assertFalse(named.deferredService)
         val along = MotoAiRouteParser.parse("""{"destination":"Alba","poiCategory":"restaurant","serviceAlongRoute":true}""").getOrThrow()
         assertTrue(along.deferredService)
+        assertEquals("MIDPOINT", along.poiStopLocation)
         val loop = MotoAiRouteParser.parse("""{"isRoundTrip":true,"poiCategory":"restaurant"}""").getOrThrow()
         assertTrue(loop.deferredService)
     }
@@ -340,12 +388,14 @@ class MotoAiRouteParserTest {
             val repaired = MotoAiRouteParser.repairExplicitService(wrong, request)
             assertTrue(repaired.destination.equals("Asti", ignoreCase = true))
             assertFalse(repaired.deferredService)
+            assertNull(repaired.poiStopLocation)
             assertFalse(repaired.isRoundTrip)
         }
         val torinoRepaired = MotoAiRouteParser.repairExplicitService(wrong, "un ristorante a Torino")
         assertTrue(torinoRepaired.destination.equals("Torino", ignoreCase = true))
         assertEquals("restaurant", torinoRepaired.poiCategory)
         assertFalse(torinoRepaired.deferredService)
+        assertNull(torinoRepaired.poiStopLocation)
         assertFalse(torinoRepaired.isRoundTrip)
 
         val hotel = MotoAiRouteParser.repairExplicitService(wrong, "Un hotel ad Asti")
@@ -371,6 +421,8 @@ class MotoAiRouteParserTest {
             val repaired = MotoAiRouteParser.repairExplicitService(wrong, request)
             assertEquals("Asti", repaired.destination)
             assertEquals("restaurant", repaired.poiCategory)
+            assertEquals("MIDPOINT", repaired.poiStopLocation)
+            assertTrue(repaired.isIntermediatePoiStop)
             assertTrue(repaired.deferredService)
             assertTrue(repaired.hasRouteTarget)
             assertFalse(repaired.isRoundTrip)
