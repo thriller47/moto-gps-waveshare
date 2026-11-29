@@ -371,22 +371,30 @@ Required JSON schema:
 {
   "destination": string or null,
   "waypoints": ["..."],
-  "avoid_highways": boolean,
-  "curvy_level": "low" | "medium" | "high",
-  "is_round_trip": boolean,
-  "max_duration_min": integer or null
+  "avoidHighways": boolean,
+  "curvyLevel": "LOW" | "MEDIUM" | "HIGH",
+  "isRoundTrip": boolean,
+  "maxDurationMin": integer or null,
+  "preferHairpins": boolean,
+  "asphaltOnly": boolean,
+  "touristCategories": ["..."]
 }
 Rules:
 - "destination": final target place, mountain pass, city, or address extracted from the user request, or null for a round trip without a specific destination.
-- "waypoints": ordered JSON array of single-location strings in exact travel order (one place per element, NEVER combine multiple cities in the same string) for intermediate stops requested with "passando da", "via", "facendo tappa a", "toccando". Do NOT include the final "destination" inside "waypoints". "waypoints" can be non-empty even when "is_round_trip" is true (with "destination": null). Use [] if there are no intermediate stops.
-- "avoid_highways": true if the user wants scenic/secondary/curvy roads or explicitly avoids highways; false otherwise.
-- "curvy_level": "high" for very twisty, mountain pass, or hairpin rides; "medium" for balanced scenic touring; "low" for fast or direct rides.
-- "is_round_trip": true if the user asks for a loop, circular tour, or returning to the start; false otherwise.
-- "max_duration_min": maximum riding duration in minutes if specified (convert hours to minutes), or null if unspecified.
+- "waypoints": ordered JSON array of single-location strings in exact travel order (one place per element, NEVER combine multiple cities in the same string) for intermediate stops requested with "passando da", "via", "facendo tappa a", "toccando". Do NOT include the final "destination" inside "waypoints". "waypoints" can be non-empty even when "isRoundTrip" is true (with "destination": null). Use [] if there are no intermediate stops.
+- "avoidHighways": true if the user wants scenic/secondary/curvy roads or explicitly avoids highways; false otherwise.
+- "curvyLevel": "HIGH" for very twisty, mountain pass, or hairpin rides; "MEDIUM" for balanced scenic touring; "LOW" for fast or direct rides.
+- "isRoundTrip": true if the user asks for a loop, circular tour, or returning to the start; false otherwise.
+- "maxDurationMin": maximum riding duration in minutes if specified (convert hours to minutes), or null if unspecified.
+- "preferHairpins": true if the user explicitly asks for hairpins ("tornanti"), switchbacks, or mountain climbs; false otherwise.
+- "asphaltOnly": true by default to avoid unpaved/gravel roads; false only if the user explicitly asks for dirt/offroad/gravel ("sterrato", "offroad").
+- "touristCategories": array of valid POI categories chosen strictly from ["belvedere","vetta","cascata","castello","lago","spiaggia","terme_naturali","rovine","archeologia","monumento","museo","parco","giardino","riserva","attrazione"]; use [] if none requested.
 Examples:
 Input: "Andiamo a Torino passando da Asti e Alba senza autostrada"
-Output: {"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null}
+Output: {"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[]}
 Input: "Giro circolare passando da Passo del Vivione"
-Output: {"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null}"""
+Output: {"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[]}
+Input: "Giro ad anello di 2 ore con tanti tornanti e un belvedere"
+Output: {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":true,"asphaltOnly":true,"touristCategories":["belvedere"]}"""
     }
 }
