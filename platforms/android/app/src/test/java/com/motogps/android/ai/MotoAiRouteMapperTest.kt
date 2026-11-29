@@ -4,6 +4,8 @@ import com.motogps.android.routing.CircularTourPlanner
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.routing.RouteStyle
 import com.motogps.android.viewmodel.ExplorerProfile
+import com.motogps.android.viewmodel.PlaceSearchResult
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -60,20 +62,61 @@ class MotoAiRouteMapperTest {
         assertEquals(RouteStyle.FASTEST, rapidPlan.preferences.style)
         assertFalse(rapidPlan.preferences.avoidHighways)
         assertEquals(0, rapidPlan.preferences.curveLevel)
+        assertTrue(rapidPlan.waypointQueries.isEmpty())
 
         val scenicNoHighways = AiRouteIntent(
             destination = "Passo dello Stelvio",
             avoidHighways = true,
             curvyLevel = CurvyLevel.MEDIUM,
             isRoundTrip = false,
-            maxDurationMin = null
+            maxDurationMin = null,
+            waypoints = listOf(" Bolzano ", "   ", "Merano")
         )
         val scenicPlan = MotoAiRouteMapper.map(scenicNoHighways).getOrThrow()
             as MappedAiRouteAction.DestinationRoutePlan
         assertEquals("Passo dello Stelvio", scenicPlan.destinationQuery)
+        assertEquals(listOf("Bolzano", "Merano"), scenicPlan.waypointQueries)
         assertEquals(RouteStyle.TOURING, scenicPlan.preferences.style)
         assertTrue(scenicPlan.preferences.avoidHighways)
         assertEquals(2, scenicPlan.preferences.curveLevel)
+    }
+
+    @Test fun resolvesIntermediateWaypointsInOrderBeforeDestination() = runBlocking {
+        val plan = MappedAiRouteAction.DestinationRoutePlan(
+            destinationQuery = "Torino",
+            preferences = RoutePreferences(style = RouteStyle.TOURING, avoidHighways = true, curveLevel = 2),
+            waypointQueries = listOf("Asti", "Alba")
+        )
+        val queriedOrder = mutableListOf<String>()
+        val result = MotoAiRouteMapper.resolveDestinationPlan(plan) { query ->
+            queriedOrder.add(query)
+            when (query) {
+                "Asti" -> listOf(PlaceSearchResult("Asti", "AT", "Piemonte", 44.9007, 8.2064))
+                "Alba" -> listOf(PlaceSearchResult("Alba", "CN", "Piemonte", 44.7007, 8.0357))
+                "Torino" -> listOf(PlaceSearchResult("Torino", "TO", "Piemonte", 45.0703, 7.6869))
+                else -> emptyList()
+            }
+        }
+
+        assertTrue(result.isSuccess)
+        val resolved = result.getOrThrow()
+        assertEquals(listOf("Asti", "Alba", "Torino"), queriedOrder)
+        assertEquals(listOf("Asti", "Alba"), resolved.waypoints.map { it.name })
+        assertEquals("Torino", resolved.destination.name)
+    }
+
+    @Test fun failsWithClearMessageWhenIntermediateWaypointIsUnresolved() = runBlocking {
+        val plan = MappedAiRouteAction.DestinationRoutePlan(
+            destinationQuery = "Torino",
+            preferences = RoutePreferences(avoidHighways = true),
+            waypointQueries = listOf("LocalitaInesistente")
+        )
+        val result = MotoAiRouteMapper.resolveDestinationPlan(plan) { emptyList() }
+
+        assertTrue(result.isFailure)
+        val message = result.exceptionOrNull()?.message.orEmpty()
+        assertTrue(message.contains("LocalitaInesistente"))
+        assertTrue(message.contains("Tappa intermedia"))
     }
 
     @Test fun failsWhenPointToPointDestinationIsMissing() {
