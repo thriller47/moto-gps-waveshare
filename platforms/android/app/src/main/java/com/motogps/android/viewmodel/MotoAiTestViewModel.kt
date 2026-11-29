@@ -18,6 +18,7 @@ import com.motogps.android.ai.MotoAiRouteMapper
 import com.motogps.android.ai.MotoAiRouteParser
 import com.motogps.android.ai.MotoAudioRecorder
 import com.motogps.android.ai.MotoSpeechRecognizerHelper
+import com.motogps.android.ai.MotoSttSegmentAccumulator
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +72,7 @@ data class MotoAiTestUiState(
     val sttHypotheses: List<String> = emptyList(),
     val isRecordingAudio: Boolean = false,
     val recordingSeconds: Int = 0,
+    val voiceMaxDurationSeconds: Int = MotoAudioRecorder.MAX_DURATION_SECONDS,
     val lastInputWasAudio: Boolean = false,
     val isGenerating: Boolean = false,
     val streamedOutput: String = "",
@@ -439,6 +441,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     voicePhase = AiVoicePhase.IDLE,
                     isRecordingAudio = false,
                     recordingSeconds = 0,
+                    voiceMaxDurationSeconds = MotoSttSegmentAccumulator.MAX_SESSION_DURATION_SECONDS,
                     isGenerating = false,
                     isCopilotSelecting = false,
                     isSearchingPoi = false,
@@ -533,7 +536,16 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         weatherCheckJob = null
         aiEngine.cancelGeneration()
         _uiState.update {
+            val resetPhase = if (it.voicePhase == AiVoicePhase.LISTENING ||
+                it.voicePhase == AiVoicePhase.WAITING_FOR_MODEL ||
+                it.voicePhase == AiVoicePhase.PLANNING
+            ) {
+                AiVoicePhase.IDLE
+            } else {
+                it.voicePhase
+            }
             it.copy(
+                voicePhase = resetPhase,
                 isRecordingAudio = false,
                 recordingSeconds = 0,
                 livePartialTranscript = "",
@@ -566,6 +578,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 it.copy(
                     isRecordingAudio = true,
                     recordingSeconds = 0,
+                    voiceMaxDurationSeconds = MotoSttSegmentAccumulator.MAX_SESSION_DURATION_SECONDS,
                     streamedOutput = "",
                     inferenceDurationMs = null,
                     jsonValid = null,
@@ -630,21 +643,32 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
 
     private suspend fun recordAndProcessVoiceInternal() {
+        val useSpeechStt = speechRecognizer.isAvailable()
+        val initialMaxSeconds = if (useSpeechStt) {
+            MotoSttSegmentAccumulator.MAX_SESSION_DURATION_SECONDS
+        } else {
+            MotoAudioRecorder.MAX_DURATION_SECONDS
+        }
         _uiState.update {
             it.copy(
                 voicePhase = AiVoicePhase.LISTENING,
                 isRecordingAudio = true,
                 recordingSeconds = 0,
+                voiceMaxDurationSeconds = initialMaxSeconds,
                 livePartialTranscript = "",
                 sttHypotheses = emptyList(),
-                statusMessage = "In ascolto (max ${MotoAudioRecorder.MAX_DURATION_SECONDS} s)..."
+                statusMessage = if (useSpeechStt) {
+                    "In ascolto (puoi fare brevi pause · max $initialMaxSeconds s)..."
+                } else {
+                    "In ascolto (max $initialMaxSeconds s)..."
+                }
             )
         }
         try {
             var sttHypotheses: List<String>? = null
-            if (speechRecognizer.isAvailable()) {
+            if (useSpeechStt) {
                 val elapsedTimerJob = viewModelScope.launch {
-                    for (sec in 1..MotoAudioRecorder.MAX_DURATION_SECONDS) {
+                    for (sec in 1..initialMaxSeconds) {
                         delay(1_000L)
                         if (!_uiState.value.isRecordingAudio || !activeSpeechStt) break
                         _uiState.update { it.copy(recordingSeconds = sec) }
@@ -653,6 +677,14 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 sttHypotheses = try {
                     captureSttHypothesesAsync()
                 } catch (_: SttFallbackToAudioException) {
+                    _uiState.update {
+                        it.copy(
+                            recordingSeconds = 0,
+                            voiceMaxDurationSeconds = MotoAudioRecorder.MAX_DURATION_SECONDS,
+                            livePartialTranscript = "",
+                            statusMessage = "Dettatura di sistema non raggiungibile, registro audio locale..."
+                        )
+                    }
                     null
                 } finally {
                     activeSpeechStt = false
@@ -686,7 +718,12 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             }
 
             val wavBytes = audioRecorder.recordWavUntilStopped { elapsedSec ->
-                _uiState.update { it.copy(recordingSeconds = elapsedSec) }
+                _uiState.update {
+                    it.copy(
+                        recordingSeconds = elapsedSec,
+                        voiceMaxDurationSeconds = MotoAudioRecorder.MAX_DURATION_SECONDS
+                    )
+                }
             }
             _uiState.update {
                 it.copy(isRecordingAudio = false, recordingSeconds = 0, livePartialTranscript = "")
