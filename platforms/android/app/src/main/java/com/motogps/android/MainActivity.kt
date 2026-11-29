@@ -419,6 +419,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onAiDismissVoiceSheet = { aiTestViewModel.dismissVoiceSheet() },
                     onAiRetryVoiceModelInit = { aiTestViewModel.startVoiceSheetFlow(forceRetryInit = true) },
                     onAiSelectPoiCandidate = { index -> aiTestViewModel.selectServicePoi(index) },
+                    onAiSelectRouteComparison = { index -> aiTestViewModel.selectRouteComparisonOption(index) },
                     onAiSelectBackend = { backend -> aiTestViewModel.selectBackend(backend) },
                     onAiAllowCpuFallbackChange = { enabled -> aiTestViewModel.setAllowCpuFallback(enabled) },
                     onAiInitialize = { aiTestViewModel.initializeModel() },
@@ -432,8 +433,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onAiCancelVoice = { aiTestViewModel.cancelAudioRecording() },
                     onAiAudioPermissionDenied = { aiTestViewModel.onAudioPermissionDenied() },
                     onAiCheckWeather = { aiTestViewModel.checkRouteWeatherManual() },
-                    onAiApplyRouteIntent = { intent, preselectedDna, selectedServicePoi ->
-                        viewModel.applyAiRouteIntent(this@MainActivity, intent, preselectedDna, selectedServicePoi)
+                    onAiApplyRouteIntent = { intent, preselectedDna, selectedServicePoi, selectedComparisonOption ->
+                        viewModel.applyAiRouteIntent(this@MainActivity, intent, preselectedDna, selectedServicePoi, selectedComparisonOption)
                     },
                     onSearch = { query ->
                         viewModel.searchDestination(query)
