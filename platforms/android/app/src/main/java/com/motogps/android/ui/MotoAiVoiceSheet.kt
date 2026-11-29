@@ -2,7 +2,10 @@ package com.motogps.android.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,9 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -44,13 +49,17 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiModelState
+import com.motogps.android.ai.AiPoiSelection
 import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.ai.MotoAiRouteParser
 import com.motogps.android.ai.MotoAudioRecorder
 import com.motogps.android.viewmodel.AiVoicePhase
 import com.motogps.android.viewmodel.MotoAiTestUiState
+import com.motogps.android.viewmodel.PlaceSearchResult
 
 /**
  * Custom microphone icon rendered on Compose Canvas to stay strictly within `material-icons-core`.
@@ -196,13 +205,34 @@ internal fun AiIntentSummaryRow(
 internal fun AiDnaStopsAndCopilotBlock(
     parsedIntent: AiRouteIntent,
     dnaSelection: AiDnaSelection?,
-    isCopilotSelecting: Boolean
+    isCopilotSelecting: Boolean,
+    selectedServicePoi: PlaceSearchResult? = null
 ) {
+    val destinationLabel = when {
+        parsedIntent.destination != null -> parsedIntent.destination
+        parsedIntent.isRoundTrip -> "Partenza GPS (anello)"
+        selectedServicePoi != null -> selectedServicePoi.name
+        parsedIntent.poiCategory != null ->
+            "${MotoAiRouteParser.poiCategoryDisplayLabel(parsedIntent.poiCategory)} nelle vicinanze"
+        else -> "Non specificata"
+    }
     AiIntentSummaryRow(
         label = "Destinazione",
-        value = parsedIntent.destination
-            ?: if (parsedIntent.isRoundTrip) "Partenza GPS (anello)" else "Non specificata"
+        value = destinationLabel,
+        valueColor = if (parsedIntent.destination == null && selectedServicePoi != null) {
+            MotoChatColors.Green
+        } else {
+            MotoChatColors.Text
+        }
     )
+    if (selectedServicePoi != null && (parsedIntent.destination != null || parsedIntent.isRoundTrip)) {
+        val distancePart = selectedServicePoi.distanceLabel.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        AiIntentSummaryRow(
+            label = "Sosta POI",
+            value = "${selectedServicePoi.name}$distancePart",
+            valueColor = MotoChatColors.Green
+        )
+    }
     if (parsedIntent.waypoints.isNotEmpty()) {
         AiIntentSummaryRow(
             label = "Passando da",
@@ -356,6 +386,156 @@ internal fun AiDnaStopsAndCopilotBlock(
 }
 
 /**
+ * Shared Dark Touring candidate picker for up to 4 offline `poi_places` matches
+ * (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`), pre-selecting index 0 (closest).
+ */
+@Composable
+internal fun AiPoiSelectionSection(
+    poiCategory: String?,
+    poiSelection: AiPoiSelection?,
+    isSearchingPoi: Boolean,
+    enabled: Boolean,
+    onSelectCandidate: (Int) -> Unit
+) {
+    if (poiCategory == null && poiSelection == null && !isSearchingPoi) return
+
+    if (isSearchingPoi) {
+        val categoryLabel = poiCategory?.let {
+            MotoAiRouteParser.poiCategoryDisplayLabel(it).lowercase()
+        } ?: "punti di interesse"
+        Text(
+            "Ricerca $categoryLabel offline in poi_places...",
+            style = MaterialTheme.typography.bodySmall,
+            color = MotoChatColors.Green
+        )
+        LinearProgressIndicator(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp),
+            color = MotoChatColors.Green,
+            trackColor = MotoChatColors.Surface
+        )
+        return
+    }
+
+    if (poiSelection == null) return
+
+    if (poiSelection.candidates.isEmpty()) {
+        val errorText = poiSelection.errorMessage
+            ?: MotoAiRouteParser.poiCategoryNotFoundMessage(poiSelection.category)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MotoChatColors.Warning.copy(alpha = 0.12f),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MotoChatColors.Warning.copy(alpha = 0.6f))
+        ) {
+            Text(
+                errorText,
+                modifier = Modifier.padding(12.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MotoChatColors.Warning
+            )
+        }
+        return
+    }
+
+    val headerText = if (!poiSelection.centerLabel.isNullOrBlank()) {
+        "${MotoAiRouteParser.poiCategoryDisplayLabel(poiSelection.category).uppercase()} VICINO A ${poiSelection.centerLabel.uppercase()}"
+    } else {
+        "${MotoAiRouteParser.poiCategoryDisplayLabel(poiSelection.category).uppercase()} NELLE VICINANZE"
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            headerText,
+            style = MaterialTheme.typography.labelSmall,
+            color = MotoChatColors.Green
+        )
+
+        poiSelection.candidates.take(4).forEachIndexed { index, candidate ->
+            val selected = index == poiSelection.selectedIndex
+            Surface(
+                onClick = { onSelectCandidate(index) },
+                enabled = enabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = if (selected) MotoChatColors.GreenSoft else MotoChatColors.Surface,
+                border = BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) MotoChatColors.Green else MotoChatColors.Outline
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .background(MotoChatColors.Green, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = null,
+                                tint = MotoChatColors.OnGreen,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .border(1.5.dp, MotoChatColors.Outline, CircleShape)
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = candidate.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MotoChatColors.Text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val detailLine = candidate.address.ifBlank { candidate.displayArea }
+                        if (detailLine.isNotBlank()) {
+                            Text(
+                                text = detailLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MotoChatColors.TextMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (candidate.distanceLabel.isNotBlank()) {
+                        Text(
+                            text = candidate.distanceLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (selected) MotoChatColors.Green else MotoChatColors.TextMuted
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * Shared secondary on-demand "Controlla meteo" CTA + 1-line Gemma Open-Meteo briefing card.
  */
 @Composable
@@ -456,9 +636,10 @@ fun MotoAiVoiceSheet(
     onRetryModelInit: () -> Unit,
     onStopAndSendVoice: () -> Unit,
     onCancelVoiceOrInference: () -> Unit,
+    onSelectPoiCandidate: (Int) -> Unit = {},
     onCheckWeather: () -> Unit,
     onOpenOfflineMaps: () -> Unit,
-    onStartRoute: (AiRouteIntent, AiDnaSelection?) -> Unit,
+    onStartRoute: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -635,7 +816,7 @@ fun MotoAiVoiceSheet(
                                 trackColor = MotoChatColors.Surface
                             )
                             Text(
-                                "Es. \"Andiamo a Torino passando da Asti e Alba\" oppure \"Giro ad anello di 2 ore con tornanti e un belvedere\"",
+                                "Es. \"Andiamo a Torino passando da Asti\", \"Giro ad anello di 2 ore con tornanti\", oppure \"Trovami un ristorante qui vicino\"",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MotoChatColors.TextMuted
                             )
@@ -703,7 +884,7 @@ fun MotoAiVoiceSheet(
                                 if (state.voicePhase == AiVoicePhase.WAITING_FOR_MODEL) {
                                     "Audio acquisito: attendo il caricamento automatico del modello..."
                                 } else {
-                                    "Estrazione tappe, preferenze curve e parametri meteo..."
+                                    "Estrazione tappe, POI offline, preferenze curve e meteo..."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MotoChatColors.TextMuted
@@ -827,10 +1008,20 @@ fun MotoAiVoiceSheet(
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val selectedServicePoi = state.poiSelection?.selectedPlace
                             AiDnaStopsAndCopilotBlock(
                                 parsedIntent = parsedIntent,
                                 dnaSelection = state.dnaSelection,
-                                isCopilotSelecting = state.isCopilotSelecting
+                                isCopilotSelecting = state.isCopilotSelecting,
+                                selectedServicePoi = selectedServicePoi
+                            )
+
+                            AiPoiSelectionSection(
+                                poiCategory = parsedIntent.poiCategory,
+                                poiSelection = state.poiSelection,
+                                isSearchingPoi = state.isSearchingPoi,
+                                enabled = !isNavigating && !state.isCheckingWeather,
+                                onSelectCandidate = onSelectPoiCandidate
                             )
 
                             AiWeatherCheckSection(
@@ -850,11 +1041,19 @@ fun MotoAiVoiceSheet(
                                 )
                             }
 
+                            val missingPoiTarget = parsedIntent.poiCategory != null &&
+                                !parsedIntent.isRoundTrip &&
+                                parsedIntent.destination.isNullOrBlank() &&
+                                selectedServicePoi == null
+
                             Button(
                                 onClick = {
-                                    onStartRoute(parsedIntent, state.dnaSelection)
+                                    onStartRoute(parsedIntent, state.dnaSelection, selectedServicePoi)
                                 },
-                                enabled = !isNavigating && !state.isCopilotSelecting,
+                                enabled = !isNavigating &&
+                                    !state.isCopilotSelecting &&
+                                    !state.isSearchingPoi &&
+                                    !missingPoiTarget,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 56.dp),
