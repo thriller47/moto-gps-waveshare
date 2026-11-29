@@ -1,0 +1,879 @@
+package com.motogps.android.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.motogps.android.ai.AiDnaSelection
+import com.motogps.android.ai.AiModelState
+import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.ai.MotoAudioRecorder
+import com.motogps.android.viewmodel.AiVoicePhase
+import com.motogps.android.viewmodel.MotoAiTestUiState
+
+/**
+ * Custom microphone icon rendered on Compose Canvas to stay strictly within `material-icons-core`.
+ */
+@Composable
+internal fun MicrophoneGlyph(
+    tint: Color,
+    modifier: Modifier = Modifier.size(22.dp)
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = w * 0.11f
+        val capsuleW = w * 0.34f
+        val capsuleH = h * 0.46f
+        val capsuleLeft = (w - capsuleW) / 2f
+        val capsuleTop = h * 0.08f
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(capsuleLeft, capsuleTop),
+            size = Size(capsuleW, capsuleH),
+            cornerRadius = CornerRadius(capsuleW / 2f, capsuleW / 2f)
+        )
+        val arcLeft = w * 0.22f
+        val arcTop = h * 0.26f
+        val arcW = w * 0.56f
+        val arcH = h * 0.44f
+        drawArc(
+            color = tint,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(arcLeft, arcTop),
+            size = Size(arcW, arcH),
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w / 2f, arcTop + arcH),
+            end = Offset(w / 2f, h * 0.88f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = tint,
+            start = Offset(w * 0.32f, h * 0.88f),
+            end = Offset(w * 0.68f, h * 0.88f),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+/**
+ * Glove-friendly (>= 56dp) high-contrast Dark Touring AI microphone button embedded in the
+ * main search bar when not navigating.
+ */
+@Composable
+fun AiVoiceSearchButton(
+    modelState: AiModelState,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val containerColor: Color
+    val borderColor: Color
+    val glyphColor: Color
+    when (modelState) {
+        AiModelState.Ready -> {
+            containerColor = MotoChatColors.Green
+            borderColor = MotoChatColors.Green
+            glyphColor = MotoChatColors.OnGreen
+        }
+        AiModelState.Idle, AiModelState.Initializing -> {
+            containerColor = MotoChatColors.GreenSoft
+            borderColor = MotoChatColors.Green
+            glyphColor = MotoChatColors.Green
+        }
+        AiModelState.NotDownloaded -> {
+            containerColor = MotoChatColors.SurfaceRaised
+            borderColor = MotoChatColors.Warning
+            glyphColor = MotoChatColors.Warning
+        }
+        is AiModelState.Error -> {
+            containerColor = MotoChatColors.SurfaceRaised
+            borderColor = MotoChatColors.Error
+            glyphColor = MotoChatColors.Error
+        }
+    }
+
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .size(56.dp)
+            .semantics { contentDescription = "Ricerca vocale AI" },
+        shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(1.5.dp, borderColor),
+        contentPadding = PaddingValues(0.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = containerColor,
+            contentColor = glyphColor,
+            disabledContainerColor = MotoChatColors.Surface,
+            disabledContentColor = MotoChatColors.TextMuted
+        )
+    ) {
+        MicrophoneGlyph(tint = glyphColor, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+internal fun AiIntentSummaryRow(
+    label: String,
+    value: String,
+    valueColor: Color = MotoChatColors.Text
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MotoChatColors.TextMuted
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = value,
+            modifier = Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.titleSmall,
+            color = valueColor,
+            textAlign = TextAlign.End
+        )
+    }
+}
+
+/**
+ * Shared Dark Touring route intent + Road/Tourist DNA + Level 2 Copilot + residual weather warning
+ * summary rendered by both [MotoAiVoiceSheet] and diagnostic [MotoAiTestScreen].
+ */
+@Composable
+internal fun AiDnaStopsAndCopilotBlock(
+    parsedIntent: AiRouteIntent,
+    dnaSelection: AiDnaSelection?,
+    isCopilotSelecting: Boolean
+) {
+    AiIntentSummaryRow(
+        label = "Destinazione",
+        value = parsedIntent.destination
+            ?: if (parsedIntent.isRoundTrip) "Partenza GPS (anello)" else "Non specificata"
+    )
+    if (parsedIntent.waypoints.isNotEmpty()) {
+        AiIntentSummaryRow(
+            label = "Passando da",
+            value = parsedIntent.waypoints.joinToString(" → "),
+            valueColor = MotoChatColors.Text
+        )
+    }
+    AiIntentSummaryRow(
+        label = "Tipo giro",
+        value = if (parsedIntent.isRoundTrip) "Giro ad anello" else "Destinazione diretta"
+    )
+    AiIntentSummaryRow(
+        label = "Livello Curve",
+        value = if (parsedIntent.preferHairpins) {
+            "${parsedIntent.curvyLevel.labelIt} · Tornanti"
+        } else {
+            parsedIntent.curvyLevel.labelIt
+        },
+        valueColor = MotoChatColors.Green
+    )
+    AiIntentSummaryRow(
+        label = "Autostrade",
+        value = if (parsedIntent.avoidHighways) "No (evitate)" else "Sì (consentite)",
+        valueColor = if (parsedIntent.avoidHighways) MotoChatColors.Warning else MotoChatColors.Text
+    )
+    AiIntentSummaryRow(
+        label = "Durata max",
+        value = parsedIntent.maxDurationMin?.let { "$it min" } ?: "Non specificata"
+    )
+    if (parsedIntent.avoidBadWeather) {
+        AiIntentSummaryRow(
+            label = "Filtro maltempo",
+            value = "Attivo (Open-Meteo)",
+            valueColor = MotoChatColors.Green
+        )
+    }
+
+    if (isCopilotSelecting) {
+        Text(
+            "Ricerca tratti DNA e copilota Gemma...",
+            style = MaterialTheme.typography.bodySmall,
+            color = MotoChatColors.Green
+        )
+        LinearProgressIndicator(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp),
+            color = MotoChatColors.Green,
+            trackColor = MotoChatColors.Surface
+        )
+    }
+
+    if (dnaSelection?.weatherOfflineNotice != null) {
+        Surface(
+            color = MotoChatColors.Surface,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, MotoChatColors.Warning.copy(alpha = 0.5f))
+        ) {
+            Text(
+                dnaSelection.weatherOfflineNotice,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MotoChatColors.Warning
+            )
+        }
+    }
+
+    val residualText = dnaSelection?.weatherResidualWarning?.takeIf { it.isNotBlank() }
+    if (residualText != null) {
+        val isCritical = residualText.startsWith("Rischio", ignoreCase = true)
+        val alertColor = if (isCritical) MotoChatColors.Error else MotoChatColors.Warning
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = alertColor.copy(alpha = 0.12f),
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, alertColor.copy(alpha = 0.6f))
+        ) {
+            Text(
+                residualText,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = alertColor
+            )
+        }
+    }
+
+    if (dnaSelection != null && dnaSelection.customStops.isNotEmpty()) {
+        dnaSelection.customStops.forEachIndexed { idx, stop ->
+            val roleLabel = when (stop.displayArea) {
+                "DNA stradale" -> "Tratto DNA ${idx + 1}"
+                "DNA turistico" -> "Sosta DNA ${idx + 1}"
+                else -> "Tappa DNA ${idx + 1}"
+            }
+            val detail = stop.address.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            AiIntentSummaryRow(
+                label = roleLabel,
+                value = "${stop.name}$detail",
+                valueColor = if (stop.displayArea == "DNA stradale") {
+                    MotoChatColors.Green
+                } else {
+                    MotoChatColors.OnGreenSoft
+                }
+            )
+        }
+    } else {
+        dnaSelection?.curvySegment?.let { seg ->
+            AiIntentSummaryRow(
+                label = "Tratto DNA",
+                value = if (parsedIntent.preferHairpins && seg.hairpins > 0) {
+                    "${seg.name} (${seg.hairpins} tornanti)"
+                } else {
+                    "${seg.name} (${seg.bends} curve)"
+                },
+                valueColor = MotoChatColors.Green
+            )
+        }
+        dnaSelection?.touristPoi?.let { poi ->
+            AiIntentSummaryRow(
+                label = "Sosta DNA",
+                value = "${poi.name} (${poi.category})",
+                valueColor = MotoChatColors.OnGreenSoft
+            )
+        }
+    }
+
+    val copilotNote = dnaSelection?.copilotNote?.takeIf { it.isNotBlank() }
+    if (copilotNote != null) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = MotoChatColors.GreenSoft,
+            border = BorderStroke(1.dp, MotoChatColors.Green.copy(alpha = 0.45f))
+        ) {
+            Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    "COPILOTA GEMMA",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MotoChatColors.Green
+                )
+                Text(
+                    copilotNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MotoChatColors.Text
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Shared secondary on-demand "Controlla meteo" CTA + 1-line Gemma Open-Meteo briefing card.
+ */
+@Composable
+internal fun AiWeatherCheckSection(
+    isCheckingWeather: Boolean,
+    weatherError: String?,
+    weatherBriefing: String?,
+    weatherCompactSummary: String?,
+    enabled: Boolean,
+    onCheckWeather: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onCheckWeather,
+        enabled = !isCheckingWeather && enabled,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, MotoChatColors.Outline),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = MotoChatColors.Surface,
+            contentColor = MotoChatColors.Green
+        )
+    ) {
+        if (isCheckingWeather) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = MotoChatColors.Green
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            if (isCheckingWeather) "Controllo meteo..." else "Controlla meteo",
+            style = MaterialTheme.typography.labelMedium
+        )
+    }
+
+    if (!weatherError.isNullOrBlank()) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = MotoChatColors.Surface,
+            border = BorderStroke(1.dp, MotoChatColors.Warning.copy(alpha = 0.45f))
+        ) {
+            Text(
+                weatherError,
+                modifier = Modifier.padding(10.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MotoChatColors.Warning
+            )
+        }
+    } else if (!weatherBriefing.isNullOrBlank()) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = MotoChatColors.Surface,
+            border = BorderStroke(1.dp, MotoChatColors.Outline)
+        ) {
+            Column(
+                modifier = Modifier.padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    "BRIEFING METEO ON-DEMAND",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MotoChatColors.Green
+                )
+                Text(
+                    weatherBriefing,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MotoChatColors.Text
+                )
+                weatherCompactSummary?.takeIf { it != weatherBriefing }?.let { raw ->
+                    Text(
+                        raw,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MotoChatColors.TextMuted
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Reusable Dark Touring ModalBottomSheet delivering hands-free voice AI route planning directly
+ * on the main map screen.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MotoAiVoiceSheet(
+    state: MotoAiTestUiState,
+    isNavigating: Boolean,
+    micPermissionMissing: Boolean,
+    onRequestMicPermission: () -> Unit,
+    onRetryVoice: () -> Unit,
+    onRetryModelInit: () -> Unit,
+    onStopAndSendVoice: () -> Unit,
+    onCancelVoiceOrInference: () -> Unit,
+    onCheckWeather: () -> Unit,
+    onOpenOfflineMaps: () -> Unit,
+    onStartRoute: (AiRouteIntent, AiDnaSelection?) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MotoChatColors.Surface,
+        contentColor = MotoChatColors.Text,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        dragHandle = {
+            BottomSheetDefaults.DragHandle(color = MotoChatColors.Outline)
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 600.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "COPILOTA VOCALE · GEMMA 4 E2B",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MotoChatColors.Green
+                )
+                val (badgeLabel, badgeColor) = when {
+                    state.isRecordingAudio -> "IN ASCOLTO" to MotoChatColors.Error
+                    state.voicePhase == AiVoicePhase.WAITING_FOR_MODEL ||
+                        state.modelState == AiModelState.Initializing -> "AVVIO" to MotoChatColors.Warning
+                    state.modelState == AiModelState.NotDownloaded -> "ASSENTE" to MotoChatColors.Warning
+                    state.modelState is AiModelState.Error -> "ERRORE" to MotoChatColors.Error
+                    state.modelState == AiModelState.Ready -> "PRONTO" to MotoChatColors.Green
+                    else -> "IDLE" to MotoChatColors.TextMuted
+                }
+                Surface(
+                    color = MotoChatColors.SurfaceRaised,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.5f))
+                ) {
+                    Text(
+                        badgeLabel,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = badgeColor
+                    )
+                }
+            }
+
+            val parsedIntent = state.parsedIntent
+            val modelError = (state.modelState as? AiModelState.Error)?.message
+
+            when {
+                micPermissionMissing -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MotoChatColors.SurfaceRaised,
+                        border = BorderStroke(1.dp, MotoChatColors.Warning.copy(alpha = 0.6f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "Permesso microfono necessario",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MotoChatColors.Text
+                            )
+                            Text(
+                                "Abilita l'accesso al microfono (RECORD_AUDIO) per dettare la destinazione o il giro ad anello.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MotoChatColors.TextMuted
+                            )
+                            Button(
+                                onClick = onRequestMicPermission,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp),
+                                shape = RoundedCornerShape(28.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MotoChatColors.Green,
+                                    contentColor = MotoChatColors.OnGreen
+                                )
+                            ) {
+                                Text("Concedi permesso microfono", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+
+                state.modelState == AiModelState.NotDownloaded -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MotoChatColors.SurfaceRaised,
+                        border = BorderStroke(1.dp, MotoChatColors.Warning.copy(alpha = 0.6f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "Modello AI non scaricato",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MotoChatColors.Warning
+                            )
+                            Text(
+                                "Per usare i comandi vocali offline scarica Gemma 4 E2B dalla sezione Mappe offline (richiesti ~3 GB liberi).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MotoChatColors.TextMuted
+                            )
+                            Button(
+                                onClick = onOpenOfflineMaps,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp),
+                                shape = RoundedCornerShape(28.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MotoChatColors.Green,
+                                    contentColor = MotoChatColors.OnGreen
+                                )
+                            ) {
+                                Text("Scarica modello AI", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+
+                state.voicePhase == AiVoicePhase.LISTENING || state.isRecordingAudio -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MotoChatColors.Error.copy(alpha = 0.12f),
+                        border = BorderStroke(1.5.dp, MotoChatColors.Error.copy(alpha = 0.7f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                MicrophoneGlyph(tint = MotoChatColors.Error, modifier = Modifier.size(28.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "In ascolto...",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MotoChatColors.Text
+                                    )
+                                    Text(
+                                        "${state.recordingSeconds}s / ${MotoAudioRecorder.MAX_DURATION_SECONDS}s",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MotoChatColors.Error
+                                    )
+                                }
+                            }
+                            LinearProgressIndicator(
+                                progress = {
+                                    (state.recordingSeconds.toFloat() / MotoAudioRecorder.MAX_DURATION_SECONDS)
+                                        .coerceIn(0f, 1f)
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp),
+                                color = MotoChatColors.Error,
+                                trackColor = MotoChatColors.Surface
+                            )
+                            Text(
+                                "Es. \"Andiamo a Torino passando da Asti e Alba\" oppure \"Giro ad anello di 2 ore con tornanti e un belvedere\"",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MotoChatColors.TextMuted
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = onCancelVoiceOrInference,
+                                    modifier = Modifier.heightIn(min = 56.dp),
+                                    shape = RoundedCornerShape(28.dp),
+                                    border = BorderStroke(1.dp, MotoChatColors.Outline)
+                                ) {
+                                    Text("Annulla", style = MaterialTheme.typography.labelMedium)
+                                }
+                                Button(
+                                    onClick = onStopAndSendVoice,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 56.dp),
+                                    shape = RoundedCornerShape(28.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MotoChatColors.Green,
+                                        contentColor = MotoChatColors.OnGreen
+                                    )
+                                ) {
+                                    Text("Invia comando", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                state.voicePhase == AiVoicePhase.WAITING_FOR_MODEL ||
+                    state.voicePhase == AiVoicePhase.PLANNING ||
+                    state.isGenerating -> {
+                    val progressLabel = if (state.voicePhase == AiVoicePhase.WAITING_FOR_MODEL) {
+                        "Avvio Gemma in corso..."
+                    } else {
+                        "Gemma sta pianificando il giro..."
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MotoChatColors.SurfaceRaised,
+                        border = BorderStroke(1.dp, MotoChatColors.Green.copy(alpha = 0.5f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                progressLabel,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MotoChatColors.Green
+                            )
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp),
+                                color = MotoChatColors.Green,
+                                trackColor = MotoChatColors.Surface
+                            )
+                            Text(
+                                if (state.voicePhase == AiVoicePhase.WAITING_FOR_MODEL) {
+                                    "Audio acquisito: attendo il caricamento automatico del modello..."
+                                } else {
+                                    "Estrazione tappe, preferenze curve e parametri meteo..."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MotoChatColors.TextMuted
+                            )
+                            OutlinedButton(
+                                onClick = onCancelVoiceOrInference,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp),
+                                shape = RoundedCornerShape(26.dp),
+                                border = BorderStroke(1.dp, MotoChatColors.Error.copy(alpha = 0.6f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MotoChatColors.Error
+                                )
+                            ) {
+                                Text("Ferma", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+
+                parsedIntent == null && (modelError != null || !state.errorMessage.isNullOrBlank() ||
+                    !state.parseError.isNullOrBlank() || state.voicePhase == AiVoicePhase.ERROR) -> {
+                    val errorDisplay = modelError ?: state.errorMessage ?: state.parseError
+                        ?: "Impossibile elaborare la richiesta vocale"
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MotoChatColors.SurfaceRaised,
+                        border = BorderStroke(1.dp, MotoChatColors.Error.copy(alpha = 0.6f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "Si è verificato un problema",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MotoChatColors.Error
+                            )
+                            Text(
+                                errorDisplay,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MotoChatColors.Text
+                            )
+                            Button(
+                                onClick = {
+                                    if (state.modelState is AiModelState.Error) {
+                                        onRetryModelInit()
+                                    } else {
+                                        onRetryVoice()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp),
+                                shape = RoundedCornerShape(28.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MotoChatColors.Green,
+                                    contentColor = MotoChatColors.OnGreen
+                                )
+                            ) {
+                                Text("Riprova", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+
+                parsedIntent != null -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MotoChatColors.SurfaceRaised,
+                        border = BorderStroke(1.dp, MotoChatColors.Outline)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    "TESTO RICONOSCIUTO",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MotoChatColors.Green
+                                )
+                                Text(
+                                    state.recognizedText?.takeIf { it.isNotBlank() }
+                                        ?: parsedIntent.destination
+                                        ?: "Giro ad anello personalizzato",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MotoChatColors.Text
+                                )
+                            }
+                            IconButton(
+                                onClick = onRetryVoice,
+                                enabled = !state.isCheckingWeather,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .semantics { contentDescription = "Ripeti richiesta vocale" }
+                            ) {
+                                MicrophoneGlyph(tint = MotoChatColors.Green, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MotoChatColors.SurfaceRaised,
+                        border = BorderStroke(1.5.dp, MotoChatColors.Green)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AiDnaStopsAndCopilotBlock(
+                                parsedIntent = parsedIntent,
+                                dnaSelection = state.dnaSelection,
+                                isCopilotSelecting = state.isCopilotSelecting
+                            )
+
+                            AiWeatherCheckSection(
+                                isCheckingWeather = state.isCheckingWeather,
+                                weatherError = state.weatherError,
+                                weatherBriefing = state.weatherBriefing,
+                                weatherCompactSummary = state.weatherCompactSummary,
+                                enabled = !state.isGenerating && !state.isRecordingAudio,
+                                onCheckWeather = onCheckWeather
+                            )
+
+                            if (isNavigating) {
+                                Text(
+                                    "Termina prima la navigazione attiva per avviare un nuovo percorso.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MotoChatColors.Warning
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    onStartRoute(parsedIntent, state.dnaSelection)
+                                },
+                                enabled = !isNavigating && !state.isCopilotSelecting,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 56.dp),
+                                shape = RoundedCornerShape(28.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MotoChatColors.Green,
+                                    contentColor = MotoChatColors.OnGreen
+                                )
+                            ) {
+                                Icon(Icons.Default.Place, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Avvia percorso", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+}

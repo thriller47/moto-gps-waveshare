@@ -413,6 +413,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     diagnosticMode = diagnosticMode,
                     onUnifiedDiagnosticModeChange = { mode -> setCompleteDiagnosticMode(mode) },
                     aiTestUiState = aiTestUiState,
+                    onAiWarmUp = { aiTestViewModel.warmUp() },
+                    onAiStartVoiceSheet = { aiTestViewModel.startVoiceSheetFlow() },
+                    onAiStopVoiceRecording = { aiTestViewModel.stopVoiceRecordingAndProcess() },
+                    onAiDismissVoiceSheet = { aiTestViewModel.dismissVoiceSheet() },
+                    onAiRetryVoiceModelInit = { aiTestViewModel.startVoiceSheetFlow(forceRetryInit = true) },
                     onAiSelectBackend = { backend -> aiTestViewModel.selectBackend(backend) },
                     onAiAllowCpuFallbackChange = { enabled -> aiTestViewModel.setAllowCpuFallback(enabled) },
                     onAiInitialize = { aiTestViewModel.initializeModel() },
@@ -736,6 +741,4 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-
-
 }

@@ -14,6 +14,7 @@ class MotoAiRouteParserTest {
         assertTrue(result.isSuccess)
         val intent = result.getOrThrow()
         assertNull(intent.destination)
+        assertNull(intent.transcript)
         assertTrue(intent.avoidHighways)
         assertEquals(CurvyLevel.HIGH, intent.curvyLevel)
         assertTrue(intent.isRoundTrip)
@@ -23,6 +24,19 @@ class MotoAiRouteParserTest {
         assertTrue(intent.asphaltOnly)
         assertTrue(intent.touristCategories.isEmpty())
         assertFalse(intent.avoidBadWeather)
+    }
+
+    @Test fun parsesOptionalVoiceTranscriptAlongsideRouteFields() {
+        val raw = """
+            {"transcript":"  Andiamo a Torino passando da Asti e Alba  ","destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"avoidBadWeather":false}
+        """.trimIndent()
+
+        val result = MotoAiRouteParser.parse(raw)
+        assertTrue(result.isSuccess)
+        val intent = result.getOrThrow()
+        assertEquals("Andiamo a Torino passando da Asti e Alba", intent.transcript)
+        assertEquals("Torino", intent.destination)
+        assertEquals(listOf("Asti", "Alba"), intent.waypoints)
     }
 
     @Test fun stripsMarkdownFencesAndSurroundingProse() {

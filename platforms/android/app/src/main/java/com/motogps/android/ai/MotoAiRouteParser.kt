@@ -19,7 +19,8 @@ data class AiRouteIntent(
     val preferHairpins: Boolean = false,
     val asphaltOnly: Boolean = true,
     val touristCategories: List<String> = emptyList(),
-    val avoidBadWeather: Boolean = false
+    val avoidBadWeather: Boolean = false,
+    val transcript: String? = null
 )
 
 data class AiCopilotChoice(
@@ -58,6 +59,7 @@ object MotoAiRouteParser {
         val cleanedJson = extractJsonObject(rawOutput)
         val json = JSONObject(cleanedJson)
 
+        val transcript = extractOptionalString(json, "transcript", "spoken_text", "spokenText")
         val destination = extractOptionalString(json, "destination")
         val avoidHighways = extractBoolean(json, "avoid_highways", "avoidHighways", default = false)
         val curvyLevel = parseCurvyLevel(extractOptionalString(json, "curvy_level", "curvyLevel"))
@@ -91,7 +93,8 @@ object MotoAiRouteParser {
             preferHairpins = preferHairpins,
             asphaltOnly = asphaltOnly,
             touristCategories = touristCategories,
-            avoidBadWeather = avoidBadWeather
+            avoidBadWeather = avoidBadWeather,
+            transcript = transcript
         )
     }
 

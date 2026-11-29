@@ -20,19 +20,38 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 enum class AiBackend(val label: String) {
     GPU("GPU"),
     CPU("CPU")
+}
+
+sealed interface AiModelState {
+    data object NotDownloaded : AiModelState
+    data object Idle : AiModelState
+    data object Initializing : AiModelState
+    data object Ready : AiModelState
+    data class Error(val message: String) : AiModelState
 }
 
 data class AiInitResult(
@@ -48,13 +67,194 @@ sealed interface AiStreamEvent {
 }
 
 /**
+ * Single-flight, idempotent coordinator for background warm-up and on-demand model
+ * initialization. Separated cleanly from JNI calls so state transitions and concurrency
+ * invariants can be verified directly on the JVM.
+ */
+internal class AiWarmUpCoordinator(
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val hasModelFile: () -> Boolean,
+    private val isNativeInitialized: () -> Boolean,
+    private val performLoad: suspend (AiBackend, Boolean) -> AiInitResult,
+    private val performUnload: suspend () -> Unit = {}
+) {
+    private sealed interface InitDecision {
+        data class ReturnImmediate(val result: AiInitResult?) : InitDecision
+        data class AwaitExisting(val deferred: CompletableDeferred<AiInitResult?>) : InitDecision
+        data class LaunchNew(
+            val deferred: CompletableDeferred<AiInitResult?>,
+            val job: Job
+        ) : InitDecision
+    }
+
+    private val stateMutex = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
+
+    private val _modelState = MutableStateFlow<AiModelState>(AiModelState.Idle)
+    val modelState: StateFlow<AiModelState> = _modelState.asStateFlow()
+
+    private val _lastInitResult = MutableStateFlow<AiInitResult?>(null)
+    val lastInitResult: StateFlow<AiInitResult?> = _lastInitResult.asStateFlow()
+
+    private var inFlightDeferred: CompletableDeferred<AiInitResult?>? = null
+    private var inFlightJob: Job? = null
+
+    suspend fun refreshAvailability(): AiModelState {
+        val filePresent = withContext(ioDispatcher) { hasModelFile() }
+        return stateMutex.withLock {
+            val current = _modelState.value
+            if (!filePresent) {
+                if (current != AiModelState.Initializing) {
+                    _lastInitResult.value = null
+                    _modelState.value = AiModelState.NotDownloaded
+                }
+            } else {
+                if (current == AiModelState.NotDownloaded) {
+                    _modelState.value = AiModelState.Idle
+                } else if (current == AiModelState.Ready && !isNativeInitialized()) {
+                    _lastInitResult.value = null
+                    _modelState.value = AiModelState.Idle
+                }
+            }
+            _modelState.value
+        }
+    }
+
+    suspend fun initializeIfNeeded(
+        preferredBackend: AiBackend = AiBackend.GPU,
+        allowCpuFallback: Boolean = true,
+        forceReload: Boolean = false
+    ): AiInitResult? = withContext(ioDispatcher) {
+        initializeLoop(preferredBackend, allowCpuFallback, forceReload)
+    }
+
+    private suspend fun initializeLoop(
+        preferredBackend: AiBackend,
+        allowCpuFallback: Boolean,
+        forceReload: Boolean
+    ): AiInitResult? {
+        while (true) {
+            val filePresent = hasModelFile()
+            val decision = stateMutex.withLock {
+                val active = inFlightDeferred
+                when {
+                    !filePresent && (active == null || active.isCompleted) -> {
+                        _lastInitResult.value = null
+                        _modelState.value = AiModelState.NotDownloaded
+                        InitDecision.ReturnImmediate(null)
+                    }
+                    !forceReload && _modelState.value == AiModelState.Ready && isNativeInitialized() -> {
+                        InitDecision.ReturnImmediate(_lastInitResult.value)
+                    }
+                    active != null && !active.isCompleted -> {
+                        InitDecision.AwaitExisting(active)
+                    }
+                    else -> {
+                        val deferred = CompletableDeferred<AiInitResult?>()
+                        inFlightDeferred = deferred
+                        _modelState.value = AiModelState.Initializing
+                        val job = scope.launch(start = CoroutineStart.LAZY) {
+                            try {
+                                val result = performLoad(preferredBackend, allowCpuFallback)
+                                stateMutex.withLock {
+                                    _lastInitResult.value = result
+                                    _modelState.value = AiModelState.Ready
+                                    if (inFlightDeferred === deferred) {
+                                        inFlightDeferred = null
+                                    }
+                                }
+                                deferred.complete(result)
+                            } catch (t: Throwable) {
+                                val stillPresent = runCatching { hasModelFile() }.getOrDefault(false)
+                                stateMutex.withLock {
+                                    _lastInitResult.value = null
+                                    _modelState.value = when {
+                                        !stillPresent -> AiModelState.NotDownloaded
+                                        t is CancellationException -> AiModelState.Idle
+                                        else -> AiModelState.Error(t.message ?: t::class.java.simpleName)
+                                    }
+                                    if (inFlightDeferred === deferred) {
+                                        inFlightDeferred = null
+                                    }
+                                }
+                                deferred.completeExceptionally(t)
+                            }
+                        }
+                        inFlightJob = job
+                        InitDecision.LaunchNew(deferred, job)
+                    }
+                }
+            }
+
+            when (decision) {
+                is InitDecision.ReturnImmediate -> return decision.result
+                is InitDecision.AwaitExisting -> {
+                    val awaited = try {
+                        decision.deferred.await()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        if (!forceReload) throw t
+                        null
+                    }
+                    if (!forceReload) return awaited
+                }
+                is InitDecision.LaunchNew -> {
+                    decision.job.start()
+                    return decision.deferred.await()
+                }
+            }
+        }
+    }
+
+    suspend fun warmUp(
+        preferredBackend: AiBackend = AiBackend.GPU,
+        allowCpuFallback: Boolean = true
+    ): AiModelState {
+        try {
+            initializeIfNeeded(
+                preferredBackend = preferredBackend,
+                allowCpuFallback = allowCpuFallback,
+                forceReload = false
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // modelState already captures AiModelState.Error; keep startup warm-up non-fatal.
+        }
+        return modelState.value
+    }
+
+    suspend fun unload() {
+        val jobToCancel: Job?
+        val deferredToCancel: CompletableDeferred<AiInitResult?>?
+        stateMutex.withLock {
+            jobToCancel = inFlightJob
+            deferredToCancel = inFlightDeferred
+            inFlightJob = null
+            inFlightDeferred = null
+        }
+        jobToCancel?.cancel()
+        runCatching { jobToCancel?.join() }
+        deferredToCancel?.cancel()
+        performUnload()
+        val filePresent = withContext(ioDispatcher) { hasModelFile() }
+        stateMutex.withLock {
+            _lastInitResult.value = null
+            _modelState.value = if (filePresent) AiModelState.Idle else AiModelState.NotDownloaded
+        }
+    }
+}
+
+/**
  * Thread-safe Android wrapper around Google AI Edge LiteRT-LM for Gemma 4 E2B.
  *
  * Every JNI operation (`initialize`, `createConversation`, `sendMessageAsync`,
  * `cancelProcess`, `close`) executes exclusively on a single dedicated thread
  * ([aiDispatcher]) backed by [Executors.newSingleThreadExecutor].
  * Keeps `audioBackend = Backend.CPU()` and `visionBackend = null` to limit RAM on 8 GB phones,
- * and resets [Conversation] before every text or audio request to avoid context/KV-cache growth.
+ * resets [Conversation] before every request, and coordinates single-flight background warm-up
+ * via [AiWarmUpCoordinator].
  */
 class MotoAiEngine(context: Context) {
     private val appContext = context.applicationContext
@@ -79,18 +279,98 @@ class MotoAiEngine(context: Context) {
     @Volatile
     private var activeGenerationLatch: CountDownLatch? = null
 
+    private val coordinator = AiWarmUpCoordinator(
+        ioDispatcher = Dispatchers.IO,
+        hasModelFile = {
+            MotoAiModelStorage.finalModelFile(appContext)
+                ?.let { it.isFile && it.length() > 0L } == true
+        },
+        isNativeInitialized = { isInitialized() },
+        performLoad = { preferredBackend, allowCpuFallback ->
+            loadNativeEngine(preferredBackend, allowCpuFallback)
+        },
+        performUnload = {
+            cancelGeneration()
+            if (!isReleased.get()) {
+                withContext(aiDispatcher) {
+                    closeNativeResourcesLocked()
+                }
+            }
+        }
+    )
+
+    val modelState: StateFlow<AiModelState>
+        get() = coordinator.modelState
+
+    val lastInitResult: StateFlow<AiInitResult?>
+        get() = coordinator.lastInitResult
+
     fun isInitialized(): Boolean =
         !isReleased.get() && engine?.isInitialized() == true
 
     fun currentBackend(): AiBackend? = activeBackend
 
+    suspend fun refreshModelAvailability(): AiModelState =
+        coordinator.refreshAvailability()
+
     /**
-     * Loads `gemma-4-E2B-it.litertlm` from `getExternalFilesDir("models")` on
-     * [aiDispatcher], supporting [Backend.GPU] with optional fallback to [Backend.CPU].
+     * Thread-safe, idempotent, single-flight initialization on [Dispatchers.IO] + [aiDispatcher].
+     * Returns immediately when already [AiModelState.Ready], awaits an active [AiModelState.Initializing]
+     * load, or returns `null` after setting [AiModelState.NotDownloaded] if the model file is absent.
+     */
+    suspend fun initializeIfNeeded(
+        preferredBackend: AiBackend = AiBackend.GPU,
+        allowCpuFallback: Boolean = true
+    ): AiInitResult? {
+        check(!isReleased.get()) { "Motore AI già rilasciato" }
+        return coordinator.initializeIfNeeded(
+            preferredBackend = preferredBackend,
+            allowCpuFallback = allowCpuFallback,
+            forceReload = false
+        )
+    }
+
+    /**
+     * Non-fatal background warm-up entry point triggered shortly after app startup.
+     */
+    suspend fun warmUp(
+        preferredBackend: AiBackend = AiBackend.GPU,
+        allowCpuFallback: Boolean = true
+    ): AiModelState {
+        if (isReleased.get()) return AiModelState.Error("Motore AI già rilasciato")
+        return coordinator.warmUp(
+            preferredBackend = preferredBackend,
+            allowCpuFallback = allowCpuFallback
+        )
+    }
+
+    /**
+     * Forces loading or reloading of `gemma-4-E2B-it.litertlm` on [aiDispatcher],
+     * serialized through the same single-flight coordinator used by [warmUp].
      */
     suspend fun initialize(
         preferredBackend: AiBackend = AiBackend.GPU,
         allowCpuFallback: Boolean = true
+    ): AiInitResult {
+        check(!isReleased.get()) { "Motore AI già rilasciato" }
+        return coordinator.initializeIfNeeded(
+            preferredBackend = preferredBackend,
+            allowCpuFallback = allowCpuFallback,
+            forceReload = true
+        ) ?: throw IllegalStateException("Modello AI non trovato su disco")
+    }
+
+    /**
+     * Releases native resources cleanly before deleting the model file from disk without
+     * shutting down [aiExecutor], allowing subsequent re-downloads in the same process.
+     */
+    suspend fun unloadForDeletion() {
+        coordinator.unload()
+    }
+
+    private suspend fun loadNativeEngine(
+        preferredBackend: AiBackend,
+        allowCpuFallback: Boolean
     ): AiInitResult = withContext(aiDispatcher) {
         check(!isReleased.get()) { "Motore AI già rilasciato" }
 
@@ -418,8 +698,28 @@ class MotoAiEngine(context: Context) {
     companion object {
         private const val TAG = "MotoAiEngine"
 
+        @Volatile
+        private var sharedInstance: MotoAiEngine? = null
+
+        /**
+         * Returns the process-wide singleton [MotoAiEngine] shared by `NavigationScreen`,
+         * `MotoAiVoiceSheet`, and `MotoAiTestScreen` so Gemma 4 E2B is never loaded twice in RAM.
+         */
+        fun shared(context: Context): MotoAiEngine {
+            val existing = sharedInstance
+            if (existing != null && !existing.isReleased.get()) return existing
+            return synchronized(this) {
+                val current = sharedInstance
+                if (current != null && !current.isReleased.get()) {
+                    current
+                } else {
+                    MotoAiEngine(context.applicationContext).also { sharedInstance = it }
+                }
+            }
+        }
+
         const val AUDIO_ROUTE_PROMPT =
-            "Ascolta la richiesta vocale del motociclista ed estrai esclusivamente il JSON dei parametri Valhalla."
+            "Ascolta la richiesta vocale del motociclista, riporta la trascrizione fedele in italiano nel campo \"transcript\" ed estrai esclusivamente il JSON dei parametri Valhalla."
 
         const val COPILOT_SYSTEM_PROMPT = """You are a motorcycle route copilot selecting 1 or 2 DNA waypoints from provided candidates.
 Respond ONLY with a single valid JSON object and nothing else. Do not use markdown code fences.
@@ -436,6 +736,7 @@ Rules:
 Respond ONLY with a single valid JSON object and nothing else. Do not wrap in markdown code fences, do not add explanations or extra text.
 Required JSON schema:
 {
+  "transcript": string or null,
   "destination": string or null,
   "waypoints": ["..."],
   "avoidHighways": boolean,
@@ -448,6 +749,7 @@ Required JSON schema:
   "avoidBadWeather": boolean
 }
 Rules:
+- "transcript": for voice audio input, concise faithful Italian transcription of what the rider said; for text input, null.
 - "destination": final target place, mountain pass, city, or address extracted from the user request, or null for a round trip without a specific destination.
 - "waypoints": ordered JSON array of single-location strings in exact travel order (one place per element, NEVER combine multiple cities in the same string) for intermediate stops requested with "passando da", "via", "facendo tappa a", "toccando". Do NOT include the final "destination" inside "waypoints". "waypoints" can be non-empty even when "isRoundTrip" is true (with "destination": null). Use [] if there are no intermediate stops.
 - "avoidHighways": true if the user wants scenic/secondary/curvy roads or explicitly avoids highways; false otherwise.
@@ -460,12 +762,12 @@ Rules:
 - "avoidBadWeather": true ONLY if the user explicitly asks to avoid rain, snow, ice, freezing cold, strong wind, fog, or bad weather, OR asks for good/sunny/dry weather ("dove non piove", "senza pioggia", "niente neve", "evita vento", "bel tempo", "sole"); false otherwise.
 Examples:
 Input: "Andiamo a Torino passando da Asti e Alba senza autostrada"
-Output: {"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false}
+Output: {"transcript":null,"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false}
 Input: "Giro circolare passando da Passo del Vivione"
-Output: {"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false}
+Output: {"transcript":null,"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false}
 Input: "Giro ad anello di 2 ore con tanti tornanti e un belvedere"
-Output: {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":true,"asphaltOnly":true,"touristCategories":["belvedere"],"avoidBadWeather":false}
+Output: {"transcript":null,"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":true,"asphaltOnly":true,"touristCategories":["belvedere"],"avoidBadWeather":false}
 Input: "Giro di 2 ore dove non piove e senza vento forte"
-Output: {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":true}"""
+Output: {"transcript":null,"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":true}"""
     }
 }
