@@ -17,6 +17,7 @@ class MotoAiRouteParserTest {
         assertEquals(CurvyLevel.HIGH, intent.curvyLevel)
         assertTrue(intent.isRoundTrip)
         assertEquals(120, intent.maxDurationMin)
+        assertTrue(intent.waypoints.isEmpty())
     }
 
     @Test fun stripsMarkdownFencesAndSurroundingProse() {
@@ -42,6 +43,23 @@ class MotoAiRouteParserTest {
         assertEquals(CurvyLevel.HIGH, intent.curvyLevel)
         assertFalse(intent.isRoundTrip)
         assertNull(intent.maxDurationMin)
+        assertTrue(intent.waypoints.isEmpty())
+    }
+
+    @Test fun parsesAndSanitizesIntermediateWaypoints() {
+        val raw = """
+            {"destination":"Torino","waypoints":[" Asti ", null, "", "   ", "Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null}
+        """.trimIndent()
+
+        val result = MotoAiRouteParser.parse(raw)
+        assertTrue(result.isSuccess)
+        val intent = result.getOrThrow()
+        assertEquals("Torino", intent.destination)
+        assertEquals(listOf("Asti", "Alba"), intent.waypoints)
+        assertTrue(intent.avoidHighways)
+        assertEquals(CurvyLevel.MEDIUM, intent.curvyLevel)
+        assertFalse(intent.isRoundTrip)
+        assertNull(intent.maxDurationMin)
     }
 
     @Test fun appliesSafeDefaultsWhenOptionalFieldsAreMissingOrNull() {
@@ -55,6 +73,7 @@ class MotoAiRouteParserTest {
         assertEquals(CurvyLevel.MEDIUM, intent.curvyLevel)
         assertFalse(intent.isRoundTrip)
         assertNull(intent.maxDurationMin)
+        assertTrue(intent.waypoints.isEmpty())
     }
 
     @Test fun rejectsOutputWithoutJsonObject() {
