@@ -19,6 +19,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -27,8 +28,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,6 +68,8 @@ sealed interface AiStreamEvent {
     data class Chunk(val textChunk: String, val elapsedMs: Long) : AiStreamEvent
     data class Completed(val elapsedMs: Long) : AiStreamEvent
 }
+
+class AiInferenceTimeoutException(message: String) : Exception(message)
 
 /**
  * Single-flight, idempotent coordinator for background warm-up and on-demand model
@@ -252,9 +257,9 @@ internal class AiWarmUpCoordinator(
  * Every JNI operation (`initialize`, `createConversation`, `sendMessageAsync`,
  * `cancelProcess`, `close`) executes exclusively on a single dedicated thread
  * ([aiDispatcher]) backed by [Executors.newSingleThreadExecutor].
- * Keeps `audioBackend = Backend.CPU()` and `visionBackend = null` to limit RAM on 8 GB phones,
- * resets [Conversation] before every request, and coordinates single-flight background warm-up
- * via [AiWarmUpCoordinator].
+ * Enforces an effective [ROUTE_INFERENCE_TIMEOUT_MS] (25 s) timeout with token-fenced
+ * cleanup (`cancelProcess` + latch wait + conversation close) so timed-out/cancelled requests
+ * cannot leave zombie inferences or corrupt subsequent sessions.
  */
 class MotoAiEngine(context: Context) {
     private val appContext = context.applicationContext
@@ -275,6 +280,8 @@ class MotoAiEngine(context: Context) {
 
     private val isGenerating = AtomicBoolean(false)
     private val isReleased = AtomicBoolean(false)
+    private val generationToken = AtomicLong(0L)
+    private val activeGenerationToken = AtomicLong(0L)
 
     @Volatile
     private var activeGenerationLatch: CountDownLatch? = null
@@ -436,16 +443,20 @@ class MotoAiEngine(context: Context) {
         generateRouteJsonFromAudio(wavBytes).mapNotNull { (it as? AiStreamEvent.Chunk)?.textChunk }
 
     /**
-     * Resets the [Conversation] and streams JSON chunks for a text prompt.
+     * Resets the [Conversation] and streams JSON chunks for a text prompt with a hard 25 s timeout.
      */
     fun generateRouteJson(prompt: String): Flow<AiStreamEvent> {
         val trimmedPrompt = prompt.trim()
         require(trimmedPrompt.isNotEmpty()) { "Il prompt non può essere vuoto" }
-        return streamRouteEvents(Contents.of(trimmedPrompt))
+        return streamRouteEvents(
+            contents = Contents.of(trimmedPrompt),
+            timeoutMs = ROUTE_INFERENCE_TIMEOUT_MS
+        )
     }
 
     /**
-     * Resets the [Conversation] and streams JSON chunks directly from a 16 kHz WAV audio buffer.
+     * Resets the [Conversation] and streams JSON chunks directly from a 16 kHz WAV audio buffer
+     * with a hard 25 s timeout.
      */
     fun generateRouteJsonFromAudio(wavBytes: ByteArray): Flow<AiStreamEvent> {
         require(wavBytes.size > MotoAudioRecorder.WAV_HEADER_SIZE) {
@@ -455,7 +466,10 @@ class MotoAiEngine(context: Context) {
             Content.AudioBytes(wavBytes),
             Content.Text(AUDIO_ROUTE_PROMPT)
         )
-        return streamRouteEvents(contents)
+        return streamRouteEvents(
+            contents = contents,
+            timeoutMs = ROUTE_INFERENCE_TIMEOUT_MS
+        )
     }
 
     /**
@@ -464,7 +478,7 @@ class MotoAiEngine(context: Context) {
      */
     suspend fun generateCopilotSelection(
         compactCandidatesPrompt: String,
-        timeoutMs: Long = 12_000L
+        timeoutMs: Long = COPILOT_INFERENCE_TIMEOUT_MS
     ): String = generateOneShot(
         systemInstruction = COPILOT_SYSTEM_PROMPT,
         userPrompt = compactCandidatesPrompt,
@@ -477,7 +491,7 @@ class MotoAiEngine(context: Context) {
      */
     suspend fun generateWeatherBriefing(
         compactWeatherSummary: String,
-        timeoutMs: Long = 10_000L
+        timeoutMs: Long = WEATHER_BRIEFING_TIMEOUT_MS
     ): String = generateOneShot(
         systemInstruction = WEATHER_BRIEFING_SYSTEM_PROMPT,
         userPrompt = compactWeatherSummary,
@@ -492,48 +506,83 @@ class MotoAiEngine(context: Context) {
         val trimmed = userPrompt.trim()
         require(trimmed.isNotEmpty()) { "Prompt vuoto" }
         val buffer = StringBuilder()
-        withTimeout(timeoutMs) {
-            streamRouteEvents(
-                contents = Contents.of(trimmed),
-                systemInstruction = systemInstruction
-            ).collect { event ->
-                if (event is AiStreamEvent.Chunk) {
-                    buffer.append(event.textChunk)
+        try {
+            withTimeout(timeoutMs + 500L) {
+                streamRouteEvents(
+                    contents = Contents.of(trimmed),
+                    systemInstruction = systemInstruction,
+                    timeoutMs = timeoutMs
+                ).collect { event ->
+                    if (event is AiStreamEvent.Chunk) {
+                        buffer.append(event.textChunk)
+                    }
                 }
             }
+        } catch (e: TimeoutCancellationException) {
+            throw AiInferenceTimeoutException("Timeout chiamata ausiliaria AI (${timeoutMs / 1000}s).")
         }
         return buffer.toString().trim()
     }
 
     private fun streamRouteEvents(
         contents: Contents,
-        systemInstruction: String = SYSTEM_PROMPT
+        systemInstruction: String = SYSTEM_PROMPT,
+        timeoutMs: Long = ROUTE_INFERENCE_TIMEOUT_MS
     ): Flow<AiStreamEvent> = callbackFlow {
         check(!isReleased.get()) { "Motore AI già rilasciato" }
 
         val startNs = System.nanoTime()
+        val requestToken = generationToken.incrementAndGet()
+        activeGenerationToken.set(requestToken)
         val generationLatch = CountDownLatch(1)
+        val terminalReached = AtomicBoolean(false)
+
+        val timeoutJob = launch {
+            delay(timeoutMs)
+            if (activeGenerationToken.get() == requestToken && terminalReached.compareAndSet(false, true)) {
+                Log.w(TAG, "AI inference timed out after ${timeoutMs}ms (token=$requestToken)")
+                cancelGenerationForToken(requestToken, closeConv = true)
+                close(
+                    AiInferenceTimeoutException(
+                        "Tempo scaduto (${timeoutMs / 1000} s) durante l'elaborazione AI. Riprova."
+                    )
+                )
+            }
+        }
 
         val startJob = try {
             launch(aiDispatcher) {
-                if (isReleased.get()) {
+                if (isReleased.get() || activeGenerationToken.get() != requestToken || terminalReached.get()) {
                     generationLatch.countDown()
-                    close(IllegalStateException("Motore AI già rilasciato"))
+                    if (terminalReached.compareAndSet(false, true)) {
+                        close(CancellationException("Richiesta AI sostituita o annullata"))
+                    }
                     return@launch
                 }
                 val currentEngine = engine?.takeIf { it.isInitialized() }
                 if (currentEngine == null) {
                     generationLatch.countDown()
-                    close(IllegalStateException("Motore AI non inizializzato"))
+                    if (terminalReached.compareAndSet(false, true)) {
+                        close(IllegalStateException("Motore AI non inizializzato"))
+                    }
                     return@launch
                 }
 
                 val conv = try {
-                    // Reset conversation before every independent request to keep RAM bounded.
+                    // Reset conversation before every independent request to keep RAM bounded
+                    // and drain any previous generation on the single JNI executor.
                     resetConversationLocked(currentEngine, systemInstruction)
                 } catch (t: Throwable) {
                     generationLatch.countDown()
-                    close(t)
+                    if (terminalReached.compareAndSet(false, true)) {
+                        close(t)
+                    }
+                    return@launch
+                }
+
+                if (activeGenerationToken.get() != requestToken || terminalReached.get()) {
+                    closeConversationLocked()
+                    generationLatch.countDown()
                     return@launch
                 }
 
@@ -542,6 +591,7 @@ class MotoAiEngine(context: Context) {
 
                 val callback = object : MessageCallback {
                     override fun onMessage(message: Message) {
+                        if (activeGenerationToken.get() != requestToken || terminalReached.get()) return
                         val textChunk = message.toString()
                         if (textChunk.isNotEmpty()) {
                             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
@@ -550,38 +600,54 @@ class MotoAiEngine(context: Context) {
                     }
 
                     override fun onDone() {
-                        isGenerating.set(false)
                         generationLatch.countDown()
-                        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
-                        trySend(AiStreamEvent.Completed(elapsedMs))
-                        close()
+                        if (activeGenerationToken.get() == requestToken) {
+                            isGenerating.set(false)
+                        }
+                        if (activeGenerationToken.get() == requestToken && terminalReached.compareAndSet(false, true)) {
+                            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                            trySend(AiStreamEvent.Completed(elapsedMs))
+                            close()
+                        }
                     }
 
                     override fun onError(throwable: Throwable) {
-                        isGenerating.set(false)
                         generationLatch.countDown()
-                        close(throwable)
+                        if (activeGenerationToken.get() == requestToken) {
+                            isGenerating.set(false)
+                        }
+                        if (activeGenerationToken.get() == requestToken && terminalReached.compareAndSet(false, true)) {
+                            close(throwable)
+                        }
                     }
                 }
 
                 try {
                     conv.sendMessageAsync(contents, callback)
                 } catch (t: Throwable) {
-                    isGenerating.set(false)
+                    if (activeGenerationToken.get() == requestToken) {
+                        isGenerating.set(false)
+                    }
                     generationLatch.countDown()
-                    close(t)
+                    if (terminalReached.compareAndSet(false, true)) {
+                        close(t)
+                    }
                 }
             }
         } catch (e: RejectedExecutionException) {
+            timeoutJob.cancel()
             generationLatch.countDown()
-            close(e)
+            if (terminalReached.compareAndSet(false, true)) {
+                close(e)
+            }
             null
         }
 
         awaitClose {
+            timeoutJob.cancel()
             startJob?.cancel()
-            if (isGenerating.get()) {
-                cancelGeneration()
+            if (activeGenerationToken.get() == requestToken && isGenerating.get()) {
+                cancelGenerationForToken(requestToken, closeConv = true)
             }
         }
     }
@@ -590,16 +656,26 @@ class MotoAiEngine(context: Context) {
      * Requests cancellation of any ongoing inference on the dedicated JNI thread.
      */
     fun cancelGeneration() {
-        if (isReleased.get() || !isGenerating.get()) return
+        cancelGenerationForToken(activeGenerationToken.get(), closeConv = false)
+    }
+
+    private fun cancelGenerationForToken(token: Long, closeConv: Boolean) {
+        if (isReleased.get()) return
         try {
             aiExecutor.execute {
+                if (activeGenerationToken.get() != token) return@execute
                 val conv = conversation
                 if (conv != null && conv.isAlive && isGenerating.get()) {
                     runCatching { conv.cancelProcess() }
                 }
+                if (closeConv) {
+                    closeConversationLocked()
+                } else {
+                    isGenerating.set(false)
+                }
             }
         } catch (_: RejectedExecutionException) {
-            // Executor already shut down.
+            isGenerating.set(false)
         }
     }
 
@@ -609,6 +685,7 @@ class MotoAiEngine(context: Context) {
      */
     fun release() {
         if (!isReleased.compareAndSet(false, true)) return
+        activeGenerationToken.incrementAndGet()
         try {
             aiExecutor.execute {
                 closeNativeResourcesLocked()
@@ -697,6 +774,9 @@ class MotoAiEngine(context: Context) {
 
     companion object {
         private const val TAG = "MotoAiEngine"
+        const val ROUTE_INFERENCE_TIMEOUT_MS = 25_000L
+        const val COPILOT_INFERENCE_TIMEOUT_MS = 12_000L
+        const val WEATHER_BRIEFING_TIMEOUT_MS = 10_000L
 
         @Volatile
         private var sharedInstance: MotoAiEngine? = null
