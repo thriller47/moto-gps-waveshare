@@ -42,6 +42,20 @@ class ExplorerWeatherTest {
         assertTrue(ExplorerWeather.sample(listOf(45.0 to 7.0,45.1 to 7.1),7 * 86400L).isEmpty())
     }
 
+    @Test fun serviceSamplingIncludesMiddleOfShortRoute() {
+        val samples = ExplorerWeather.sample(listOf(45.0 to 7.0,45.01 to 7.0),60,minIntervals = 20)
+        assertEquals(21,samples.size)
+        assertEquals(30L,samples[10].elapsed)
+        assertEquals(45.005,samples[10].lat,0.000001)
+    }
+
+    @Test fun routeDurationWarningUsesSecondsNotRoundedMinutes() {
+        val route = RouteOption("id","Prova",1000,1201,emptyList(),JSONObject(),aiMaxDurationMin=20)
+        assertTrue(route.exceedsAiDuration)
+        assertFalse(route.copy(durationSeconds=1200).exceedsAiDuration)
+        assertFalse(route.copy(aiMaxDurationMin=null).exceedsAiDuration)
+    }
+
     @Test fun precedingHourAndMissingForecastAreHandled() {
         val location = JSONObject("""{"hourly":{"time":[3600,7200],"temperature_2m":[10,12],
             "precipitation_probability":[20,80],"precipitation":[0,3],"wind_speed_10m":[10,20],

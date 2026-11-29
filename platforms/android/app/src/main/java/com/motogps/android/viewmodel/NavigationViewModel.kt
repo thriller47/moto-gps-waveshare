@@ -89,8 +89,11 @@ data class RouteOption(
     val steps: List<String>,
     val rawRouteJson: JSONObject,
     val explorerStops: List<PlaceSearchResult>? = null,
-    val explorerMetrics: ExplorerMetrics? = null
-)
+    val explorerMetrics: ExplorerMetrics? = null,
+    val aiMaxDurationMin: Int? = null
+) {
+    val exceedsAiDuration: Boolean get() = aiMaxDurationMin?.let { durationSeconds > it * 60L } ?: false
+}
 
 class NavigationViewModel(internal val bleManager: MotoBLEManager, private val appContext: Context? = null) : ViewModel() {
     private val _connectionState = MutableStateFlow("Non connesso")
@@ -1420,7 +1423,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     /** Plan a circular tour while preserving all user-selected obligatory POIs.
      * Valhalla still calculates the real road route and can reject impossible legs.
      */
-    fun previewCircularTour(distanceKm: Int, orientationDegrees: Int = 0) {
+    fun previewCircularTour(distanceKm: Int, orientationDegrees: Int = 0) =
+        previewCircularTourInternal(distanceKm, orientationDegrees, null)
+
+    private fun previewCircularTourInternal(distanceKm: Int, orientationDegrees: Int, maxDurationMin: Int?) {
         if (_isNavigating.value || _isLoading.value) return
         if (!hasFirstFix) {
             _errorMessage.value = "Attendi un fix GPS valido per creare il tour circolare"
@@ -1458,14 +1464,18 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             DiagnosticLog.event("CIRCULAR_TOUR",
                 "requested_km=$distanceKm orientation=$orientationDegrees " +
                     "mandatory=${mandatory.size} automatic=${stops.size - mandatory.size}")
-            previewRoute(start)
+            previewRouteInternal(start, maxDurationMin)
         } catch (e: IllegalArgumentException) {
             _errorMessage.value = "Tour circolare non valido: ${e.message}"
         }
     }
 
     /** Bounded, offline-only multi-loop search. Ordinary routing is unchanged. */
-    fun previewRoadDnaExplorer(distanceKm: Int, orientationDegrees: Int, profile: ExplorerProfile, useRoadIndex: Boolean = false) {
+    fun previewRoadDnaExplorer(distanceKm: Int, orientationDegrees: Int, profile: ExplorerProfile, useRoadIndex: Boolean = false) =
+        previewRoadDnaExplorerInternal(distanceKm, orientationDegrees, profile, useRoadIndex, null)
+
+    private fun previewRoadDnaExplorerInternal(distanceKm: Int, orientationDegrees: Int, profile: ExplorerProfile,
+                                               useRoadIndex: Boolean, maxDurationMin: Int?) {
         if (_isNavigating.value || _isLoading.value || _isDownloadingMap.value) return
         val context = appContext ?: navigationMapsContext
         if (context == null || !OfflineValhallaRouter.hasTiles(context)) {
@@ -1585,7 +1595,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 }
                 if (options.isEmpty()) throw IllegalStateException("Nessun anello trovato nel grafo locale")
                 _routeWaypoints.value = options.first().explorerStops.orEmpty()
-                _routeOptions.value = options
+                _routeOptions.value = options.map { it.copy(aiMaxDurationMin = maxDurationMin) }
                 _routingSource.value = "Explorer offline"
                 DiagnosticLog.event("ROAD_DNA_EXPLORER", "plans=${plans.size} results=${options.size}")
             } catch (e: CancellationException) {
@@ -1708,9 +1718,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         "AI_ROUTE_INTENT",
                         "type=round_trip stops=0 km=${action.distanceKm} curvy=${action.curvyLevel} avoid_hw=${action.preferences.avoidHighways}"
                     )
-                    previewCircularTour(
+                    previewCircularTourInternal(
                         distanceKm = action.distanceKm,
-                        orientationDegrees = action.orientationDegrees
+                        orientationDegrees = action.orientationDegrees,
+                        maxDurationMin = intent.maxDurationMin
                     )
                     return
                 }
@@ -1757,6 +1768,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                     .take(ValhallaRouteLocations.MAX_STOPS)
                                 val km = MotoAiRouteMapper.effectiveCircularDistanceKm(
                                     action.distanceKm, initialBias, mandatory, intent.maxDurationMin != null)
+                                require(CircularTourPlanner.straightLineMinimumKm(initialBias.first, initialBias.second,
+                                    mandatory.map { it.latitude to it.longitude }) <= km) {
+                                    "Le tappe obbligatorie superano la distanza indicativa del giro già in linea d'aria."
+                                }
                                 val referenceStops = CircularTourPlanner.planStops(initialBias.first, initialBias.second,
                                     km, action.orientationDegrees, mandatory.map { it.latitude to it.longitude })
                                     .mapIndexed { index, point -> mandatory.getOrNull(index) ?: PlaceSearchResult(
@@ -1788,17 +1803,28 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             mandatoryStops = combinedStops,
                             hasExplicitDuration = intent.maxDurationMin != null
                         )
-                        if (serviceStops == null && offlineReady && action.curvyLevel != CurvyLevel.LOW) {
-                            previewRoadDnaExplorer(
+                        if (serviceStops != null) {
+                            // The reference loop already exists; don't ask the circular planner
+                            // to reject or regenerate its synthetic anchors after inserting a POI.
+                            previewOriginOverride = initialBias
+                            circularRequestedKm = effectiveKm
+                            circularOrientationDegrees = action.orientationDegrees
+                            _routeWaypoints.value = serviceStops
+                            previewRouteInternal(PlaceSearchResult("Ritorno al punto di partenza", "",
+                                "Tour circolare", initialBias.first, initialBias.second), intent.maxDurationMin)
+                        } else if (offlineReady && action.curvyLevel != CurvyLevel.LOW) {
+                            previewRoadDnaExplorerInternal(
                                 distanceKm = effectiveKm,
                                 orientationDegrees = action.orientationDegrees,
                                 profile = action.explorerProfile,
-                                useRoadIndex = _roadIndexBytes.value > 0L
+                                useRoadIndex = _roadIndexBytes.value > 0L,
+                                maxDurationMin = intent.maxDurationMin
                             )
                         } else {
-                            previewCircularTour(
+                            previewCircularTourInternal(
                                 distanceKm = effectiveKm,
-                                orientationDegrees = action.orientationDegrees
+                                orientationDegrees = action.orientationDegrees,
+                                maxDurationMin = intent.maxDurationMin
                             )
                         }
                     } catch (e: CancellationException) {
@@ -1909,7 +1935,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         )
                         val finalTarget = chosenServicePoi ?: resolved.destination
                         _searchResults.value = if (chosenServicePoi != null) listOf(chosenServicePoi) else resolved.destinationCandidates
-                        previewRoute(finalTarget)
+                        previewRouteInternal(finalTarget, intent.maxDurationMin)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -2004,7 +2030,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         _routeWaypoints.value = (resolvedWaypoints + dnaStops?.toMandatoryPlaces().orEmpty())
                             .take(ValhallaRouteLocations.MAX_STOPS)
                         _searchResults.value = poiLookup?.candidates?.takeIf { it.isNotEmpty() } ?: listOf(targetPoi)
-                        previewRoute(targetPoi)
+                        previewRouteInternal(targetPoi, intent.maxDurationMin)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -2023,7 +2049,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
-    fun previewRoute(place: PlaceSearchResult) {
+    fun previewRoute(place: PlaceSearchResult) = previewRouteInternal(place, null)
+
+    private fun previewRouteInternal(place: PlaceSearchResult, maxDurationMin: Int?) {
         invalidateRoadDna()
         if (place.requiresRoadAccess) {
             _errorMessage.value = "Road DNA: posizione indicativa. L'accesso stradale " +
@@ -2046,7 +2074,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 val options = withContext(Dispatchers.IO) {
                     fetchRouteOptions(place)
                 }
-                _routeOptions.value = options
+                _routeOptions.value = options.map { it.copy(aiMaxDurationMin = maxDurationMin) }
                 DiagnosticLog.event("ROUTE_PREVIEW",
                     "ready stops=${_routeWaypoints.value.size} options=${options.size}")
                 _routingSource.value = when(options.firstOrNull()?.rawRouteJson?.optString("provider")) {

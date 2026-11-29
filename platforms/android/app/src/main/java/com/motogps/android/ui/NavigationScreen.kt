@@ -3594,6 +3594,10 @@ fun NavigationScreen(
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MotoChatColors.TextMuted)
                                         }
+                                        if (option.exceedsAiDuration) {
+                                            Text("Durata stimata superiore al limite richiesto di ${option.aiMaxDurationMin} min (senza soste).",
+                                                style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Warning)
+                                        }
                                         val metrics = option.explorerMetrics
                                         if (metrics != null) {
                                             Text("MotoScore indicativo: ${metrics.score}/100",
