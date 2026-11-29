@@ -50,6 +50,7 @@ class MotoSttSegmentAccumulator(
     private var singleSegmentHypotheses: List<String> = emptyList()
     private var currentPartial: String = ""
     private var inGraceWindow: Boolean = false
+    private var graceDeadlineMs: Long = 0L
     private var finalized: Boolean = false
 
     val accumulatedTranscript: String
@@ -81,6 +82,7 @@ class MotoSttSegmentAccumulator(
         singleSegmentHypotheses = emptyList()
         currentPartial = ""
         inGraceWindow = false
+        graceDeadlineMs = 0L
         finalized = false
     }
 
@@ -150,12 +152,21 @@ class MotoSttSegmentAccumulator(
             return SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
         }
 
+        val graceTimeoutMs = minOf(graceWindowMs, remainingMs)
+        graceDeadlineMs = nowMs + graceTimeoutMs
         inGraceWindow = true
         return SttSegmentDecision.ContinueWithGrace(
             combinedDisplayTranscript = accumulatedTranscript,
-            graceTimeoutMs = minOf(graceWindowMs, remainingMs)
+            graceTimeoutMs = graceTimeoutMs
         )
     }
+
+    /**
+     * Check the absolute monotonic deadline before accepting a recognizer callback,
+     * even if Android's main looper has not yet dispatched the watchdog.
+     */
+    fun onGraceDeadlineReached(nowMs: Long): SttSegmentDecision? =
+        if (inGraceWindow && nowMs >= graceDeadlineMs) onGraceTimeoutExpired() else null
 
     /**
      * Finalizes the accumulated speech when the inter-segment grace timer expires without new speech.

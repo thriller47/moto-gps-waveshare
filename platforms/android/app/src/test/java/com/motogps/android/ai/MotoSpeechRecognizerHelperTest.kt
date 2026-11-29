@@ -147,7 +147,8 @@ class MotoSpeechRecognizerHelperTest {
             assertNull(acc.onPartialResult("..."))
             assertTrue(acc.isWithinGraceWindow)
         }
-        val final = acc.onGraceTimeoutExpired() as SttSegmentDecision.FinalizeHypotheses
+        assertNull(acc.onGraceDeadlineReached(5_999L))
+        val final = acc.onGraceDeadlineReached(6_000L) as SttSegmentDecision.FinalizeHypotheses
         assertEquals(listOf("Portami a Torino"), final.hypotheses)
         assertTrue(acc.isSessionFinished)
         assertNull(acc.onGraceTimeoutExpired())
@@ -170,14 +171,16 @@ class MotoSpeechRecognizerHelperTest {
     @Test
     fun `real final result without partial starts a fresh grace and keeps session cap`() {
         val acc = MotoSttSegmentAccumulator(sessionStartMs = 0L)
-        acc.onSegmentResults(listOf("Portami a Cuneo"), nowMs = 10_000L)
+        acc.onSegmentResults(listOf("Portami a Cuneo"), nowMs = 12_500L)
         acc.onSpeechStarted()
+        assertNull(acc.onGraceDeadlineReached(14_000L))
         val next = acc.onSegmentResults(listOf("no, ad Alba"), nowMs = 14_000L)
             as SttSegmentDecision.ContinueWithGrace
         assertEquals("Portami a Cuneo no, ad Alba", next.combinedDisplayTranscript)
         assertEquals(1_000L, next.graceTimeoutMs)
         assertTrue(acc.isWithinGraceWindow)
-        val final = acc.onGraceTimeoutExpired() as SttSegmentDecision.FinalizeHypotheses
+        assertNull(acc.onGraceDeadlineReached(14_999L))
+        val final = acc.onGraceDeadlineReached(15_000L) as SttSegmentDecision.FinalizeHypotheses
         assertEquals(listOf("Portami a Cuneo no, ad Alba"), final.hypotheses)
     }
 

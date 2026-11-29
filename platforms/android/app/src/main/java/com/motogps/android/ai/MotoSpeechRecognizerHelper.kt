@@ -135,6 +135,7 @@ class MotoSpeechRecognizerHelper(context: Context) {
 
             override fun onPartialResults(partialResults: Bundle?) {
                 if (sessionToken != activeSessionToken || segmentToken != activeSegmentToken) return
+                if (finalizeIfGraceExpiredLocked(sessionToken, SystemClock.elapsedRealtime())) return
                 val partial = extractBestPartial(
                     partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ) ?: return
@@ -147,6 +148,7 @@ class MotoSpeechRecognizerHelper(context: Context) {
             override fun onResults(results: Bundle?) {
                 if (sessionToken != activeSessionToken || segmentToken != activeSegmentToken) return
                 val receivedAtMs = SystemClock.elapsedRealtime()
+                if (finalizeIfGraceExpiredLocked(sessionToken, receivedAtMs)) return
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val decision = currentAcc.onSegmentResults(matches, receivedAtMs)
                 destroyRecognizerLocked()
@@ -156,6 +158,7 @@ class MotoSpeechRecognizerHelper(context: Context) {
 
             override fun onError(error: Int) {
                 if (sessionToken != activeSessionToken || segmentToken != activeSegmentToken) return
+                if (finalizeIfGraceExpiredLocked(sessionToken, SystemClock.elapsedRealtime())) return
                 destroyRecognizerLocked()
                 val isNoMatchOrTimeout = error == SpeechRecognizer.ERROR_NO_MATCH ||
                     error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
@@ -239,6 +242,13 @@ class MotoSpeechRecognizerHelper(context: Context) {
                 errorCallback?.invoke(resolvedErrorCode, msg, fallbackToAudio)
             }
         }
+    }
+
+    private fun finalizeIfGraceExpiredLocked(sessionToken: Long, nowMs: Long): Boolean {
+        if (sessionToken != activeSessionToken) return true
+        val decision = accumulator?.onGraceDeadlineReached(nowMs) ?: return false
+        handleDecisionLocked(sessionToken, decision, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+        return true
     }
 
     private fun handleSessionDeadlineLocked(sessionToken: Long) {
