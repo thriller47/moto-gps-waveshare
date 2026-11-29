@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -57,9 +58,11 @@ import androidx.compose.ui.unit.dp
 import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiModelState
 import com.motogps.android.ai.AiPoiSelection
+import com.motogps.android.ai.AiRouteComparison
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.MotoAiRouteMapper
 import com.motogps.android.ai.MotoAiRouteParser
+import com.motogps.android.ai.RouteComparisonOption
 import com.motogps.android.viewmodel.AiVoicePhase
 import com.motogps.android.viewmodel.MotoAiTestUiState
 import com.motogps.android.viewmodel.PlaceSearchResult
@@ -210,7 +213,8 @@ internal fun AiDnaStopsAndCopilotBlock(
     dnaSelection: AiDnaSelection?,
     isCopilotSelecting: Boolean,
     selectedServicePoi: PlaceSearchResult? = null,
-    poiSelection: AiPoiSelection? = null
+    poiSelection: AiPoiSelection? = null,
+    overrideAvoidHighways: Boolean? = null
 ) {
     val effectiveStopLocation = if ((parsedIntent.isIntermediatePoiStop && !parsedIntent.destination.isNullOrBlank()) ||
         parsedIntent.isRoundTripPoiStop
@@ -356,13 +360,14 @@ internal fun AiDnaStopsAndCopilotBlock(
         },
         valueColor = MotoChatColors.Green
     )
+    val effectiveAvoidHighways = overrideAvoidHighways ?: parsedIntent.avoidHighways
     AiIntentSummaryRow(
         label = "Autostrade",
-        value = if (parsedIntent.avoidHighways) "No (evitate)" else "Sì (consentite)",
-        valueColor = if (parsedIntent.avoidHighways) MotoChatColors.Warning else MotoChatColors.Text
+        value = if (effectiveAvoidHighways) "No (evitate)" else "Sì (consentite)",
+        valueColor = if (effectiveAvoidHighways) MotoChatColors.Warning else MotoChatColors.Green
     )
     AiIntentSummaryRow(
-        label = "Durata max",
+        label = if (parsedIntent.isRoundTrip) "Durata max" else "Soglia tempo",
         value = parsedIntent.maxDurationMin?.let { "$it min" } ?: "Non specificata"
     )
     if (parsedIntent.avoidBadWeather) {
@@ -482,6 +487,156 @@ internal fun AiDnaStopsAndCopilotBlock(
                     copilotNote,
                     style = MaterialTheme.typography.bodySmall,
                     color = MotoChatColors.Text
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Shared Dark Touring side-by-side comparison cards for "Senza autostrada" vs "Con autostrada"
+ * when a conditional time threshold (`maxDurationMin`) yields >= 5 minutes of savings.
+ */
+@Composable
+internal fun AiHighwayComparisonSection(
+    routeComparison: AiRouteComparison?,
+    isComparingRoutes: Boolean,
+    enabled: Boolean,
+    onSelectOption: (Int) -> Unit
+) {
+    if (isComparingRoutes) {
+        Text(
+            "Confronto percorso con e senza autostrada su Valhalla...",
+            style = MaterialTheme.typography.bodySmall,
+            color = MotoChatColors.Green
+        )
+        LinearProgressIndicator(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp),
+            color = MotoChatColors.Green,
+            trackColor = MotoChatColors.Surface
+        )
+        return
+    }
+
+    val comparison = routeComparison ?: return
+    val withHw = comparison.withHighwaysOption ?: return
+    val noHw = comparison.noHighwaysOption
+    val noHwSelected = comparison.selectedIndex == 0
+    val withHwSelected = comparison.selectedIndex == 1
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            onClick = { onSelectOption(0) },
+            enabled = enabled,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 72.dp)
+                .alpha(if (noHwSelected) 1f else 0.65f),
+            shape = RoundedCornerShape(14.dp),
+            color = if (noHwSelected) MotoChatColors.SurfaceHigh else MotoChatColors.Surface,
+            border = BorderStroke(
+                width = if (noHwSelected) 2.dp else 1.dp,
+                color = if (noHwSelected) MotoChatColors.Green else MotoChatColors.Outline
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    "Senza autostrada",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (noHwSelected) MotoChatColors.Green else MotoChatColors.TextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${noHw.durationMinutes} min",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MotoChatColors.Text,
+                    maxLines = 1
+                )
+                Text(
+                    "${noHw.distanceKm} km",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MotoChatColors.TextMuted,
+                    maxLines = 1
+                )
+                if (noHw.exceedsMaxDuration) {
+                    Text(
+                        "Sfora i ${comparison.maxDurationMin} min",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MotoChatColors.Warning,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        Surface(
+            onClick = { onSelectOption(1) },
+            enabled = enabled,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 72.dp)
+                .alpha(if (withHwSelected) 1f else 0.65f),
+            shape = RoundedCornerShape(14.dp),
+            color = if (withHwSelected) MotoChatColors.SurfaceHigh else MotoChatColors.Surface,
+            border = BorderStroke(
+                width = if (withHwSelected) 2.dp else 1.dp,
+                color = if (withHwSelected) MotoChatColors.Green else MotoChatColors.Outline
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Con autostrada",
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (withHwSelected) MotoChatColors.Green else MotoChatColors.TextMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Surface(
+                        color = MotoChatColors.GreenSoft,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.dp, MotoChatColors.Green.copy(alpha = 0.55f))
+                    ) {
+                        Text(
+                            "Più veloce",
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MotoChatColors.OnGreenSoft,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Text(
+                    "${withHw.durationMinutes} min",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MotoChatColors.Text,
+                    maxLines = 1
+                )
+                Text(
+                    "${withHw.distanceKm} km · -${withHw.savedMinutesVsAlternative} min",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MotoChatColors.OnGreenSoft,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -748,9 +903,10 @@ fun MotoAiVoiceSheet(
     onStopAndSendVoice: () -> Unit,
     onCancelVoiceOrInference: () -> Unit,
     onSelectPoiCandidate: (Int) -> Unit = {},
+    onSelectRouteComparison: (Int) -> Unit = {},
     onCheckWeather: () -> Unit,
     onOpenOfflineMaps: () -> Unit,
-    onStartRoute: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?) -> Unit,
+    onStartRoute: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?, RouteComparisonOption?) -> Unit,
     onDismiss: () -> Unit
 ) {
     val latestOnCancel by rememberUpdatedState(onCancelVoiceOrInference)
@@ -1182,12 +1338,17 @@ fun MotoAiVoiceSheet(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             val selectedServicePoi = state.poiSelection?.selectedPlace
+                            val selectedComparisonOption = state.routeComparison
+                                ?.takeIf { it.hasComparison }
+                                ?.selectedOption
+
                             AiDnaStopsAndCopilotBlock(
                                 parsedIntent = parsedIntent,
                                 dnaSelection = state.dnaSelection,
                                 isCopilotSelecting = state.isCopilotSelecting,
                                 selectedServicePoi = selectedServicePoi,
-                                poiSelection = state.poiSelection
+                                poiSelection = state.poiSelection,
+                                overrideAvoidHighways = selectedComparisonOption?.avoidHighways
                             )
 
                             AiPoiSelectionSection(
@@ -1225,6 +1386,13 @@ fun MotoAiVoiceSheet(
                                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Green)
                             }
 
+                            AiHighwayComparisonSection(
+                                routeComparison = state.routeComparison,
+                                isComparingRoutes = state.isComparingRoutes,
+                                enabled = !isNavigating && !state.isCheckingWeather,
+                                onSelectOption = onSelectRouteComparison
+                            )
+
                             val missingPoiTarget = parsedIntent.poiCategory != null &&
                                 !parsedIntent.isRoundTrip &&
                                 selectedServicePoi == null &&
@@ -1232,11 +1400,18 @@ fun MotoAiVoiceSheet(
 
                             Button(
                                 onClick = {
-                                    onStartRoute(parsedIntent, state.dnaSelection, selectedServicePoi)
+                                    onStartRoute(
+                                        parsedIntent,
+                                        state.dnaSelection,
+                                        selectedServicePoi,
+                                        selectedComparisonOption
+                                    )
                                 },
                                 enabled = parsedIntent.hasRouteTarget && !isNavigating &&
                                     !state.isCopilotSelecting &&
-                                    !state.isSearchingPoi && !state.isCheckingWeather &&
+                                    !state.isSearchingPoi &&
+                                    !state.isComparingRoutes &&
+                                    !state.isCheckingWeather &&
                                     !missingPoiTarget,
                                 modifier = Modifier
                                     .fillMaxWidth()
