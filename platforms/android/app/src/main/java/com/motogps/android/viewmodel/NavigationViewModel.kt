@@ -2296,7 +2296,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 } else _routeWaypoints.value.toList()
                 nextWaypointIndex = if (resumed != null &&
                     resumed.destination.latitude == place.latitude &&
-                    resumed.destination.longitude == place.longitude) {
+                    resumed.destination.longitude == place.longitude)
                     resumed.completedStops else 0
                 resumeOriginSession = null
                 publishPendingWaypoint()
