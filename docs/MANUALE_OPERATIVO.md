@@ -4,6 +4,8 @@
 
 ## Prima di cominciare — i quattro comandi quotidiani
 
+**Nota per il branch sperimentale `offline-ai`:** le conferme dell'assistente Gemma restano su Android; non vengono inviate notifiche AI dedicate all'ESP32. La navigazione ordinaria via BLE resta invariata.
+
 Aprire **PowerShell di Windows** dal menu Start. Il prompt deve iniziare con `PS`. Non occorre aprire Android Studio, CMD ESP-IDF o Ubuntu per le operazioni automatiche.
 
 | Comando | Cosa fa |

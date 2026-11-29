@@ -199,49 +199,6 @@ class MotoBLEManager(private val context: Context) {
         return true
     }
 
-    /**
-     * Sends a brief GATT status notification to the connected ESP32 display when an
-     * AI-generated route is launched. Returns false immediately without blocking if disconnected.
-     */
-    fun sendAiStatusNotice(message: String): Boolean {
-        if (bluetoothGatt == null || handshakeState != HandshakeState.COMPLETED || codecPtr == 0L) {
-            return false
-        }
-        val trimmed = message.trim().take(80)
-        if (trimmed.isEmpty()) return false
-        val noticeSnapshot = MotoBLENavigationSnapshot(
-            stateName = "idle",
-            networkName = "online",
-            displayPageName = "navigation",
-            maneuverName = "continue",
-            trafficName = "none",
-            hasDestination = true,
-            hasFix = true,
-            gnssStale = false,
-            offRoute = false,
-            routeRequestInFlight = true,
-            trafficRequestInFlight = false,
-            routeToken = 0L,
-            routeGeneration = 0L,
-            maneuverID = 0L,
-            distanceToManeuverM = 0L,
-            remainingDistanceM = 0L,
-            remainingDurationS = 0L,
-            routeProgressM = 0L,
-            totalDistanceM = 0L,
-            speedDeciKPH = 0,
-            speedLimitKPH = 0,
-            headingCentiDegrees = 0,
-            accuracyDecimeters = 50,
-            crossTrackDecimeters = 0,
-            roundaboutExit = 0,
-            instructionText = trimmed
-        )
-        sendNavigationSnapshot(noticeSnapshot)
-        DiagnosticLog.event("BLE_AI_NOTICE", "len=${trimmed.length}")
-        return true
-    }
-
     fun sendNavigationSnapshot(snapshot: MotoBLENavigationSnapshot) {
         if (bluetoothGatt == null || handshakeState != HandshakeState.COMPLETED) return
         if (codecPtr != 0L) {

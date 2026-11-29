@@ -1612,17 +1612,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         return merged.take(ValhallaRouteLocations.MAX_STOPS)
     }
 
-    private fun combineAiBleSummary(
-        dnaSummary: String?,
-        servicePoi: PlaceSearchResult?
-    ): String? {
-        val parts = listOfNotNull(
-            servicePoi?.name?.takeIf { it.isNotBlank() },
-            dnaSummary?.takeIf { it.isNotBlank() }
-        )
-        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
-    }
-
     /**
      * Connects a parsed Gemma 4 E2B route intent directly to circular-tour generation
      * (supporting 0, 1, or more mandatory waypoints via [CircularTourPlanner]), direct
@@ -1667,7 +1656,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         "AI_ROUTE_INTENT",
                         "type=round_trip stops=0 km=${action.distanceKm} curvy=${action.curvyLevel} avoid_hw=${action.preferences.avoidHighways}"
                     )
-                    sendAiBleConfirmation("Anello ${action.distanceKm} km", null)
                     previewCircularTour(
                         distanceKm = action.distanceKm,
                         orientationDegrees = action.orientationDegrees
@@ -1751,10 +1739,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             origin = currentLocation.value,
                             mandatoryStops = combinedStops,
                             hasExplicitDuration = intent.maxDurationMin != null
-                        )
-                        sendAiBleConfirmation(
-                            "Anello $effectiveKm km",
-                            combineAiBleSummary(dnaStops?.summaryLabel(), chosenServicePoi)
                         )
                         if (offlineReady && action.curvyLevel != CurvyLevel.LOW) {
                             previewRoadDnaExplorer(
@@ -1870,10 +1854,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             servicePoi = chosenServicePoi
                         )
                         _searchResults.value = resolved.destinationCandidates
-                        sendAiBleConfirmation(
-                            resolved.destination.name,
-                            combineAiBleSummary(baseDna?.summaryLabel(), chosenServicePoi)
-                        )
                         previewRoute(resolved.destination)
                     } catch (e: CancellationException) {
                         throw e
@@ -1969,7 +1949,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         _routeWaypoints.value = (resolvedWaypoints + dnaStops?.toMandatoryPlaces().orEmpty())
                             .take(ValhallaRouteLocations.MAX_STOPS)
                         _searchResults.value = poiLookup?.candidates?.takeIf { it.isNotEmpty() } ?: listOf(targetPoi)
-                        sendAiBleConfirmation(targetPoi.name, dnaStops?.summaryLabel())
                         previewRoute(targetPoi)
                     } catch (e: CancellationException) {
                         throw e
@@ -3770,20 +3749,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
-    @Volatile private var aiBleNoticeText: String? = null
-    @Volatile private var aiBleNoticeUntilMs: Long = 0L
-
-    private fun sendAiBleConfirmation(targetLabel: String, dnaSummary: String?) {
-        val message = if (!dnaSummary.isNullOrBlank()) {
-            "AI: $targetLabel · $dnaSummary"
-        } else {
-            "AI: $targetLabel"
-        }.take(80)
-        aiBleNoticeText = message
-        aiBleNoticeUntilMs = SystemClock.elapsedRealtime() + 4_000L
-        bleManager.sendAiStatusNotice(message)
-    }
-
     private fun startTelemetryLoop() {
         if (telemetryJob?.isActive == true) return
         telemetryJob = viewModelScope.launch {
@@ -3823,11 +3788,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         accuracyDecimeters = 50,
                         crossTrackDecimeters = 0,
                         roundaboutExit = 0,
-                        instructionText = if (SystemClock.elapsedRealtime() < aiBleNoticeUntilMs) {
-                            aiBleNoticeText.orEmpty()
-                        } else {
-                            ""
-                        }
+                        instructionText = ""
                     )
                     sendNavigationSnapshotWithStops(idleSnapshot)
                 }
