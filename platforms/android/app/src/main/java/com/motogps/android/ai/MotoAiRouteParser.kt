@@ -309,7 +309,7 @@ object MotoAiRouteParser {
         }
 
         val mealStop = Regex(
-            """^(?:(?:voglio|vorrei)\s+andare|andiamo|andare|portami|portaci)\s+(?:a|ad|in)\s+($townPattern?)\s*(?:,|\s+e)\s*(?:di\s+)?(?:fermiamoci|fermarci|fermarsi|fermandomi|fermandoci|facciamo\s+una\s+sosta)\s+(?:a|per)\s+(?:mangiare(?:\s+qualcosa|\s+una\s+pizza)?|pranzare|cenare)\s+(?:a\s+met[àa]\s+strada|lungo\s+il\s+percorso)$""",
+            """^(?:(?:voglio|vorrei)\s+andare|andiamo|andare|portami|portaci)\s+(?:a|ad|in)\s+($townPattern?)\s*(?:,|\s+e)\s*(?:di\s+)?(?:mi\s+fermo|fermiamoci|fermarci|fermarmi|fermarsi|fermandomi|fermandoci|facciamo\s+una\s+sosta|faccio\s+una\s+sosta)\s+(?:a|per)\s+(?:mangiare(?:\s+qualcosa|\s+una\s+pizza)?|pranzare|cenare)\s+(?:a\s+met[àa]\s+strada|lungo\s+il\s+percorso)$""",
             RegexOption.IGNORE_CASE
         ).matchEntire(phrase)
         if (mealStop != null) {
