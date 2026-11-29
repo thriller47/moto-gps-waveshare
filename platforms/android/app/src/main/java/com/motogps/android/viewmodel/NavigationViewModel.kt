@@ -1673,25 +1673,20 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 persistRoutePreferences(context, action.preferences)
                 _searchResults.value = emptyList()
                 val offlineReady = OfflineValhallaRouter.hasTiles(context.applicationContext)
-                if (action.waypointQueries.isEmpty()) {
+                val needsDna = intent.preferHairpins ||
+                    intent.touristCategories.isNotEmpty() ||
+                    action.curvyLevel != CurvyLevel.LOW
+                if (action.waypointQueries.isEmpty() && !needsDna) {
                     _circularMandatoryStops.value = emptyList()
                     DiagnosticLog.event(
                         "AI_ROUTE_INTENT",
                         "type=round_trip stops=0 km=${action.distanceKm} curvy=${action.curvyLevel} avoid_hw=${action.preferences.avoidHighways}"
                     )
-                    if (offlineReady && action.curvyLevel != CurvyLevel.LOW) {
-                        previewRoadDnaExplorer(
-                            distanceKm = action.distanceKm,
-                            orientationDegrees = action.orientationDegrees,
-                            profile = action.explorerProfile,
-                            useRoadIndex = _roadIndexBytes.value > 0L
-                        )
-                    } else {
-                        previewCircularTour(
-                            distanceKm = action.distanceKm,
-                            orientationDegrees = action.orientationDegrees
-                        )
-                    }
+                    sendAiBleConfirmation("Anello ${action.distanceKm} km", null)
+                    previewCircularTour(
+                        distanceKm = action.distanceKm,
+                        orientationDegrees = action.orientationDegrees
+                    )
                     return
                 }
 
@@ -1702,7 +1697,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 clearRoutePreview()
                 DiagnosticLog.event(
                     "AI_ROUTE_INTENT",
-                    "type=round_trip stops=${action.waypointQueries.size} km=${action.distanceKm} curvy=${action.curvyLevel} avoid_hw=${action.preferences.avoidHighways}"
+                    "type=round_trip stops=${action.waypointQueries.size} km=${action.distanceKm} curvy=${action.curvyLevel} avoid_hw=${action.preferences.avoidHighways} dna=$needsDna"
                 )
                 val initialBias = currentLocation.value
                 val signal = CancellationSignal()
@@ -1711,13 +1706,28 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     _isLoading.value = true
                     _errorMessage.value = null
                     try {
-                        val resolvedResult = withContext(Dispatchers.IO) {
-                            MotoAiRouteMapper.resolveWaypointsInOrder(
-                                waypointQueries = action.waypointQueries,
-                                initialBias = initialBias
-                            ) { query, bias ->
-                                searchPhotonPlaces(query, signal, bias)
+                        val (resolvedResult, dnaStops) = withContext(Dispatchers.IO) {
+                            val waypointsResult = if (action.waypointQueries.isNotEmpty()) {
+                                MotoAiRouteMapper.resolveWaypointsInOrder(
+                                    waypointQueries = action.waypointQueries,
+                                    initialBias = initialBias
+                                ) { query, bias ->
+                                    searchPhotonPlaces(query, signal, bias)
+                                }
+                            } else {
+                                Result.success(emptyList())
                             }
+                            val dna = if (needsDna) {
+                                MotoAiRouteMapper.selectDnaStops(
+                                    context = context.applicationContext,
+                                    intent = intent,
+                                    centerLat = initialBias.first,
+                                    centerLon = initialBias.second
+                                )
+                            } else {
+                                null
+                            }
+                            waypointsResult to dna
                         }
                         if (activeSearchSignal !== signal) return@launch
                         activeSearchSignal = null
@@ -1728,13 +1738,16 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 ?: "Errore durante la risoluzione delle tappe del tour"
                             return@launch
                         }
-                        _circularMandatoryStops.value = resolvedStops
+                        val combinedStops = (resolvedStops + dnaStops?.toMandatoryPlaces().orEmpty())
+                            .take(ValhallaRouteLocations.MAX_STOPS)
+                        _circularMandatoryStops.value = combinedStops
                         val effectiveKm = MotoAiRouteMapper.effectiveCircularDistanceKm(
                             requestedDistanceKm = action.distanceKm,
                             origin = currentLocation.value,
-                            mandatoryStops = resolvedStops,
+                            mandatoryStops = combinedStops,
                             hasExplicitDuration = intent.maxDurationMin != null
                         )
+                        sendAiBleConfirmation("Anello $effectiveKm km", dnaStops?.summaryLabel())
                         if (offlineReady && action.curvyLevel != CurvyLevel.LOW) {
                             previewRoadDnaExplorer(
                                 distanceKm = effectiveKm,
@@ -1778,13 +1791,26 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     _isLoading.value = true
                     _errorMessage.value = null
                     try {
-                        val resolvedResult = withContext(Dispatchers.IO) {
-                            MotoAiRouteMapper.resolveDestinationPlan(
+                        val (resolvedResult, dnaStops) = withContext(Dispatchers.IO) {
+                            val planResult = MotoAiRouteMapper.resolveDestinationPlan(
                                 plan = action,
                                 initialBias = initialBias
                             ) { query, bias ->
                                 searchPhotonPlaces(query, signal, bias)
                             }
+                            val dna = planResult.getOrNull()?.let { resolved ->
+                                if (intent.touristCategories.isNotEmpty() || intent.preferHairpins) {
+                                    MotoAiRouteMapper.selectDnaStops(
+                                        context = context.applicationContext,
+                                        intent = intent,
+                                        centerLat = resolved.destination.latitude,
+                                        centerLon = resolved.destination.longitude
+                                    )
+                                } else {
+                                    null
+                                }
+                            }
+                            planResult to dna
                         }
                         if (activeSearchSignal !== signal) return@launch
                         activeSearchSignal = null
@@ -1795,8 +1821,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 ?: "Errore durante la risoluzione di tappe o destinazione"
                             return@launch
                         }
-                        _routeWaypoints.value = resolved.waypoints
+                        _routeWaypoints.value = (resolved.waypoints + dnaStops?.toMandatoryPlaces().orEmpty())
+                            .take(ValhallaRouteLocations.MAX_STOPS)
                         _searchResults.value = resolved.destinationCandidates
+                        sendAiBleConfirmation(resolved.destination.name, dnaStops?.summaryLabel())
                         previewRoute(resolved.destination)
                     } catch (e: CancellationException) {
                         throw e
@@ -3597,6 +3625,20 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
+    @Volatile private var aiBleNoticeText: String? = null
+    @Volatile private var aiBleNoticeUntilMs: Long = 0L
+
+    private fun sendAiBleConfirmation(targetLabel: String, dnaSummary: String?) {
+        val message = if (!dnaSummary.isNullOrBlank()) {
+            "AI: $targetLabel · $dnaSummary"
+        } else {
+            "AI: $targetLabel"
+        }.take(80)
+        aiBleNoticeText = message
+        aiBleNoticeUntilMs = SystemClock.elapsedRealtime() + 4_000L
+        bleManager.sendAiStatusNotice(message)
+    }
+
     private fun startTelemetryLoop() {
         if (telemetryJob?.isActive == true) return
         telemetryJob = viewModelScope.launch {
@@ -3636,7 +3678,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         accuracyDecimeters = 50,
                         crossTrackDecimeters = 0,
                         roundaboutExit = 0,
-                        instructionText = ""
+                        instructionText = if (SystemClock.elapsedRealtime() < aiBleNoticeUntilMs) {
+                            aiBleNoticeText.orEmpty()
+                        } else {
+                            ""
+                        }
                     )
                     sendNavigationSnapshotWithStops(idleSnapshot)
                 }
