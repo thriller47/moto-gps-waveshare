@@ -11,10 +11,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.motogps.android.ai.AiDnaSelection
+import com.motogps.android.ai.AiPoiSelection
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.CurvyLevel
 import com.motogps.android.ai.MappedAiRouteAction
 import com.motogps.android.ai.MotoAiRouteMapper
+import com.motogps.android.ai.MotoAiRouteParser
 import com.motogps.android.ble.MotoBLEManager
 import com.motogps.android.diagnostics.DiagnosticLog
 import com.motogps.android.diagnostics.ReplayTraceRecorder
@@ -1316,29 +1318,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         bleManager.onDeviceCommandReceived = { cmd -> handleDeviceCommand(cmd) }
     }
 
-    /** Attach straight-line distance to search items for both result lists.
-     * Do not show distance when the GPS fix is not available. */
-    private fun withSearchDistances(places: List<PlaceSearchResult>,
-                                    gps: Pair<Double, Double>?): List<PlaceSearchResult> {
-        val fix = gps?.takeIf {
-            it.first.isFinite() && it.second.isFinite() &&
-                it.first in -90.0..90.0 && it.second in -180.0..180.0
-        } ?: return places
-        val lat1 = Math.toRadians(fix.first)
-        val lon1 = Math.toRadians(fix.second)
-        return places.map { place ->
-            val dLat = Math.toRadians(place.latitude) - lat1
-            val dLon = Math.toRadians(place.longitude) - lon1
-            val a = kotlin.math.sin(dLat / 2).let { it * it } +
-                kotlin.math.cos(lat1) * kotlin.math.cos(Math.toRadians(place.latitude)) *
-                kotlin.math.sin(dLon / 2).let { it * it }
-            val distance = 6371000.0 * 2.0 *
-                kotlin.math.atan2(kotlin.math.sqrt(a.coerceIn(0.0, 1.0)),
-                    kotlin.math.sqrt((1.0 - a).coerceAtLeast(0.0)))
-            place.copy(distanceMeters = distance)
-        }
-    }
-
     /** Category words are NOT place-name queries: offline and online both use
      * OSM classification + GPS proximity. Never fall back to text "trattoria".
      * Unqualified addresses and actual business names keep normal Photon FTS.
@@ -1357,13 +1336,13 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             if (context != null && OfflinePoiCategorySearch.available(context)) {
                 try {
                     val local = OfflinePoiCategorySearch.search(context, query, gps)
-                    if (local.isNotEmpty()) return withSearchDistances(local, gps)
+                    if (local.isNotEmpty()) return OfflinePhotonPlaceSearch.withDistances(local, gps)
                 } catch (e: Exception) {
                     Log.w("MotoGPS_Photon", "OSM POI offline index unavailable", e)
                 }
             }
             return try {
-                withSearchDistances(PhotonPlaceSearch.searchCategories(categories, gps), gps)
+                OfflinePhotonPlaceSearch.withDistances(PhotonPlaceSearch.searchCategories(categories, gps), gps)
             } catch (e: Exception) {
                 // A failed category filter must NOT quietly turn into a textual
                 // search and return distant businesses whose name matches.
@@ -1371,47 +1350,19 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 emptyList()
             }
         }
-        val touristHits = if (context != null) try {
-            OfflineTouristPlaceSearch.searchNames(context, query, gps)
-        } catch (e: Exception) {
-            Log.w("MotoGPS_Photon", "Tourist name search unavailable", e)
-            emptyList()
-        } else emptyList()
-        val local = if (context != null && OfflinePhotonPlaceSearch.installed(context)) {
-            try {
-                OfflinePhotonPlaceSearch.search(context, query, gps, signal)
-            } catch (e: Exception) {
-                signal?.throwIfCanceled()
-                if (e is CancellationException) throw e
-                Log.w("MotoGPS_Photon", "Offline Photon v2 search failed; using online", e)
-                emptyList()
+        return OfflinePhotonPlaceSearch.searchHybridPlaces(
+            context = context,
+            query = query,
+            gps = gps,
+            signal = signal
+        ) { localCount, onlineCount, decision ->
+            val details = if (onlineCount > 0) {
+                "local=$localCount online=$onlineCount decision=$decision"
+            } else {
+                "local=$localCount decision=$decision"
             }
-        } else emptyList()
-        signal?.throwIfCanceled()
-        val q = PhotonOfflineRanking.normalize(query)
-        val exactLocal = local.filter {
-            PhotonOfflineRanking.normalize(it.name) == q &&
-                !it.name.startsWith("Via ", ignoreCase = true) &&
-                !it.name.startsWith("Viale ", ignoreCase = true)
+            DiagnosticLog.event("PHOTON_HYBRID", details)
         }
-        val offline = (exactLocal + touristHits + local.filterNot { it in exactLocal })
-            .map { it.copy(searchSource = "Offline") }
-        val confident = offline.any { HybridPlaceSearch.confident(query,it) }
-        if (confident) {
-            DiagnosticLog.event("PHOTON_HYBRID","local=${offline.size} decision=offline_confident")
-            return withSearchDistances(HybridPlaceSearch.merge(query,offline,emptyList()),gps)
-        }
-        val remote = try {
-            PhotonPlaceSearch.search(query, gps).map { it.copy(searchSource = "Online") }
-        } catch (e: Exception) {
-            signal?.throwIfCanceled()
-            if (e is CancellationException) throw e
-            Log.w("MotoGPS_Photon", "Online Photon fallback unavailable", e)
-            emptyList()
-        }
-        signal?.throwIfCanceled()
-        DiagnosticLog.event("PHOTON_HYBRID","local=${offline.size} online=${remote.size} decision=merge")
-        return withSearchDistances(HybridPlaceSearch.merge(query,offline,remote),gps)
     }
 
     private var destinationSearchJob: Job? = null
@@ -1648,15 +1599,41 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
+    private fun mergeMandatoryStops(
+        baseStops: List<PlaceSearchResult>,
+        servicePoi: PlaceSearchResult?
+    ): List<PlaceSearchResult> {
+        if (servicePoi == null) return baseStops.take(ValhallaRouteLocations.MAX_STOPS)
+        val merged = baseStops.toMutableList()
+        val alreadyPresent = merged.any {
+            calculateDistanceMeters(it.latitude, it.longitude, servicePoi.latitude, servicePoi.longitude) < 50.0
+        }
+        if (!alreadyPresent) merged.add(servicePoi)
+        return merged.take(ValhallaRouteLocations.MAX_STOPS)
+    }
+
+    private fun combineAiBleSummary(
+        dnaSummary: String?,
+        servicePoi: PlaceSearchResult?
+    ): String? {
+        val parts = listOfNotNull(
+            servicePoi?.name?.takeIf { it.isNotBlank() },
+            dnaSummary?.takeIf { it.isNotBlank() }
+        )
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
     /**
      * Connects a parsed Gemma 4 E2B route intent directly to circular-tour generation
-     * (supporting 0, 1, or more mandatory waypoints via [CircularTourPlanner])
-     * or ordered sequential waypoint + destination resolution + Valhalla preview routing.
+     * (supporting 0, 1, or more mandatory waypoints via [CircularTourPlanner]), direct
+     * `poi_places` service POI routing, or ordered sequential waypoint + destination
+     * resolution + Valhalla preview routing.
      */
     fun applyAiRouteIntent(
         context: Context,
         intent: AiRouteIntent,
-        preselectedDna: AiDnaSelection? = null
+        preselectedDna: AiDnaSelection? = null,
+        selectedServicePoi: PlaceSearchResult? = null
     ) {
         if (_isNavigating.value) {
             _errorMessage.value = "Termina prima la navigazione attiva per avviare un percorso AI"
@@ -1683,7 +1660,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     intent.avoidBadWeather ||
                     intent.touristCategories.isNotEmpty() ||
                     action.curvyLevel != CurvyLevel.LOW
-                if (action.waypointQueries.isEmpty() && !needsDna) {
+                val needsPoi = intent.poiCategory != null || selectedServicePoi != null
+                if (action.waypointQueries.isEmpty() && !needsDna && !needsPoi) {
                     _circularMandatoryStops.value = emptyList()
                     DiagnosticLog.event(
                         "AI_ROUTE_INTENT",
@@ -1704,7 +1682,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 clearRoutePreview()
                 DiagnosticLog.event(
                     "AI_ROUTE_INTENT",
-                    "type=round_trip stops=${action.waypointQueries.size} km=${action.distanceKm} curvy=${action.curvyLevel} avoid_hw=${action.preferences.avoidHighways} dna=$needsDna"
+                    "type=round_trip stops=${action.waypointQueries.size} km=${action.distanceKm} curvy=${action.curvyLevel} avoid_hw=${action.preferences.avoidHighways} dna=$needsDna poi=${intent.poiCategory ?: "none"}"
                 )
                 val initialBias = currentLocation.value
                 val signal = CancellationSignal()
@@ -1713,7 +1691,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     _isLoading.value = true
                     _errorMessage.value = null
                     try {
-                        val (resolvedResult, dnaStops) = withContext(Dispatchers.IO) {
+                        val (resolvedResult, dnaStops, poiLookup) = withContext(Dispatchers.IO) {
                             val waypointsResult = if (action.waypointQueries.isNotEmpty()) {
                                 MotoAiRouteMapper.resolveWaypointsInOrder(
                                     waypointQueries = action.waypointQueries,
@@ -1734,7 +1712,18 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 )
                                 else -> null
                             }
-                            waypointsResult to dna
+                            val poiRes = if (selectedServicePoi == null && intent.poiCategory != null) {
+                                MotoAiRouteMapper.resolveServicePoiSelection(
+                                    context = context.applicationContext,
+                                    intent = intent,
+                                    gpsCenter = initialBias
+                                ) { query, bias ->
+                                    searchPhotonPlaces(query, signal, bias)
+                                }
+                            } else {
+                                null
+                            }
+                            Triple(waypointsResult, dna, poiRes)
                         }
                         if (activeSearchSignal !== signal) return@launch
                         activeSearchSignal = null
@@ -1745,8 +1734,17 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 ?: "Errore durante la risoluzione delle tappe del tour"
                             return@launch
                         }
-                        val combinedStops = (resolvedStops + dnaStops?.toMandatoryPlaces().orEmpty())
-                            .take(ValhallaRouteLocations.MAX_STOPS)
+                        val chosenServicePoi = selectedServicePoi ?: poiLookup?.selectedPlace
+                        if (intent.poiCategory != null && chosenServicePoi == null) {
+                            _circularMandatoryStops.value = emptyList()
+                            _errorMessage.value = poiLookup?.errorMessage
+                                ?: MotoAiRouteParser.poiCategoryNotFoundMessage(intent.poiCategory)
+                            return@launch
+                        }
+                        val combinedStops = mergeMandatoryStops(
+                            baseStops = resolvedStops + dnaStops?.toMandatoryPlaces().orEmpty(),
+                            servicePoi = chosenServicePoi
+                        )
                         _circularMandatoryStops.value = combinedStops
                         val effectiveKm = MotoAiRouteMapper.effectiveCircularDistanceKm(
                             requestedDistanceKm = action.distanceKm,
@@ -1754,7 +1752,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             mandatoryStops = combinedStops,
                             hasExplicitDuration = intent.maxDurationMin != null
                         )
-                        sendAiBleConfirmation("Anello $effectiveKm km", dnaStops?.summaryLabel())
+                        sendAiBleConfirmation(
+                            "Anello $effectiveKm km",
+                            combineAiBleSummary(dnaStops?.summaryLabel(), chosenServicePoi)
+                        )
                         if (offlineReady && action.curvyLevel != CurvyLevel.LOW) {
                             previewRoadDnaExplorer(
                                 distanceKm = effectiveKm,
@@ -1789,7 +1790,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 clearRoutePreview()
                 DiagnosticLog.event(
                     "AI_ROUTE_INTENT",
-                    "type=destination stops=${action.waypointQueries.size} curvy=${action.preferences.curveLevel} avoid_hw=${action.preferences.avoidHighways}"
+                    "type=destination stops=${action.waypointQueries.size} curvy=${action.preferences.curveLevel} avoid_hw=${action.preferences.avoidHighways} poi=${intent.poiCategory ?: "none"}"
                 )
                 val initialBias = if (hasFirstFix) currentLocation.value else null
                 val signal = CancellationSignal()
@@ -1798,28 +1799,54 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     _isLoading.value = true
                     _errorMessage.value = null
                     try {
-                        val (resolvedResult, dnaStops) = withContext(Dispatchers.IO) {
+                        val (resolvedResult, dnaStops, poiLookupError) = withContext(Dispatchers.IO) {
                             val planResult = MotoAiRouteMapper.resolveDestinationPlan(
                                 plan = action,
                                 initialBias = initialBias
                             ) { query, bias ->
                                 searchPhotonPlaces(query, signal, bias)
                             }
-                            val dna = planResult.getOrNull()?.let { resolved ->
+                            val resolvedDest = planResult.getOrNull()?.destination
+                            val dna = resolvedDest?.let { dest ->
                                 when {
                                     preselectedDna != null -> preselectedDna
                                     intent.touristCategories.isNotEmpty() || intent.preferHairpins || intent.avoidBadWeather -> {
                                         MotoAiRouteMapper.selectDnaStopsAsync(
                                             context = context.applicationContext,
                                             intent = intent,
-                                            centerLat = resolved.destination.latitude,
-                                            centerLon = resolved.destination.longitude
+                                            centerLat = dest.latitude,
+                                            centerLon = dest.longitude
                                         )
                                     }
                                     else -> null
                                 }
                             }
-                            planResult to dna
+                            var poiSelectionError: String? = null
+                            val resolvedPoi = when {
+                                selectedServicePoi != null -> selectedServicePoi
+                                intent.poiCategory != null && resolvedDest != null -> {
+                                    val queryResult = OfflinePoiCategorySearch.searchExactCategory(
+                                        context = context.applicationContext,
+                                        category = intent.poiCategory,
+                                        centerLat = resolvedDest.latitude,
+                                        centerLon = resolvedDest.longitude,
+                                        radiiKm = listOf(15.0, 30.0),
+                                        limit = 4,
+                                        centerLabel = resolvedDest.name
+                                    )
+                                    queryResult.candidates.firstOrNull().also { hit ->
+                                        if (hit == null) {
+                                            poiSelectionError = if (!queryResult.indexAvailable) {
+                                                "${MotoAiRouteParser.poiCategoryNotFoundMessage(intent.poiCategory)} (indice poi_places assente)"
+                                            } else {
+                                                MotoAiRouteParser.poiCategoryNotFoundMessage(intent.poiCategory)
+                                            }
+                                        }
+                                    }
+                                }
+                                else -> null
+                            }
+                            Triple(planResult, dna to resolvedPoi, poiSelectionError)
                         }
                         if (activeSearchSignal !== signal) return@launch
                         activeSearchSignal = null
@@ -1830,16 +1857,125 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 ?: "Errore durante la risoluzione di tappe o destinazione"
                             return@launch
                         }
-                        _routeWaypoints.value = (resolved.waypoints + dnaStops?.toMandatoryPlaces().orEmpty())
-                            .take(ValhallaRouteLocations.MAX_STOPS)
+                        val chosenServicePoi = dnaStops.second
+                        if (intent.poiCategory != null && chosenServicePoi == null) {
+                            _routeWaypoints.value = emptyList()
+                            _errorMessage.value = poiLookupError
+                                ?: MotoAiRouteParser.poiCategoryNotFoundMessage(intent.poiCategory)
+                            return@launch
+                        }
+                        val baseDna = dnaStops.first
+                        _routeWaypoints.value = mergeMandatoryStops(
+                            baseStops = resolved.waypoints + baseDna?.toMandatoryPlaces().orEmpty(),
+                            servicePoi = chosenServicePoi
+                        )
                         _searchResults.value = resolved.destinationCandidates
-                        sendAiBleConfirmation(resolved.destination.name, dnaStops?.summaryLabel())
+                        sendAiBleConfirmation(
+                            resolved.destination.name,
+                            combineAiBleSummary(baseDna?.summaryLabel(), chosenServicePoi)
+                        )
                         previewRoute(resolved.destination)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         if (activeSearchSignal === signal) {
                             _errorMessage.value = "Errore durante la ricerca: " +
+                                (e.message ?: "query non disponibile")
+                        }
+                    } finally {
+                        if (activeSearchSignal === signal) {
+                            _isLoading.value = false
+                            activeSearchSignal = null
+                        }
+                    }
+                }
+            }
+
+            is MappedAiRouteAction.ServicePoiDestinationPlan -> {
+                if (!hasFirstFix) {
+                    _errorMessage.value = "Attendi un fix GPS valido per cercare nelle vicinanze"
+                    return
+                }
+                persistRoutePreferences(context, action.preferences)
+                clearRoutePreview()
+                DiagnosticLog.event(
+                    "AI_ROUTE_INTENT",
+                    "type=poi_destination category=${action.poiCategory} stops=${action.waypointQueries.size} curvy=${action.preferences.curveLevel} avoid_hw=${action.preferences.avoidHighways}"
+                )
+                val initialBias = currentLocation.value
+                val signal = CancellationSignal()
+                activeSearchSignal = signal
+                destinationSearchJob = viewModelScope.launch {
+                    _isLoading.value = true
+                    _errorMessage.value = null
+                    try {
+                        val (waypointsResult, poiLookup, dnaStops) = withContext(Dispatchers.IO) {
+                            val resolvedWaypointsResult = if (action.waypointQueries.isNotEmpty()) {
+                                MotoAiRouteMapper.resolveWaypointsInOrder(
+                                    waypointQueries = action.waypointQueries,
+                                    initialBias = initialBias
+                                ) { query, bias ->
+                                    searchPhotonPlaces(query, signal, bias)
+                                }
+                            } else {
+                                Result.success(emptyList())
+                            }
+                            val resolvedPoiLookup = if (selectedServicePoi == null) {
+                                MotoAiRouteMapper.resolveServicePoiSelection(
+                                    context = context.applicationContext,
+                                    intent = intent,
+                                    gpsCenter = initialBias
+                                ) { query, bias ->
+                                    searchPhotonPlaces(query, signal, bias)
+                                }
+                            } else {
+                                null
+                            }
+                            val targetPoi = selectedServicePoi ?: resolvedPoiLookup?.selectedPlace
+                            val dna = if (targetPoi != null) {
+                                when {
+                                    preselectedDna != null -> preselectedDna
+                                    intent.touristCategories.isNotEmpty() || intent.preferHairpins || intent.avoidBadWeather -> {
+                                        MotoAiRouteMapper.selectDnaStopsAsync(
+                                            context = context.applicationContext,
+                                            intent = intent,
+                                            centerLat = targetPoi.latitude,
+                                            centerLon = targetPoi.longitude
+                                        )
+                                    }
+                                    else -> null
+                                }
+                            } else {
+                                null
+                            }
+                            Triple(resolvedWaypointsResult, resolvedPoiLookup, dna)
+                        }
+                        if (activeSearchSignal !== signal) return@launch
+                        activeSearchSignal = null
+                        _isLoading.value = false
+                        val resolvedWaypoints = waypointsResult.getOrElse { error ->
+                            _routeWaypoints.value = emptyList()
+                            _errorMessage.value = error.message
+                                ?: "Errore durante la risoluzione delle tappe"
+                            return@launch
+                        }
+                        val targetPoi = selectedServicePoi ?: poiLookup?.selectedPlace
+                        if (targetPoi == null) {
+                            _routeWaypoints.value = emptyList()
+                            _errorMessage.value = poiLookup?.errorMessage
+                                ?: MotoAiRouteParser.poiCategoryNotFoundMessage(action.poiCategory)
+                            return@launch
+                        }
+                        _routeWaypoints.value = (resolvedWaypoints + dnaStops?.toMandatoryPlaces().orEmpty())
+                            .take(ValhallaRouteLocations.MAX_STOPS)
+                        _searchResults.value = poiLookup?.candidates?.takeIf { it.isNotEmpty() } ?: listOf(targetPoi)
+                        sendAiBleConfirmation(targetPoi.name, dnaStops?.summaryLabel())
+                        previewRoute(targetPoi)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (activeSearchSignal === signal) {
+                            _errorMessage.value = "Errore durante la ricerca POI: " +
                                 (e.message ?: "query non disponibile")
                         }
                     } finally {
