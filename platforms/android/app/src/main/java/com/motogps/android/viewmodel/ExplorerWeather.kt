@@ -19,14 +19,16 @@ internal object ExplorerWeather {
     private const val MAX_BYTES = 2 * 1024 * 1024
     private const val MAX_CACHE_AGE = 6 * 3600L
     private const val FRESH_CACHE_AGE = 30 * 60L
-    private const val VARIABLES = "temperature_2m,apparent_temperature,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code"
+    private const val VARIABLES = "temperature_2m,apparent_temperature,precipitation_probability,precipitation,snowfall,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code"
 
     data class Sample(val lat: Double, val lon: Double, val km: Double, val elapsed: Long)
     data class Plan(val name: String, val samples: List<Sample>)
     data class Reading(val temperature: Double, val probability: Double, val precipitation: Double,
                        val wind: Double, val gust: Double, val direction: Double, val code: Int,
-                       val apparent: Double? = null)
+                       val apparent: Double? = null, val snowfall: Double = 0.0)
     enum class Warning { COLD, ICE, COLD_PRECIPITATION, WIND, STORM, SNOW, FREEZING_PRECIPITATION }
+    enum class RiskLevel(val rank: Int) { NONE(0), MEDIUM(1), HIGH(2), CRITICAL(3) }
+    data class RiskAssessment(val riskLevel: RiskLevel, val riskScore: Int, val warningLabel: String?)
     data class Point(val sample: Sample, val eta: Long, val reading: Reading?)
     data class Profile(val name: String, val points: List<Point>) {
         val readings get() = points.mapNotNull { it.reading }
@@ -119,8 +121,11 @@ internal object ExplorerWeather {
         val gust = value("wind_gusts_10m", 0.0..500.0) ?: return null
         val direction = value("wind_direction_10m", 0.0..360.0) ?: return null
         val code = value("weather_code", 0.0..99.0)?.toInt() ?: return null
-        return Reading(temperature, probability, precipitation, wind, gust, direction, code,
-            value("apparent_temperature", -120.0..90.0))
+        val snowfall = value("snowfall", 0.0..500.0) ?: 0.0
+        return Reading(
+            temperature, probability, precipitation, wind, gust, direction, code,
+            value("apparent_temperature", -120.0..90.0), snowfall
+        )
     }
 
     /** Only compare complete forecasts; no recommendation when tied. Not a safety score. */
@@ -136,8 +141,8 @@ internal object ExplorerWeather {
 
     /**
      * Explicit on-demand Open-Meteo query with strict short timeout (default 3s) for AI routing
-     * (`avoidRain` candidate filtering and manual AI weather check). Never called unless triggered
-     * explicitly by the user.
+     * (`avoidBadWeather` candidate filtering and manual AI weather check). Never called unless
+     * triggered explicitly by the user.
      */
     fun fetchQuickReadings(
         latLons: List<Pair<Double, Double>>,
@@ -188,8 +193,79 @@ internal object ExplorerWeather {
         }
     }
 
-    fun hasRainThreat(readings: List<Reading>): Boolean = readings.any { r ->
-        r.precipitation >= 0.2 || r.probability >= 50.0 || r.code in 51..99
+    /**
+     * Evaluates a single weather reading against motorcycle safety thresholds:
+     * - CRITICAL: snowfall > 0, WMO snow/freezing codes (56, 57, 66, 67, 71..77, 85, 86), or temp <= 2.0°C
+     * - HIGH: precip probability >= 40%, precipitation > 0.2 mm, WMO rain/storm (51..65, 80..82, 95..99)
+     * - HIGH: wind gusts >= 45 km/h or wind speed >= 35 km/h
+     * - MEDIUM: fog WMO 45 or 48
+     */
+    fun assessReadingRisk(reading: Reading): RiskAssessment {
+        val isSnowOrIceCode = reading.code in setOf(56, 57, 66, 67, 85, 86) || reading.code in 71..77
+        val isSnow = reading.snowfall > 0.0 || reading.code in 71..77 || reading.code in setOf(85, 86)
+        val isCritical = isSnowOrIceCode || reading.snowfall > 0.0 || reading.temperature <= 2.0
+
+        val isStorm = reading.code in 95..99
+        val isRain = reading.probability >= 40.0 || reading.precipitation > 0.2 ||
+            reading.code in 51..65 || reading.code in 80..82 || isStorm
+        val isStrongWind = reading.gust >= 45.0 || reading.wind >= 35.0
+        val isFog = reading.code == 45 || reading.code == 48
+
+        var score = 0
+        if (isCritical) {
+            val coldBonus = (5 - reading.temperature.roundToInt()).coerceAtLeast(1)
+            val snowBonus = if (isSnow) 200 else 0
+            score += 1_000 + snowBonus + coldBonus
+        }
+        if (isRain) {
+            score += 200 + reading.probability.roundToInt() + if (isStorm) 80 else 0
+        }
+        if (isStrongWind) {
+            val peakWind = maxOf(reading.gust, reading.wind).roundToInt()
+            score += 150 + peakWind
+        }
+        if (isFog) {
+            score += 30
+        }
+
+        val tempInt = reading.temperature.roundToInt()
+        val warningLabel = when {
+            isSnow -> "Rischio neve (${tempInt}°C)"
+            isCritical -> "Rischio ghiaccio (${tempInt}°C)"
+            isStorm -> "Attenzione: temporali (${reading.probability.roundToInt()}%)"
+            isStrongWind && (!isRain || reading.gust >= 50.0) ->
+                "Attenzione: vento forte (${maxOf(reading.gust, reading.wind).roundToInt()} km/h)"
+            isRain -> "Attenzione: pioggia (${reading.probability.roundToInt()}%)"
+            isStrongWind ->
+                "Attenzione: vento forte (${maxOf(reading.gust, reading.wind).roundToInt()} km/h)"
+            isFog -> "Attenzione: nebbia fitta"
+            else -> null
+        }
+
+        val level = when {
+            isCritical -> RiskLevel.CRITICAL
+            isRain || isStrongWind -> RiskLevel.HIGH
+            isFog -> RiskLevel.MEDIUM
+            else -> RiskLevel.NONE
+        }
+
+        return RiskAssessment(riskLevel = level, riskScore = score, warningLabel = warningLabel)
+    }
+
+    fun assessWindowRisk(readings: List<Reading>): RiskAssessment {
+        if (readings.isEmpty()) {
+            return RiskAssessment(RiskLevel.NONE, 0, null)
+        }
+        var maxScore = 0
+        var worstAssessment = RiskAssessment(RiskLevel.NONE, 0, null)
+        for (reading in readings) {
+            val current = assessReadingRisk(reading)
+            if (current.riskScore > maxScore) {
+                maxScore = current.riskScore
+                worstAssessment = current
+            }
+        }
+        return worstAssessment
     }
 
     fun formatCompactPointSummary(label: String, reading: Reading?): String {
@@ -202,6 +278,29 @@ internal object ExplorerWeather {
         } else {
             "$label: ${temp}°C, pioggia ${rainPct}%"
         }
+    }
+
+    fun buildManualBriefingInput(
+        departure: Reading?,
+        midpoint: Reading?,
+        arrival: Reading?
+    ): String {
+        val depText = formatCompactPointSummary("Partenza", departure)
+        val midText = formatCompactPointSummary("Metà giro", midpoint)
+        val arrText = formatCompactPointSummary("Arrivo", arrival)
+        val available = listOfNotNull(departure, midpoint, arrival)
+        if (available.isEmpty()) {
+            return "$depText | $midText | $arrText"
+        }
+        val minTemp = available.minOf { it.temperature }.roundToInt()
+        val maxGust = available.maxOf { maxOf(it.gust, it.wind) }.roundToInt()
+        val hasSnow = available.any {
+            it.snowfall > 0.0 || it.code in 71..77 || it.code in setOf(56, 57, 66, 67, 85, 86)
+        }
+        val hasFog = available.any { it.code == 45 || it.code == 48 }
+        val extras = "Tmin ${minTemp}°C, raffiche max $maxGust km/h, " +
+            "neve=${if (hasSnow) "si" else "no"}, nebbia=${if (hasFog) "si" else "no"}"
+        return "$depText | $midText | $arrText | $extras"
     }
 
     /** Explicit preview only. One batched request for at most 63 samples.
