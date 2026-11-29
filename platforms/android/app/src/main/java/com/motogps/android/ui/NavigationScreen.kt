@@ -1,5 +1,9 @@
 package com.motogps.android.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +33,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.SpanStyle
@@ -1017,6 +1022,11 @@ fun NavigationScreen(
     diagnosticMode: Int = 0,
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
     aiTestUiState: MotoAiTestUiState = MotoAiTestUiState(),
+    onAiWarmUp: () -> Unit = {},
+    onAiStartVoiceSheet: () -> Unit = {},
+    onAiStopVoiceRecording: () -> Unit = {},
+    onAiDismissVoiceSheet: () -> Unit = {},
+    onAiRetryVoiceModelInit: () -> Unit = {},
     onAiSelectBackend: (AiBackend) -> Unit = {},
     onAiAllowCpuFallbackChange: (Boolean) -> Unit = {},
     onAiInitialize: () -> Unit = {},
@@ -2864,6 +2874,8 @@ fun NavigationScreen(
     var showRoutePreferencesDialog by remember { mutableStateOf(false) }
     var showWaypointsSheet by remember { mutableStateOf(false) }
     var showAiTestDialog by remember { mutableStateOf(false) }
+    var showAiVoiceSheet by remember { mutableStateOf(false) }
+    var voiceSheetNeedsPermission by remember { mutableStateOf(false) }
 
     var centerOnLocationTrigger by remember { mutableStateOf(0) }
     var activeMapView by remember { mutableStateOf<MapView?>(null) }
@@ -2874,6 +2886,31 @@ fun NavigationScreen(
     val mapPreferences = remember(context) { context.getSharedPreferences("moto_chat_map_style", android.content.Context.MODE_PRIVATE) }
     var nightMapEnabled by remember { mutableStateOf(mapPreferences.getBoolean("night_map", true)) }
 
+    val aiMicPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            voiceSheetNeedsPermission = false
+            showAiVoiceSheet = true
+            onAiStartVoiceSheet()
+        } else {
+            voiceSheetNeedsPermission = true
+            showAiVoiceSheet = true
+            onAiAudioPermissionDenied()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        delay(1_500L)
+        onAiWarmUp()
+    }
+
+    LaunchedEffect(isNavigating) {
+        if (isNavigating && showAiVoiceSheet) {
+            showAiVoiceSheet = false
+            onAiDismissVoiceSheet()
+        }
+    }
 
     LaunchedEffect(showOfflineDialog) {
         if (showOfflineDialog) {
@@ -3154,6 +3191,61 @@ fun NavigationScreen(
             onDismiss = {
                 onAiCancelVoice()
                 showAiTestDialog = false
+            }
+        )
+    }
+
+    if (showAiVoiceSheet && !isNavigating) {
+        MotoAiVoiceSheet(
+            state = aiTestUiState,
+            isNavigating = isNavigating,
+            micPermissionMissing = voiceSheetNeedsPermission,
+            onRequestMicPermission = {
+                aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            },
+            onRetryVoice = {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    voiceSheetNeedsPermission = false
+                    onAiStartVoiceSheet()
+                } else {
+                    aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            onRetryModelInit = {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    voiceSheetNeedsPermission = false
+                    onAiRetryVoiceModelInit()
+                } else {
+                    aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            onStopAndSendVoice = onAiStopVoiceRecording,
+            onCancelVoiceOrInference = {
+                onAiDismissVoiceSheet()
+                showAiVoiceSheet = false
+            },
+            onCheckWeather = onAiCheckWeather,
+            onOpenOfflineMaps = {
+                onAiDismissVoiceSheet()
+                showAiVoiceSheet = false
+                showOfflineDialog = true
+            },
+            onStartRoute = { intent, preselectedDna ->
+                showAiVoiceSheet = false
+                onAiDismissVoiceSheet()
+                onAiApplyRouteIntent(intent, preselectedDna)
+            },
+            onDismiss = {
+                onAiDismissVoiceSheet()
+                showAiVoiceSheet = false
             }
         )
     }
@@ -3686,41 +3778,67 @@ fun NavigationScreen(
                     Text("Cerca intorno a me · GPS",
                         style = MaterialTheme.typography.labelLarge)
                 }
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .heightIn(min = 56.dp),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MotoChatColors.Surface,
-                        unfocusedContainerColor = MotoChatColors.Surface,
-                        focusedBorderColor = MotoChatColors.Green,
-                        unfocusedBorderColor = MotoChatColors.Outline
-                    ),
-                    placeholder = { Text("Cerca indirizzo o inserisci coordinate GPS") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        IconButton(onClick = {
-                            focusManager.clearFocus()
-                            if (searchQuery.isNotBlank()) {
-                                onSearch(searchQuery)
+                if (!isNavigating) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 56.dp),
+                            shape = RoundedCornerShape(28.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MotoChatColors.Surface,
+                                unfocusedContainerColor = MotoChatColors.Surface,
+                                focusedBorderColor = MotoChatColors.Green,
+                                unfocusedBorderColor = MotoChatColors.Outline
+                            ),
+                            placeholder = { Text("Cerca indirizzo o inserisci coordinate GPS") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                IconButton(onClick = {
+                                    focusManager.clearFocus()
+                                    if (searchQuery.isNotBlank()) {
+                                        onSearch(searchQuery)
+                                    }
+                                }) {
+                                    Icon(Icons.Default.Search, contentDescription = "Cerca")
+                                }
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                focusManager.clearFocus()
+                                if (searchQuery.isNotBlank()) {
+                                    onSearch(searchQuery)
+                                }
+                            })
+                        )
+                        AiVoiceSearchButton(
+                            modelState = aiTestUiState.modelState,
+                            onClick = {
+                                focusManager.clearFocus()
+                                val granted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (granted) {
+                                    voiceSheetNeedsPermission = false
+                                    showAiVoiceSheet = true
+                                    onAiStartVoiceSheet()
+                                } else {
+                                    aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
                             }
-                        }) {
-                            Icon(Icons.Default.Search, contentDescription = "Cerca")
-                        }
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        focusManager.clearFocus()
-                        if (searchQuery.isNotBlank()) {
-                            onSearch(searchQuery)
-                        }
-                    })
-                )
+                        )
+                    }
+                }
 
                 Surface(
                     modifier = Modifier.fillMaxWidth()
