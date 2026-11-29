@@ -5,12 +5,14 @@ import android.util.Log
 import com.motogps.android.routing.CircularTourPlanner
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.routing.RouteStyle
+import com.motogps.android.routing.ValhallaRouteLocations
 import com.motogps.android.viewmodel.ExplorerProfile
 import com.motogps.android.viewmodel.ExplorerWeather
 import com.motogps.android.viewmodel.OfflineCoordinateSearch
 import com.motogps.android.viewmodel.OfflinePoiCategorySearch
 import com.motogps.android.viewmodel.PlaceSearchResult
 import kotlinx.coroutines.CancellationException
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -52,7 +54,11 @@ data class AiPoiSelection(
     val candidates: List<PlaceSearchResult> = emptyList(),
     val selectedIndex: Int = 0,
     val indexAvailable: Boolean = true,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val isIntermediateStop: Boolean = false,
+    val stopLocationQuery: String? = null,
+    val stopHeaderLabel: String? = null,
+    val destinationLabel: String? = null
 ) {
     val selectedPlace: PlaceSearchResult?
         get() = candidates.getOrNull(selectedIndex)
@@ -96,9 +102,9 @@ data class AiDnaSelection(
 /**
  * Translates parsed [AiRouteIntent] parameters into Valhalla motorcycle [RoutePreferences],
  * circular-tour / destination resolution inputs, sequential proximity-biased geocoding,
- * offline Road DNA + Tourist DNA stop selection, direct Photon `poi_places` service POI
- * lookup (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`), explicit `avoidBadWeather` Open-Meteo
- * motorcycle risk filtering, and Level 2 Copilot.
+ * offline Road DNA + Tourist DNA stop selection, direct and intermediate-stop `poi_places`
+ * service lookup (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`), explicit `avoidBadWeather`
+ * Open-Meteo motorcycle risk filtering, and Level 2 Copilot.
  */
 object MotoAiRouteMapper {
     private const val TAG = "MotoAiRouteMapper"
@@ -176,7 +182,96 @@ object MotoAiRouteMapper {
             else -> 0.15..0.85
         }
         return samples.filter { it.km / total in range }
-            .sortedBy { kotlin.math.abs(it.km / total - target) }.take(3)
+            .sortedBy { abs(it.km / total - target) }.take(3)
+    }
+
+    fun computeGeographicMidpoint(
+        start: Pair<Double, Double>,
+        destination: Pair<Double, Double>
+    ): Pair<Double, Double> =
+        ((start.first + destination.first) / 2.0) to ((start.second + destination.second) / 2.0)
+
+    /**
+     * Resolves the stop location query when [AiRouteIntent.isIntermediatePoiStop] is active:
+     * uses explicit [AiRouteIntent.poiStopLocation], falling back to the first intermediate
+     * waypoint when Gemma omitted `poiStopLocation`, or `"MIDPOINT"` when only `serviceAlongRoute`
+     * was set.
+     */
+    fun effectivePoiStopLocation(intent: AiRouteIntent): String? {
+        if (!intent.isIntermediatePoiStop) return null
+        return intent.poiStopLocation?.trim()?.takeIf { it.isNotEmpty() }
+            ?: intent.waypoints.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "MIDPOINT"
+    }
+
+    /**
+     * Inserts [selectedPoi] as an intermediate stop along the trip to [destination] (`[POI] -> destination`).
+     * If [stopLocationQuery] matches an entry in [waypointQueries] (e.g. `"Fossano"`), replaces the
+     * town-center placeholder with [selectedPoi] so Valhalla routes through the chosen POI directly.
+     */
+    fun buildIntermediatePoiStopRoute(
+        waypoints: List<PlaceSearchResult>,
+        waypointQueries: List<String>,
+        stopLocationQuery: String?,
+        selectedPoi: PlaceSearchResult?,
+        destination: PlaceSearchResult
+    ): Pair<List<PlaceSearchResult>, PlaceSearchResult> {
+        if (selectedPoi == null) {
+            return waypoints.take(ValhallaRouteLocations.MAX_STOPS) to destination
+        }
+        val normalizedStop = stopLocationQuery?.trim()?.takeIf { it.isNotEmpty() }
+        val replaceIndex = if (normalizedStop != null && !normalizedStop.equals("MIDPOINT", ignoreCase = true)) {
+            waypointQueries.indexOfFirst { it.equals(normalizedStop, ignoreCase = true) }
+        } else {
+            -1
+        }
+        val updated = waypoints.toMutableList()
+        if (replaceIndex in updated.indices) {
+            updated[replaceIndex] = selectedPoi
+        } else {
+            val duplicate = updated.any {
+                abs(it.latitude - selectedPoi.latitude) < 1e-4 &&
+                    abs(it.longitude - selectedPoi.longitude) < 1e-4 &&
+                    it.name.equals(selectedPoi.name, ignoreCase = true)
+            }
+            if (!duplicate) {
+                val insertIdx = if (normalizedStop.equals("MIDPOINT", ignoreCase = true) && updated.isNotEmpty()) {
+                    updated.size / 2
+                } else {
+                    updated.size
+                }
+                updated.add(insertIdx, selectedPoi)
+            }
+        }
+        return updated.take(ValhallaRouteLocations.MAX_STOPS) to destination
+    }
+
+    /**
+     * Resolves `(waypoints, finalDestination)` for [MappedAiRouteAction.DestinationRoutePlan]:
+     * - Intermediate POI stop (`isIntermediatePoiStop`): `[selectedPoi] -> destination` (keeps `Torino` final).
+     * - Direct POI search (`poiCategory != null`, `!isIntermediatePoiStop`): `selectedPoi` as direct target.
+     * - Standard destination trip: resolved `waypoints` + `destination`.
+     */
+    fun resolveDestinationRouteTargets(
+        intent: AiRouteIntent,
+        waypoints: List<PlaceSearchResult>,
+        waypointQueries: List<String>,
+        dnaStops: List<PlaceSearchResult>,
+        destination: PlaceSearchResult,
+        selectedServicePoi: PlaceSearchResult?
+    ): Pair<List<PlaceSearchResult>, PlaceSearchResult> {
+        val baseStops = (waypoints + dnaStops).take(ValhallaRouteLocations.MAX_STOPS)
+        return when {
+            intent.isIntermediatePoiStop -> buildIntermediatePoiStopRoute(
+                waypoints = baseStops,
+                waypointQueries = waypointQueries,
+                stopLocationQuery = effectivePoiStopLocation(intent),
+                selectedPoi = selectedServicePoi,
+                destination = destination
+            )
+            intent.poiCategory != null && selectedServicePoi != null -> baseStops to selectedServicePoi
+            else -> baseStops to destination
+        }
     }
 
     fun isExploratoryRequest(intent: AiRouteIntent): Boolean =
@@ -209,23 +304,57 @@ object MotoAiRouteMapper {
 
     /**
      * Resolves everyday service POIs (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`) directly
-     * from `poi_places` inside `photon-italy.sqlite`, centered either on the geocoded
-     * [AiRouteIntent.destination] (if provided) or on the current GPS position.
+     * from `poi_places` inside `photon-italy.sqlite`, handling:
+     * 1) Intermediate stop (`poiStopLocation != null` or `waypoints.isNotEmpty()` with `destination != null`):
+     *    geocodes `destination`, then searches either around the GPS-to-destination midpoint (`"MIDPOINT"`)
+     *    or around the geocoded stop town (`"Fossano"`), returning up to 4 intermediate stop candidates.
+     * 2) Direct POI lookup: searches around `destination` or current GPS.
      */
     suspend fun resolveServicePoiSelection(
         context: Context,
         intent: AiRouteIntent,
         gpsCenter: Pair<Double, Double>?,
         searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>
+    ): AiPoiSelection? = resolveServicePoiSelectionWithSearch(
+        intent = intent,
+        gpsCenter = gpsCenter,
+        searchPlace = searchPlace
+    ) { category, centerLat, centerLon, centerLabel ->
+        OfflinePoiCategorySearch.searchExactCategory(
+            context = context,
+            category = category,
+            centerLat = centerLat,
+            centerLon = centerLon,
+            radiiKm = listOf(15.0, 30.0),
+            limit = 4,
+            centerLabel = centerLabel
+        )
+    }
+
+    internal suspend fun resolveServicePoiSelectionWithSearch(
+        intent: AiRouteIntent,
+        gpsCenter: Pair<Double, Double>?,
+        searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>,
+        searchCategoryPois: (
+            category: String,
+            centerLat: Double,
+            centerLon: Double,
+            centerLabel: String?
+        ) -> OfflinePoiCategorySearch.ExactCategoryQueryResult
     ): AiPoiSelection? {
         val category = intent.poiCategory ?: return null
         val destinationQuery = intent.destination?.trim()?.takeIf { it.isNotEmpty() }
-        val resolvedCenter: Triple<Double, Double, String?> = if (destinationQuery != null) {
-            val resolvedDest = try {
+        val validGps = gpsCenter?.takeIf {
+            it.first.isFinite() && it.second.isFinite() &&
+                it.first in -85.0..85.0 && it.second in -180.0..180.0
+        }
+
+        val resolvedDest = if (destinationQuery != null) {
+            try {
                 resolveSinglePlace(
                     query = destinationQuery,
                     isWaypoint = false,
-                    bias = gpsCenter,
+                    bias = validGps,
                     searchPlace = searchPlace
                 ).primary
             } catch (e: CancellationException) {
@@ -237,27 +366,86 @@ object MotoAiRouteMapper {
                     errorMessage = e.message ?: "Impossibile localizzare '$destinationQuery'."
                 )
             }
-            Triple(resolvedDest.latitude, resolvedDest.longitude, resolvedDest.name)
         } else {
-            val validGps = gpsCenter?.takeIf {
-                it.first.isFinite() && it.second.isFinite() &&
-                    it.first in -85.0..85.0 && it.second in -180.0..180.0
-            } ?: return AiPoiSelection(
-                category = category,
-                errorMessage = "Attendi un fix GPS per cercare un ${MotoAiRouteParser.poiCategoryDisplayLabel(category).lowercase()}."
-            )
-            Triple(validGps.first, validGps.second, null)
+            null
         }
 
-        val queryResult = OfflinePoiCategorySearch.searchExactCategory(
-            context = context,
-            category = category,
-            centerLat = resolvedCenter.first,
-            centerLon = resolvedCenter.second,
-            radiiKm = listOf(15.0, 30.0),
-            limit = 4,
-            centerLabel = resolvedCenter.third
-        )
+        val stopQuery = effectivePoiStopLocation(intent)
+        val centerLat: Double
+        val centerLon: Double
+        val centerLabel: String?
+        val stopHeaderLabel: String?
+        val isIntermediateStop: Boolean
+
+        if (resolvedDest != null && stopQuery != null) {
+            isIntermediateStop = true
+            if (stopQuery.equals("MIDPOINT", ignoreCase = true)) {
+                if (validGps == null) {
+                    return AiPoiSelection(
+                        category = category,
+                        centerLabel = "metà strada",
+                        isIntermediateStop = true,
+                        stopLocationQuery = "MIDPOINT",
+                        stopHeaderLabel = "Sosta a metà strada → ${resolvedDest.name}",
+                        destinationLabel = resolvedDest.name,
+                        errorMessage = "Attendi un fix GPS per cercare una sosta a metà strada verso ${resolvedDest.name}."
+                    )
+                }
+                val mid = computeGeographicMidpoint(
+                    start = validGps,
+                    destination = resolvedDest.latitude to resolvedDest.longitude
+                )
+                centerLat = mid.first
+                centerLon = mid.second
+                centerLabel = "metà strada"
+                stopHeaderLabel = "Sosta a metà strada → ${resolvedDest.name}"
+            } else {
+                val resolvedStop = try {
+                    resolveSinglePlace(
+                        query = stopQuery,
+                        isWaypoint = true,
+                        bias = validGps,
+                        searchPlace = searchPlace
+                    ).primary
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return AiPoiSelection(
+                        category = category,
+                        centerLabel = stopQuery,
+                        isIntermediateStop = true,
+                        stopLocationQuery = stopQuery,
+                        stopHeaderLabel = "Sosta a $stopQuery → ${resolvedDest.name}",
+                        destinationLabel = resolvedDest.name,
+                        errorMessage = e.message ?: "Impossibile localizzare la sosta intermedia '$stopQuery'."
+                    )
+                }
+                centerLat = resolvedStop.latitude
+                centerLon = resolvedStop.longitude
+                centerLabel = resolvedStop.name
+                stopHeaderLabel = "Sosta a ${resolvedStop.name} → ${resolvedDest.name}"
+            }
+        } else if (resolvedDest != null) {
+            isIntermediateStop = false
+            centerLat = resolvedDest.latitude
+            centerLon = resolvedDest.longitude
+            centerLabel = resolvedDest.name
+            stopHeaderLabel = null
+        } else {
+            if (validGps == null) {
+                return AiPoiSelection(
+                    category = category,
+                    errorMessage = "Attendi un fix GPS per cercare un ${MotoAiRouteParser.poiCategoryDisplayLabel(category).lowercase()}."
+                )
+            }
+            isIntermediateStop = false
+            centerLat = validGps.first
+            centerLon = validGps.second
+            centerLabel = null
+            stopHeaderLabel = null
+        }
+
+        val queryResult = searchCategoryPois(category, centerLat, centerLon, centerLabel)
         val notFoundMessage = when {
             !queryResult.indexAvailable ->
                 "${MotoAiRouteParser.poiCategoryNotFoundMessage(category)} (indice poi_places assente)"
@@ -267,14 +455,18 @@ object MotoAiRouteMapper {
         }
         return AiPoiSelection(
             category = category,
-            centerLabel = resolvedCenter.third,
-            centerLat = resolvedCenter.first,
-            centerLon = resolvedCenter.second,
+            centerLabel = centerLabel,
+            centerLat = centerLat,
+            centerLon = centerLon,
             radiusKmUsed = queryResult.radiusKmUsed,
-            candidates = queryResult.candidates,
+            candidates = queryResult.candidates.take(4),
             selectedIndex = 0,
             indexAvailable = queryResult.indexAvailable,
-            errorMessage = notFoundMessage
+            errorMessage = notFoundMessage,
+            isIntermediateStop = isIntermediateStop,
+            stopLocationQuery = stopQuery,
+            stopHeaderLabel = stopHeaderLabel,
+            destinationLabel = resolvedDest?.name
         )
     }
 
