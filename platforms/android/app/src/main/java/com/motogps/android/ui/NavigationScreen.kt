@@ -55,6 +55,7 @@ import android.graphics.ColorMatrixColorFilter
 import com.motogps.android.R
 import androidx.core.content.ContextCompat
 import com.motogps.android.ai.AiBackend
+import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.map.SavedMapInfo
 import com.motogps.android.routing.RoutePreferences
@@ -247,6 +248,7 @@ fun RouteMapView(
             if (onWaypointLongPress != null) {
                 mapView.overlays.add(MapEventsOverlay(object : MapEventsReceiver {
                     override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean = false
+
                     override fun longPressHelper(p: GeoPoint?): Boolean {
                         if (p == null) return false
                         onWaypointLongPress(p.latitude, p.longitude)
@@ -1027,7 +1029,8 @@ fun NavigationScreen(
     onAiToggleVoice: () -> Unit = {},
     onAiCancelVoice: () -> Unit = {},
     onAiAudioPermissionDenied: () -> Unit = {},
-    onAiApplyRouteIntent: (AiRouteIntent) -> Unit = {}
+    onAiCheckWeather: () -> Unit = {},
+    onAiApplyRouteIntent: (AiRouteIntent, AiDnaSelection?) -> Unit = { _, _ -> }
 ) {
     var showRoadDnaDialog by remember { mutableStateOf(false) }
     var showRoadDnaResults by remember { mutableStateOf(false) }
@@ -1273,7 +1276,7 @@ fun NavigationScreen(
                                 }
                             ) { Text("Cerca accessi online") }
                             if (!geoapifyConfigured) {
-                                Text("Per cercare parcheggi e punti informazioni " +
+                                Text("Per cercare parcheggi e punti informativi " +
                                     "configura Geoapify in API Road DNA.",
                                     style = MaterialTheme.typography.bodySmall)
                             }
@@ -3137,9 +3140,10 @@ fun NavigationScreen(
             onToggleVoiceRecording = onAiToggleVoice,
             onCancelVoiceRecording = onAiCancelVoice,
             onAudioPermissionDenied = onAiAudioPermissionDenied,
-            onApplyRouteIntent = { intent ->
+            onCheckWeather = onAiCheckWeather,
+            onApplyRouteIntent = { intent, preselectedDna ->
                 showAiTestDialog = false
-                onAiApplyRouteIntent(intent)
+                onAiApplyRouteIntent(intent, preselectedDna)
             },
             onOpenOfflineMaps = {
                 onAiCancelVoice()
@@ -3628,7 +3632,7 @@ fun NavigationScreen(
                                     // All route tiles cached: avoid a redundant dialog.
                                     corridorDestination = null
                                     corridorConfirmation = null
-                                    onStartNavigation(routePreview!!)
+                                    onStartNavigation(routePreview)
                                 } else {
                                     // Positive = download choice; negative = geometry/error warning.
                                     corridorDestination = routePreview
