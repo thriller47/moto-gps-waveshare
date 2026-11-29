@@ -1612,7 +1612,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         require(stops.size < ValhallaRouteLocations.MAX_STOPS) { "Troppe tappe per aggiungere una sosta." }
         val route = resolveRoute(origin.first, origin.second, destination, waypoints = stops)
             .getJSONObject("route")
-        val samples = ExplorerWeather.sample(RoadDnaAnalysis.geometry(route), route.getLong("estimated_duration_s"))
+        val samples = ExplorerWeather.sample(RoadDnaAnalysis.geometry(route), route.getLong("estimated_duration_s"), minIntervals = 20)
         val anchors = MotoAiRouteMapper.serviceSamples(samples, category)
         require(anchors.isNotEmpty()) { "Percorso di riferimento non disponibile per cercare la sosta." }
         val totalKm = samples.last().km

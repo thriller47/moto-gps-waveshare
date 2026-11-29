@@ -195,8 +195,8 @@ object MotoAiRouteParser {
             avoidBadWeather = avoidBadWeather,
             transcript = transcript,
             poiCategory = poiCategory,
-            serviceAlongRoute = extractBoolean(json, "serviceAlongRoute", "service_along_route", false),
-            noAction = extractBoolean(json, "noAction", "no_action", false)
+            serviceAlongRoute = extractBoolean(json, "serviceAlongRoute", "service_along_route", default = false),
+            noAction = extractBoolean(json, "noAction", "no_action", default = false)
         )
     }
 

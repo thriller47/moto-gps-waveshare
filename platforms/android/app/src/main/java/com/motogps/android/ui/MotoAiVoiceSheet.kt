@@ -600,9 +600,14 @@ internal fun AiWeatherCheckSection(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    "BRIEFING METEO ON-DEMAND",
+                    "BRIEFING METEO PRELIMINARE",
                     style = MaterialTheme.typography.labelSmall,
                     color = MotoChatColors.Green
+                )
+                Text(
+                    "Stima sui punti disponibili, non sull'intero itinerario. Verifica il meteo dopo il calcolo della rotta.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MotoChatColors.TextMuted
                 )
                 Text(
                     weatherBriefing,

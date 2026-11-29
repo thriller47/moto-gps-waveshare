@@ -719,7 +719,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         current.copy(
                             isCheckingWeather = false,
                             weatherCompactSummary = compact,
-                            weatherBriefing = briefing,
+                            weatherBriefing = if (complete) briefing ?: compact else null,
                             weatherError = if (complete) null else "Previsioni parziali o mancanti: nessuna valutazione affidabile del rischio."
                         )
                     } else {
@@ -954,6 +954,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     private fun buildReadableIntentFallback(intent: AiRouteIntent): String {
         val base = when {
+            !intent.hasRouteTarget -> "Nessuna richiesta di navigazione riconosciuta"
             intent.isRoundTrip -> buildString {
                 append("Giro ad anello")
                 intent.maxDurationMin?.let { append(" di $it min") }

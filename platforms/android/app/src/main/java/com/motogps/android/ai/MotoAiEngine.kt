@@ -730,7 +730,7 @@ Rules:
 - "copilotNote": a single short motivational Italian sentence for the rider (max 15 words)."""
 
         const val WEATHER_BRIEFING_SYSTEM_PROMPT =
-            "Sei un navigatore motociclistico esperto. Ricevi dati meteo compatti di partenza, metà giro, arrivo, temperatura minima, raffiche massime ed eventuale neve o nebbia. Rispondi con UNA SOLA frase breve e pratica in italiano sul meteo/vento/sicurezza e abbigliamento consigliato (max 22 parole, senza markdown)."
+            "Sei un navigatore motociclistico esperto. Ricevi dati meteo preliminari di partenza e punti indicativi, temperatura minima, raffiche massime ed eventuale neve o nebbia. Non affermare che le condizioni valgano sull'intero itinerario. Rispondi con UNA SOLA frase breve e pratica in italiano sul meteo/vento/sicurezza e abbigliamento consigliato (max 22 parole, senza markdown)."
 
         const val SYSTEM_PROMPT = """You are a motorcycle route parser for Valhalla routing.
 Respond ONLY with a single valid JSON object and nothing else. Do not wrap in markdown code fences, do not add explanations or extra text.

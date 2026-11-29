@@ -63,7 +63,7 @@ internal object ExplorerWeather {
 
     /** Sample the actual geometry, including the return to origin of a circular tour.
      * ETA uses total Valhalla driving time apportioned by distance; no stop time or traffic. */
-    fun sample(shape: List<Pair<Double, Double>>, duration: Long): List<Sample> {
+    fun sample(shape: List<Pair<Double, Double>>, duration: Long, minIntervals: Int = 1): List<Sample> {
         if (shape.size < 2 || duration <= 0 || duration > 6 * 86400L ||
             shape.any { !it.first.isFinite() || !it.second.isFinite() ||
                 it.first !in -90.0..90.0 || it.second !in -180.0..180.0 }) return emptyList()
@@ -76,7 +76,7 @@ internal object ExplorerWeather {
         val total = chain.last()
         if (total < 1) return emptyList()
         val intervals = maxOf(ceil(total / 15000).toInt(), ceil(duration / 1800.0).toInt())
-            .coerceIn(1, MAX_POINTS - 1)
+            .coerceIn(minIntervals.coerceIn(1, MAX_POINTS - 1), MAX_POINTS - 1)
         var segment = 1
         return (0..intervals).map { i ->
             val fraction = i.toDouble() / intervals
@@ -288,8 +288,8 @@ internal object ExplorerWeather {
         arrival: Reading?
     ): String {
         val depText = formatCompactPointSummary("Partenza", departure)
-        val midText = formatCompactPointSummary("Metà giro", midpoint)
-        val arrText = formatCompactPointSummary("Arrivo", arrival)
+        val midText = formatCompactPointSummary("Punto indicativo intermedio", midpoint)
+        val arrText = formatCompactPointSummary("Punto indicativo finale", arrival)
         val available = listOfNotNull(departure, midpoint, arrival)
         if (available.isEmpty()) {
             return "$depText | $midText | $arrText"
