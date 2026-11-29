@@ -10,13 +10,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MotoAiRouteMapperTest {
-    @Test fun mapsRoundTripIntentWithDurationAndHighCurvy() {
+    @Test fun mapsRoundTripIntentWithOptionalWaypoints() {
         val intent = AiRouteIntent(
             destination = null,
             avoidHighways = true,
             curvyLevel = CurvyLevel.HIGH,
             isRoundTrip = true,
-            maxDurationMin = 120
+            maxDurationMin = 120,
+            waypoints = listOf("Passo del Vivione", "Passo della Presolana")
         )
         val base = RoutePreferences(avoidTolls = true, avoidFerries = true)
 
@@ -31,6 +32,7 @@ class MotoAiRouteMapperTest {
         assertTrue(plan.preferences.avoidFerries)
         assertEquals(96, plan.distanceKm)
         assertEquals(ExplorerProfile.CURVES, plan.explorerProfile)
+        assertEquals(listOf("Passo del Vivione", "Passo della Presolana"), plan.waypointQueries)
     }
 
     @Test fun clampsRoundTripDistanceToPlannerBounds() {
@@ -81,26 +83,38 @@ class MotoAiRouteMapperTest {
         assertEquals(2, scenicPlan.preferences.curveLevel)
     }
 
-    @Test fun resolvesIntermediateWaypointsInOrderBeforeDestination() = runBlocking {
+    @Test fun resolvesWaypointsSequentiallyWithChainedProximityBias() = runBlocking {
         val plan = MappedAiRouteAction.DestinationRoutePlan(
             destinationQuery = "Torino",
             preferences = RoutePreferences(style = RouteStyle.TOURING, avoidHighways = true, curveLevel = 2),
             waypointQueries = listOf("Asti", "Alba")
         )
-        val queriedOrder = mutableListOf<String>()
-        val result = MotoAiRouteMapper.resolveDestinationPlan(plan) { query ->
-            queriedOrder.add(query)
+        val gpsOrigin = 45.4642 to 9.1900
+        val asti = PlaceSearchResult("Asti", "AT", "Piemonte", 44.9007, 8.2064)
+        val alba = PlaceSearchResult("Alba", "CN", "Piemonte", 44.7007, 8.0357)
+        val torino = PlaceSearchResult("Torino", "TO", "Piemonte", 45.0703, 7.6869)
+
+        val observedQueries = mutableListOf<Pair<String, Pair<Double, Double>?>>()
+        val result = MotoAiRouteMapper.resolveDestinationPlan(plan, initialBias = gpsOrigin) { query, bias ->
+            observedQueries.add(query to bias)
             when (query) {
-                "Asti" -> listOf(PlaceSearchResult("Asti", "AT", "Piemonte", 44.9007, 8.2064))
-                "Alba" -> listOf(PlaceSearchResult("Alba", "CN", "Piemonte", 44.7007, 8.0357))
-                "Torino" -> listOf(PlaceSearchResult("Torino", "TO", "Piemonte", 45.0703, 7.6869))
+                "Asti" -> listOf(asti)
+                "Alba" -> listOf(alba)
+                "Torino" -> listOf(torino)
                 else -> emptyList()
             }
         }
 
         assertTrue(result.isSuccess)
         val resolved = result.getOrThrow()
-        assertEquals(listOf("Asti", "Alba", "Torino"), queriedOrder)
+        assertEquals(
+            listOf(
+                "Asti" to gpsOrigin,
+                "Alba" to (asti.latitude to asti.longitude),
+                "Torino" to (alba.latitude to alba.longitude)
+            ),
+            observedQueries
+        )
         assertEquals(listOf("Asti", "Alba"), resolved.waypoints.map { it.name })
         assertEquals("Torino", resolved.destination.name)
     }
@@ -111,7 +125,7 @@ class MotoAiRouteMapperTest {
             preferences = RoutePreferences(avoidHighways = true),
             waypointQueries = listOf("LocalitaInesistente")
         )
-        val result = MotoAiRouteMapper.resolveDestinationPlan(plan) { emptyList() }
+        val result = MotoAiRouteMapper.resolveDestinationPlan(plan) { _, _ -> emptyList() }
 
         assertTrue(result.isFailure)
         val message = result.exceptionOrNull()?.message.orEmpty()
