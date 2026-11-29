@@ -210,7 +210,9 @@ internal fun AiDnaStopsAndCopilotBlock(
     selectedServicePoi: PlaceSearchResult? = null,
     poiSelection: AiPoiSelection? = null
 ) {
-    val effectiveStopLocation = if (parsedIntent.isIntermediatePoiStop && !parsedIntent.destination.isNullOrBlank()) {
+    val effectiveStopLocation = if ((parsedIntent.isIntermediatePoiStop && !parsedIntent.destination.isNullOrBlank()) ||
+        parsedIntent.isRoundTripPoiStop
+    ) {
         poiSelection?.stopLocationQuery ?: MotoAiRouteMapper.effectivePoiStopLocation(parsedIntent)
     } else {
         null
@@ -245,7 +247,9 @@ internal fun AiDnaStopsAndCopilotBlock(
         }
     }
 
-    val remainingWaypoints = if (parsedIntent.isIntermediatePoiStop && effectiveStopLocation != null) {
+    val remainingWaypoints = if ((parsedIntent.isIntermediatePoiStop || parsedIntent.isRoundTripPoiStop) &&
+        effectiveStopLocation != null
+    ) {
         parsedIntent.waypoints.filterNot {
             MotoAiRouteMapper.matchesStopLocationQuery(it, effectiveStopLocation)
         }
@@ -319,7 +323,7 @@ internal fun AiDnaStopsAndCopilotBlock(
         if (selectedServicePoi != null && (parsedIntent.destination != null || parsedIntent.isRoundTrip)) {
             val distancePart = selectedServicePoi.distanceLabel.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
             AiIntentSummaryRow(
-                label = "Sosta POI",
+                label = if (parsedIntent.isRoundTrip) "Sosta POI a metà giro" else "Sosta POI",
                 value = "${selectedServicePoi.name}$distancePart",
                 valueColor = MotoChatColors.Green
             )
@@ -335,6 +339,7 @@ internal fun AiDnaStopsAndCopilotBlock(
     AiIntentSummaryRow(
         label = "Tipo giro",
         value = when {
+            parsedIntent.isRoundTrip && parsedIntent.poiCategory != null -> "Giro ad anello con sosta POI"
             parsedIntent.isRoundTrip -> "Giro ad anello"
             parsedIntent.isIntermediatePoiStop -> "Viaggio con sosta intermedia"
             else -> "Destinazione diretta"
@@ -944,7 +949,7 @@ fun MotoAiVoiceSheet(
                                 }
                             } else {
                                 Text(
-                                    "Es. \"Andiamo a Torino passando da Asti\", \"Voglio andare a Torino e fermarmi a mangiare a Fossano\", oppure \"Trovami un ristorante qui vicino\"",
+                                    "Es. \"Andiamo a Torino passando da Asti\", \"Giro ad anello di 2 ore con sosta caffè a metà strada\", oppure \"Trovami un ristorante qui vicino\"",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MotoChatColors.TextMuted
                                 )
@@ -1194,7 +1199,9 @@ fun MotoAiVoiceSheet(
                             if (!parsedIntent.hasRouteTarget) {
                                 Text("Nessuna richiesta di navigazione valida. Riprova indicando una meta o un giro.",
                                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Warning)
-                            } else if (parsedIntent.isRoundTrip && parsedIntent.deferredService) {
+                            } else if (parsedIntent.isRoundTrip && parsedIntent.deferredService && selectedServicePoi == null &&
+                                state.poiSelection?.errorMessage == null && !state.isSearchingPoi
+                            ) {
                                 Text("La sosta verrà cercata lungo il percorso calcolato.",
                                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Green)
                             }
