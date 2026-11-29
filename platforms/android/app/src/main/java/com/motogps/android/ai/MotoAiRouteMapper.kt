@@ -1,5 +1,6 @@
 package com.motogps.android.ai
 
+import android.content.Context
 import com.motogps.android.routing.CircularTourPlanner
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.routing.RouteStyle
@@ -33,11 +34,31 @@ data class ResolvedDestinationRoute(
     val destinationCandidates: List<PlaceSearchResult>
 )
 
+data class AiDnaSelection(
+    val curvySegment: DnaCurvySegment? = null,
+    val touristPoi: DnaTouristPoi? = null
+) {
+    val hasAny: Boolean get() = curvySegment != null || touristPoi != null
+
+    fun toMandatoryPlaces(): List<PlaceSearchResult> = buildList {
+        curvySegment?.let { add(it.toPlaceSearchResult()) }
+        touristPoi?.let { add(it.toPlaceSearchResult()) }
+    }
+
+    fun summaryLabel(): String? = listOfNotNull(
+        curvySegment?.name,
+        touristPoi?.name
+    ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
 /**
  * Translates parsed [AiRouteIntent] parameters into Valhalla motorcycle [RoutePreferences],
- * circular-tour / destination resolution inputs, and sequential proximity-biased geocoding.
+ * circular-tour / destination resolution inputs, sequential proximity-biased geocoding,
+ * and offline Road DNA + Tourist DNA stop selection.
  */
 object MotoAiRouteMapper {
+    const val DEFAULT_DNA_RADIUS_KM = 35
+
     fun toRoutePreferences(
         intent: AiRouteIntent,
         basePreferences: RoutePreferences = RoutePreferences()
@@ -74,6 +95,66 @@ object MotoAiRouteMapper {
         return rawKm.coerceIn(
             CircularTourPlanner.MIN_DISTANCE_KM,
             CircularTourPlanner.MAX_DISTANCE_KM
+        )
+    }
+
+    fun dnaSearchRadiusKm(
+        maxDurationMin: Int?,
+        curvyLevel: CurvyLevel
+    ): Int {
+        if (maxDurationMin == null || maxDurationMin <= 0) {
+            return DEFAULT_DNA_RADIUS_KM
+        }
+        val loopKm = estimateRoundTripDistanceKm(maxDurationMin, curvyLevel)
+        return (loopKm / 2.2).roundToInt().coerceIn(15, 90)
+    }
+
+    /**
+     * Queries local Road DNA v2 and Tourist DNA v1 SQLite databases for the best matching
+     * curvy/hairpin road segment and tourist stop without network or Photon calls.
+     */
+    fun selectDnaStops(
+        context: Context,
+        intent: AiRouteIntent,
+        centerLat: Double,
+        centerLon: Double
+    ): AiDnaSelection {
+        val shouldQueryRoadDna = intent.preferHairpins ||
+            (intent.isRoundTrip && intent.waypoints.isEmpty() && intent.curvyLevel != CurvyLevel.LOW)
+        val shouldQueryTourist = intent.touristCategories.isNotEmpty()
+        if (!shouldQueryRoadDna && !shouldQueryTourist) {
+            return AiDnaSelection()
+        }
+
+        val radiusKm = dnaSearchRadiusKm(intent.maxDurationMin, intent.curvyLevel)
+        val curvySegment = if (shouldQueryRoadDna) {
+            MotoAiDnaRepository.findBestCurvySegments(
+                context = context,
+                centerLat = centerLat,
+                centerLon = centerLon,
+                radiusKm = radiusKm,
+                preferHairpins = intent.preferHairpins,
+                asphaltOnly = intent.asphaltOnly,
+                limit = 5
+            ).firstOrNull()
+        } else {
+            null
+        }
+        val touristPoi = if (shouldQueryTourist) {
+            MotoAiDnaRepository.findTouristPois(
+                context = context,
+                centerLat = centerLat,
+                centerLon = centerLon,
+                radiusKm = radiusKm,
+                categories = intent.touristCategories,
+                limit = 5
+            ).firstOrNull()
+        } else {
+            null
+        }
+        return AiDnaSelection(
+            curvySegment = curvySegment,
+            touristPoi = touristPoi
         )
     }
 
