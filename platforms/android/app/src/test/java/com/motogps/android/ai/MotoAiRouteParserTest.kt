@@ -21,6 +21,7 @@ class MotoAiRouteParserTest {
         assertFalse(intent.preferHairpins)
         assertTrue(intent.asphaltOnly)
         assertTrue(intent.touristCategories.isEmpty())
+        assertFalse(intent.avoidRain)
     }
 
     @Test fun stripsMarkdownFencesAndSurroundingProse() {
@@ -47,6 +48,7 @@ class MotoAiRouteParserTest {
         assertFalse(intent.isRoundTrip)
         assertNull(intent.maxDurationMin)
         assertTrue(intent.waypoints.isEmpty())
+        assertFalse(intent.avoidRain)
     }
 
     @Test fun parsesAndDefensivelyNormalizesWaypoints() {
@@ -63,6 +65,7 @@ class MotoAiRouteParserTest {
         assertEquals(CurvyLevel.MEDIUM, intent.curvyLevel)
         assertFalse(intent.isRoundTrip)
         assertNull(intent.maxDurationMin)
+        assertFalse(intent.avoidRain)
     }
 
     @Test fun parsesAndWhitelistsDnaRoutingAndTouristFields() {
@@ -86,6 +89,63 @@ class MotoAiRouteParserTest {
         assertTrue(intent.preferHairpins)
         assertFalse(intent.asphaltOnly)
         assertEquals(listOf("belvedere", "terme_naturali", "cascata"), intent.touristCategories)
+        assertFalse(intent.avoidRain)
+    }
+
+    @Test fun parsesAvoidRainExplicitFlagAndDefaultFalse() {
+        val rainRaw = """
+            {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"avoidRain":true}
+        """.trimIndent()
+        val rainResult = MotoAiRouteParser.parse(rainRaw)
+        assertTrue(rainResult.isSuccess)
+        assertTrue(rainResult.getOrThrow().avoidRain)
+
+        val snakeCaseRaw = """
+            {"destination":null,"is_round_trip":true,"avoid_rain":"true"}
+        """.trimIndent()
+        val snakeResult = MotoAiRouteParser.parse(snakeCaseRaw)
+        assertTrue(snakeResult.isSuccess)
+        assertTrue(snakeResult.getOrThrow().avoidRain)
+    }
+
+    @Test fun parsesValidLevel2CopilotSelectionAndFiltersUnknownIds() {
+        val validIds = setOf("R1", "R2", "T1", "T2")
+        val raw = """
+            ```json
+            {
+              "selectedDnaIds": ["r1", "UNKNOWN_ID", "T1", "R1"],
+              "copilotNote": "Due tratti guidati tra tornanti e un belvedere panoramico."
+            }
+            ```
+        """.trimIndent()
+
+        val result = MotoAiRouteParser.parseCopilotSelection(raw, validIds)
+        assertTrue(result.isSuccess)
+        val choice = result.getOrThrow()
+        assertEquals(listOf("R1", "T1"), choice.selectedDnaIds)
+        assertEquals("Due tratti guidati tra tornanti e un belvedere panoramico.", choice.copilotNote)
+    }
+
+    @Test fun rejectsInvalidCopilotSelectionForSafeLevel1Fallback() {
+        val validIds = setOf("R1", "T1")
+        assertTrue(
+            MotoAiRouteParser.parseCopilotSelection("non è un json valido", validIds).isFailure
+        )
+        assertTrue(
+            MotoAiRouteParser.parseCopilotSelection("{malformed", validIds).isFailure
+        )
+        assertTrue(
+            MotoAiRouteParser.parseCopilotSelection(
+                """{"selectedDnaIds": ["X99", "Z2"], "copilotNote": "Note"}""",
+                validIds
+            ).isFailure
+        )
+        assertTrue(
+            MotoAiRouteParser.parseCopilotSelection(
+                """{"selectedDnaIds": [], "copilotNote": "Note"}""",
+                validIds
+            ).isFailure
+        )
     }
 
     @Test fun appliesSafeDefaultsWhenOptionalFieldsAreMissingOrNull() {
@@ -103,6 +163,7 @@ class MotoAiRouteParserTest {
         assertFalse(intent.preferHairpins)
         assertTrue(intent.asphaltOnly)
         assertTrue(intent.touristCategories.isEmpty())
+        assertFalse(intent.avoidRain)
     }
 
     @Test fun rejectsOutputWithoutJsonObject() {
