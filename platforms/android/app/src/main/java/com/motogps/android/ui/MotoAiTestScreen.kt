@@ -660,7 +660,8 @@ fun MotoAiTestScreen(
                                 parsedIntent = parsedIntent,
                                 dnaSelection = dnaSelection,
                                 isCopilotSelecting = state.isCopilotSelecting,
-                                selectedServicePoi = selectedServicePoi
+                                selectedServicePoi = selectedServicePoi,
+                                poiSelection = state.poiSelection
                             )
 
                             AiPoiSelectionSection(
@@ -696,16 +697,15 @@ fun MotoAiTestScreen(
                             if (!parsedIntent.hasRouteTarget) {
                                 Text("Nessuna richiesta di navigazione valida. Riprova indicando una meta o un giro.",
                                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Warning)
-                            } else if (parsedIntent.deferredService) {
+                            } else if (parsedIntent.isRoundTrip && parsedIntent.deferredService) {
                                 Text("La sosta verrà cercata lungo il percorso calcolato.",
                                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Green)
                             }
 
                             val missingPoiTarget = parsedIntent.poiCategory != null &&
-                                !parsedIntent.deferredService &&
                                 !parsedIntent.isRoundTrip &&
-                                parsedIntent.destination.isNullOrBlank() &&
-                                selectedServicePoi == null
+                                selectedServicePoi == null &&
+                                (parsedIntent.destination.isNullOrBlank() || parsedIntent.isIntermediatePoiStop)
 
                             Button(
                                 onClick = {
@@ -873,8 +873,8 @@ fun MotoAiTestScreen(
                             color = MotoChatColors.Green)
                         SelectionContainer {
                             Text("destination: ${intent.destination}\npoiCategory: ${intent.poiCategory}\n" +
-                                "serviceAlongRoute: ${intent.serviceAlongRoute}\nisRoundTrip: ${intent.isRoundTrip}\n" +
-                                "noAction: ${intent.noAction}\nwaypoints: ${intent.waypoints}",
+                                "poiStopLocation: ${intent.poiStopLocation}\nserviceAlongRoute: ${intent.serviceAlongRoute}\n" +
+                                "isRoundTrip: ${intent.isRoundTrip}\nnoAction: ${intent.noAction}\nwaypoints: ${intent.waypoints}",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
                         }
                     }
