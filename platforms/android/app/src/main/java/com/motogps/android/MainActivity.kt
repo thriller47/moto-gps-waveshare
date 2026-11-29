@@ -385,6 +385,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val valhallaStatus = viewModel.valhallaStatus.collectAsState().value
             val aiTestUiState = aiTestViewModel.uiState.collectAsState().value
 
+            LaunchedEffect(currentLocation) {
+                aiTestViewModel.updateCurrentLocation(currentLocation.first, currentLocation.second)
+            }
+
             var mapsUpdateTrigger by remember { mutableStateOf(0) }
             val savedMaps = viewModel.savedMaps.collectAsState().value
             LaunchedEffect(mapsUpdateTrigger) {
