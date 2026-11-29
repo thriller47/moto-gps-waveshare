@@ -23,13 +23,21 @@ data class AiRouteIntent(
     val avoidBadWeather: Boolean = false,
     val transcript: String? = null,
     val poiCategory: String? = null,
+    val poiStopLocation: String? = null,
     val serviceAlongRoute: Boolean = false,
     val noAction: Boolean = false
 ) {
     val hasRouteTarget: Boolean
         get() = !noAction && (isRoundTrip || !destination.isNullOrBlank() || poiCategory != null)
+
+    val isIntermediatePoiStop: Boolean
+        get() = poiCategory != null && !destination.isNullOrBlank() &&
+            (!poiStopLocation.isNullOrBlank() || waypoints.isNotEmpty() || serviceAlongRoute)
+
     val deferredService: Boolean
-        get() = poiCategory != null && (isRoundTrip || (serviceAlongRoute && !destination.isNullOrBlank()))
+        get() = poiCategory != null &&
+            (isRoundTrip || (!destination.isNullOrBlank() &&
+                (serviceAlongRoute || !poiStopLocation.isNullOrBlank() || waypoints.isNotEmpty())))
 }
 
 data class AiCopilotChoice(
@@ -181,6 +189,31 @@ object MotoAiRouteParser {
         val poiCategory = normalizePoiCategory(
             extractOptionalString(json, "poiCategory", "poi_category", "poiQuery", "poi_query")
         )
+        val rawServiceAlongRoute = extractBoolean(
+            json,
+            "serviceAlongRoute",
+            "service_along_route",
+            default = false
+        )
+        val rawPoiStopLocation = extractOptionalString(
+            json,
+            "poiStopLocation",
+            "poi_stop_location",
+            "stopLocation",
+            "stop_location"
+        )
+        val poiStopLocation = when {
+            poiCategory == null || destination.isNullOrBlank() -> null
+            rawPoiStopLocation != null -> normalizePoiStopLocation(
+                raw = rawPoiStopLocation,
+                destination = destination,
+                waypoints = waypoints
+            )
+            rawServiceAlongRoute && waypoints.isEmpty() -> "MIDPOINT"
+            else -> null
+        }
+        val serviceAlongRoute = rawServiceAlongRoute ||
+            (poiStopLocation != null && poiCategory != null && !destination.isNullOrBlank())
 
         AiRouteIntent(
             destination = destination,
@@ -195,9 +228,43 @@ object MotoAiRouteParser {
             avoidBadWeather = avoidBadWeather,
             transcript = transcript,
             poiCategory = poiCategory,
-            serviceAlongRoute = extractBoolean(json, "serviceAlongRoute", "service_along_route", default = false),
+            poiStopLocation = poiStopLocation,
+            serviceAlongRoute = serviceAlongRoute,
             noAction = extractBoolean(json, "noAction", "no_action", default = false)
         )
+    }
+
+    internal fun normalizePoiStopLocation(
+        raw: String?,
+        destination: String?,
+        waypoints: List<String> = emptyList()
+    ): String? {
+        val cleaned = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (cleaned.equals("null", ignoreCase = true)) return null
+        val folded = Normalizer.normalize(cleaned.lowercase(), Normalizer.Form.NFKD)
+            .replace(COMBINING_MARKS_REGEX, "")
+            .replace(WHITESPACE_REGEX, " ")
+            .trim()
+        if (folded in setOf(
+                "midpoint",
+                "mid point",
+                "meta strada",
+                "a meta strada",
+                "lungo il percorso",
+                "lungo la strada",
+                "strada facendo"
+            )
+        ) {
+            return "MIDPOINT"
+        }
+        val normalizedDest = destination?.trim()
+        if (!normalizedDest.isNullOrEmpty() &&
+            cleaned.equals(normalizedDest, ignoreCase = true) &&
+            waypoints.isEmpty()
+        ) {
+            return null
+        }
+        return cleaned
     }
 
     /**
@@ -224,8 +291,15 @@ object MotoAiRouteParser {
         if (named != null) {
             val category = normalizePoiCategory(named.groupValues[1]) ?: return intent
             val town = literalTown(named.groupValues[2]) ?: return intent
-            return intent.copy(destination = town, poiCategory = category,
-                isRoundTrip = false, serviceAlongRoute = false, noAction = false, waypoints = emptyList())
+            return intent.copy(
+                destination = town,
+                poiCategory = category,
+                poiStopLocation = null,
+                isRoundTrip = false,
+                serviceAlongRoute = false,
+                noAction = false,
+                waypoints = emptyList()
+            )
         }
         val mealStop = Regex(
             """^(?:(?:voglio|vorrei)\s+andare|andiamo|andare|portami|portaci)\s+(?:a|ad|in)\s+($townPattern?)\s*(?:,|\s+e)\s*(?:di\s+)?(?:fermiamoci|fermarci|fermarsi|fermandomi|fermandoci|facciamo\s+una\s+sosta)\s+(?:a|per)\s+(?:mangiare(?:\s+qualcosa|\s+una\s+pizza)?|pranzare|cenare)\s+(?:a\s+met[àa]\s+strada|lungo\s+il\s+percorso)$""",
@@ -233,8 +307,15 @@ object MotoAiRouteParser {
         ).matchEntire(phrase)
         if (mealStop != null) {
             val town = literalTown(mealStop.groupValues[1]) ?: return intent
-            return intent.copy(destination = town, poiCategory = "restaurant",
-                isRoundTrip = false, serviceAlongRoute = true, noAction = false, waypoints = emptyList())
+            return intent.copy(
+                destination = town,
+                poiCategory = "restaurant",
+                poiStopLocation = "MIDPOINT",
+                isRoundTrip = false,
+                serviceAlongRoute = true,
+                noAction = false,
+                waypoints = emptyList()
+            )
         }
         return intent
     }
