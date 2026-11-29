@@ -396,9 +396,7 @@ object MotoAiRouteMapper {
         if (intent.avoidBadWeather) {
             val checkPoints = buildList {
                 rawRoads.take(4).forEach { add(it.centerLat to it.centerLon) }
-                if (size < 4) {
-                    rawTourists.take(4 - size).forEach { add(it.latitude to it.longitude) }
-                }
+                rawTourists.take(4).forEach { add(it.latitude to it.longitude) }
             }
             if (checkPoints.isNotEmpty()) {
                 val nowEpoch = System.currentTimeMillis() / 1000L
@@ -421,6 +419,8 @@ object MotoAiRouteMapper {
                     val roadAssessments = roadChecks.mapIndexed { index, road ->
                         road to ExplorerWeather.assessWindowRisk(forecasts.getOrNull(index).orEmpty())
                     }
+                    if (roadAssessments.any { it.second.riskLevel == ExplorerWeather.RiskLevel.UNKNOWN })
+                        weatherOfflineNotice = "Meteo parziale o non disponibile per alcuni candidati"
                     val zeroRiskRoads = roadAssessments
                         .filter { it.second.riskLevel == ExplorerWeather.RiskLevel.NONE }
                         .map { it.first }
@@ -428,25 +428,27 @@ object MotoAiRouteMapper {
                         filteredRoads = zeroRiskRoads
                     } else if (roadAssessments.isNotEmpty()) {
                         val ranked = roadAssessments.sortedBy { it.second.riskScore }
-                        filteredRoads = ranked.map { it.first }
+                        filteredRoads = ranked.takeWhile { it.second.riskScore == ranked.first().second.riskScore }.map { it.first }
                         weatherResidualWarning = ranked.first().second.warningLabel
                     }
 
                     val offset = roadChecks.size
-                    val touristChecks = rawTourists.take((4 - offset).coerceAtLeast(0))
+                    val touristChecks = rawTourists.take(4)
                     if (touristChecks.isNotEmpty()) {
                         val touristAssessments = touristChecks.mapIndexed { index, poi ->
                             poi to ExplorerWeather.assessWindowRisk(forecasts.getOrNull(offset + index).orEmpty())
                         }
+                        if (touristAssessments.any { it.second.riskLevel == ExplorerWeather.RiskLevel.UNKNOWN })
+                            weatherOfflineNotice = "Meteo parziale o non disponibile per alcuni candidati"
                         val zeroRiskTourists = touristAssessments
                             .filter { it.second.riskLevel == ExplorerWeather.RiskLevel.NONE }
                             .map { it.first }
                         if (zeroRiskTourists.isNotEmpty()) {
-                            filteredTourists = zeroRiskTourists + rawTourists.drop(touristChecks.size)
+                            filteredTourists = zeroRiskTourists
                         } else {
                             val rankedTourists = touristAssessments.sortedBy { it.second.riskScore }
-                            filteredTourists = rankedTourists.map { it.first } + rawTourists.drop(touristChecks.size)
-                            if (weatherResidualWarning == null && roadChecks.isEmpty()) {
+                            filteredTourists = rankedTourists.takeWhile { it.second.riskScore == rankedTourists.first().second.riskScore }.map { it.first }
+                            if (weatherResidualWarning == null) {
                                 weatherResidualWarning = rankedTourists.first().second.warningLabel
                             }
                         }

@@ -698,15 +698,16 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     )
                 }
                 val depReading = readings.getOrNull(0)?.getOrNull(0)
-                val midReading = readings.getOrNull(1)?.getOrNull(1) ?: readings.getOrNull(1)?.getOrNull(0)
-                val arrReading = readings.getOrNull(2)?.getOrNull(2) ?: readings.getOrNull(2)?.getOrNull(0)
+                val midReading = readings.getOrNull(1)?.getOrNull(1)
+                val arrReading = readings.getOrNull(2)?.getOrNull(2)
                 val compact = ExplorerWeather.buildManualBriefingInput(
                     departure = depReading,
                     midpoint = midReading,
                     arrival = arrReading
                 )
 
-                val briefing = if (aiEngine.isInitialized() && !_uiState.value.isGenerating) {
+                val complete = depReading != null && midReading != null && arrReading != null
+                val briefing = if (complete && aiEngine.isInitialized() && !_uiState.value.isGenerating) {
                     runCatching { aiEngine.generateWeatherBriefing(compact) }.getOrNull()
                         ?.takeIf { it.isNotBlank() }
                 } else {
@@ -718,8 +719,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         current.copy(
                             isCheckingWeather = false,
                             weatherCompactSummary = compact,
-                            weatherBriefing = briefing ?: compact,
-                            weatherError = null
+                            weatherBriefing = briefing,
+                            weatherError = if (complete) null else "Previsioni parziali o mancanti: nessuna valutazione affidabile del rischio."
                         )
                     } else {
                         current

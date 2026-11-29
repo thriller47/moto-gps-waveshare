@@ -27,7 +27,7 @@ internal object ExplorerWeather {
                        val wind: Double, val gust: Double, val direction: Double, val code: Int,
                        val apparent: Double? = null, val snowfall: Double = 0.0)
     enum class Warning { COLD, ICE, COLD_PRECIPITATION, WIND, STORM, SNOW, FREEZING_PRECIPITATION }
-    enum class RiskLevel(val rank: Int) { NONE(0), MEDIUM(1), HIGH(2), CRITICAL(3) }
+    enum class RiskLevel(val rank: Int) { NONE(0), MEDIUM(1), HIGH(2), CRITICAL(3), UNKNOWN(4) }
     data class RiskAssessment(val riskLevel: RiskLevel, val riskScore: Int, val warningLabel: String?)
     data class Point(val sample: Sample, val eta: Long, val reading: Reading?)
     data class Profile(val name: String, val points: List<Point>) {
@@ -148,14 +148,14 @@ internal object ExplorerWeather {
         latLons: List<Pair<Double, Double>>,
         targetEpochs: List<Long>,
         timeoutMs: Int = 3_000
-    ): List<List<Reading>> {
+    ): List<List<Reading?>> {
         if (latLons.isEmpty() || targetEpochs.isEmpty()) return emptyList()
         val clampedLatLons = latLons.take(MAX_POINTS)
         val latParam = clampedLatLons.joinToString(",") { String.format(Locale.US, "%.4f", it.first) }
         val lonParam = clampedLatLons.joinToString(",") { String.format(Locale.US, "%.4f", it.second) }
         val url = URL(
             "https://api.open-meteo.com/v1/forecast?latitude=$latParam&longitude=$lonParam" +
-                "&hourly=$VARIABLES&timezone=GMT&timeformat=unixtime&forecast_days=1&wind_speed_unit=kmh"
+                "&hourly=$VARIABLES&timezone=GMT&timeformat=unixtime&forecast_days=2&wind_speed_unit=kmh"
         )
         val conn = url.openConnection() as HttpURLConnection
         val rawBody = try {
@@ -189,7 +189,7 @@ internal object ExplorerWeather {
         }
         return (0 until locations.length()).map { idx ->
             val obj = locations.optJSONObject(idx)
-            targetEpochs.mapNotNull { eta -> reading(obj, eta) }
+            targetEpochs.map { eta -> reading(obj, eta) }
         }
     }
 
@@ -252,13 +252,15 @@ internal object ExplorerWeather {
         return RiskAssessment(riskLevel = level, riskScore = score, warningLabel = warningLabel)
     }
 
-    fun assessWindowRisk(readings: List<Reading>): RiskAssessment {
-        if (readings.isEmpty()) {
-            return RiskAssessment(RiskLevel.NONE, 0, null)
+    fun assessWindowRisk(readings: List<Reading?>): RiskAssessment {
+        if (readings.isEmpty() || readings.any { it == null }) {
+            val knownWorst = readings.filterNotNull().map(::assessReadingRisk).maxByOrNull { it.riskScore }
+            return RiskAssessment(RiskLevel.UNKNOWN, Int.MAX_VALUE,
+                listOfNotNull("Meteo incompleto", knownWorst?.warningLabel).joinToString(" · "))
         }
         var maxScore = 0
         var worstAssessment = RiskAssessment(RiskLevel.NONE, 0, null)
-        for (reading in readings) {
+        for (reading in readings.filterNotNull()) {
             val current = assessReadingRisk(reading)
             if (current.riskScore > maxScore) {
                 maxScore = current.riskScore
@@ -298,7 +300,8 @@ internal object ExplorerWeather {
             it.snowfall > 0.0 || it.code in 71..77 || it.code in setOf(56, 57, 66, 67, 85, 86)
         }
         val hasFog = available.any { it.code == 45 || it.code == 48 }
-        val extras = "Tmin ${minTemp}°C, raffiche max $maxGust km/h, " +
+        val extras = (if (available.size < 3) "Campioni parziali: " else "") +
+            "Tmin ${minTemp}°C, raffiche max $maxGust km/h, " +
             "neve=${if (hasSnow) "si" else "no"}, nebbia=${if (hasFog) "si" else "no"}"
         return "$depText | $midText | $arrText | $extras"
     }

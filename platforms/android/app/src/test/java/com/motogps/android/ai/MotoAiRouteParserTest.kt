@@ -334,6 +334,13 @@ class MotoAiRouteParserTest {
         assertTrue(loop.deferredService)
     }
 
+    @Test fun missingWeatherIsNotNoRisk() {
+        assertEquals(ExplorerWeather.RiskLevel.UNKNOWN, ExplorerWeather.assessWindowRisk(emptyList()).riskLevel)
+        assertEquals(ExplorerWeather.RiskLevel.UNKNOWN, ExplorerWeather.assessWindowRisk(listOf(null)).riskLevel)
+        val clear = ExplorerWeather.Reading(15.0,0.0,0.0,5.0,10.0,0.0,0)
+        assertEquals(ExplorerWeather.RiskLevel.UNKNOWN, ExplorerWeather.assessWindowRisk(listOf(clear,null)).riskLevel)
+    }
+
     @Test fun rejectsOutputWithoutJsonObject() {
         assertTrue(MotoAiRouteParser.parse("Solo testo senza parentesi graffe").isFailure)
         assertTrue(MotoAiRouteParser.parse("{malformed json").isFailure)
