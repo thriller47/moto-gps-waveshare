@@ -18,6 +18,9 @@ class MotoAiRouteParserTest {
         assertTrue(intent.isRoundTrip)
         assertEquals(120, intent.maxDurationMin)
         assertTrue(intent.waypoints.isEmpty())
+        assertFalse(intent.preferHairpins)
+        assertTrue(intent.asphaltOnly)
+        assertTrue(intent.touristCategories.isEmpty())
     }
 
     @Test fun stripsMarkdownFencesAndSurroundingProse() {
@@ -62,6 +65,29 @@ class MotoAiRouteParserTest {
         assertNull(intent.maxDurationMin)
     }
 
+    @Test fun parsesAndWhitelistsDnaRoutingAndTouristFields() {
+        val raw = """
+            {
+              "destination": null,
+              "waypoints": [],
+              "avoidHighways": true,
+              "curvyLevel": "HIGH",
+              "isRoundTrip": true,
+              "maxDurationMin": 120,
+              "preferHairpins": true,
+              "asphaltOnly": false,
+              "touristCategories": ["Belvedere", "terme naturali", "ristorante", "CASCATA", "belvedere", "invalid"]
+            }
+        """.trimIndent()
+
+        val result = MotoAiRouteParser.parse(raw)
+        assertTrue(result.isSuccess)
+        val intent = result.getOrThrow()
+        assertTrue(intent.preferHairpins)
+        assertFalse(intent.asphaltOnly)
+        assertEquals(listOf("belvedere", "terme_naturali", "cascata"), intent.touristCategories)
+    }
+
     @Test fun appliesSafeDefaultsWhenOptionalFieldsAreMissingOrNull() {
         val raw = """{"destination": "  Torino  ", "curvy_level": null}"""
 
@@ -74,6 +100,9 @@ class MotoAiRouteParserTest {
         assertFalse(intent.isRoundTrip)
         assertNull(intent.maxDurationMin)
         assertTrue(intent.waypoints.isEmpty())
+        assertFalse(intent.preferHairpins)
+        assertTrue(intent.asphaltOnly)
+        assertTrue(intent.touristCategories.isEmpty())
     }
 
     @Test fun rejectsOutputWithoutJsonObject() {
