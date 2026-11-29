@@ -7,6 +7,7 @@ import com.motogps.android.viewmodel.ExplorerProfile
 import com.motogps.android.viewmodel.OfflineCoordinateSearch
 import com.motogps.android.viewmodel.PlaceSearchResult
 import kotlinx.coroutines.CancellationException
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 sealed interface MappedAiRouteAction {
@@ -15,7 +16,8 @@ sealed interface MappedAiRouteAction {
         val distanceKm: Int,
         val orientationDegrees: Int,
         val explorerProfile: ExplorerProfile,
-        val curvyLevel: CurvyLevel
+        val curvyLevel: CurvyLevel,
+        val waypointQueries: List<String> = emptyList()
     ) : MappedAiRouteAction
 
     data class DestinationRoutePlan(
@@ -33,7 +35,7 @@ data class ResolvedDestinationRoute(
 
 /**
  * Translates parsed [AiRouteIntent] parameters into Valhalla motorcycle [RoutePreferences],
- * circular-tour / destination resolution inputs, and ordered intermediate waypoint resolution.
+ * circular-tour / destination resolution inputs, and sequential proximity-biased geocoding.
  */
 object MotoAiRouteMapper {
     fun toRoutePreferences(
@@ -75,6 +77,34 @@ object MotoAiRouteMapper {
         )
     }
 
+    /**
+     * When a circular tour has mandatory stops and the user did not specify an explicit max duration,
+     * expands the target distance if needed so [CircularTourPlanner.straightLineMinimumKm] is met.
+     */
+    fun effectiveCircularDistanceKm(
+        requestedDistanceKm: Int,
+        origin: Pair<Double, Double>,
+        mandatoryStops: List<PlaceSearchResult>,
+        hasExplicitDuration: Boolean
+    ): Int {
+        if (mandatoryStops.isEmpty() || hasExplicitDuration) {
+            return requestedDistanceKm
+        }
+        val minStraightKm = CircularTourPlanner.straightLineMinimumKm(
+            origin.first,
+            origin.second,
+            mandatoryStops.map { it.latitude to it.longitude }
+        )
+        if (minStraightKm > CircularTourPlanner.MAX_DISTANCE_KM) {
+            return requestedDistanceKm
+        }
+        val recommendedKm = ceil(minStraightKm * 1.35).toInt()
+        return maxOf(requestedDistanceKm, recommendedKm).coerceIn(
+            CircularTourPlanner.MIN_DISTANCE_KM,
+            CircularTourPlanner.MAX_DISTANCE_KM
+        )
+    }
+
     fun toExplorerProfile(curvyLevel: CurvyLevel): ExplorerProfile = when (curvyLevel) {
         CurvyLevel.HIGH -> ExplorerProfile.CURVES
         CurvyLevel.MEDIUM, CurvyLevel.LOW -> ExplorerProfile.TOURING
@@ -85,21 +115,22 @@ object MotoAiRouteMapper {
         basePreferences: RoutePreferences = RoutePreferences()
     ): Result<MappedAiRouteAction> = runCatching {
         val preferences = toRoutePreferences(intent, basePreferences)
+        val waypointQueries = intent.waypoints
+            .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
         if (intent.isRoundTrip) {
             MappedAiRouteAction.CircularTourPlan(
                 preferences = preferences,
                 distanceKm = estimateRoundTripDistanceKm(intent.maxDurationMin, intent.curvyLevel),
                 orientationDegrees = 0,
                 explorerProfile = toExplorerProfile(intent.curvyLevel),
-                curvyLevel = intent.curvyLevel
+                curvyLevel = intent.curvyLevel,
+                waypointQueries = waypointQueries
             )
         } else {
             val destination = intent.destination?.trim()?.takeIf { it.isNotEmpty() }
                 ?: throw IllegalArgumentException(
                     "Destinazione mancante: specifica una meta o richiedi un giro ad anello."
                 )
-            val waypointQueries = intent.waypoints
-                .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
             MappedAiRouteAction.DestinationRoutePlan(
                 destinationQuery = destination,
                 preferences = preferences,
@@ -109,27 +140,58 @@ object MotoAiRouteMapper {
     }
 
     /**
-     * Resolves all intermediate [DestinationRoutePlan.waypointQueries] in order before resolving
-     * [DestinationRoutePlan.destinationQuery] using the app's geocoder (coordinates or Photon).
-     * Fails with a clear message if any intermediate stop cannot be resolved instead of ignoring it.
+     * Resolves all intermediate [waypointQueries] in strict order.
+     * Uses [initialBias] (typically current GPS) for the first stop, then shifts proximity bias
+     * to each newly resolved stop's coordinates to reduce homonym ambiguity.
+     */
+    suspend fun resolveWaypointsInOrder(
+        waypointQueries: List<String>,
+        initialBias: Pair<Double, Double>? = null,
+        searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>
+    ): Result<List<PlaceSearchResult>> {
+        return try {
+            val resolvedWaypoints = ArrayList<PlaceSearchResult>(waypointQueries.size)
+            var currentBias = initialBias
+            for (waypointQuery in waypointQueries) {
+                val resolved = resolveSinglePlace(
+                    query = waypointQuery,
+                    isWaypoint = true,
+                    bias = currentBias,
+                    searchPlace = searchPlace
+                )
+                resolvedWaypoints.add(resolved.primary)
+                currentBias = resolved.primary.latitude to resolved.primary.longitude
+            }
+            Result.success(resolvedWaypoints)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Resolves all intermediate [DestinationRoutePlan.waypointQueries] in strict order before
+     * resolving [DestinationRoutePlan.destinationQuery], chaining proximity bias along the chain.
      */
     suspend fun resolveDestinationPlan(
         plan: MappedAiRouteAction.DestinationRoutePlan,
-        searchPlace: suspend (String) -> List<PlaceSearchResult>
+        initialBias: Pair<Double, Double>? = null,
+        searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>
     ): Result<ResolvedDestinationRoute> {
         return try {
-            val resolvedWaypoints = ArrayList<PlaceSearchResult>(plan.waypointQueries.size)
-            for (waypointQuery in plan.waypointQueries) {
-                val resolvedWaypoint = resolveSinglePlace(
-                    query = waypointQuery,
-                    isWaypoint = true,
-                    searchPlace = searchPlace
-                )
-                resolvedWaypoints.add(resolvedWaypoint.primary)
-            }
+            val resolvedWaypoints = resolveWaypointsInOrder(
+                waypointQueries = plan.waypointQueries,
+                initialBias = initialBias,
+                searchPlace = searchPlace
+            ).getOrThrow()
+            val destinationBias = resolvedWaypoints.lastOrNull()
+                ?.let { it.latitude to it.longitude }
+                ?: initialBias
             val resolvedDestination = resolveSinglePlace(
                 query = plan.destinationQuery,
                 isWaypoint = false,
+                bias = destinationBias,
                 searchPlace = searchPlace
             )
             Result.success(
@@ -154,12 +216,13 @@ object MotoAiRouteMapper {
     private suspend fun resolveSinglePlace(
         query: String,
         isWaypoint: Boolean,
-        searchPlace: suspend (String) -> List<PlaceSearchResult>
+        bias: Pair<Double, Double>?,
+        searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>
     ): ResolvedPlace {
         OfflineCoordinateSearch.parse(query)?.let { parsed ->
             return ResolvedPlace(primary = parsed, candidates = listOf(parsed))
         }
-        val results = searchPlace(query)
+        val results = searchPlace(query, bias)
         val candidate = results.firstOrNull { !it.requiresRoadAccess }
         if (candidate != null) {
             return ResolvedPlace(primary = candidate, candidates = results)
