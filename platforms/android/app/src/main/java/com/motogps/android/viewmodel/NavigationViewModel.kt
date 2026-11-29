@@ -17,6 +17,7 @@ import com.motogps.android.ai.CurvyLevel
 import com.motogps.android.ai.MappedAiRouteAction
 import com.motogps.android.ai.MotoAiRouteMapper
 import com.motogps.android.ai.MotoAiRouteParser
+import com.motogps.android.ai.RouteComparisonOption
 import com.motogps.android.ble.MotoBLEManager
 import com.motogps.android.diagnostics.DiagnosticLog
 import com.motogps.android.diagnostics.ReplayTraceRecorder
@@ -1728,15 +1729,32 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         context: Context,
         intent: AiRouteIntent,
         preselectedDna: AiDnaSelection? = null,
-        selectedServicePoi: PlaceSearchResult? = null
+        selectedServicePoi: PlaceSearchResult? = null,
+        selectedComparisonOption: RouteComparisonOption? = null
     ) {
         if (_isNavigating.value) {
             _errorMessage.value = "Termina prima la navigazione attiva per avviare un percorso AI"
             return
         }
-        val action = MotoAiRouteMapper.map(intent, _routePreferences.value).getOrElse { error ->
+        val effectiveIntent = selectedComparisonOption?.let {
+            intent.copy(avoidHighways = it.avoidHighways)
+        } ?: intent
+        val mappedAction = MotoAiRouteMapper.map(effectiveIntent, _routePreferences.value).getOrElse { error ->
             _errorMessage.value = error.message ?: "Parametri percorso AI non validi"
             return
+        }
+        val action = if (selectedComparisonOption != null &&
+            mappedAction is MappedAiRouteAction.DestinationRoutePlan
+        ) {
+            mappedAction.copy(
+                preferences = MotoAiRouteMapper.comparisonRoutePreferences(
+                    intent = effectiveIntent,
+                    avoidHighways = selectedComparisonOption.avoidHighways,
+                    basePreferences = _routePreferences.value
+                )
+            )
+        } else {
+            mappedAction
         }
 
         destinationSearchJob?.cancel()
@@ -1941,11 +1959,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             is MappedAiRouteAction.DestinationRoutePlan -> {
                 persistRoutePreferences(context, action.preferences)
                 clearRoutePreview()
-                val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(intent)
-                val intermediatePoiStop = intent.isIntermediatePoiStop
+                val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(effectiveIntent)
+                val intermediatePoiStop = effectiveIntent.isIntermediatePoiStop
                 DiagnosticLog.event(
                     "AI_ROUTE_INTENT",
-                    "type=destination stops=${action.waypointQueries.size} curvy=${action.preferences.curveLevel} avoid_hw=${action.preferences.avoidHighways} poi=${intent.poiCategory ?: "none"} stop=${stopQuery ?: "none"}"
+                    "type=destination stops=${action.waypointQueries.size} curvy=${action.preferences.curveLevel} avoid_hw=${action.preferences.avoidHighways} poi=${effectiveIntent.poiCategory ?: "none"} stop=${stopQuery ?: "none"}"
                 )
                 val initialBias = if (hasFirstFix) currentLocation.value else null
                 val signal = CancellationSignal()
@@ -1978,10 +1996,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             val dna = resolvedDest?.let { dest ->
                                 when {
                                     preselectedDna != null -> preselectedDna
-                                    intent.touristCategories.isNotEmpty() || intent.preferHairpins || intent.avoidBadWeather -> {
+                                    effectiveIntent.touristCategories.isNotEmpty() || effectiveIntent.preferHairpins || effectiveIntent.avoidBadWeather -> {
                                         MotoAiRouteMapper.selectDnaStopsAsync(
                                             context = context.applicationContext,
-                                            intent = intent,
+                                            intent = effectiveIntent,
                                             centerLat = dest.latitude,
                                             centerLon = dest.longitude
                                         )
@@ -1992,10 +2010,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             var poiSelectionError: String? = null
                             val resolvedPoi = when {
                                 selectedServicePoi != null -> selectedServicePoi
-                                intent.poiCategory != null && resolvedDest != null -> {
+                                effectiveIntent.poiCategory != null && resolvedDest != null -> {
                                     val poiLookup = MotoAiRouteMapper.resolveServicePoiSelection(
                                         context = context.applicationContext,
-                                        intent = intent,
+                                        intent = effectiveIntent,
                                         gpsCenter = initialBias
                                     ) { query, bias ->
                                         searchPhotonPlaces(query, signal, bias)
@@ -2003,7 +2021,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                     poiLookup?.selectedPlace.also { hit ->
                                         if (hit == null) {
                                             poiSelectionError = poiLookup?.errorMessage
-                                                ?: MotoAiRouteParser.poiCategoryNotFoundMessage(intent.poiCategory)
+                                                ?: MotoAiRouteParser.poiCategoryNotFoundMessage(effectiveIntent.poiCategory)
                                         }
                                     }
                                 }
@@ -2021,15 +2039,15 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             return@launch
                         }
                         val chosenServicePoi = dnaStops.second
-                        if (intent.poiCategory != null && chosenServicePoi == null) {
+                        if (effectiveIntent.poiCategory != null && chosenServicePoi == null) {
                             _routeWaypoints.value = emptyList()
                             _errorMessage.value = poiLookupError
-                                ?: MotoAiRouteParser.poiCategoryNotFoundMessage(intent.poiCategory)
+                                ?: MotoAiRouteParser.poiCategoryNotFoundMessage(effectiveIntent.poiCategory)
                             return@launch
                         }
                         val baseDna = dnaStops.first
                         val (routeWaypoints, finalTarget) = MotoAiRouteMapper.resolveDestinationRouteTargets(
-                            intent = intent,
+                            intent = effectiveIntent,
                             waypoints = resolved.waypoints,
                             waypointQueries = dnaStops.third,
                             dnaStops = baseDna?.toMandatoryPlaces().orEmpty(),
@@ -2042,13 +2060,21 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         } else {
                             resolved.destinationCandidates
                         }
-                        val confirmationLabel = if (intermediatePoiStop && chosenServicePoi != null) {
-                            "${chosenServicePoi.name} → ${finalTarget.name}"
-                        } else {
-                            finalTarget.name
+                        val confirmationLabel = when {
+                            selectedComparisonOption != null -> {
+                                val hwLabel = if (selectedComparisonOption.avoidHighways) {
+                                    "No autostr."
+                                } else {
+                                    "Autostr."
+                                }
+                                "${finalTarget.name} · $hwLabel ${selectedComparisonOption.durationMinutes} min".take(42)
+                            }
+                            intermediatePoiStop && chosenServicePoi != null ->
+                                "${chosenServicePoi.name} → ${finalTarget.name}"
+                            else -> finalTarget.name
                         }
                         sendAiBriefBleConfirmation(confirmationLabel)
-                        previewRouteInternal(finalTarget, intent.maxDurationMin)
+                        previewRouteInternal(finalTarget, effectiveIntent.maxDurationMin)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
