@@ -185,7 +185,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         val stateNow = _uiState.value
         val needsDnaRefresh = previous == null && intent != null && stateNow.dnaSelection == null
         val needsPoiRefresh = previous == null && intent?.poiCategory != null &&
-            (intent.destination.isNullOrBlank() || intent.isIntermediatePoiStop) &&
+            (intent.destination.isNullOrBlank() || intent.isIntermediatePoiStop || intent.isRoundTrip) &&
             stateNow.poiSelection == null
         if (needsDnaRefresh || needsPoiRefresh) {
             dnaPreviewJob?.cancel()
@@ -873,7 +873,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 intent.avoidBadWeather ||
                 intent.touristCategories.isNotEmpty()
             )
-        val needsPoi = intent.hasRouteTarget && intent.poiCategory != null && !intent.isRoundTrip
+        val needsPoi = intent.hasRouteTarget && intent.poiCategory != null
 
         if (!needsDna && !needsPoi) {
             _uiState.update { state ->
@@ -929,32 +929,89 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 null
             }
 
-            val poiDeferred = if (needsPoi) {
-                async(Dispatchers.IO) {
-                    try {
+            if (needsPoi && intent.isRoundTrip) {
+                val resolvedWaypointsDeferred = if (intent.waypoints.isNotEmpty()) {
+                    async(Dispatchers.IO) {
+                        val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(intent)
+                        val queries = if (!stopQuery.isNullOrBlank() &&
+                            !stopQuery.equals("MIDPOINT", ignoreCase = true)
+                        ) {
+                            intent.waypoints.filterNot {
+                                MotoAiRouteMapper.matchesStopLocationQuery(it, stopQuery)
+                            }
+                        } else {
+                            intent.waypoints
+                        }
+                        if (queries.isEmpty()) {
+                            emptyList()
+                        } else {
+                            MotoAiRouteMapper.resolveWaypointsInOrder(
+                                waypointQueries = queries,
+                                initialBias = center
+                            ) { query, bias ->
+                                OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+                            }.getOrDefault(emptyList())
+                        }
+                    }
+                } else {
+                    null
+                }
+
+                val dnaResult = dnaDeferred?.await()
+                val explicitStops = resolvedWaypointsDeferred?.await().orEmpty()
+                val loopMandatoryStops = explicitStops + dnaResult?.toMandatoryPlaces().orEmpty()
+
+                val loopPoi = try {
+                    withContext(Dispatchers.IO) {
                         MotoAiRouteMapper.resolveServicePoiSelection(
                             context = appContext,
                             intent = intent,
-                            gpsCenter = center
+                            gpsCenter = center,
+                            roundTripMandatoryStops = loopMandatoryStops
                         ) { query, bias ->
                             OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        AiPoiSelection(
-                            category = requireNotNull(intent.poiCategory),
-                            errorMessage = e.message ?: MotoAiRouteParser.poiCategoryNotFoundMessage(
-                                requireNotNull(intent.poiCategory)
-                            )
-                        )
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AiPoiSelection(
+                        category = requireNotNull(intent.poiCategory),
+                        isIntermediateStop = true,
+                        errorMessage = e.message ?: MotoAiRouteParser.poiCategoryNotFoundMessage(
+                            requireNotNull(intent.poiCategory)
+                        )
+                    )
                 }
+                dnaResult to loopPoi
             } else {
-                null
-            }
+                val poiDeferred = if (needsPoi) {
+                    async(Dispatchers.IO) {
+                        try {
+                            MotoAiRouteMapper.resolveServicePoiSelection(
+                                context = appContext,
+                                intent = intent,
+                                gpsCenter = center
+                            ) { query, bias ->
+                                OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            AiPoiSelection(
+                                category = requireNotNull(intent.poiCategory),
+                                errorMessage = e.message ?: MotoAiRouteParser.poiCategoryNotFoundMessage(
+                                    requireNotNull(intent.poiCategory)
+                                )
+                            )
+                        }
+                    }
+                } else {
+                    null
+                }
 
-            dnaDeferred?.await() to poiDeferred?.await()
+                dnaDeferred?.await() to poiDeferred?.await()
+            }
         }
 
         _uiState.update { state ->
@@ -1099,6 +1156,15 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             intent.isRoundTrip -> buildString {
                 append("Giro ad anello")
                 intent.maxDurationMin?.let { append(" di $it min") }
+                if (intent.poiCategory != null) {
+                    val catLabel = MotoAiRouteParser.poiCategoryDisplayLabel(intent.poiCategory).lowercase()
+                    val stopLabel = MotoAiRouteMapper.effectivePoiStopLocation(intent)
+                    if (stopLabel.equals("MIDPOINT", ignoreCase = true) || stopLabel.isNullOrBlank()) {
+                        append(" con sosta $catLabel a metà giro")
+                    } else {
+                        append(" con sosta $catLabel a $stopLabel")
+                    }
+                }
             }
             intent.poiCategory != null && intent.isIntermediatePoiStop && intent.destination != null -> {
                 val stopLabel = MotoAiRouteMapper.effectivePoiStopLocation(intent)
@@ -1116,7 +1182,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             else -> intent.destination?.let { "Percorso verso $it" } ?: "Percorso personalizzato"
         }
         val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(intent)
-        val filteredWaypoints = if (intent.isIntermediatePoiStop && stopQuery != null) {
+        val filteredWaypoints = if ((intent.isIntermediatePoiStop || intent.isRoundTripPoiStop) && stopQuery != null) {
             intent.waypoints.filterNot { MotoAiRouteMapper.matchesStopLocationQuery(it, stopQuery) }
         } else {
             intent.waypoints
