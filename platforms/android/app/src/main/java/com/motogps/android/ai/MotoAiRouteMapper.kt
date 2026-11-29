@@ -8,6 +8,7 @@ import com.motogps.android.routing.RouteStyle
 import com.motogps.android.viewmodel.ExplorerProfile
 import com.motogps.android.viewmodel.ExplorerWeather
 import com.motogps.android.viewmodel.OfflineCoordinateSearch
+import com.motogps.android.viewmodel.OfflinePoiCategorySearch
 import com.motogps.android.viewmodel.PlaceSearchResult
 import kotlinx.coroutines.CancellationException
 import kotlin.math.ceil
@@ -28,6 +29,12 @@ sealed interface MappedAiRouteAction {
         val preferences: RoutePreferences,
         val waypointQueries: List<String> = emptyList()
     ) : MappedAiRouteAction
+
+    data class ServicePoiDestinationPlan(
+        val poiCategory: String,
+        val preferences: RoutePreferences,
+        val waypointQueries: List<String> = emptyList()
+    ) : MappedAiRouteAction
 }
 
 data class ResolvedDestinationRoute(
@@ -35,6 +42,21 @@ data class ResolvedDestinationRoute(
     val destination: PlaceSearchResult,
     val destinationCandidates: List<PlaceSearchResult>
 )
+
+data class AiPoiSelection(
+    val category: String,
+    val centerLabel: String? = null,
+    val centerLat: Double = Double.NaN,
+    val centerLon: Double = Double.NaN,
+    val radiusKmUsed: Double = 0.0,
+    val candidates: List<PlaceSearchResult> = emptyList(),
+    val selectedIndex: Int = 0,
+    val indexAvailable: Boolean = true,
+    val errorMessage: String? = null
+) {
+    val selectedPlace: PlaceSearchResult?
+        get() = candidates.getOrNull(selectedIndex)
+}
 
 data class AiDnaSelection(
     val curvySegment: DnaCurvySegment? = null,
@@ -74,8 +96,9 @@ data class AiDnaSelection(
 /**
  * Translates parsed [AiRouteIntent] parameters into Valhalla motorcycle [RoutePreferences],
  * circular-tour / destination resolution inputs, sequential proximity-biased geocoding,
- * offline Road DNA + Tourist DNA stop selection, explicit `avoidBadWeather` Open-Meteo
- * motorcycle risk filtering (snow/ice, rain/storm, strong wind, fog), and Level 2 Copilot.
+ * offline Road DNA + Tourist DNA stop selection, direct Photon `poi_places` service POI
+ * lookup (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`), explicit `avoidBadWeather` Open-Meteo
+ * motorcycle risk filtering, and Level 2 Copilot.
  */
 object MotoAiRouteMapper {
     private const val TAG = "MotoAiRouteMapper"
@@ -159,6 +182,77 @@ object MotoAiRouteMapper {
         }
         append("Scegli 1 o 2 ID (preferibilmente un tratto stradale R* e, se utile, un POI T*) ")
         append("e scrivi copilotNote (max 15 parole in italiano). Rispondi SOLO con JSON.")
+    }
+
+    /**
+     * Resolves everyday service POIs (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`) directly
+     * from `poi_places` inside `photon-italy.sqlite`, centered either on the geocoded
+     * [AiRouteIntent.destination] (if provided) or on the current GPS position.
+     */
+    suspend fun resolveServicePoiSelection(
+        context: Context,
+        intent: AiRouteIntent,
+        gpsCenter: Pair<Double, Double>?,
+        searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>
+    ): AiPoiSelection? {
+        val category = intent.poiCategory ?: return null
+        val destinationQuery = intent.destination?.trim()?.takeIf { it.isNotEmpty() }
+        val resolvedCenter: Triple<Double, Double, String?> = if (destinationQuery != null) {
+            val resolvedDest = try {
+                resolveSinglePlace(
+                    query = destinationQuery,
+                    isWaypoint = false,
+                    bias = gpsCenter,
+                    searchPlace = searchPlace
+                ).primary
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return AiPoiSelection(
+                    category = category,
+                    centerLabel = destinationQuery,
+                    errorMessage = e.message ?: "Impossibile localizzare '$destinationQuery'."
+                )
+            }
+            Triple(resolvedDest.latitude, resolvedDest.longitude, resolvedDest.name)
+        } else {
+            val validGps = gpsCenter?.takeIf {
+                it.first.isFinite() && it.second.isFinite() &&
+                    it.first in -85.0..85.0 && it.second in -180.0..180.0
+            } ?: return AiPoiSelection(
+                category = category,
+                errorMessage = "Attendi un fix GPS per cercare un ${MotoAiRouteParser.poiCategoryDisplayLabel(category).lowercase()}."
+            )
+            Triple(validGps.first, validGps.second, null)
+        }
+
+        val queryResult = OfflinePoiCategorySearch.searchExactCategory(
+            context = context,
+            category = category,
+            centerLat = resolvedCenter.first,
+            centerLon = resolvedCenter.second,
+            radiiKm = listOf(15.0, 30.0),
+            limit = 4,
+            centerLabel = resolvedCenter.third
+        )
+        val notFoundMessage = when {
+            !queryResult.indexAvailable ->
+                "${MotoAiRouteParser.poiCategoryNotFoundMessage(category)} (indice poi_places assente)"
+            queryResult.candidates.isEmpty() ->
+                MotoAiRouteParser.poiCategoryNotFoundMessage(category)
+            else -> null
+        }
+        return AiPoiSelection(
+            category = category,
+            centerLabel = resolvedCenter.third,
+            centerLat = resolvedCenter.first,
+            centerLon = resolvedCenter.second,
+            radiusKmUsed = queryResult.radiusKmUsed,
+            candidates = queryResult.candidates,
+            selectedIndex = 0,
+            indexAvailable = queryResult.indexAvailable,
+            errorMessage = notFoundMessage
+        )
     }
 
     /**
@@ -444,14 +538,23 @@ object MotoAiRouteMapper {
             )
         } else {
             val destination = intent.destination?.trim()?.takeIf { it.isNotEmpty() }
-                ?: throw IllegalArgumentException(
-                    "Destinazione mancante: specifica una meta o richiedi un giro ad anello."
+            if (destination != null) {
+                MappedAiRouteAction.DestinationRoutePlan(
+                    destinationQuery = destination,
+                    preferences = preferences,
+                    waypointQueries = waypointQueries
                 )
-            MappedAiRouteAction.DestinationRoutePlan(
-                destinationQuery = destination,
-                preferences = preferences,
-                waypointQueries = waypointQueries
-            )
+            } else {
+                val poiCategory = intent.poiCategory
+                    ?: throw IllegalArgumentException(
+                        "Destinazione mancante: specifica una meta o richiedi un giro ad anello."
+                    )
+                MappedAiRouteAction.ServicePoiDestinationPlan(
+                    poiCategory = poiCategory,
+                    preferences = preferences,
+                    waypointQueries = waypointQueries
+                )
+            }
         }
     }
 
