@@ -1,5 +1,6 @@
 package com.motogps.android
 
+import com.motogps.android.routing.OfflineValhallaRouter
 import com.motogps.android.routing.OnlineValhallaRouter
 import com.motogps.android.viewmodel.PhotonPlaceSearch
 import com.motogps.android.viewmodel.PlaceSearchResult
@@ -9,6 +10,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HybridValhallaAndPhotonTest {
+    @Test fun offlineMotorcycleAndAutoDistanceLimitsAreFiveThousandKm() {
+        val limits = JSONObject()
+            .put("auto", JSONObject().put("max_distance", 5_000_000).put("max_locations", 20))
+            .put("motorcycle", JSONObject().put("max_distance", 500_000).put("max_locations", 20))
+            .put("pedestrian", JSONObject().put("max_distance", 250_000))
+            .put("max_exclude_locations", 50)
+        val config = JSONObject().put("service_limits", limits)
+        OfflineValhallaRouter.applyServiceLimits(config)
+        val updated = config.getJSONObject("service_limits")
+        for (costing in listOf("auto", "motorcycle")) {
+            assertEquals(5_000_000, updated.getJSONObject(costing).getInt("max_distance"))
+            assertEquals(20, updated.getJSONObject(costing).getInt("max_locations"))
+        }
+        assertEquals(250_000, updated.getJSONObject("pedestrian").getInt("max_distance"))
+        assertEquals(50, updated.getInt("max_exclude_locations"))
+        assertTrue(updated.getBoolean("allow_hard_exclusions"))
+    }
+
+    @Test fun offlineDistanceLimitsAreCreatedWhenMissing() {
+        val config = JSONObject()
+        OfflineValhallaRouter.applyServiceLimits(config)
+        val limits = config.getJSONObject("service_limits")
+        assertEquals(5_000_000, limits.getJSONObject("motorcycle").getInt("max_distance"))
+        assertEquals(5_000_000, limits.getJSONObject("auto").getInt("max_distance"))
+        assertTrue(limits.getBoolean("allow_hard_exclusions"))
+    }
+
     @Test fun onlineRequestUsesNativeValhallaJsonAndGpsBearingOnlyForReroute() {
         val normal = OnlineValhallaRouter.request(45.62, 8.85, 46.53, 10.45)
         assertEquals("auto", normal.getString("costing"))
