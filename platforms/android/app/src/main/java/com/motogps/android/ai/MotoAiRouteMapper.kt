@@ -1,10 +1,12 @@
 package com.motogps.android.ai
 
 import android.content.Context
+import android.util.Log
 import com.motogps.android.routing.CircularTourPlanner
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.routing.RouteStyle
 import com.motogps.android.viewmodel.ExplorerProfile
+import com.motogps.android.viewmodel.ExplorerWeather
 import com.motogps.android.viewmodel.OfflineCoordinateSearch
 import com.motogps.android.viewmodel.PlaceSearchResult
 import kotlinx.coroutines.CancellationException
@@ -36,28 +38,49 @@ data class ResolvedDestinationRoute(
 
 data class AiDnaSelection(
     val curvySegment: DnaCurvySegment? = null,
-    val touristPoi: DnaTouristPoi? = null
+    val touristPoi: DnaTouristPoi? = null,
+    val customStops: List<PlaceSearchResult> = emptyList(),
+    val copilotNote: String? = null,
+    val copilotUsed: Boolean = false,
+    val weatherOfflineNotice: String? = null
 ) {
-    val hasAny: Boolean get() = curvySegment != null || touristPoi != null
+    val hasAny: Boolean
+        get() = customStops.isNotEmpty() || curvySegment != null || touristPoi != null
 
-    fun toMandatoryPlaces(): List<PlaceSearchResult> = buildList {
-        curvySegment?.let { add(it.toPlaceSearchResult()) }
-        touristPoi?.let { add(it.toPlaceSearchResult()) }
+    fun toMandatoryPlaces(): List<PlaceSearchResult> =
+        if (customStops.isNotEmpty()) {
+            customStops
+        } else {
+            buildList {
+                curvySegment?.let { add(it.toPlaceSearchResult()) }
+                touristPoi?.let { add(it.toPlaceSearchResult()) }
+            }
+        }
+
+    fun summaryLabel(): String? {
+        val base = toMandatoryPlaces().take(2).map { it.name }
+            .takeIf { it.isNotEmpty() }?.joinToString(" · ")
+        val note = copilotNote?.trim()?.takeIf { it.isNotEmpty() }?.take(36)
+        return when {
+            base != null && note != null -> "$base · $note"
+            base != null -> base
+            note != null -> note
+            else -> null
+        }
     }
-
-    fun summaryLabel(): String? = listOfNotNull(
-        curvySegment?.name,
-        touristPoi?.name
-    ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 
 /**
  * Translates parsed [AiRouteIntent] parameters into Valhalla motorcycle [RoutePreferences],
  * circular-tour / destination resolution inputs, sequential proximity-biased geocoding,
- * and offline Road DNA + Tourist DNA stop selection.
+ * offline Road DNA + Tourist DNA stop selection, explicit `avoidRain` Open-Meteo filtering,
+ * and Level 2 Mini-RAG Copilot selection.
  */
 object MotoAiRouteMapper {
+    private const val TAG = "MotoAiRouteMapper"
     const val DEFAULT_DNA_RADIUS_KM = 35
+    const val WEATHER_OFFLINE_BADGE = "Meteo non disponibile (modalità offline)"
+    private const val WEATHER_TIMEOUT_MS = 3_000
 
     fun toRoutePreferences(
         intent: AiRouteIntent,
@@ -109,9 +132,36 @@ object MotoAiRouteMapper {
         return (loopKm / 2.2).roundToInt().coerceIn(15, 90)
     }
 
+    fun isExploratoryRequest(intent: AiRouteIntent): Boolean =
+        intent.isRoundTrip && intent.waypoints.isEmpty() && intent.destination.isNullOrBlank()
+
+    fun buildCopilotPrompt(
+        intent: AiRouteIntent,
+        radiusKm: Int,
+        candidates: List<DnaCandidate>
+    ): String = buildString {
+        append("Richiesta giro ad anello: ")
+        append("curve=").append(intent.curvyLevel.name)
+        append(", tornanti=").append(intent.preferHairpins)
+        append(", asfalto=").append(intent.asphaltOnly)
+        append(", noAutostrada=").append(intent.avoidHighways)
+        if (intent.maxDurationMin != null) {
+            append(", durataMaxMin=").append(intent.maxDurationMin)
+        }
+        if (intent.avoidRain) {
+            append(", evitaPioggia=true")
+        }
+        append(", raggioKm=").append(radiusKm)
+        append("\nCandidati DNA:\n")
+        for (candidate in candidates) {
+            append("- ").append(candidate.toCompactLine()).append('\n')
+        }
+        append("Scegli 1 o 2 ID (preferibilmente un tratto stradale R* e, se utile, un POI T*) ")
+        append("e scrivi copilotNote (max 15 parole in italiano). Rispondi SOLO con JSON.")
+    }
+
     /**
-     * Queries local Road DNA v2 and Tourist DNA v1 SQLite databases for the best matching
-     * curvy/hairpin road segment and tourist stop without network or Photon calls.
+     * Level 1 synchronous DNA selection (remains available as zero-dependency fallback).
      */
     fun selectDnaStops(
         context: Context,
@@ -119,9 +169,11 @@ object MotoAiRouteMapper {
         centerLat: Double,
         centerLon: Double
     ): AiDnaSelection {
+        val exploratory = isExploratoryRequest(intent)
         val shouldQueryRoadDna = intent.preferHairpins ||
-            (intent.isRoundTrip && intent.waypoints.isEmpty() && intent.curvyLevel != CurvyLevel.LOW)
-        val shouldQueryTourist = intent.touristCategories.isNotEmpty()
+            (exploratory && intent.curvyLevel != CurvyLevel.LOW) ||
+            exploratory
+        val shouldQueryTourist = intent.touristCategories.isNotEmpty() || exploratory
         if (!shouldQueryRoadDna && !shouldQueryTourist) {
             return AiDnaSelection()
         }
@@ -140,13 +192,16 @@ object MotoAiRouteMapper {
         } else {
             null
         }
-        val touristPoi = if (shouldQueryTourist) {
+        val touristCategories = intent.touristCategories.ifEmpty {
+            if (exploratory) MotoAiDnaRepository.DEFAULT_EXPLORER_CATEGORIES else emptyList()
+        }
+        val touristPoi = if (shouldQueryTourist && touristCategories.isNotEmpty()) {
             MotoAiDnaRepository.findTouristPois(
                 context = context,
                 centerLat = centerLat,
                 centerLon = centerLon,
                 radiusKm = radiusKm,
-                categories = intent.touristCategories,
+                categories = touristCategories,
                 limit = 5
             ).firstOrNull()
         } else {
@@ -155,6 +210,166 @@ object MotoAiRouteMapper {
         return AiDnaSelection(
             curvySegment = curvySegment,
             touristPoi = touristPoi
+        )
+    }
+
+    /**
+     * Full DNA selection supporting:
+     * 1) Explicit `intent.avoidRain`: queries Open-Meteo (3s timeout) for 3–4 directionally diverse
+     *    DNA candidates, discarding rain threats over the next 2–3 hours, or attaching
+     *    [WEATHER_OFFLINE_BADGE] on timeout/offline failure without blocking routing.
+     * 2) Level 2 exploratory Copilot (Mini-RAG): builds 5–6 real candidates and lets Gemma 4 E2B
+     *    choose `selectedDnaIds` + `copilotNote`, with silent fallback to Level 1 on invalid JSON,
+     *    unknown IDs, or timeout.
+     */
+    suspend fun selectDnaStopsAsync(
+        context: Context,
+        intent: AiRouteIntent,
+        centerLat: Double,
+        centerLon: Double,
+        askCopilot: (suspend (String) -> String?)? = null
+    ): AiDnaSelection {
+        val exploratory = isExploratoryRequest(intent)
+        val shouldQueryRoadDna = intent.preferHairpins ||
+            intent.avoidRain ||
+            (exploratory && intent.curvyLevel != CurvyLevel.LOW) ||
+            exploratory
+        val shouldQueryTourist = intent.touristCategories.isNotEmpty() || exploratory
+        if (!shouldQueryRoadDna && !shouldQueryTourist) {
+            return AiDnaSelection()
+        }
+
+        val radiusKm = dnaSearchRadiusKm(intent.maxDurationMin, intent.curvyLevel)
+        val rawRoads = if (shouldQueryRoadDna) {
+            MotoAiDnaRepository.findDirectionalRoadCandidates(
+                context = context,
+                centerLat = centerLat,
+                centerLon = centerLon,
+                radiusKm = radiusKm,
+                preferHairpins = intent.preferHairpins,
+                asphaltOnly = intent.asphaltOnly,
+                limit = 4
+            )
+        } else {
+            emptyList()
+        }
+        val touristCategories = intent.touristCategories.ifEmpty {
+            if (exploratory) MotoAiDnaRepository.DEFAULT_EXPLORER_CATEGORIES else emptyList()
+        }
+        val rawTourists = if (shouldQueryTourist && touristCategories.isNotEmpty()) {
+            MotoAiDnaRepository.findTouristPois(
+                context = context,
+                centerLat = centerLat,
+                centerLon = centerLon,
+                radiusKm = radiusKm,
+                categories = touristCategories,
+                limit = 4
+            )
+        } else {
+            emptyList()
+        }
+
+        var weatherOfflineNotice: String? = null
+        var filteredRoads = rawRoads
+        var filteredTourists = rawTourists
+
+        if (intent.avoidRain) {
+            val checkPoints = buildList {
+                rawRoads.take(4).forEach { add(it.centerLat to it.centerLon) }
+                if (size < 4) {
+                    rawTourists.take(4 - size).forEach { add(it.latitude to it.longitude) }
+                }
+            }
+            if (checkPoints.isNotEmpty()) {
+                val nowEpoch = System.currentTimeMillis() / 1000L
+                val targetEpochs = listOf(nowEpoch, nowEpoch + 3600L, nowEpoch + 7200L, nowEpoch + 10_800L)
+                val forecasts = try {
+                    ExplorerWeather.fetchQuickReadings(
+                        latLons = checkPoints,
+                        targetEpochs = targetEpochs,
+                        timeoutMs = WEATHER_TIMEOUT_MS
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Open-Meteo avoidRain check unavailable: ${e.javaClass.simpleName}")
+                    weatherOfflineNotice = WEATHER_OFFLINE_BADGE
+                    null
+                }
+                if (forecasts != null) {
+                    val roadChecks = rawRoads.take(4)
+                    val dryRoads = roadChecks.filterIndexed { index, _ ->
+                        val readings = forecasts.getOrNull(index).orEmpty()
+                        readings.isEmpty() || !ExplorerWeather.hasRainThreat(readings)
+                    }
+                    if (dryRoads.isNotEmpty()) {
+                        filteredRoads = dryRoads
+                    }
+                    val offset = roadChecks.size
+                    val touristChecks = rawTourists.take((4 - offset).coerceAtLeast(0))
+                    if (touristChecks.isNotEmpty()) {
+                        val dryTourists = touristChecks.filterIndexed { index, _ ->
+                            val readings = forecasts.getOrNull(offset + index).orEmpty()
+                            readings.isEmpty() || !ExplorerWeather.hasRainThreat(readings)
+                        }
+                        if (dryTourists.isNotEmpty()) {
+                            filteredTourists = dryTourists + rawTourists.drop(touristChecks.size)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (exploratory && askCopilot != null) {
+            val candidates = MotoAiDnaRepository.buildExploratoryCandidates(
+                centerLat = centerLat,
+                centerLon = centerLon,
+                roadSegments = filteredRoads,
+                touristPois = filteredTourists,
+                maxTotal = 6
+            )
+            if (candidates.isNotEmpty()) {
+                val prompt = buildCopilotPrompt(intent, radiusKm, candidates)
+                val rawResponse = try {
+                    askCopilot(prompt)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Copilot L2 generation failed; using Level 1 fallback", e)
+                    null
+                }
+                if (!rawResponse.isNullOrBlank()) {
+                    val byId = candidates.associateBy { it.id }
+                    val parsedChoice = MotoAiRouteParser.parseCopilotSelection(rawResponse, byId.keys)
+                        .getOrNull()
+                    if (parsedChoice != null) {
+                        val chosenCandidates = parsedChoice.selectedDnaIds.mapNotNull { byId[it] }
+                        if (chosenCandidates.isNotEmpty()) {
+                            val chosenRoad = chosenCandidates
+                                .filterIsInstance<DnaCandidate.Road>()
+                                .firstOrNull()?.segment
+                            val chosenTourist = chosenCandidates
+                                .filterIsInstance<DnaCandidate.Tourist>()
+                                .firstOrNull()?.poi
+                            return AiDnaSelection(
+                                curvySegment = chosenRoad,
+                                touristPoi = chosenTourist,
+                                customStops = chosenCandidates.map { it.toPlaceSearchResult() },
+                                copilotNote = parsedChoice.copilotNote,
+                                copilotUsed = true,
+                                weatherOfflineNotice = weatherOfflineNotice
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Level 1 safe fallback
+        return AiDnaSelection(
+            curvySegment = filteredRoads.firstOrNull(),
+            touristPoi = filteredTourists.firstOrNull(),
+            weatherOfflineNotice = weatherOfflineNotice
         )
     }
 
