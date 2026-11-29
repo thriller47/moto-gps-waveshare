@@ -8,6 +8,7 @@ import com.motogps.android.ai.AiBackend
 import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiInitResult
 import com.motogps.android.ai.AiModelState
+import com.motogps.android.ai.AiPoiSelection
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.AiStreamEvent
 import com.motogps.android.ai.MotoAiEngine
@@ -18,6 +19,8 @@ import com.motogps.android.ai.MotoAudioRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,7 +71,9 @@ data class MotoAiTestUiState(
     val jsonValid: Boolean? = null,
     val parsedIntent: AiRouteIntent? = null,
     val dnaSelection: AiDnaSelection? = null,
+    val poiSelection: AiPoiSelection? = null,
     val isCopilotSelecting: Boolean = false,
+    val isSearchingPoi: Boolean = false,
     val isCheckingWeather: Boolean = false,
     val weatherCompactSummary: String? = null,
     val weatherBriefing: String? = null,
@@ -164,11 +169,25 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         val previous = currentCenterLocation
         currentCenterLocation = latitude to longitude
         val intent = _uiState.value.parsedIntent
-        if (previous == null && intent != null && _uiState.value.dnaSelection == null) {
+        val stateNow = _uiState.value
+        val needsDnaRefresh = previous == null && intent != null && stateNow.dnaSelection == null
+        val needsPoiRefresh = previous == null && intent?.poiCategory != null &&
+            intent.destination.isNullOrBlank() && stateNow.poiSelection == null
+        if (needsDnaRefresh || needsPoiRefresh) {
             dnaPreviewJob?.cancel()
             dnaPreviewJob = viewModelScope.launch {
-                refreshDnaPreviewAsync(intent)
+                refreshPreviewEnrichmentAsync(requireNotNull(intent))
             }
+        }
+    }
+
+    fun selectServicePoi(index: Int) {
+        _uiState.update { state ->
+            val current = state.poiSelection ?: return@update state
+            if (index !in current.candidates.indices || current.selectedIndex == index) {
+                return@update state
+            }
+            state.copy(poiSelection = current.copy(selectedIndex = index))
         }
     }
 
@@ -271,6 +290,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 it.copy(
                     isGenerating = false,
                     isCopilotSelecting = false,
+                    isSearchingPoi = false,
                     isCheckingWeather = false,
                     errorMessage = null,
                     statusMessage = "Inizializzazione ${preferred.label} + Audio CPU in corso..."
@@ -312,12 +332,14 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         voicePhase = AiVoicePhase.IDLE,
                         isGenerating = false,
                         isCopilotSelecting = false,
+                        isSearchingPoi = false,
                         isCheckingWeather = false,
                         streamedOutput = "",
                         inferenceDurationMs = null,
                         jsonValid = null,
                         parsedIntent = null,
                         dnaSelection = null,
+                        poiSelection = null,
                         recognizedText = null,
                         weatherCompactSummary = null,
                         weatherBriefing = null,
@@ -401,12 +423,14 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     recordingSeconds = 0,
                     isGenerating = false,
                     isCopilotSelecting = false,
+                    isSearchingPoi = false,
                     isCheckingWeather = false,
                     streamedOutput = "",
                     inferenceDurationMs = null,
                     jsonValid = null,
                     parsedIntent = null,
                     dnaSelection = null,
+                    poiSelection = null,
                     recognizedText = null,
                     weatherCompactSummary = null,
                     weatherBriefing = null,
@@ -487,6 +511,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 recordingSeconds = 0,
                 isGenerating = false,
                 isCopilotSelecting = false,
+                isSearchingPoi = false,
                 isCheckingWeather = false
             )
         }
@@ -518,8 +543,10 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     jsonValid = null,
                     parsedIntent = null,
                     dnaSelection = null,
+                    poiSelection = null,
                     recognizedText = null,
                     isCopilotSelecting = false,
+                    isSearchingPoi = false,
                     isCheckingWeather = false,
                     weatherCompactSummary = null,
                     weatherBriefing = null,
@@ -627,7 +654,9 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     fun checkRouteWeatherManual() {
         val state = _uiState.value
         val intent = state.parsedIntent ?: return
-        val center = currentCenterLocation
+        val center = currentCenterLocation ?: state.poiSelection?.selectedPlace?.let {
+            it.latitude to it.longitude
+        }
         if (center == null) {
             _uiState.update {
                 it.copy(weatherError = "Attendi un fix GPS per verificare il meteo lungo il giro.")
@@ -646,10 +675,11 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             }
             try {
                 val dnaStops = state.dnaSelection?.toMandatoryPlaces().orEmpty()
+                val poiCoord = state.poiSelection?.selectedPlace?.let { it.latitude to it.longitude }
                 val sampleLatLons = listOf(
                     center,
-                    dnaStops.firstOrNull()?.let { it.latitude to it.longitude } ?: center,
-                    dnaStops.lastOrNull()?.let { it.latitude to it.longitude } ?: center
+                    poiCoord ?: dnaStops.firstOrNull()?.let { it.latitude to it.longitude } ?: center,
+                    dnaStops.lastOrNull()?.let { it.latitude to it.longitude } ?: poiCoord ?: center
                 )
                 val nowEpoch = System.currentTimeMillis() / 1000L
                 val totalSeconds = ((intent.maxDurationMin ?: 120) * 60L).coerceIn(3600L, 6 * 3600L)
@@ -707,14 +737,24 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
-    private suspend fun refreshDnaPreviewAsync(intent: AiRouteIntent) {
+    private suspend fun refreshPreviewEnrichmentAsync(intent: AiRouteIntent) {
         val center = currentCenterLocation
-        val needsDna = MotoAiRouteMapper.isExploratoryRequest(intent) ||
-            intent.preferHairpins || intent.avoidBadWeather || intent.touristCategories.isNotEmpty()
-        if (center == null || !needsDna) {
+        val needsDna = center != null && (
+            MotoAiRouteMapper.isExploratoryRequest(intent) ||
+                intent.preferHairpins ||
+                intent.avoidBadWeather ||
+                intent.touristCategories.isNotEmpty()
+            )
+        val needsPoi = intent.poiCategory != null
+
+        if (!needsDna && !needsPoi) {
             _uiState.update { state ->
                 if (state.parsedIntent == intent) {
-                    state.copy(isCopilotSelecting = false, voicePhase = AiVoicePhase.READY)
+                    state.copy(
+                        isCopilotSelecting = false,
+                        isSearchingPoi = false,
+                        voicePhase = AiVoicePhase.READY
+                    )
                 } else {
                     state
                 }
@@ -723,42 +763,80 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
 
         val copilotEngine = aiEngine.takeIf {
-            MotoAiRouteMapper.isExploratoryRequest(intent) && it.isInitialized()
+            needsDna && MotoAiRouteMapper.isExploratoryRequest(intent) && it.isInitialized()
         }
         _uiState.update { state ->
             if (state.parsedIntent == intent) {
                 state.copy(
-                    isCopilotSelecting = true,
+                    isCopilotSelecting = needsDna,
+                    isSearchingPoi = needsPoi,
                     voicePhase = AiVoicePhase.DNA_SEARCHING
                 )
             } else {
                 state
             }
         }
-        val selection = try {
-            withContext(Dispatchers.IO) {
-                MotoAiRouteMapper.selectDnaStopsAsync(
-                    context = appContext,
-                    intent = intent,
-                    centerLat = center.first,
-                    centerLon = center.second,
-                    askCopilot = copilotEngine?.let { activeEngine ->
-                        { prompt -> activeEngine.generateCopilotSelection(prompt) }
+
+        val (selection, poiSelection) = coroutineScope {
+            val dnaDeferred = if (needsDna && center != null) {
+                async(Dispatchers.IO) {
+                    try {
+                        MotoAiRouteMapper.selectDnaStopsAsync(
+                            context = appContext,
+                            intent = intent,
+                            centerLat = center.first,
+                            centerLon = center.second,
+                            askCopilot = copilotEngine?.let { activeEngine ->
+                                { prompt -> activeEngine.generateCopilotSelection(prompt) }
+                            }
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
                     }
-                )
+                }
+            } else {
+                null
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
+
+            val poiDeferred = if (needsPoi) {
+                async(Dispatchers.IO) {
+                    try {
+                        MotoAiRouteMapper.resolveServicePoiSelection(
+                            context = appContext,
+                            intent = intent,
+                            gpsCenter = center
+                        ) { query, bias ->
+                            OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AiPoiSelection(
+                            category = requireNotNull(intent.poiCategory),
+                            errorMessage = e.message ?: MotoAiRouteParser.poiCategoryNotFoundMessage(
+                                requireNotNull(intent.poiCategory)
+                            )
+                        )
+                    }
+                }
+            } else {
+                null
+            }
+
+            dnaDeferred?.await() to poiDeferred?.await()
         }
+
         _uiState.update { state ->
             if (state.parsedIntent == intent) {
                 state.copy(
                     dnaSelection = selection?.takeIf {
                         it.hasAny || it.weatherOfflineNotice != null || it.weatherResidualWarning != null
                     },
+                    poiSelection = poiSelection,
                     isCopilotSelecting = false,
+                    isSearchingPoi = false,
                     voicePhase = AiVoicePhase.READY
                 )
             } else {
@@ -785,8 +863,10 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 jsonValid = null,
                 parsedIntent = null,
                 dnaSelection = null,
+                poiSelection = null,
                 recognizedText = explicitPrompt,
                 isCopilotSelecting = false,
+                isSearchingPoi = false,
                 isCheckingWeather = false,
                 weatherCompactSummary = null,
                 weatherBriefing = null,
@@ -832,6 +912,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                                 jsonValid = intent != null,
                                 parsedIntent = intent,
                                 dnaSelection = null,
+                                poiSelection = null,
                                 recognizedText = displayTranscript,
                                 parseError = parsed.exceptionOrNull()?.message,
                                 errorMessage = if (intent == null) {
@@ -843,7 +924,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                             )
                         }
                         if (intent != null) {
-                            refreshDnaPreviewAsync(intent)
+                            refreshPreviewEnrichmentAsync(intent)
                         }
                     }
                 }
@@ -870,13 +951,16 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     private fun buildReadableIntentFallback(intent: AiRouteIntent): String {
-        val base = if (intent.isRoundTrip) {
-            buildString {
+        val base = when {
+            intent.isRoundTrip -> buildString {
                 append("Giro ad anello")
                 intent.maxDurationMin?.let { append(" di $it min") }
             }
-        } else {
-            intent.destination?.let { "Percorso verso $it" } ?: "Percorso personalizzato"
+            intent.poiCategory != null && intent.destination == null ->
+                "${MotoAiRouteParser.poiCategoryDisplayLabel(intent.poiCategory)} nelle vicinanze"
+            intent.poiCategory != null && intent.destination != null ->
+                "${MotoAiRouteParser.poiCategoryDisplayLabel(intent.poiCategory)} vicino a ${intent.destination}"
+            else -> intent.destination?.let { "Percorso verso $it" } ?: "Percorso personalizzato"
         }
         val via = if (intent.waypoints.isNotEmpty()) {
             " passando da ${intent.waypoints.joinToString(" → ")}"
@@ -896,6 +980,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 voicePhase = AiVoicePhase.IDLE,
                 isGenerating = false,
                 isCopilotSelecting = false,
+                isSearchingPoi = false,
                 statusMessage = "Generazione annullata"
             )
         }
@@ -927,9 +1012,11 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 initDurationMs = null,
                 isGenerating = false,
                 isCopilotSelecting = false,
+                isSearchingPoi = false,
                 isCheckingWeather = false,
                 parsedIntent = null,
                 dnaSelection = null,
+                poiSelection = null,
                 recognizedText = null,
                 weatherCompactSummary = null,
                 weatherBriefing = null,
