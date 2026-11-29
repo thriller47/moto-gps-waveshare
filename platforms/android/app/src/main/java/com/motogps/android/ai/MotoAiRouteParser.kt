@@ -18,11 +18,18 @@ data class AiRouteIntent(
     val waypoints: List<String> = emptyList(),
     val preferHairpins: Boolean = false,
     val asphaltOnly: Boolean = true,
-    val touristCategories: List<String> = emptyList()
+    val touristCategories: List<String> = emptyList(),
+    val avoidRain: Boolean = false
+)
+
+data class AiCopilotChoice(
+    val selectedDnaIds: List<String>,
+    val copilotNote: String? = null
 )
 
 /**
- * Tolerant JSON parser extracting Valhalla motorcycle routing intents from Gemma 4 E2B output.
+ * Tolerant JSON parser extracting Valhalla motorcycle routing intents and Level 2
+ * exploratory Copilot selections from Gemma 4 E2B output.
  * Uses the project's built-in `org.json` parser with no duplicate serialization dependencies.
  */
 object MotoAiRouteParser {
@@ -65,6 +72,7 @@ object MotoAiRouteParser {
         val touristCategories = normalizeTouristCategories(
             extractStringList(json, "tourist_categories", "touristCategories")
         )
+        val avoidRain = extractBoolean(json, "avoid_rain", "avoidRain", default = false)
 
         AiRouteIntent(
             destination = destination,
@@ -75,7 +83,43 @@ object MotoAiRouteParser {
             waypoints = waypoints,
             preferHairpins = preferHairpins,
             asphaltOnly = asphaltOnly,
-            touristCategories = touristCategories
+            touristCategories = touristCategories,
+            avoidRain = avoidRain
+        )
+    }
+
+    /**
+     * Parses Gemma 4 E2B's Level 2 Copilot response (`selectedDnaIds` + `copilotNote`),
+     * validating every ID strictly against [validIds]. Fails if no valid IDs remain so callers
+     * can trigger the Level 1 fallback silently.
+     */
+    fun parseCopilotSelection(
+        rawOutput: String,
+        validIds: Set<String>
+    ): Result<AiCopilotChoice> = runCatching {
+        val validByUpper = validIds
+            .mapNotNull { id -> id.trim().takeIf(String::isNotEmpty)?.let { it.uppercase() to it } }
+            .toMap()
+        require(validByUpper.isNotEmpty()) { "Nessun candidato DNA disponibile" }
+
+        val cleanedJson = extractJsonObject(rawOutput)
+        val json = JSONObject(cleanedJson)
+        val rawIds = extractStringList(json, "selectedDnaIds", "selected_dna_ids")
+        val selected = LinkedHashSet<String>()
+        for (rawId in rawIds) {
+            for (part in rawId.split(WAYPOINT_SPLIT_REGEX)) {
+                val canonical = validByUpper[part.trim().uppercase()] ?: continue
+                selected.add(canonical)
+            }
+        }
+        require(selected.isNotEmpty()) {
+            "Nessun ID DNA valido selezionato dal modello"
+        }
+        val note = extractOptionalString(json, "copilotNote", "copilot_note")
+            ?.take(140)
+        AiCopilotChoice(
+            selectedDnaIds = selected.toList(),
+            copilotNote = note
         )
     }
 
@@ -171,7 +215,9 @@ object MotoAiRouteParser {
                 is String -> when (raw.trim().lowercase()) {
                     "true", "1", "yes", "si", "sì" -> return true
                     "false", "0", "no" -> return false
+                    else -> Unit
                 }
+                else -> Unit
             }
         }
         return default
