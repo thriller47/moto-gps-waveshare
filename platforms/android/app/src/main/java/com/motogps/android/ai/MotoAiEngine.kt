@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 
 enum class AiBackend(val label: String) {
     GPU("GPU"),
@@ -177,7 +178,57 @@ class MotoAiEngine(context: Context) {
         return streamRouteEvents(contents)
     }
 
-    private fun streamRouteEvents(contents: Contents): Flow<AiStreamEvent> = callbackFlow {
+    /**
+     * Level 2 exploratory Copilot call: sends a compact candidate summary (~150-200 tokens)
+     * and collects strict JSON (`selectedDnaIds`, `copilotNote`) with a bounded timeout.
+     */
+    suspend fun generateCopilotSelection(
+        compactCandidatesPrompt: String,
+        timeoutMs: Long = 12_000L
+    ): String = generateOneShot(
+        systemInstruction = COPILOT_SYSTEM_PROMPT,
+        userPrompt = compactCandidatesPrompt,
+        timeoutMs = timeoutMs
+    )
+
+    /**
+     * Generates a single concise Italian motorcycle weather briefing sentence from a
+     * compact ~40-50 token Open-Meteo summary string.
+     */
+    suspend fun generateWeatherBriefing(
+        compactWeatherSummary: String,
+        timeoutMs: Long = 10_000L
+    ): String = generateOneShot(
+        systemInstruction = WEATHER_BRIEFING_SYSTEM_PROMPT,
+        userPrompt = compactWeatherSummary,
+        timeoutMs = timeoutMs
+    )
+
+    private suspend fun generateOneShot(
+        systemInstruction: String,
+        userPrompt: String,
+        timeoutMs: Long
+    ): String {
+        val trimmed = userPrompt.trim()
+        require(trimmed.isNotEmpty()) { "Prompt vuoto" }
+        val buffer = StringBuilder()
+        withTimeout(timeoutMs) {
+            streamRouteEvents(
+                contents = Contents.of(trimmed),
+                systemInstruction = systemInstruction
+            ).collect { event ->
+                if (event is AiStreamEvent.Chunk) {
+                    buffer.append(event.textChunk)
+                }
+            }
+        }
+        return buffer.toString().trim()
+    }
+
+    private fun streamRouteEvents(
+        contents: Contents,
+        systemInstruction: String = SYSTEM_PROMPT
+    ): Flow<AiStreamEvent> = callbackFlow {
         check(!isReleased.get()) { "Motore AI già rilasciato" }
 
         val startNs = System.nanoTime()
@@ -199,7 +250,7 @@ class MotoAiEngine(context: Context) {
 
                 val conv = try {
                     // Reset conversation before every independent request to keep RAM bounded.
-                    resetConversationLocked(currentEngine)
+                    resetConversationLocked(currentEngine, systemInstruction)
                 } catch (t: Throwable) {
                     generationLatch.countDown()
                     close(t)
@@ -315,15 +366,20 @@ class MotoAiEngine(context: Context) {
         }
     }
 
-    private fun resetConversationLocked(currentEngine: Engine): Conversation {
+    private fun resetConversationLocked(
+        currentEngine: Engine,
+        systemInstruction: String = SYSTEM_PROMPT
+    ): Conversation {
         closeConversationLocked()
-        return currentEngine.createConversation(buildConversationConfig()).also {
+        return currentEngine.createConversation(buildConversationConfig(systemInstruction)).also {
             conversation = it
         }
     }
 
-    private fun buildConversationConfig(): ConversationConfig = ConversationConfig(
-        systemInstruction = Contents.of(SYSTEM_PROMPT),
+    private fun buildConversationConfig(
+        systemInstruction: String = SYSTEM_PROMPT
+    ): ConversationConfig = ConversationConfig(
+        systemInstruction = Contents.of(systemInstruction),
         samplerConfig = SamplerConfig(
             topK = 10,
             topP = 0.9,
@@ -365,6 +421,17 @@ class MotoAiEngine(context: Context) {
         const val AUDIO_ROUTE_PROMPT =
             "Ascolta la richiesta vocale del motociclista ed estrai esclusivamente il JSON dei parametri Valhalla."
 
+        const val COPILOT_SYSTEM_PROMPT = """You are a motorcycle route copilot selecting 1 or 2 DNA waypoints from provided candidates.
+Respond ONLY with a single valid JSON object and nothing else. Do not use markdown code fences.
+Required schema:
+{"selectedDnaIds":["R1","T1"],"copilotNote":"Una breve frase motivazionale in italiano (max 15 parole)"}
+Rules:
+- "selectedDnaIds": array containing ONLY valid candidate IDs exactly as listed (prefer 1 road R* and optionally 1 tourist POI T*).
+- "copilotNote": a single short motivational Italian sentence for the rider (max 15 words)."""
+
+        const val WEATHER_BRIEFING_SYSTEM_PROMPT =
+            "Sei un navigatore motociclistico esperto. Ricevi dati meteo compatti di partenza, metà giro e arrivo. Rispondi con UNA SOLA frase breve e pratica in italiano sul meteo/vento e abbigliamento consigliato (max 22 parole, senza markdown)."
+
         const val SYSTEM_PROMPT = """You are a motorcycle route parser for Valhalla routing.
 Respond ONLY with a single valid JSON object and nothing else. Do not wrap in markdown code fences, do not add explanations or extra text.
 Required JSON schema:
@@ -377,7 +444,8 @@ Required JSON schema:
   "maxDurationMin": integer or null,
   "preferHairpins": boolean,
   "asphaltOnly": boolean,
-  "touristCategories": ["..."]
+  "touristCategories": ["..."],
+  "avoidRain": boolean
 }
 Rules:
 - "destination": final target place, mountain pass, city, or address extracted from the user request, or null for a round trip without a specific destination.
@@ -389,12 +457,15 @@ Rules:
 - "preferHairpins": true if the user explicitly asks for hairpins ("tornanti"), switchbacks, or mountain climbs; false otherwise.
 - "asphaltOnly": true by default to avoid unpaved/gravel roads; false only if the user explicitly asks for dirt/offroad/gravel ("sterrato", "offroad").
 - "touristCategories": array of valid POI categories chosen strictly from ["belvedere","vetta","cascata","castello","lago","spiaggia","terme_naturali","rovine","archeologia","monumento","museo","parco","giardino","riserva","attrazione"]; use [] if none requested.
+- "avoidRain": true ONLY if the user explicitly asks to avoid rain or asks for dry/sunny/good weather (e.g. "dove non piove", "senza pioggia", "bel tempo", "sole"); false otherwise.
 Examples:
 Input: "Andiamo a Torino passando da Asti e Alba senza autostrada"
-Output: {"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[]}
+Output: {"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidRain":false}
 Input: "Giro circolare passando da Passo del Vivione"
-Output: {"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[]}
+Output: {"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidRain":false}
 Input: "Giro ad anello di 2 ore con tanti tornanti e un belvedere"
-Output: {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":true,"asphaltOnly":true,"touristCategories":["belvedere"]}"""
+Output: {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":true,"asphaltOnly":true,"touristCategories":["belvedere"],"avoidRain":false}
+Input: "Giro di 2 ore dove non piove"
+Output: {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidRain":true}"""
     }
 }
