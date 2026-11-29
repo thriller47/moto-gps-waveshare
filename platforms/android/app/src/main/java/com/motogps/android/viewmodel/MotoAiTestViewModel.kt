@@ -10,6 +10,7 @@ import com.motogps.android.ai.AiInferenceTimeoutException
 import com.motogps.android.ai.AiInitResult
 import com.motogps.android.ai.AiModelState
 import com.motogps.android.ai.AiPoiSelection
+import com.motogps.android.ai.AiRouteComparison
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.AiStreamEvent
 import com.motogps.android.ai.MotoAiEngine
@@ -81,8 +82,10 @@ data class MotoAiTestUiState(
     val parsedIntent: AiRouteIntent? = null,
     val dnaSelection: AiDnaSelection? = null,
     val poiSelection: AiPoiSelection? = null,
+    val routeComparison: AiRouteComparison? = null,
     val isCopilotSelecting: Boolean = false,
     val isSearchingPoi: Boolean = false,
+    val isComparingRoutes: Boolean = false,
     val isCheckingWeather: Boolean = false,
     val weatherCompactSummary: String? = null,
     val weatherBriefing: String? = null,
@@ -189,7 +192,9 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         val needsPoiRefresh = previous == null && intent?.poiCategory != null &&
             (intent.destination.isNullOrBlank() || intent.isIntermediatePoiStop || intent.isRoundTrip) &&
             stateNow.poiSelection == null
-        if (needsDnaRefresh || needsPoiRefresh) {
+        val needsComparisonRefresh = previous == null && intent != null &&
+            intent.supportsHighwayComparison && stateNow.routeComparison == null
+        if (needsDnaRefresh || needsPoiRefresh || needsComparisonRefresh) {
             dnaPreviewJob?.cancel()
             dnaPreviewJob = viewModelScope.launch {
                 refreshPreviewEnrichmentAsync(requireNotNull(intent))
@@ -204,6 +209,17 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 return@update state
             }
             state.copy(poiSelection = current.copy(selectedIndex = index))
+        }
+    }
+
+    fun selectRouteComparisonOption(index: Int) {
+        _uiState.update { state ->
+            val current = state.routeComparison ?: return@update state
+            val maxIdx = if (current.hasComparison) 1 else 0
+            if (index !in 0..maxIdx || current.selectedIndex == index) {
+                return@update state
+            }
+            state.copy(routeComparison = current.copy(selectedIndex = index))
         }
     }
 
@@ -307,6 +323,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     isGenerating = false,
                     isCopilotSelecting = false,
                     isSearchingPoi = false,
+                    isComparingRoutes = false,
                     isCheckingWeather = false,
                     errorMessage = null,
                     statusMessage = "Inizializzazione ${preferred.label} + Audio CPU in corso..."
@@ -349,6 +366,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         isGenerating = false,
                         isCopilotSelecting = false,
                         isSearchingPoi = false,
+                        isComparingRoutes = false,
                         isCheckingWeather = false,
                         streamedOutput = "",
                         inferenceDurationMs = null,
@@ -356,6 +374,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         parsedIntent = null,
                         dnaSelection = null,
                         poiSelection = null,
+                        routeComparison = null,
                         recognizedText = null,
                         livePartialTranscript = "",
                         sttHypotheses = emptyList(),
@@ -445,6 +464,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     isGenerating = false,
                     isCopilotSelecting = false,
                     isSearchingPoi = false,
+                    isComparingRoutes = false,
                     isCheckingWeather = false,
                     streamedOutput = "",
                     inferenceDurationMs = null,
@@ -452,6 +472,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     parsedIntent = null,
                     dnaSelection = null,
                     poiSelection = null,
+                    routeComparison = null,
                     recognizedText = null,
                     livePartialTranscript = "",
                     sttHypotheses = emptyList(),
@@ -552,6 +573,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 isGenerating = false,
                 isCopilotSelecting = false,
                 isSearchingPoi = false,
+                isComparingRoutes = false,
                 isCheckingWeather = false
             )
         }
@@ -585,11 +607,13 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     parsedIntent = null,
                     dnaSelection = null,
                     poiSelection = null,
+                    routeComparison = null,
                     recognizedText = null,
                     livePartialTranscript = "",
                     sttHypotheses = emptyList(),
                     isCopilotSelecting = false,
                     isSearchingPoi = false,
+                    isComparingRoutes = false,
                     isCheckingWeather = false,
                     weatherCompactSummary = null,
                     weatherBriefing = null,
@@ -911,13 +935,15 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 intent.touristCategories.isNotEmpty()
             )
         val needsPoi = intent.hasRouteTarget && intent.poiCategory != null
+        val needsComparison = intent.supportsHighwayComparison && center != null
 
-        if (!needsDna && !needsPoi) {
+        if (!needsDna && !needsPoi && !needsComparison) {
             _uiState.update { state ->
                 if (state.parsedIntent == intent) {
                     state.copy(
                         isCopilotSelecting = false,
                         isSearchingPoi = false,
+                        isComparingRoutes = false,
                         voicePhase = AiVoicePhase.READY
                     )
                 } else {
@@ -935,6 +961,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 state.copy(
                     isCopilotSelecting = needsDna,
                     isSearchingPoi = needsPoi,
+                    isComparingRoutes = needsComparison,
                     voicePhase = AiVoicePhase.DNA_SEARCHING
                 )
             } else {
@@ -942,7 +969,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             }
         }
 
-        val (selection, poiSelection) = coroutineScope {
+        val (selection, poiSelection, comparisonSelection) = coroutineScope {
             val dnaDeferred = if (needsDna) {
                 val dnaCenter = requireNotNull(center)
                 async(Dispatchers.IO) {
@@ -1020,7 +1047,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         )
                     )
                 }
-                dnaResult to loopPoi
+                Triple(dnaResult, loopPoi, null)
             } else {
                 val poiDeferred = if (needsPoi) {
                     async(Dispatchers.IO) {
@@ -1047,7 +1074,29 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     null
                 }
 
-                dnaDeferred?.await() to poiDeferred?.await()
+                val dnaResult = dnaDeferred?.await()
+                val poiResult = poiDeferred?.await()
+                val comparisonResult = if (needsComparison) {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            MotoAiRouteMapper.resolveHighwayComparison(
+                                context = appContext,
+                                intent = intent,
+                                gpsCenter = center,
+                                preselectedDnaStops = dnaResult?.toMandatoryPlaces().orEmpty(),
+                                selectedServicePoi = poiResult?.selectedPlace
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+
+                Triple(dnaResult, poiResult, comparisonResult)
             }
         }
 
@@ -1058,8 +1107,10 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         it.hasAny || it.weatherOfflineNotice != null || it.weatherResidualWarning != null
                     },
                     poiSelection = poiSelection,
+                    routeComparison = comparisonSelection,
                     isCopilotSelecting = false,
                     isSearchingPoi = false,
+                    isComparingRoutes = false,
                     voicePhase = AiVoicePhase.READY
                 )
             } else {
@@ -1088,11 +1139,13 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 parsedIntent = null,
                 dnaSelection = null,
                 poiSelection = null,
+                routeComparison = null,
                 recognizedText = explicitPrompt,
                 livePartialTranscript = "",
                 sttHypotheses = sttHypotheses,
                 isCopilotSelecting = false,
                 isSearchingPoi = false,
+                isComparingRoutes = false,
                 isCheckingWeather = false,
                 weatherCompactSummary = null,
                 weatherBriefing = null,
@@ -1141,6 +1194,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                                 parsedIntent = intent,
                                 dnaSelection = null,
                                 poiSelection = null,
+                                routeComparison = null,
                                 recognizedText = displayTranscript,
                                 parseError = if (intent == null) parsed.exceptionOrNull()?.message else null,
                                 errorMessage = if (intent == null) {
@@ -1243,6 +1297,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 isGenerating = false,
                 isCopilotSelecting = false,
                 isSearchingPoi = false,
+                isComparingRoutes = false,
                 statusMessage = "Generazione annullata"
             )
         }
@@ -1275,10 +1330,12 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 isGenerating = false,
                 isCopilotSelecting = false,
                 isSearchingPoi = false,
+                isComparingRoutes = false,
                 isCheckingWeather = false,
                 parsedIntent = null,
                 dnaSelection = null,
                 poiSelection = null,
+                routeComparison = null,
                 recognizedText = null,
                 livePartialTranscript = "",
                 sttHypotheses = emptyList(),
