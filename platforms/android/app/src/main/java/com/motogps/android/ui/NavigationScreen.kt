@@ -1027,6 +1027,7 @@ fun NavigationScreen(
     onAiStopVoiceRecording: () -> Unit = {},
     onAiDismissVoiceSheet: () -> Unit = {},
     onAiRetryVoiceModelInit: () -> Unit = {},
+    onAiSelectPoiCandidate: (Int) -> Unit = {},
     onAiSelectBackend: (AiBackend) -> Unit = {},
     onAiAllowCpuFallbackChange: (Boolean) -> Unit = {},
     onAiInitialize: () -> Unit = {},
@@ -1040,7 +1041,7 @@ fun NavigationScreen(
     onAiCancelVoice: () -> Unit = {},
     onAiAudioPermissionDenied: () -> Unit = {},
     onAiCheckWeather: () -> Unit = {},
-    onAiApplyRouteIntent: (AiRouteIntent, AiDnaSelection?) -> Unit = { _, _ -> }
+    onAiApplyRouteIntent: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?) -> Unit = { _, _, _ -> }
 ) {
     var showRoadDnaDialog by remember { mutableStateOf(false) }
     var showRoadDnaResults by remember { mutableStateOf(false) }
@@ -3177,10 +3178,11 @@ fun NavigationScreen(
             onToggleVoiceRecording = onAiToggleVoice,
             onCancelVoiceRecording = onAiCancelVoice,
             onAudioPermissionDenied = onAiAudioPermissionDenied,
+            onSelectPoiCandidate = onAiSelectPoiCandidate,
             onCheckWeather = onAiCheckWeather,
-            onApplyRouteIntent = { intent, preselectedDna ->
+            onApplyRouteIntent = { intent, preselectedDna, selectedServicePoi ->
                 showAiTestDialog = false
-                onAiApplyRouteIntent(intent, preselectedDna)
+                onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi)
             },
             onOpenOfflineMaps = {
                 onAiCancelVoice()
@@ -3232,16 +3234,17 @@ fun NavigationScreen(
                 onAiDismissVoiceSheet()
                 showAiVoiceSheet = false
             },
+            onSelectPoiCandidate = onAiSelectPoiCandidate,
             onCheckWeather = onAiCheckWeather,
             onOpenOfflineMaps = {
                 onAiDismissVoiceSheet()
                 showAiVoiceSheet = false
                 showOfflineDialog = true
             },
-            onStartRoute = { intent, preselectedDna ->
+            onStartRoute = { intent, preselectedDna, selectedServicePoi ->
                 showAiVoiceSheet = false
                 onAiDismissVoiceSheet()
-                onAiApplyRouteIntent(intent, preselectedDna)
+                onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi)
             },
             onDismiss = {
                 onAiDismissVoiceSheet()
