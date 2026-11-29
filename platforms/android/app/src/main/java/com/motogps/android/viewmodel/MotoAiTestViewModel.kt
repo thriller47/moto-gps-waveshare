@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.motogps.android.ai.AiBackend
 import com.motogps.android.ai.AiDnaSelection
+import com.motogps.android.ai.AiInferenceTimeoutException
 import com.motogps.android.ai.AiInitResult
 import com.motogps.android.ai.AiModelState
 import com.motogps.android.ai.AiPoiSelection
@@ -1029,7 +1030,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         val parsed = MotoAiRouteParser.parse(finalOutput)
                         val intent = parsed.getOrNull()?.let {
                             MotoAiRouteParser.repairExplicitService(it, explicitPrompt ?: it.transcript)
-                        }
+                        } ?: MotoAiRouteParser.fallbackFromRawRequest(explicitPrompt)
                         val displayTranscript = when {
                             intent == null -> explicitPrompt
                             !intent.transcript.isNullOrBlank() -> intent.transcript
@@ -1047,7 +1048,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                                 dnaSelection = null,
                                 poiSelection = null,
                                 recognizedText = displayTranscript,
-                                parseError = parsed.exceptionOrNull()?.message,
+                                parseError = if (intent == null) parsed.exceptionOrNull()?.message else null,
                                 errorMessage = if (intent == null) {
                                     parsed.exceptionOrNull()?.message ?: "Risposta JSON non valida"
                                 } else {
@@ -1071,6 +1072,15 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 )
             }
             throw e
+        } catch (t: AiInferenceTimeoutException) {
+            _uiState.update {
+                it.copy(
+                    voicePhase = AiVoicePhase.ERROR,
+                    isGenerating = false,
+                    errorMessage = t.message ?: "Tempo scaduto (25 s) durante l'elaborazione AI. Riprova.",
+                    statusMessage = "Timeout AI (25 s)"
+                )
+            }
         } catch (t: Throwable) {
             _uiState.update {
                 it.copy(
@@ -1107,7 +1117,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
         val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(intent)
         val filteredWaypoints = if (intent.isIntermediatePoiStop && stopQuery != null) {
-            intent.waypoints.filterNot { it.equals(stopQuery, ignoreCase = true) }
+            intent.waypoints.filterNot { MotoAiRouteMapper.matchesStopLocationQuery(it, stopQuery) }
         } else {
             intent.waypoints
         }
