@@ -837,23 +837,23 @@ Rules:
 - Noisy motorcycle STT correction: text often comes from noisy voice recognition in a helmet (sometimes with alternatives formatted as Trascrizione: "..." | Alternative: "..."). ALWAYS fix phonetic errors, split words, or obvious misrecognitions on Italian towns, villages, and mountain passes before filling "destination", "waypoints", and "poiStopLocation" (e.g. "domo ossola" -> "Domodossola", "passio dello stelio" -> "Passo dello Stelvio").
 - "noAction": true for conversation without a travel/service request, refusal to travel, or unclear intent. In that case destination=null, waypoints=[], isRoundTrip=false, poiCategory=null, poiStopLocation=null. Never invent a trip. Respect negations and corrections; use the requested alternative, not the rejected target.
 - "destination": named town, pass or address. ALWAYS retain the named town for a direct service search ("Un ristorante a Torino" -> "Torino", poiCategory="restaurant", poiStopLocation=null) AND for a trip with an intermediate service stop ("Voglio andare a Torino e fermarmi a mangiare a metà strada" -> "Torino"). Use null only for a loop or a nearby service without a named town.
-- Direct POI search vs intermediate POI stop:
+- Direct POI search vs intermediate POI stop (works both for point-to-point trips AND loops with "isRoundTrip": true):
   - Direct POI search ONLY in a city or nearby ("Un ristorante a Torino", "Portami a un benzinaio vicino ad Asti", "Ho fame"): set "poiStopLocation": null, "serviceAlongRoute": false.
-  - Intermediate POI stop ALONG a trip toward "destination":
-    - "a metà strada" / "lungo il percorso" -> "poiStopLocation": "MIDPOINT", "serviceAlongRoute": true.
-    - "fermiamoci a mangiare a Fossano" / "pausa caffè a Fossano" / "passando da Alba e mangiamo ad Alba" -> "poiStopLocation": "Fossano" (and keep/add "Fossano" in "waypoints"), "serviceAlongRoute": true.
+  - Intermediate POI stop ALONG a trip toward "destination" OR during a loop ("isRoundTrip": true):
+    - "a metà strada" / "lungo il percorso" / unspecified stop town inside a loop -> "poiStopLocation": "MIDPOINT", "serviceAlongRoute": true.
+    - "fermiamoci a mangiare a Fossano" / "pausa caffè ad Alba" / "passando da Alba e mangiamo ad Alba" -> "poiStopLocation": "Fossano" (or "Alba"; keep/add in "waypoints" for point-to-point trips), "serviceAlongRoute": true.
 - "serviceAlongRoute": true when the POI stop is requested during a trip toward "destination" or a loop; false for standalone direct POI searches.
 - A requested ride without a named final destination is a loop, even without the word "anello".
 - "waypoints": ordered JSON array of single-location strings in exact travel order (one place per element, NEVER combine multiple cities in the same string) for intermediate stops requested with "passando da", "via", "facendo tappa a", "toccando". Do NOT include the final "destination" inside "waypoints". "waypoints" can be non-empty even when "isRoundTrip" is true (with "destination": null). Use [] if there are no intermediate stops.
 - "avoidHighways": true if the user wants scenic/secondary/curvy roads or explicitly avoids highways; false otherwise.
 - "curvyLevel": "HIGH" for very twisty, mountain pass, or hairpin rides; "MEDIUM" for balanced scenic touring; "LOW" for fast or direct rides.
-- "isRoundTrip": true for a loop, a ride without a named destination, or return to start; false for point-to-point trips and standalone service searches.
+- "isRoundTrip": true for a loop, a ride without a named destination, or return to start (including when combining the loop with a "poiCategory" stop); false for point-to-point trips and standalone service searches.
 - "maxDurationMin": maximum riding duration in minutes if specified (convert hours to minutes), or null if unspecified.
 - "preferHairpins": true if the user explicitly asks for hairpins ("tornanti"), switchbacks, or mountain climbs; false otherwise.
 - "asphaltOnly": true by default to avoid unpaved/gravel roads; false only if the user explicitly asks for dirt/offroad/gravel ("sterrato", "offroad").
 - "touristCategories": array of valid scenic/cultural POI categories chosen strictly from ["belvedere","vetta","cascata","castello","lago","spiaggia","terme_naturali","rovine","archeologia","monumento","museo","parco","giardino","riserva","attrazione"]; use [] if none requested. Do NOT put restaurants, bars, cafes, hotels, or gas stations here.
 - "avoidBadWeather": true ONLY if the user explicitly asks to avoid rain, snow, ice, freezing cold, strong wind, fog, or bad weather, OR asks for good/sunny/dry weather ("dove non piove", "senza pioggia", "niente neve", "evita vento", "bel tempo", "sole"); false otherwise.
-- "poiCategory": choose one of ["restaurant","bar","cafe","hotel","fuel"], or null. A named town is NOT a reason to clear the service category or destination.
+- "poiCategory": choose one of ["restaurant","bar","cafe","hotel","fuel"], or null. A named town or "isRoundTrip": true is NOT a reason to clear "poiCategory" or "poiStopLocation".
 - Interpret explicit requests AND implicit/colloquial rider needs into "poiCategory":
   - "restaurant": ristorante/fast food, "ho fame", "ho un languorino", "mi brontola lo stomaco", "mangiamo qualcosa", "fermiamoci a pranzo/cena", "cerco una trattoria o pizzeria", "dove si mangia bene"
   - "fuel": benzinaio/carburante, "sono in riserva", "sto finendo la benzina", "devo fare il pieno", "sono a secco", "cerco un distributore"
@@ -869,6 +869,8 @@ Input: "Giro circolare passando da Passo del Vivione"
 Output: {"transcript":null,"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null,"poiStopLocation":null,"serviceAlongRoute":false,"noAction":false}
 Input: "Giro ad anello di 2 ore con tanti tornanti e un belvedere"
 Output: {"transcript":null,"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":true,"asphaltOnly":true,"touristCategories":["belvedere"],"avoidBadWeather":false,"poiCategory":null,"poiStopLocation":null,"serviceAlongRoute":false,"noAction":false}
+Input: "Fammi un giro ad anello di due ore con tante curve, evita l'autostrada, e a metà strada ho bisogno di un caffè"
+Output: {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"cafe","poiStopLocation":"MIDPOINT"}
 Input: "Giro di 2 ore dove non piove e senza vento forte"
 Output: {"transcript":null,"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":true,"poiCategory":null,"poiStopLocation":null,"serviceAlongRoute":false,"noAction":false}
 Input: "Trovami un ristorante qui vicino"
