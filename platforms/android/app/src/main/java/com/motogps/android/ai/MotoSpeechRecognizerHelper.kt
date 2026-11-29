@@ -8,22 +8,33 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import java.util.Locale
 
 /**
  * Main-thread wrapper around Android [SpeechRecognizer] tuned for helmet/motorcycle speech:
- * enables live partial transcripts (`EXTRA_PARTIAL_RESULTS`), collects up to 5 STT hypotheses
- * (`EXTRA_MAX_RESULTS = 5`), forwards up to the top 3 unique hypotheses to Gemma 4 E2B, and
- * uses generous silence timeouts (2200 ms complete / 2000 ms possibly-complete) to prevent
- * premature clipping on the road.
+ * - Buffers multiple continuous STT segments via [MotoSttSegmentAccumulator] so short pauses or
+ *   reconsiderations (e.g. "Portami a Cuneo... no aspetta, andiamo ad Alba") are stitched
+ *   together seamlessly without a manual Stop button.
+ * - Starts a `2000 ms` grace window after each segment while transparently restarting recognition,
+ *   cancelling the timer if the rider resumes speaking (`onBeginningOfSpeech` / non-empty
+ *   `onPartialResults`), and auto-finalizing when the grace window expires, on `ERROR_NO_MATCH` /
+ *   `ERROR_SPEECH_TIMEOUT` with buffered speech, or when guardrails hit (`max 3 segments` / `15 s`).
+ * - Preserves up to 3 unique STT hypotheses (`EXTRA_MAX_RESULTS = 5`) when a single segment is
+ *   spoken and sets generous silence extras (`5000 ms` min / `2500 ms` complete / `2200 ms` partial).
  */
 class MotoSpeechRecognizerHelper(context: Context) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
-    private var lastPartialTranscript: String = ""
-    private var manualStopRequested: Boolean = false
+    private var accumulator: MotoSttSegmentAccumulator? = null
     private var activeSessionToken: Long = 0L
+    private var activeSegmentToken: Long = 0L
+    private var activeLanguageTag: String = "it-IT"
+    private var activeOnPartialTranscript: ((String) -> Unit)? = null
+    private var activeOnHypotheses: ((List<String>) -> Unit)? = null
+    private var activeOnError: ((Int, String, Boolean) -> Unit)? = null
+    private var graceRunnable: Runnable? = null
+    private var sessionDeadlineRunnable: Runnable? = null
+    private var restartSegmentRunnable: Runnable? = null
 
     fun isAvailable(): Boolean = isAvailable(appContext)
 
@@ -34,7 +45,7 @@ class MotoSpeechRecognizerHelper(context: Context) {
         onError: (errorCode: Int, message: String, shouldFallbackToAudio: Boolean) -> Unit
     ) {
         runOnMain {
-            destroyLocked()
+            resetSessionLocked()
             if (!isAvailable(appContext)) {
                 onError(
                     SpeechRecognizer.ERROR_CLIENT,
@@ -43,107 +54,222 @@ class MotoSpeechRecognizerHelper(context: Context) {
                 )
                 return@runOnMain
             }
+
             val sessionToken = ++activeSessionToken
-            lastPartialTranscript = ""
-            manualStopRequested = false
+            val sessionAcc = MotoSttSegmentAccumulator(sessionStartMs = System.currentTimeMillis())
+            accumulator = sessionAcc
+            activeLanguageTag = languageTag
+            activeOnPartialTranscript = onPartialTranscript
+            activeOnHypotheses = onHypotheses
+            activeOnError = onError
 
-            val sr = try {
-                SpeechRecognizer.createSpeechRecognizer(appContext)
-            } catch (_: Exception) {
-                onError(
-                    SpeechRecognizer.ERROR_CLIENT,
-                    "Impossibile avviare il riconoscimento vocale di sistema.",
-                    true
-                )
-                return@runOnMain
+            val deadlineTask = Runnable {
+                if (sessionToken != activeSessionToken) return@Runnable
+                handleSessionDeadlineLocked(sessionToken)
             }
-            recognizer = sr
+            sessionDeadlineRunnable = deadlineTask
+            mainHandler.postDelayed(deadlineTask, MotoSttSegmentAccumulator.MAX_SESSION_DURATION_MS)
 
-            sr.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = Unit
-                override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
-
-                override fun onPartialResults(partialResults: Bundle?) {
-                    if (sessionToken != activeSessionToken) return
-                    val partial = extractBestPartial(
-                        partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ) ?: return
-                    lastPartialTranscript = partial
-                    onPartialTranscript(partial)
-                }
-
-                override fun onResults(results: Bundle?) {
-                    if (sessionToken != activeSessionToken) return
-                    val hypotheses = extractTopUniqueHypotheses(
-                        results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION),
-                        maxCount = MAX_FORWARDED_HYPOTHESES
-                    )
-                    val fallbackPartial = lastPartialTranscript.trim().takeIf { it.isNotEmpty() }
-                    destroyLocked()
-                    when {
-                        hypotheses.isNotEmpty() -> onHypotheses(hypotheses)
-                        fallbackPartial != null -> onHypotheses(listOf(fallbackPartial))
-                        else -> onError(
-                            SpeechRecognizer.ERROR_NO_MATCH,
-                            "Nessuna parola riconosciuta. Riprova parlando chiaramente.",
-                            false
-                        )
-                    }
-                }
-
-                override fun onError(error: Int) {
-                    if (sessionToken != activeSessionToken) return
-                    val partial = lastPartialTranscript.trim().takeIf { it.isNotEmpty() }
-                    val wasManualStop = manualStopRequested
-                    destroyLocked()
-                    if (partial != null &&
-                        (wasManualStop ||
-                            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
-                            error == SpeechRecognizer.ERROR_NO_MATCH)
-                    ) {
-                        onHypotheses(listOf(partial))
-                        return
-                    }
-                    val (msg, fallbackToAudio) = mapError(error)
-                    onError(error, msg, fallbackToAudio)
-                }
-
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-            })
-
-            try {
-                sr.startListening(buildRecognizerIntent(languageTag))
-            } catch (_: Exception) {
-                destroyLocked()
-                onError(
-                    SpeechRecognizer.ERROR_CLIENT,
-                    "Avvio dettatura vocale non riuscito.",
-                    true
-                )
-            }
+            startSingleSegmentLocked(sessionToken)
         }
     }
 
     fun stopListening() {
         runOnMain {
-            manualStopRequested = true
+            val sessionToken = activeSessionToken
+            val currentAcc = accumulator
+            if (currentAcc != null) {
+                val manualDecision = currentAcc.onManualStop()
+                if (manualDecision != null) {
+                    handleDecisionLocked(
+                        sessionToken = sessionToken,
+                        decision = manualDecision,
+                        rawErrorCode = SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                    )
+                    return@runOnMain
+                }
+            }
             runCatching { recognizer?.stopListening() }
         }
     }
 
     fun cancel() {
         runOnMain {
-            activeSessionToken++
-            lastPartialTranscript = ""
-            manualStopRequested = false
-            destroyLocked()
+            resetSessionLocked()
         }
     }
 
-    private fun destroyLocked() {
+    private fun startSingleSegmentLocked(sessionToken: Long) {
+        if (sessionToken != activeSessionToken) return
+        val currentAcc = accumulator ?: return
+        if (currentAcc.isSessionFinished) return
+
+        destroyRecognizerLocked()
+        val segmentToken = ++activeSegmentToken
+
+        val sr = try {
+            SpeechRecognizer.createSpeechRecognizer(appContext)
+        } catch (_: Exception) {
+            val decision = currentAcc.onError(
+                errorCode = SpeechRecognizer.ERROR_CLIENT,
+                isNoMatchOrTimeout = false
+            )
+            handleDecisionLocked(sessionToken, decision, SpeechRecognizer.ERROR_CLIENT)
+            return
+        }
+        recognizer = sr
+
+        sr.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) = Unit
+
+            override fun onBeginningOfSpeech() {
+                if (sessionToken != activeSessionToken || segmentToken != activeSegmentToken) return
+                if (currentAcc.onSpeechStarted()) {
+                    cancelGraceTimerLocked()
+                }
+            }
+
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() = Unit
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                if (sessionToken != activeSessionToken || segmentToken != activeSegmentToken) return
+                val partial = extractBestPartial(
+                    partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                ) ?: return
+                cancelGraceTimerLocked()
+                val combinedDisplay = currentAcc.onPartialResult(partial) ?: return
+                activeOnPartialTranscript?.invoke(combinedDisplay)
+            }
+
+            override fun onResults(results: Bundle?) {
+                if (sessionToken != activeSessionToken || segmentToken != activeSegmentToken) return
+                cancelGraceTimerLocked()
+                destroyRecognizerLocked()
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val decision = currentAcc.onSegmentResults(matches, System.currentTimeMillis())
+                handleDecisionLocked(sessionToken, decision, SpeechRecognizer.ERROR_NO_MATCH)
+            }
+
+            override fun onError(error: Int) {
+                if (sessionToken != activeSessionToken || segmentToken != activeSegmentToken) return
+                cancelGraceTimerLocked()
+                destroyRecognizerLocked()
+                val isNoMatchOrTimeout = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                    error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                val isFatalPermission = error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
+                val decision = currentAcc.onError(
+                    errorCode = error,
+                    isNoMatchOrTimeout = isNoMatchOrTimeout,
+                    isFatalPermission = isFatalPermission
+                )
+                handleDecisionLocked(sessionToken, decision, error)
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        })
+
+        try {
+            sr.startListening(buildRecognizerIntent(activeLanguageTag))
+        } catch (_: Exception) {
+            destroyRecognizerLocked()
+            val decision = currentAcc.onError(
+                errorCode = SpeechRecognizer.ERROR_CLIENT,
+                isNoMatchOrTimeout = false
+            )
+            handleDecisionLocked(sessionToken, decision, SpeechRecognizer.ERROR_CLIENT)
+        }
+    }
+
+    private fun handleDecisionLocked(
+        sessionToken: Long,
+        decision: SttSegmentDecision,
+        rawErrorCode: Int
+    ) {
+        if (sessionToken != activeSessionToken) return
+        when (decision) {
+            is SttSegmentDecision.ContinueWithGrace -> {
+                activeOnPartialTranscript?.invoke(decision.combinedDisplayTranscript)
+                cancelGraceTimerLocked()
+                cancelRestartRunnableLocked()
+
+                val graceTask = Runnable {
+                    if (sessionToken != activeSessionToken) return@Runnable
+                    val acc = accumulator ?: return@Runnable
+                    val expiredDecision = acc.onGraceTimeoutExpired() ?: return@Runnable
+                    handleDecisionLocked(
+                        sessionToken = sessionToken,
+                        decision = expiredDecision,
+                        rawErrorCode = SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                    )
+                }
+                graceRunnable = graceTask
+                mainHandler.postDelayed(graceTask, decision.graceTimeoutMs)
+
+                val restartTask = Runnable {
+                    restartSegmentRunnable = null
+                    startSingleSegmentLocked(sessionToken)
+                }
+                restartSegmentRunnable = restartTask
+                mainHandler.post(restartTask)
+            }
+
+            is SttSegmentDecision.FinalizeHypotheses -> {
+                val callback = activeOnHypotheses
+                resetSessionLocked()
+                callback?.invoke(decision.hypotheses)
+            }
+
+            is SttSegmentDecision.FailNoSpeech -> {
+                val errorCallback = activeOnError
+                val resolvedErrorCode = decision.errorCode.takeIf { it != 0 } ?: rawErrorCode
+                val (msg, fallbackToAudio) = mapError(resolvedErrorCode)
+                resetSessionLocked()
+                errorCallback?.invoke(resolvedErrorCode, msg, fallbackToAudio)
+            }
+        }
+    }
+
+    private fun handleSessionDeadlineLocked(sessionToken: Long) {
+        if (sessionToken != activeSessionToken) return
+        val acc = accumulator ?: return
+        cancelGraceTimerLocked()
+        cancelRestartRunnableLocked()
+        destroyRecognizerLocked()
+        val decision = acc.onSessionDeadlineExpired()
+        handleDecisionLocked(sessionToken, decision, SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+    }
+
+    private fun cancelGraceTimerLocked() {
+        graceRunnable?.let { mainHandler.removeCallbacks(it) }
+        graceRunnable = null
+    }
+
+    private fun cancelSessionDeadlineTimerLocked() {
+        sessionDeadlineRunnable?.let { mainHandler.removeCallbacks(it) }
+        sessionDeadlineRunnable = null
+    }
+
+    private fun cancelRestartRunnableLocked() {
+        restartSegmentRunnable?.let { mainHandler.removeCallbacks(it) }
+        restartSegmentRunnable = null
+    }
+
+    private fun resetSessionLocked() {
+        activeSessionToken++
+        activeSegmentToken++
+        cancelGraceTimerLocked()
+        cancelSessionDeadlineTimerLocked()
+        cancelRestartRunnableLocked()
+        destroyRecognizerLocked()
+        accumulator = null
+        activeOnPartialTranscript = null
+        activeOnHypotheses = null
+        activeOnError = null
+    }
+
+    private fun destroyRecognizerLocked() {
         val current = recognizer ?: return
         recognizer = null
         runCatching { current.cancel() }
@@ -160,9 +286,10 @@ class MotoSpeechRecognizerHelper(context: Context) {
 
     companion object {
         const val EXTRA_MAX_RESULTS_COUNT = 5
-        const val MAX_FORWARDED_HYPOTHESES = 3
-        const val COMPLETE_SILENCE_LENGTH_MS = 2200L
-        const val POSSIBLY_COMPLETE_SILENCE_LENGTH_MS = 2000L
+        const val MAX_FORWARDED_HYPOTHESES = MotoSttSegmentAccumulator.MAX_FORWARDED_HYPOTHESES
+        const val MINIMUM_INPUT_LENGTH_MS = 5000L
+        const val COMPLETE_SILENCE_LENGTH_MS = 2500L
+        const val POSSIBLY_COMPLETE_SILENCE_LENGTH_MS = 2200L
 
         fun isAvailable(context: Context): Boolean =
             runCatching { SpeechRecognizer.isRecognitionAvailable(context.applicationContext) }
@@ -176,6 +303,10 @@ class MotoSpeechRecognizerHelper(context: Context) {
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, EXTRA_MAX_RESULTS_COUNT)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                    MINIMUM_INPUT_LENGTH_MS
+                )
+                putExtra(
                     RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
                     COMPLETE_SILENCE_LENGTH_MS
                 )
@@ -186,43 +317,15 @@ class MotoSpeechRecognizerHelper(context: Context) {
             }
 
         fun extractBestPartial(matches: List<String>?): String? =
-            matches?.firstOrNull { it.isNotBlank() }?.trim()
+            MotoSttSegmentAccumulator.extractBestPartial(matches)
 
-        /**
-         * Collects up to [maxCount] distinct non-blank STT hypotheses from `RESULTS_RECOGNITION`,
-         * preserving original casing/ordering while deduplicating case-insensitively.
-         */
         fun extractTopUniqueHypotheses(
             matches: List<String>?,
             maxCount: Int = MAX_FORWARDED_HYPOTHESES
-        ): List<String> {
-            if (matches.isNullOrEmpty() || maxCount <= 0) return emptyList()
-            val seen = HashSet<String>(maxCount)
-            val unique = ArrayList<String>(maxCount)
-            for (raw in matches) {
-                val cleaned = raw.trim()
-                if (cleaned.isEmpty()) continue
-                val key = cleaned.lowercase(Locale.ROOT)
-                if (seen.add(key)) {
-                    unique.add(cleaned)
-                    if (unique.size >= maxCount) break
-                }
-            }
-            return unique
-        }
+        ): List<String> = MotoSttSegmentAccumulator.extractTopUniqueHypotheses(matches, maxCount)
 
-        /**
-         * Formats one or more STT hypotheses compactly for Gemma 4 E2B, e.g.:
-         * `Trascrizione: "domo ossola" | Alternative: "domodossola"` when alternatives exist.
-         */
-        fun formatSttPromptForGemma(hypotheses: List<String>): String {
-            val cleaned = extractTopUniqueHypotheses(hypotheses, maxCount = MAX_FORWARDED_HYPOTHESES)
-            if (cleaned.isEmpty()) return ""
-            val primary = cleaned.first()
-            if (cleaned.size == 1) return primary
-            val alternatives = cleaned.drop(1).joinToString(", ") { "\"$it\"" }
-            return "Trascrizione: \"$primary\" | Alternative: $alternatives"
-        }
+        fun formatSttPromptForGemma(hypotheses: List<String>): String =
+            MotoSttSegmentAccumulator.formatSttPromptForGemma(hypotheses)
 
         private fun mapError(error: Int): Pair<String, Boolean> = when (error) {
             SpeechRecognizer.ERROR_AUDIO ->
