@@ -425,8 +425,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onAiToggleVoice = { aiTestViewModel.toggleVoiceRecording() },
                     onAiCancelVoice = { aiTestViewModel.cancelAudioRecording() },
                     onAiAudioPermissionDenied = { aiTestViewModel.onAudioPermissionDenied() },
-                    onAiApplyRouteIntent = { intent ->
-                        viewModel.applyAiRouteIntent(this@MainActivity, intent)
+                    onAiCheckWeather = { aiTestViewModel.checkRouteWeatherManual() },
+                    onAiApplyRouteIntent = { intent, preselectedDna ->
+                        viewModel.applyAiRouteIntent(this@MainActivity, intent, preselectedDna)
                     },
                     onSearch = { query ->
                         viewModel.searchDestination(query)
