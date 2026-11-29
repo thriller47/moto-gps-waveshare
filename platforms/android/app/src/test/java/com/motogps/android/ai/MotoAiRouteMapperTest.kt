@@ -6,7 +6,10 @@ import com.motogps.android.routing.RouteStyle
 import com.motogps.android.viewmodel.ExplorerProfile
 import com.motogps.android.viewmodel.OfflinePoiCategorySearch
 import com.motogps.android.viewmodel.PlaceSearchResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -326,6 +329,109 @@ class MotoAiRouteMapperTest {
         )
         assertTrue(directWaypoints.isEmpty())
         assertEquals("Trattoria Mole", directTarget.name)
+    }
+
+    @Test fun intermediateStopReplacesTownVariantWithoutDoubleWaypoint() {
+        val asti = PlaceSearchResult("Asti", "AT", "Piemonte", 44.9007, 8.2064)
+        val fossanoVariant = PlaceSearchResult("Fossano (CN)", "CN", "Piemonte", 44.5499, 7.7249)
+        val fossanoCentro = PlaceSearchResult("Fossano Centro", "Fossano", "Piemonte", 44.5501, 7.7250)
+        val torino = PlaceSearchResult("Torino", "TO", "Piemonte", 45.0703, 7.6869)
+        val restaurant = PlaceSearchResult("Osteria del Castello", "Fossano", "Piemonte", 44.5505, 7.7252, 180.0)
+
+        assertTrue(MotoAiRouteMapper.matchesStopLocationQuery("Fossano (CN)", "Fossano"))
+        assertFalse(MotoAiRouteMapper.matchesStopLocationQuery("Via Fossano", "Fossano"))
+
+        val (replacedStops, finalDest) = MotoAiRouteMapper.buildIntermediatePoiStopRoute(
+            waypoints = listOf(asti, fossanoVariant, fossanoCentro),
+            waypointQueries = emptyList(),
+            stopLocationQuery = "Fossano",
+            selectedPoi = restaurant,
+            destination = torino
+        )
+        assertEquals(listOf("Asti", "Osteria del Castello"), replacedStops.map { it.name })
+        assertEquals("Torino", finalDest.name)
+    }
+
+    @Test fun copilotLevel2TimeoutFallsBackSilentlyToLevel1() = runBlocking {
+        val intent = AiRouteIntent(
+            destination = null,
+            avoidHighways = true,
+            curvyLevel = CurvyLevel.HIGH,
+            isRoundTrip = true,
+            maxDurationMin = 120
+        )
+        val road1 = DnaCurvySegment(
+            id = 1L,
+            name = "Colle della Lombarda",
+            centerLat = 44.202,
+            centerLon = 7.151,
+            startLat = 44.19,
+            startLon = 7.14,
+            endLat = 44.21,
+            endLon = 7.16,
+            lengthMeters = 14_000.0,
+            bends = 64,
+            hairpins = 18,
+            reliefMeters = 850.0,
+            curveScore = 92.5
+        )
+        val poi1 = DnaTouristPoi(
+            osmType = "node",
+            osmId = 101L,
+            category = "belvedere",
+            name = "Belvedere Sant'Anna",
+            latitude = 44.23,
+            longitude = 7.10,
+            locationQuality = "panoramic",
+            distanceMeters = 5200.0
+        )
+
+        val timeoutCoroutineResult = MotoAiRouteMapper.selectDnaWithCopilotOrFallback(
+            intent = intent,
+            centerLat = 44.39,
+            centerLon = 7.55,
+            radiusKm = 35,
+            filteredRoads = listOf(road1),
+            filteredTourists = listOf(poi1),
+            askCopilot = {
+                withTimeout(10L) {
+                    delay(5_000L)
+                    "{}"
+                }
+            }
+        )
+        assertFalse(timeoutCoroutineResult.copilotUsed)
+        assertEquals(road1, timeoutCoroutineResult.curvySegment)
+        assertEquals(poi1, timeoutCoroutineResult.touristPoi)
+
+        val aiTimeoutResult = MotoAiRouteMapper.selectDnaWithCopilotOrFallback(
+            intent = intent,
+            centerLat = 44.39,
+            centerLon = 7.55,
+            radiusKm = 35,
+            filteredRoads = listOf(road1),
+            filteredTourists = listOf(poi1),
+            askCopilot = { throw AiInferenceTimeoutException("Timeout chiamata ausiliaria AI (12s).") }
+        )
+        assertFalse(aiTimeoutResult.copilotUsed)
+        assertEquals(road1, aiTimeoutResult.curvySegment)
+        assertEquals(poi1, aiTimeoutResult.touristPoi)
+
+        var cancelledPropagated = false
+        try {
+            MotoAiRouteMapper.selectDnaWithCopilotOrFallback(
+                intent = intent,
+                centerLat = 44.39,
+                centerLon = 7.55,
+                radiusKm = 35,
+                filteredRoads = listOf(road1),
+                filteredTourists = listOf(poi1),
+                askCopilot = { throw CancellationException("caller cancelled") }
+            )
+        } catch (_: CancellationException) {
+            cancelledPropagated = true
+        }
+        assertTrue(cancelledPropagated)
     }
 
     @Test fun servicePositionUsesRouteProgress() {
