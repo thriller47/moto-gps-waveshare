@@ -719,7 +719,11 @@ fun MotoAiTestScreen(
                             )
                             IntentSummaryRow(
                                 label = "Livello Curve",
-                                value = parsedIntent.curvyLevel.labelIt,
+                                value = if (parsedIntent.preferHairpins) {
+                                    "${parsedIntent.curvyLevel.labelIt} · Tornanti"
+                                } else {
+                                    parsedIntent.curvyLevel.labelIt
+                                },
                                 valueColor = MotoChatColors.Green
                             )
                             IntentSummaryRow(
@@ -731,6 +735,26 @@ fun MotoAiTestScreen(
                                 label = "Durata max",
                                 value = parsedIntent.maxDurationMin?.let { "$it min" } ?: "Non specificata"
                             )
+
+                            val dnaSelection = state.dnaSelection
+                            dnaSelection?.curvySegment?.let { seg ->
+                                IntentSummaryRow(
+                                    label = "Tratto DNA",
+                                    value = if (parsedIntent.preferHairpins && seg.hairpins > 0) {
+                                        "${seg.name} (${seg.hairpins} tornanti)"
+                                    } else {
+                                        "${seg.name} (${seg.bends} curve)"
+                                    },
+                                    valueColor = MotoChatColors.Green
+                                )
+                            }
+                            dnaSelection?.touristPoi?.let { poi ->
+                                IntentSummaryRow(
+                                    label = "Sosta DNA",
+                                    value = "${poi.name} (${poi.category})",
+                                    valueColor = MotoChatColors.OnGreenSoft
+                                )
+                            }
 
                             HorizontalDivider(
                                 modifier = Modifier.padding(vertical = 2.dp),
