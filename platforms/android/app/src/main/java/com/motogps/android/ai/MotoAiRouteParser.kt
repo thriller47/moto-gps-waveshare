@@ -19,7 +19,7 @@ data class AiRouteIntent(
     val preferHairpins: Boolean = false,
     val asphaltOnly: Boolean = true,
     val touristCategories: List<String> = emptyList(),
-    val avoidRain: Boolean = false
+    val avoidBadWeather: Boolean = false
 )
 
 data class AiCopilotChoice(
@@ -72,7 +72,14 @@ object MotoAiRouteParser {
         val touristCategories = normalizeTouristCategories(
             extractStringList(json, "tourist_categories", "touristCategories")
         )
-        val avoidRain = extractBoolean(json, "avoid_rain", "avoidRain", default = false)
+        val avoidBadWeather = extractBoolean(
+            json,
+            "avoid_bad_weather",
+            "avoidBadWeather",
+            "avoid_rain",
+            "avoidRain",
+            default = false
+        )
 
         AiRouteIntent(
             destination = destination,
@@ -84,7 +91,7 @@ object MotoAiRouteParser {
             preferHairpins = preferHairpins,
             asphaltOnly = asphaltOnly,
             touristCategories = touristCategories,
-            avoidRain = avoidRain
+            avoidBadWeather = avoidBadWeather
         )
     }
 
