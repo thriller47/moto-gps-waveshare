@@ -46,16 +46,16 @@ class MotoAiRouteParserTest {
         assertTrue(intent.waypoints.isEmpty())
     }
 
-    @Test fun parsesAndSanitizesIntermediateWaypoints() {
+    @Test fun parsesAndDefensivelyNormalizesWaypoints() {
         val raw = """
-            {"destination":"Torino","waypoints":[" Asti ", null, "", "   ", "Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null}
+            {"destination":"Torino","waypoints":[" Asti, Alba ; alba -> Bra ", null, "", "   ", "torino"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null}
         """.trimIndent()
 
         val result = MotoAiRouteParser.parse(raw)
         assertTrue(result.isSuccess)
         val intent = result.getOrThrow()
         assertEquals("Torino", intent.destination)
-        assertEquals(listOf("Asti", "Alba"), intent.waypoints)
+        assertEquals(listOf("Asti", "Alba", "Bra"), intent.waypoints)
         assertTrue(intent.avoidHighways)
         assertEquals(CurvyLevel.MEDIUM, intent.curvyLevel)
         assertFalse(intent.isRoundTrip)
