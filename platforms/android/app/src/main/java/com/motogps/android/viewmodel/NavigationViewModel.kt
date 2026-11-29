@@ -1719,9 +1719,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     /**
      * Connects a parsed Gemma 4 E2B route intent directly to circular-tour generation
-     * (supporting 0, 1, or more mandatory waypoints via [CircularTourPlanner]), direct or
-     * intermediate-stop `poi_places` service POI routing, or ordered sequential waypoint +
-     * destination resolution + Valhalla preview routing and brief ESP32 BLE confirmation.
+     * (supporting 0, 1, or more mandatory waypoints via [CircularTourPlanner] and mid-loop
+     * `poi_places` service stops), direct or intermediate-stop `poi_places` service POI routing,
+     * or ordered sequential waypoint + destination resolution + Valhalla preview routing and
+     * brief ESP32 BLE confirmation.
      */
     fun applyAiRouteIntent(
         context: Context,
@@ -1786,10 +1787,21 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     _isLoading.value = true
                     _errorMessage.value = null
                     try {
-                        val (resolvedResult, dnaStops, serviceStops) = withContext(Dispatchers.IO) {
-                            val waypointsResult = if (action.waypointQueries.isNotEmpty()) {
+                        val (resolvedResult, serviceBundle) = withContext(Dispatchers.IO) {
+                            val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(intent)
+                            val waypointQueriesForLoop = if (selectedServicePoi != null &&
+                                !stopQuery.isNullOrBlank() &&
+                                !stopQuery.equals("MIDPOINT", ignoreCase = true)
+                            ) {
+                                action.waypointQueries.filterNot {
+                                    MotoAiRouteMapper.matchesStopLocationQuery(it, stopQuery)
+                                }
+                            } else {
+                                action.waypointQueries
+                            }
+                            val waypointsResult = if (waypointQueriesForLoop.isNotEmpty()) {
                                 MotoAiRouteMapper.resolveWaypointsInOrder(
-                                    waypointQueries = action.waypointQueries,
+                                    waypointQueries = waypointQueriesForLoop,
                                     initialBias = initialBias
                                 ) { query, bias ->
                                     searchPhotonPlaces(query, signal, bias)
@@ -1807,8 +1819,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 )
                                 else -> null
                             }
-                            val serviceStops = if (intent.deferredService && intent.poiCategory != null) {
-                                val mandatory = (waypointsResult.getOrThrow() + dna?.toMandatoryPlaces().orEmpty())
+                            val resolvedStopsOrNull = waypointsResult.getOrNull()
+                            var chosenPoi = selectedServicePoi
+                            val serviceStops = if (resolvedStopsOrNull != null && needsPoi) {
+                                val mandatory = (resolvedStopsOrNull + dna?.toMandatoryPlaces().orEmpty())
                                     .take(ValhallaRouteLocations.MAX_STOPS)
                                 val km = MotoAiRouteMapper.effectiveCircularDistanceKm(
                                     action.distanceKm, initialBias, mandatory, intent.maxDurationMin != null)
@@ -1816,16 +1830,48 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                     mandatory.map { it.latitude to it.longitude }) <= km) {
                                     "Le tappe obbligatorie superano la distanza indicativa del giro già in linea d'aria."
                                 }
-                                val referenceStops = CircularTourPlanner.planStops(initialBias.first, initialBias.second,
-                                    km, action.orientationDegrees, mandatory.map { it.latitude to it.longitude })
-                                    .mapIndexed { index, point -> mandatory.getOrNull(index) ?: PlaceSearchResult(
-                                        "Tappa automatica ${index + 1}", "", "Tour automatico", point.first, point.second) }
-                                val destination = PlaceSearchResult("Ritorno al punto di partenza", "", "Tour circolare",
-                                    initialBias.first, initialBias.second)
-                                insertAiServiceAlongRoute(context.applicationContext, initialBias, destination,
-                                    referenceStops, intent.poiCategory)
+                                val referenceStops = MotoAiRouteMapper.buildCircularBaseStops(
+                                    origin = initialBias,
+                                    distanceKm = km,
+                                    orientationDegrees = action.orientationDegrees,
+                                    mandatoryStops = mandatory
+                                )
+                                val explicitPoi = chosenPoi
+                                if (explicitPoi != null) {
+                                    MotoAiRouteMapper.insertPoiIntoCircularWaypoints(
+                                        waypoints = referenceStops,
+                                        origin = initialBias,
+                                        selectedPoi = explicitPoi,
+                                        stopLocationQuery = stopQuery
+                                    )
+                                } else if (intent.poiCategory != null) {
+                                    val poiLookup = MotoAiRouteMapper.resolveServicePoiSelection(
+                                        context = context.applicationContext,
+                                        intent = intent,
+                                        gpsCenter = initialBias,
+                                        roundTripMandatoryStops = mandatory,
+                                        roundTripOrientationDegrees = action.orientationDegrees
+                                    ) { query, bias ->
+                                        searchPhotonPlaces(query, signal, bias)
+                                    }
+                                    val picked = poiLookup?.selectedPlace
+                                    if (picked != null) {
+                                        chosenPoi = picked
+                                        MotoAiRouteMapper.insertPoiIntoCircularWaypoints(
+                                            waypoints = referenceStops,
+                                            origin = initialBias,
+                                            selectedPoi = picked,
+                                            stopLocationQuery = stopQuery
+                                        )
+                                    } else {
+                                        val destination = PlaceSearchResult("Ritorno al punto di partenza", "", "Tour circolare",
+                                            initialBias.first, initialBias.second)
+                                        insertAiServiceAlongRoute(context.applicationContext, initialBias, destination,
+                                            referenceStops, intent.poiCategory)
+                                    }
+                                } else null
                             } else null
-                            Triple(waypointsResult, dna, serviceStops)
+                            waypointsResult to Triple(dna, serviceStops, chosenPoi)
                         }
                         if (activeSearchSignal !== signal) return@launch
                         activeSearchSignal = null
@@ -1836,9 +1882,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 ?: "Errore durante la risoluzione delle tappe del tour"
                             return@launch
                         }
+                        val (dnaStops, serviceStops, resolvedLoopPoi) = serviceBundle
                         val combinedStops = serviceStops ?: mergeMandatoryStops(
                             baseStops = resolvedStops + dnaStops?.toMandatoryPlaces().orEmpty(),
-                            servicePoi = selectedServicePoi
+                            servicePoi = resolvedLoopPoi
                         )
                         _circularMandatoryStops.value = combinedStops
                         val effectiveKm = MotoAiRouteMapper.effectiveCircularDistanceKm(
@@ -1847,7 +1894,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             mandatoryStops = combinedStops,
                             hasExplicitDuration = intent.maxDurationMin != null
                         )
-                        sendAiBriefBleConfirmation("Giro ad anello ${effectiveKm} km")
+                        val bleLabel = resolvedLoopPoi?.let {
+                            "Anello ${effectiveKm} km · ${it.name}".take(42)
+                        } ?: "Giro ad anello ${effectiveKm} km"
+                        sendAiBriefBleConfirmation(bleLabel)
                         if (serviceStops != null) {
                             // The reference loop already exists; don't ask the circular planner
                             // to reject or regenerate its synthetic anchors after inserting a POI.
@@ -1912,7 +1962,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             ) {
                                 action.copy(
                                     waypointQueries = action.waypointQueries.filterNot {
-                                        it.equals(stopQuery, ignoreCase = true)
+                                        MotoAiRouteMapper.matchesStopLocationQuery(it, stopQuery)
                                     }
                                 )
                             } else {
@@ -2246,7 +2296,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 } else _routeWaypoints.value.toList()
                 nextWaypointIndex = if (resumed != null &&
                     resumed.destination.latitude == place.latitude &&
-                    resumed.destination.longitude == place.longitude)
+                    resumed.destination.longitude == place.longitude) {
                     resumed.completedStops else 0
                 resumeOriginSession = null
                 publishPendingWaypoint()
