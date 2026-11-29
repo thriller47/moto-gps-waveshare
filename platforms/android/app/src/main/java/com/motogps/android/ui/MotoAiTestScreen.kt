@@ -70,6 +70,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.motogps.android.ai.AiBackend
+import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.MotoAudioRecorder
 import com.motogps.android.viewmodel.AiEngineInitState
@@ -77,8 +78,8 @@ import com.motogps.android.viewmodel.MotoAiTestUiState
 
 private val PRESET_PROMPTS = listOf(
     "Giro curvo 2h" to "Voglio fare un giro ad anello con tante curve di massimo 2 ore senza autostrada",
-    "Passo dello Stelvio" to "Portami al Passo dello Stelvio evitando autostrade, strade molto guidate",
-    "Rapido Torino" to "Devo andare a Torino il più velocemente possibile anche con autostrada"
+    "Dove non piove" to "Giro ad anello di 2 ore con belle curve dove non piove",
+    "Passo dello Stelvio" to "Portami al Passo dello Stelvio evitando autostrade, strade molto guidate"
 )
 
 /**
@@ -161,8 +162,8 @@ private fun IntentSummaryRow(
 }
 
 /**
- * Full-screen Dark Touring console for local Gemma 4 E2B inference (text + native voice)
- * and direct launch into Valhalla / Circular Tour routing.
+ * Full-screen Dark Touring console for local Gemma 4 E2B inference (text + native voice),
+ * Level 2 Mini-RAG Copilot DNA selection, on-demand Open-Meteo check, and direct Valhalla launch.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -179,7 +180,8 @@ fun MotoAiTestScreen(
     onToggleVoiceRecording: () -> Unit = {},
     onCancelVoiceRecording: () -> Unit = {},
     onAudioPermissionDenied: () -> Unit = {},
-    onApplyRouteIntent: (AiRouteIntent) -> Unit = {},
+    onCheckWeather: () -> Unit = {},
+    onApplyRouteIntent: (AiRouteIntent, AiDnaSelection?) -> Unit = { _, _ -> },
     onOpenOfflineMaps: () -> Unit,
     onRefreshModel: () -> Unit,
     onDismiss: () -> Unit
@@ -735,25 +737,182 @@ fun MotoAiTestScreen(
                                 label = "Durata max",
                                 value = parsedIntent.maxDurationMin?.let { "$it min" } ?: "Non specificata"
                             )
-
-                            val dnaSelection = state.dnaSelection
-                            dnaSelection?.curvySegment?.let { seg ->
+                            if (parsedIntent.avoidRain) {
                                 IntentSummaryRow(
-                                    label = "Tratto DNA",
-                                    value = if (parsedIntent.preferHairpins && seg.hairpins > 0) {
-                                        "${seg.name} (${seg.hairpins} tornanti)"
-                                    } else {
-                                        "${seg.name} (${seg.bends} curve)"
-                                    },
+                                    label = "Filtro pioggia",
+                                    value = "Attivo (Open-Meteo)",
                                     valueColor = MotoChatColors.Green
                                 )
                             }
-                            dnaSelection?.touristPoi?.let { poi ->
-                                IntentSummaryRow(
-                                    label = "Sosta DNA",
-                                    value = "${poi.name} (${poi.category})",
-                                    valueColor = MotoChatColors.OnGreenSoft
+
+                            if (state.isCopilotSelecting) {
+                                Text(
+                                    "Copilota Gemma: selezione tappe DNA in corso...",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MotoChatColors.Green
                                 )
+                                LinearProgressIndicator(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(4.dp),
+                                    color = MotoChatColors.Green,
+                                    trackColor = MotoChatColors.Surface
+                                )
+                            }
+
+                            val dnaSelection = state.dnaSelection
+                            if (dnaSelection?.weatherOfflineNotice != null) {
+                                Surface(
+                                    color = MotoChatColors.Surface,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, MotoChatColors.Warning.copy(alpha = 0.5f))
+                                ) {
+                                    Text(
+                                        dnaSelection.weatherOfflineNotice,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MotoChatColors.Warning
+                                    )
+                                }
+                            }
+
+                            if (dnaSelection != null && dnaSelection.customStops.isNotEmpty()) {
+                                dnaSelection.customStops.forEachIndexed { idx, stop ->
+                                    val roleLabel = when (stop.displayArea) {
+                                        "DNA stradale" -> "Tratto DNA ${idx + 1}"
+                                        "DNA turistico" -> "Sosta DNA ${idx + 1}"
+                                        else -> "Tappa DNA ${idx + 1}"
+                                    }
+                                    val detail = stop.address.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                                    IntentSummaryRow(
+                                        label = roleLabel,
+                                        value = "${stop.name}$detail",
+                                        valueColor = if (stop.displayArea == "DNA stradale") {
+                                            MotoChatColors.Green
+                                        } else {
+                                            MotoChatColors.OnGreenSoft
+                                        }
+                                    )
+                                }
+                            } else {
+                                dnaSelection?.curvySegment?.let { seg ->
+                                    IntentSummaryRow(
+                                        label = "Tratto DNA",
+                                        value = if (parsedIntent.preferHairpins && seg.hairpins > 0) {
+                                            "${seg.name} (${seg.hairpins} tornanti)"
+                                        } else {
+                                            "${seg.name} (${seg.bends} curve)"
+                                        },
+                                        valueColor = MotoChatColors.Green
+                                    )
+                                }
+                                dnaSelection?.touristPoi?.let { poi ->
+                                    IntentSummaryRow(
+                                        label = "Sosta DNA",
+                                        value = "${poi.name} (${poi.category})",
+                                        valueColor = MotoChatColors.OnGreenSoft
+                                    )
+                                }
+                            }
+
+                            if (!dnaSelection?.copilotNote.isNullOrBlank()) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MotoChatColors.GreenSoft,
+                                    border = BorderStroke(1.dp, MotoChatColors.Green.copy(alpha = 0.45f))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            "COPILOTA GEMMA",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MotoChatColors.Green
+                                        )
+                                        Text(
+                                            dnaSelection!!.copilotNote!!,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MotoChatColors.Text
+                                        )
+                                    }
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = onCheckWeather,
+                                enabled = !state.isCheckingWeather && !isBusy,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp),
+                                shape = RoundedCornerShape(24.dp),
+                                border = BorderStroke(1.dp, MotoChatColors.Outline),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MotoChatColors.Surface,
+                                    contentColor = MotoChatColors.Green
+                                )
+                            ) {
+                                if (state.isCheckingWeather) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MotoChatColors.Green
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text(
+                                    if (state.isCheckingWeather) "Controllo meteo..." else "Controlla meteo",
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+
+                            val weatherError = state.weatherError
+                            val weatherBriefing = state.weatherBriefing
+                            if (!weatherError.isNullOrBlank()) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MotoChatColors.Surface,
+                                    border = BorderStroke(1.dp, MotoChatColors.Warning.copy(alpha = 0.45f))
+                                ) {
+                                    Text(
+                                        weatherError,
+                                        modifier = Modifier.padding(10.dp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MotoChatColors.Warning
+                                    )
+                                }
+                            } else if (!weatherBriefing.isNullOrBlank()) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MotoChatColors.Surface,
+                                    border = BorderStroke(1.dp, MotoChatColors.Outline)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            "BRIEFING METEO ON-DEMAND",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MotoChatColors.Green
+                                        )
+                                        Text(
+                                            weatherBriefing,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MotoChatColors.Text
+                                        )
+                                        state.weatherCompactSummary?.takeIf { it != weatherBriefing }?.let { raw ->
+                                            Text(
+                                                raw,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MotoChatColors.TextMuted
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             HorizontalDivider(
@@ -772,7 +931,7 @@ fun MotoAiTestScreen(
                             Button(
                                 onClick = {
                                     onCancelVoiceRecording()
-                                    onApplyRouteIntent(parsedIntent)
+                                    onApplyRouteIntent(parsedIntent, dnaSelection)
                                 },
                                 enabled = !isNavigating,
                                 modifier = Modifier
