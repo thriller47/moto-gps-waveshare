@@ -38,6 +38,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -57,7 +60,6 @@ import com.motogps.android.ai.AiPoiSelection
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.MotoAiRouteMapper
 import com.motogps.android.ai.MotoAiRouteParser
-import com.motogps.android.ai.MotoAudioRecorder
 import com.motogps.android.viewmodel.AiVoicePhase
 import com.motogps.android.viewmodel.MotoAiTestUiState
 import com.motogps.android.viewmodel.PlaceSearchResult
@@ -732,7 +734,7 @@ internal fun AiWeatherCheckSection(
 
 /**
  * Reusable Dark Touring ModalBottomSheet delivering hands-free voice AI route planning directly
- * on the main map screen.
+ * on the main map screen, with continuous multi-segment STT buffering and no manual Stop button.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -751,6 +753,22 @@ fun MotoAiVoiceSheet(
     onStartRoute: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val latestOnCancel by rememberUpdatedState(onCancelVoiceOrInference)
+    val latestHasActiveSession by rememberUpdatedState(
+        state.isRecordingAudio ||
+            state.voicePhase == AiVoicePhase.LISTENING ||
+            state.voicePhase == AiVoicePhase.WAITING_FOR_MODEL ||
+            state.voicePhase == AiVoicePhase.PLANNING ||
+            state.isGenerating
+    )
+    DisposableEffect(Unit) {
+        onDispose {
+            if (latestHasActiveSession) {
+                latestOnCancel()
+            }
+        }
+    }
+
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -884,6 +902,7 @@ fun MotoAiVoiceSheet(
                 }
 
                 state.voicePhase == AiVoicePhase.LISTENING || state.isRecordingAudio -> {
+                    val maxDurationSec = state.voiceMaxDurationSeconds.coerceAtLeast(1)
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -907,7 +926,7 @@ fun MotoAiVoiceSheet(
                                         color = MotoChatColors.Text
                                     )
                                     Text(
-                                        "${state.recordingSeconds}s / ${MotoAudioRecorder.MAX_DURATION_SECONDS}s",
+                                        "${state.recordingSeconds}s / ${maxDurationSec}s · brevi pause ok, invio automatico",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MotoChatColors.Error
                                     )
@@ -915,7 +934,7 @@ fun MotoAiVoiceSheet(
                             }
                             LinearProgressIndicator(
                                 progress = {
-                                    (state.recordingSeconds.toFloat() / MotoAudioRecorder.MAX_DURATION_SECONDS)
+                                    (state.recordingSeconds.toFloat() / maxDurationSec)
                                         .coerceIn(0f, 1f)
                                 },
                                 modifier = Modifier
@@ -949,7 +968,7 @@ fun MotoAiVoiceSheet(
                                 }
                             } else {
                                 Text(
-                                    "Es. \"Andiamo a Torino passando da Asti\", \"Giro ad anello di 2 ore con sosta caffè a metà strada\", oppure \"Trovami un ristorante qui vicino\"",
+                                    "Es. \"Portami a Cuneo... no aspetta, andiamo ad Alba\", \"Giro ad anello di 2 ore con sosta caffè a metà strada\", oppure \"Trovami un ristorante qui vicino\"",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MotoChatColors.TextMuted
                                 )
