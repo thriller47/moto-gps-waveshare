@@ -133,6 +133,48 @@ class MotoAiRouteMapperTest {
         assertTrue(message.contains("Tappa intermedia"))
     }
 
+    @Test fun mapsServicePoiRequestsAcrossNearbyDestinationAndRoundTripModes() {
+        val nearbyRestaurant = AiRouteIntent(
+            destination = null,
+            avoidHighways = false,
+            curvyLevel = CurvyLevel.LOW,
+            isRoundTrip = false,
+            maxDurationMin = null,
+            poiCategory = "restaurant"
+        )
+        val nearbyAction = MotoAiRouteMapper.map(nearbyRestaurant).getOrThrow()
+        assertTrue(nearbyAction is MappedAiRouteAction.ServicePoiDestinationPlan)
+        val poiPlan = nearbyAction as MappedAiRouteAction.ServicePoiDestinationPlan
+        assertEquals("restaurant", poiPlan.poiCategory)
+        assertEquals(RouteStyle.FASTEST, poiPlan.preferences.style)
+        assertTrue(poiPlan.waypointQueries.isEmpty())
+
+        val fuelNearAsti = AiRouteIntent(
+            destination = "Asti",
+            avoidHighways = false,
+            curvyLevel = CurvyLevel.LOW,
+            isRoundTrip = false,
+            maxDurationMin = null,
+            poiCategory = "fuel"
+        )
+        val destAction = MotoAiRouteMapper.map(fuelNearAsti).getOrThrow()
+        assertTrue(destAction is MappedAiRouteAction.DestinationRoutePlan)
+        val destPlan = destAction as MappedAiRouteAction.DestinationRoutePlan
+        assertEquals("Asti", destPlan.destinationQuery)
+        assertTrue(destPlan.waypointQueries.isEmpty())
+
+        val loopWithCafe = AiRouteIntent(
+            destination = null,
+            avoidHighways = true,
+            curvyLevel = CurvyLevel.HIGH,
+            isRoundTrip = true,
+            maxDurationMin = 120,
+            poiCategory = "cafe"
+        )
+        val loopAction = MotoAiRouteMapper.map(loopWithCafe).getOrThrow()
+        assertTrue(loopAction is MappedAiRouteAction.CircularTourPlan)
+    }
+
     @Test fun failsWhenPointToPointDestinationIsMissing() {
         val invalid = AiRouteIntent(
             destination = "   ",
