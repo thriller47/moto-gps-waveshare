@@ -245,42 +245,92 @@ internal fun AiDnaStopsAndCopilotBlock(
         }
     }
 
-    val destinationLabel = when {
-        parsedIntent.destination != null -> parsedIntent.destination
-        parsedIntent.isRoundTrip -> "Partenza GPS (anello)"
-        selectedServicePoi != null -> selectedServicePoi.name
-        parsedIntent.poiCategory != null ->
-            "${MotoAiRouteParser.poiCategoryDisplayLabel(parsedIntent.poiCategory)} nelle vicinanze"
-        else -> "Non specificata"
-    }
-    AiIntentSummaryRow(
-        label = "Destinazione",
-        value = destinationLabel,
-        valueColor = if (parsedIntent.destination == null && selectedServicePoi != null) {
-            MotoChatColors.Green
-        } else {
-            MotoChatColors.Text
-        }
-    )
-    if (selectedServicePoi != null && (parsedIntent.destination != null || parsedIntent.isRoundTrip)) {
-        val distancePart = selectedServicePoi.distanceLabel.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-        AiIntentSummaryRow(
-            label = if (parsedIntent.isIntermediatePoiStop) "Sosta POI intermedia" else "Sosta POI",
-            value = "${selectedServicePoi.name}$distancePart",
-            valueColor = MotoChatColors.Green
-        )
-    }
     val remainingWaypoints = if (parsedIntent.isIntermediatePoiStop && effectiveStopLocation != null) {
-        parsedIntent.waypoints.filterNot { it.equals(effectiveStopLocation, ignoreCase = true) }
+        parsedIntent.waypoints.filterNot {
+            MotoAiRouteMapper.matchesStopLocationQuery(it, effectiveStopLocation)
+        }
     } else {
         parsedIntent.waypoints
     }
-    if (remainingWaypoints.isNotEmpty()) {
+
+    if (parsedIntent.isIntermediatePoiStop && !parsedIntent.destination.isNullOrBlank()) {
+        val stopValue = if (selectedServicePoi != null) {
+            val distancePart = selectedServicePoi.distanceLabel.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            "${selectedServicePoi.name}$distancePart"
+        } else {
+            val catLabel = parsedIntent.poiCategory?.let {
+                MotoAiRouteParser.poiCategoryDisplayLabel(it)
+            } ?: "POI"
+            val where = if (effectiveStopLocation.equals("MIDPOINT", ignoreCase = true)) {
+                "a metà strada"
+            } else {
+                effectiveStopLocation ?: "lungo il percorso"
+            }
+            "$catLabel ($where)"
+        }
         AiIntentSummaryRow(
-            label = "Passando da",
-            value = remainingWaypoints.joinToString(" → "),
+            label = "Sosta POI intermedia",
+            value = stopValue,
+            valueColor = MotoChatColors.Green
+        )
+        if (remainingWaypoints.isNotEmpty()) {
+            AiIntentSummaryRow(
+                label = "Passando da",
+                value = remainingWaypoints.joinToString(" → "),
+                valueColor = MotoChatColors.Text
+            )
+        }
+        AiIntentSummaryRow(
+            label = "Destinazione finale",
+            value = parsedIntent.destination,
             valueColor = MotoChatColors.Text
         )
+        val firstLegName = selectedServicePoi?.name
+            ?: parsedIntent.poiCategory?.let { MotoAiRouteParser.poiCategoryDisplayLabel(it) }
+            ?: "Sosta"
+        val orderedLegs = buildList {
+            add(firstLegName)
+            addAll(remainingWaypoints)
+            add(parsedIntent.destination)
+        }.joinToString(" → ")
+        AiIntentSummaryRow(
+            label = "Ordine percorso",
+            value = orderedLegs,
+            valueColor = MotoChatColors.Green
+        )
+    } else {
+        val destinationLabel = when {
+            parsedIntent.destination != null -> parsedIntent.destination
+            parsedIntent.isRoundTrip -> "Partenza GPS (anello)"
+            selectedServicePoi != null -> selectedServicePoi.name
+            parsedIntent.poiCategory != null ->
+                "${MotoAiRouteParser.poiCategoryDisplayLabel(parsedIntent.poiCategory)} nelle vicinanze"
+            else -> "Non specificata"
+        }
+        AiIntentSummaryRow(
+            label = "Destinazione",
+            value = destinationLabel,
+            valueColor = if (parsedIntent.destination == null && selectedServicePoi != null) {
+                MotoChatColors.Green
+            } else {
+                MotoChatColors.Text
+            }
+        )
+        if (selectedServicePoi != null && (parsedIntent.destination != null || parsedIntent.isRoundTrip)) {
+            val distancePart = selectedServicePoi.distanceLabel.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            AiIntentSummaryRow(
+                label = "Sosta POI",
+                value = "${selectedServicePoi.name}$distancePart",
+                valueColor = MotoChatColors.Green
+            )
+        }
+        if (remainingWaypoints.isNotEmpty()) {
+            AiIntentSummaryRow(
+                label = "Passando da",
+                value = remainingWaypoints.joinToString(" → "),
+                valueColor = MotoChatColors.Text
+            )
+        }
     }
     AiIntentSummaryRow(
         label = "Tipo giro",
