@@ -175,6 +175,14 @@ class MotoAiRouteMapperTest {
         assertTrue(loopAction is MappedAiRouteAction.CircularTourPlan)
     }
 
+    @Test fun servicePositionUsesRouteProgress() {
+        val samples = (0..20).map { com.motogps.android.viewmodel.ExplorerWeather.Sample(45.0,7.0,it * 5.0,it * 60L) }
+        assertEquals(50.0,MotoAiRouteMapper.serviceSamples(samples,"restaurant").first().km,0.0)
+        assertEquals(35.0,MotoAiRouteMapper.serviceSamples(samples,"cafe").first().km,0.0)
+        assertEquals(5.0,MotoAiRouteMapper.serviceSamples(samples,"fuel").first().km,0.0)
+        assertEquals(90.0,MotoAiRouteMapper.serviceSamples(samples,"hotel").first().km,0.0)
+    }
+
     @Test fun failsWhenPointToPointDestinationIsMissing() {
         val invalid = AiRouteIntent(
             destination = "   ",

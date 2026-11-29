@@ -156,6 +156,29 @@ object MotoAiRouteMapper {
         return (loopKm / 2.2).roundToInt().coerceIn(15, 90)
     }
 
+    /** Desired service position on a real reference route, as a fraction of distance. */
+    internal fun serviceFraction(category: String): Double = when (category) {
+        "fuel" -> 0.05
+        "bar", "cafe" -> 1.0 / 3.0
+        "hotel" -> 0.9
+        else -> 0.5
+    }
+
+    /** Pick reference-route samples near the preferred stop position, never silently
+     * falling back to the departure for meals or coffee on a loop. */
+    internal fun serviceSamples(samples: List<ExplorerWeather.Sample>, category: String): List<ExplorerWeather.Sample> {
+        val total = samples.lastOrNull()?.km ?: return emptyList()
+        if (total <= 0.0) return emptyList()
+        val target = serviceFraction(category)
+        val range = when (category) {
+            "fuel" -> 0.0..0.30
+            "hotel" -> 0.65..1.0
+            else -> 0.15..0.85
+        }
+        return samples.filter { it.km / total in range }
+            .sortedBy { kotlin.math.abs(it.km / total - target) }.take(3)
+    }
+
     fun isExploratoryRequest(intent: AiRouteIntent): Boolean =
         intent.isRoundTrip && intent.waypoints.isEmpty() && intent.destination.isNullOrBlank()
 
