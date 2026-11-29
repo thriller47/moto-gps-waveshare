@@ -780,7 +780,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
 
         val (selection, poiSelection) = coroutineScope {
-            val dnaDeferred = if (needsDna && center != null) {
+            val dnaDeferred = if (needsDna) {
                 async(Dispatchers.IO) {
                     try {
                         MotoAiRouteMapper.selectDnaStopsAsync(
