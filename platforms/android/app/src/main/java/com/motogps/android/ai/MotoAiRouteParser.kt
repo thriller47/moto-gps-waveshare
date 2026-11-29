@@ -14,7 +14,8 @@ data class AiRouteIntent(
     val avoidHighways: Boolean,
     val curvyLevel: CurvyLevel,
     val isRoundTrip: Boolean,
-    val maxDurationMin: Int?
+    val maxDurationMin: Int?,
+    val waypoints: List<String> = emptyList()
 )
 
 /**
@@ -33,13 +34,15 @@ object MotoAiRouteParser {
         val curvyLevel = parseCurvyLevel(extractOptionalString(json, "curvy_level", "curvyLevel"))
         val isRoundTrip = extractBoolean(json, "is_round_trip", "isRoundTrip", default = false)
         val maxDurationMin = extractPositiveInt(json, "max_duration_min", "maxDurationMin")
+        val waypoints = extractStringList(json, "waypoints")
 
         AiRouteIntent(
             destination = destination,
             avoidHighways = avoidHighways,
             curvyLevel = curvyLevel,
             isRoundTrip = isRoundTrip,
-            maxDurationMin = maxDurationMin
+            maxDurationMin = maxDurationMin,
+            waypoints = waypoints
         )
     }
 
@@ -67,6 +70,25 @@ object MotoAiRouteParser {
             }
         }
         return null
+    }
+
+    private fun extractStringList(json: JSONObject, vararg keys: String): List<String> {
+        for (key in keys) {
+            if (!json.has(key) || json.isNull(key)) continue
+            val array = json.optJSONArray(key) ?: continue
+            val items = ArrayList<String>(array.length())
+            for (i in 0 until array.length()) {
+                if (array.isNull(i)) continue
+                val raw = array.opt(i) ?: continue
+                if (raw === JSONObject.NULL) continue
+                val trimmed = raw.toString().trim()
+                if (trimmed.isNotEmpty() && !trimmed.equals("null", ignoreCase = true)) {
+                    items.add(trimmed)
+                }
+            }
+            return items
+        }
+        return emptyList()
     }
 
     private fun extractBoolean(json: JSONObject, vararg keys: String, default: Boolean): Boolean {
