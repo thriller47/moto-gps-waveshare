@@ -15,7 +15,10 @@ data class AiRouteIntent(
     val curvyLevel: CurvyLevel,
     val isRoundTrip: Boolean,
     val maxDurationMin: Int?,
-    val waypoints: List<String> = emptyList()
+    val waypoints: List<String> = emptyList(),
+    val preferHairpins: Boolean = false,
+    val asphaltOnly: Boolean = true,
+    val touristCategories: List<String> = emptyList()
 )
 
 /**
@@ -25,6 +28,24 @@ data class AiRouteIntent(
 object MotoAiRouteParser {
     private val MARKDOWN_FENCE_REGEX = Regex("""```(?:json)?\s*""", RegexOption.IGNORE_CASE)
     private val WAYPOINT_SPLIT_REGEX = Regex("""\s*(?:,|;|->|→)\s*""")
+
+    val VALID_TOURIST_CATEGORIES: Set<String> = setOf(
+        "belvedere",
+        "vetta",
+        "cascata",
+        "castello",
+        "lago",
+        "spiaggia",
+        "terme_naturali",
+        "rovine",
+        "archeologia",
+        "monumento",
+        "museo",
+        "parco",
+        "giardino",
+        "riserva",
+        "attrazione"
+    )
 
     fun parse(rawOutput: String): Result<AiRouteIntent> = runCatching {
         val cleanedJson = extractJsonObject(rawOutput)
@@ -39,6 +60,11 @@ object MotoAiRouteParser {
             rawItems = extractStringList(json, "waypoints"),
             destination = destination
         )
+        val preferHairpins = extractBoolean(json, "prefer_hairpins", "preferHairpins", default = false)
+        val asphaltOnly = extractBoolean(json, "asphalt_only", "asphaltOnly", default = true)
+        val touristCategories = normalizeTouristCategories(
+            extractStringList(json, "tourist_categories", "touristCategories")
+        )
 
         AiRouteIntent(
             destination = destination,
@@ -46,7 +72,10 @@ object MotoAiRouteParser {
             curvyLevel = curvyLevel,
             isRoundTrip = isRoundTrip,
             maxDurationMin = maxDurationMin,
-            waypoints = waypoints
+            waypoints = waypoints,
+            preferHairpins = preferHairpins,
+            asphaltOnly = asphaltOnly,
+            touristCategories = touristCategories
         )
     }
 
@@ -85,6 +114,20 @@ object MotoAiRouteParser {
             }
         }
         return result
+    }
+
+    internal fun normalizeTouristCategories(rawItems: List<String>): List<String> {
+        if (rawItems.isEmpty()) return emptyList()
+        val seen = LinkedHashSet<String>()
+        for (raw in rawItems) {
+            for (part in raw.split(WAYPOINT_SPLIT_REGEX)) {
+                val candidate = part.trim().lowercase().replace(' ', '_')
+                if (candidate in VALID_TOURIST_CATEGORIES) {
+                    seen.add(candidate)
+                }
+            }
+        }
+        return seen.toList()
     }
 
     private fun extractOptionalString(json: JSONObject, vararg keys: String): String? {
