@@ -4,6 +4,9 @@ import com.motogps.android.routing.CircularTourPlanner
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.routing.RouteStyle
 import com.motogps.android.viewmodel.ExplorerProfile
+import com.motogps.android.viewmodel.OfflineCoordinateSearch
+import com.motogps.android.viewmodel.PlaceSearchResult
+import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
 
 sealed interface MappedAiRouteAction {
@@ -17,13 +20,20 @@ sealed interface MappedAiRouteAction {
 
     data class DestinationRoutePlan(
         val destinationQuery: String,
-        val preferences: RoutePreferences
+        val preferences: RoutePreferences,
+        val waypointQueries: List<String> = emptyList()
     ) : MappedAiRouteAction
 }
 
+data class ResolvedDestinationRoute(
+    val waypoints: List<PlaceSearchResult>,
+    val destination: PlaceSearchResult,
+    val destinationCandidates: List<PlaceSearchResult>
+)
+
 /**
- * Translates parsed [AiRouteIntent] parameters into Valhalla motorcycle [RoutePreferences]
- * and circular-tour / destination resolution inputs used by the real routing pipeline.
+ * Translates parsed [AiRouteIntent] parameters into Valhalla motorcycle [RoutePreferences],
+ * circular-tour / destination resolution inputs, and ordered intermediate waypoint resolution.
  */
 object MotoAiRouteMapper {
     fun toRoutePreferences(
@@ -88,10 +98,87 @@ object MotoAiRouteMapper {
                 ?: throw IllegalArgumentException(
                     "Destinazione mancante: specifica una meta o richiedi un giro ad anello."
                 )
+            val waypointQueries = intent.waypoints
+                .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
             MappedAiRouteAction.DestinationRoutePlan(
                 destinationQuery = destination,
-                preferences = preferences
+                preferences = preferences,
+                waypointQueries = waypointQueries
             )
         }
+    }
+
+    /**
+     * Resolves all intermediate [DestinationRoutePlan.waypointQueries] in order before resolving
+     * [DestinationRoutePlan.destinationQuery] using the app's geocoder (coordinates or Photon).
+     * Fails with a clear message if any intermediate stop cannot be resolved instead of ignoring it.
+     */
+    suspend fun resolveDestinationPlan(
+        plan: MappedAiRouteAction.DestinationRoutePlan,
+        searchPlace: suspend (String) -> List<PlaceSearchResult>
+    ): Result<ResolvedDestinationRoute> {
+        return try {
+            val resolvedWaypoints = ArrayList<PlaceSearchResult>(plan.waypointQueries.size)
+            for (waypointQuery in plan.waypointQueries) {
+                val resolvedWaypoint = resolveSinglePlace(
+                    query = waypointQuery,
+                    isWaypoint = true,
+                    searchPlace = searchPlace
+                )
+                resolvedWaypoints.add(resolvedWaypoint.primary)
+            }
+            val resolvedDestination = resolveSinglePlace(
+                query = plan.destinationQuery,
+                isWaypoint = false,
+                searchPlace = searchPlace
+            )
+            Result.success(
+                ResolvedDestinationRoute(
+                    waypoints = resolvedWaypoints,
+                    destination = resolvedDestination.primary,
+                    destinationCandidates = resolvedDestination.candidates
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private data class ResolvedPlace(
+        val primary: PlaceSearchResult,
+        val candidates: List<PlaceSearchResult>
+    )
+
+    private suspend fun resolveSinglePlace(
+        query: String,
+        isWaypoint: Boolean,
+        searchPlace: suspend (String) -> List<PlaceSearchResult>
+    ): ResolvedPlace {
+        OfflineCoordinateSearch.parse(query)?.let { parsed ->
+            return ResolvedPlace(primary = parsed, candidates = listOf(parsed))
+        }
+        val results = searchPlace(query)
+        val candidate = results.firstOrNull { !it.requiresRoadAccess }
+        if (candidate != null) {
+            return ResolvedPlace(primary = candidate, candidates = results)
+        }
+        if (results.isEmpty()) {
+            throw IllegalStateException(
+                if (isWaypoint) {
+                    "Tappa intermedia non trovata: '$query'. Verifica il nome o riprova."
+                } else {
+                    "Nessun risultato trovato per '$query'"
+                }
+            )
+        }
+        throw IllegalStateException(
+            if (isWaypoint) {
+                "La tappa intermedia '$query' richiede la selezione manuale di un accesso stradale"
+            } else {
+                "Seleziona manualmente un accesso stradale per '$query'"
+            }
+        )
     }
 }
