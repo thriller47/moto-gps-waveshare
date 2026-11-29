@@ -1270,6 +1270,49 @@ fun MotoAiVoiceSheet(
                     }
                 }
 
+                parsedIntent != null && state.placeValidationError != null -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MotoChatColors.SurfaceRaised,
+                        border = BorderStroke(1.5.dp, MotoChatColors.Error)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                "Destinazione non disponibile",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MotoChatColors.Error
+                            )
+                            Text(
+                                state.placeValidationError.orEmpty(),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MotoChatColors.Text
+                            )
+                            Text(
+                                "Riprova pronunciando il nome di una città, paese o passo vicino.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MotoChatColors.Text
+                            )
+                            Button(
+                                onClick = onRetryVoice,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                                shape = RoundedCornerShape(28.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MotoChatColors.Green,
+                                    contentColor = MotoChatColors.OnGreen
+                                )
+                            ) {
+                                MicrophoneGlyph(tint = MotoChatColors.OnGreen, modifier = Modifier.size(24.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text("Riprova", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+
                 parsedIntent != null -> {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -1342,6 +1385,13 @@ fun MotoAiVoiceSheet(
                                 ?.takeIf { it.hasComparison }
                                 ?.selectedOption
 
+                            if (!state.routePlacesResolved && parsedIntent.hasRouteTarget) {
+                                Text("Verifica destinazione e tappe nelle mappe...",
+                                    style = MaterialTheme.typography.bodyMedium, color = MotoChatColors.Text)
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(),
+                                    color = MotoChatColors.Green, trackColor = MotoChatColors.Surface)
+                            }
+
                             AiDnaStopsAndCopilotBlock(
                                 parsedIntent = parsedIntent,
                                 dnaSelection = state.dnaSelection,
@@ -1364,7 +1414,8 @@ fun MotoAiVoiceSheet(
                                 weatherError = state.weatherError,
                                 weatherBriefing = state.weatherBriefing,
                                 weatherCompactSummary = state.weatherCompactSummary,
-                                enabled = parsedIntent.hasRouteTarget && !state.isGenerating && !state.isRecordingAudio,
+                                enabled = parsedIntent.hasRouteTarget && state.routePlacesResolved &&
+                                    !state.isGenerating && !state.isRecordingAudio,
                                 onCheckWeather = onCheckWeather
                             )
 
@@ -1400,14 +1451,14 @@ fun MotoAiVoiceSheet(
 
                             Button(
                                 onClick = {
-                                    onStartRoute(
+                                    if (state.routePlacesResolved) onStartRoute(
                                         parsedIntent,
                                         state.dnaSelection,
                                         selectedServicePoi,
                                         selectedComparisonOption
                                     )
                                 },
-                                enabled = parsedIntent.hasRouteTarget && !isNavigating &&
+                                enabled = parsedIntent.hasRouteTarget && state.routePlacesResolved && !isNavigating &&
                                     !state.isCopilotSelecting &&
                                     !state.isSearchingPoi &&
                                     !state.isComparingRoutes &&

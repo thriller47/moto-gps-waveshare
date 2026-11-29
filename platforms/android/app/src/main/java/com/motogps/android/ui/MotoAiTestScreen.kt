@@ -669,6 +669,16 @@ fun MotoAiTestScreen(
                                 color = MotoChatColors.Green
                             )
 
+                            state.placeValidationError?.let { message ->
+                                Text(message, style = MaterialTheme.typography.bodyMedium, color = MotoChatColors.Error)
+                            }
+                            if (!state.routePlacesResolved && state.placeValidationError == null &&
+                                parsedIntent.hasRouteTarget
+                            ) {
+                                Text("Verifica destinazione e tappe nelle mappe...",
+                                    style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Text)
+                            }
+
                             AiDnaStopsAndCopilotBlock(
                                 parsedIntent = parsedIntent,
                                 dnaSelection = dnaSelection,
@@ -691,7 +701,7 @@ fun MotoAiTestScreen(
                                 weatherError = state.weatherError,
                                 weatherBriefing = state.weatherBriefing,
                                 weatherCompactSummary = state.weatherCompactSummary,
-                                enabled = !isBusy,
+                                enabled = !isBusy && state.routePlacesResolved,
                                 onCheckWeather = onCheckWeather
                             )
 
@@ -738,7 +748,7 @@ fun MotoAiTestScreen(
                                         selectedComparisonOption
                                     )
                                 },
-                                enabled = parsedIntent.hasRouteTarget && !isNavigating &&
+                                enabled = parsedIntent.hasRouteTarget && state.routePlacesResolved && !isNavigating &&
                                     !state.isCopilotSelecting && !state.isSearchingPoi &&
                                     !state.isComparingRoutes && !state.isCheckingWeather && !missingPoiTarget,
                                 modifier = Modifier

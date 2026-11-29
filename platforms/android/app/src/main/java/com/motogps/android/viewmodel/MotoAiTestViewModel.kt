@@ -10,6 +10,7 @@ import com.motogps.android.ai.AiInferenceTimeoutException
 import com.motogps.android.ai.AiInitResult
 import com.motogps.android.ai.AiModelState
 import com.motogps.android.ai.AiPoiSelection
+import com.motogps.android.ai.AiPlaceValidation
 import com.motogps.android.ai.AiRouteComparison
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.AiStreamEvent
@@ -80,6 +81,7 @@ data class MotoAiTestUiState(
     val inferenceDurationMs: Long? = null,
     val jsonValid: Boolean? = null,
     val parsedIntent: AiRouteIntent? = null,
+    val placeValidation: AiPlaceValidation = AiPlaceValidation.Pending,
     val dnaSelection: AiDnaSelection? = null,
     val poiSelection: AiPoiSelection? = null,
     val routeComparison: AiRouteComparison? = null,
@@ -93,7 +95,17 @@ data class MotoAiTestUiState(
     val parseError: String? = null,
     val statusMessage: String = "Modello non inizializzato",
     val errorMessage: String? = null
-)
+) {
+    val routePlacesResolved: Boolean
+        get() = placeValidation is AiPlaceValidation.Resolved
+
+    val placeValidationError: String?
+        get() = when (val validation = placeValidation) {
+            is AiPlaceValidation.DestinationNotFound -> validation.userMessage
+            is AiPlaceValidation.LookupFailed -> "Ricerca geografica non riuscita: ${validation.detail}"
+            else -> null
+        }
+}
 
 class MotoAiTestViewModel(context: Context) : ViewModel() {
     private val appContext = context.applicationContext
@@ -372,6 +384,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         inferenceDurationMs = null,
                         jsonValid = null,
                         parsedIntent = null,
+                        placeValidation = AiPlaceValidation.Pending,
                         dnaSelection = null,
                         poiSelection = null,
                         routeComparison = null,
@@ -470,6 +483,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     inferenceDurationMs = null,
                     jsonValid = null,
                     parsedIntent = null,
+                    placeValidation = AiPlaceValidation.Pending,
                     dnaSelection = null,
                     poiSelection = null,
                     routeComparison = null,
@@ -605,6 +619,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     inferenceDurationMs = null,
                     jsonValid = null,
                     parsedIntent = null,
+                    placeValidation = AiPlaceValidation.Pending,
                     dnaSelection = null,
                     poiSelection = null,
                     routeComparison = null,
@@ -841,7 +856,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     fun checkRouteWeatherManual() {
         val state = _uiState.value
         val intent = state.parsedIntent ?: return
-        if (!intent.hasRouteTarget) return
+        if (!intent.hasRouteTarget || !state.routePlacesResolved) return
         val center = currentCenterLocation ?: state.poiSelection?.selectedPlace?.let {
             it.latitude to it.longitude
         }
@@ -927,7 +942,35 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     private suspend fun refreshPreviewEnrichmentAsync(intent: AiRouteIntent) {
+        if (_uiState.value.parsedIntent != intent) return
         val center = currentCenterLocation
+        _uiState.update { state ->
+            if (state.parsedIntent == intent) state.copy(
+                placeValidation = AiPlaceValidation.Pending,
+                voicePhase = AiVoicePhase.DNA_SEARCHING
+            ) else state
+        }
+        val validation = withContext(Dispatchers.IO) {
+            MotoAiRouteMapper.validateExplicitPlaces(intent, center) { query, bias ->
+                OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+            }
+        }
+        if (validation !is AiPlaceValidation.Resolved) {
+            _uiState.update { state ->
+                if (state.parsedIntent == intent) state.copy(
+                    placeValidation = validation,
+                    dnaSelection = null,
+                    poiSelection = null,
+                    routeComparison = null,
+                    isCopilotSelecting = false,
+                    isSearchingPoi = false,
+                    isComparingRoutes = false,
+                    voicePhase = AiVoicePhase.ERROR
+                ) else state
+            }
+            return
+        }
+        if (_uiState.value.parsedIntent != intent) return
         val needsDna = intent.hasRouteTarget && center != null && (
             MotoAiRouteMapper.isExploratoryRequest(intent) ||
                 intent.preferHairpins ||
@@ -944,6 +987,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         isCopilotSelecting = false,
                         isSearchingPoi = false,
                         isComparingRoutes = false,
+                        placeValidation = validation,
                         voicePhase = AiVoicePhase.READY
                     )
                 } else {
@@ -994,35 +1038,15 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             }
 
             if (needsPoi && intent.isRoundTrip) {
-                val resolvedWaypointsDeferred = if (intent.waypoints.isNotEmpty()) {
-                    async(Dispatchers.IO) {
-                        val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(intent)
-                        val queries = if (!stopQuery.isNullOrBlank() &&
-                            !stopQuery.equals("MIDPOINT", ignoreCase = true)
-                        ) {
-                            intent.waypoints.filterNot {
-                                MotoAiRouteMapper.matchesStopLocationQuery(it, stopQuery)
-                            }
-                        } else {
-                            intent.waypoints
-                        }
-                        if (queries.isEmpty()) {
-                            emptyList()
-                        } else {
-                            MotoAiRouteMapper.resolveWaypointsInOrder(
-                                waypointQueries = queries,
-                                initialBias = center
-                            ) { query, bias ->
-                                OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
-                            }.getOrDefault(emptyList())
-                        }
-                    }
-                } else {
-                    null
-                }
-
+                val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(intent)
                 val dnaResult = dnaDeferred?.await()
-                val explicitStops = resolvedWaypointsDeferred?.await().orEmpty()
+                // Preflight has resolved all explicit waypoints. Do not silently
+                // drop an unresolved stop or re-query the chain with a new bias.
+                val explicitStops = validation.waypoints.filterNot {
+                    !stopQuery.isNullOrBlank() &&
+                        !stopQuery.equals("MIDPOINT", ignoreCase = true) &&
+                        MotoAiRouteMapper.matchesStopLocationQuery(it.name, stopQuery)
+                }
                 val loopMandatoryStops = explicitStops + dnaResult?.toMandatoryPlaces().orEmpty()
 
                 val loopPoi = try {
@@ -1111,6 +1135,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     isCopilotSelecting = false,
                     isSearchingPoi = false,
                     isComparingRoutes = false,
+                    placeValidation = validation,
                     voicePhase = AiVoicePhase.READY
                 )
             } else {
@@ -1137,6 +1162,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 inferenceDurationMs = 0L,
                 jsonValid = null,
                 parsedIntent = null,
+                placeValidation = AiPlaceValidation.Pending,
                 dnaSelection = null,
                 poiSelection = null,
                 routeComparison = null,
@@ -1192,6 +1218,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                                 inferenceDurationMs = event.elapsedMs,
                                 jsonValid = intent != null,
                                 parsedIntent = intent,
+                                placeValidation = AiPlaceValidation.Pending,
                                 dnaSelection = null,
                                 poiSelection = null,
                                 routeComparison = null,
@@ -1298,6 +1325,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 isCopilotSelecting = false,
                 isSearchingPoi = false,
                 isComparingRoutes = false,
+                placeValidation = AiPlaceValidation.Pending,
                 statusMessage = "Generazione annullata"
             )
         }
@@ -1333,6 +1361,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 isComparingRoutes = false,
                 isCheckingWeather = false,
                 parsedIntent = null,
+                placeValidation = AiPlaceValidation.Pending,
                 dnaSelection = null,
                 poiSelection = null,
                 routeComparison = null,

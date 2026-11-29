@@ -1882,6 +1882,12 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                             stopLocationQuery = stopQuery
                                         )
                                     } else {
+                                        // An explicitly named service stop must not be replaced
+                                        // by an unrelated automatic POI when its lookup fails.
+                                        if (!stopQuery.isNullOrBlank() && !stopQuery.equals("MIDPOINT", ignoreCase = true)) {
+                                            throw IllegalStateException(poiLookup?.errorMessage
+                                                ?: "Nessuna sosta valida trovata a '$stopQuery'.")
+                                        }
                                         val destination = PlaceSearchResult("Ritorno al punto di partenza", "", "Tour circolare",
                                             initialBias.first, initialBias.second)
                                         insertAiServiceAlongRoute(context.applicationContext, initialBias, destination,

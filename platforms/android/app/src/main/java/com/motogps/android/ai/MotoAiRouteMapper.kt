@@ -10,6 +10,8 @@ import com.motogps.android.routing.RouteStyle
 import com.motogps.android.routing.ValhallaRouteLocations
 import com.motogps.android.viewmodel.ExplorerProfile
 import com.motogps.android.viewmodel.ExplorerWeather
+import com.motogps.android.viewmodel.HybridPlaceSearch
+import com.motogps.android.viewmodel.PhotonOfflineRanking
 import com.motogps.android.viewmodel.OfflineCoordinateSearch
 import com.motogps.android.viewmodel.OfflinePhotonPlaceSearch
 import com.motogps.android.viewmodel.OfflinePoiCategorySearch
@@ -44,6 +46,30 @@ sealed interface MappedAiRouteAction {
         val preferences: RoutePreferences,
         val waypointQueries: List<String> = emptyList()
     ) : MappedAiRouteAction
+}
+
+/** Geographic preflight, independent of routing and device communication. */
+sealed interface AiPlaceValidation {
+    data object Pending : AiPlaceValidation
+
+    data class Resolved(
+        val waypoints: List<PlaceSearchResult>,
+        val destination: PlaceSearchResult?,
+        val namedServiceStop: PlaceSearchResult?
+    ) : AiPlaceValidation
+
+    data class DestinationNotFound(
+        val queryName: String,
+        val isWaypoint: Boolean = false
+    ) : IllegalStateException(
+        if (isWaypoint) "Tappa intermedia non trovata: '$queryName'."
+        else "Destinazione non trovata: '$queryName'."
+    ), AiPlaceValidation {
+        val userMessage: String
+            get() = "Non trovo \"$queryName\" nelle mappe offline."
+    }
+
+    data class LookupFailed(val detail: String) : AiPlaceValidation
 }
 
 data class ResolvedDestinationRoute(
@@ -1372,6 +1398,59 @@ object MotoAiRouteMapper {
     }
 
     /**
+     * Validate every explicit geographical target before any route computation.
+     * MIDPOINT is an instruction, not a geographical name. Return no partial
+     * success on a failed waypoint, destination or named service stop.
+     */
+    suspend fun validateExplicitPlaces(
+        intent: AiRouteIntent,
+        initialBias: Pair<Double, Double>? = null,
+        searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>
+    ): AiPlaceValidation {
+        if (!intent.hasRouteTarget) return AiPlaceValidation.Resolved(emptyList(), null, null)
+        return try {
+            val queries = intent.waypoints.map(String::trim).filter(String::isNotEmpty)
+            val waypoints = resolveWaypointsInOrder(queries, initialBias, searchPlace).getOrThrow()
+            val destinationBias = waypoints.lastOrNull()?.let { it.latitude to it.longitude } ?: initialBias
+            val destination = intent.destination?.trim()?.takeIf(String::isNotEmpty)?.let { query ->
+                resolveSinglePlace(query, false, destinationBias, searchPlace).primary
+            }
+            val stopQuery = effectivePoiStopLocation(intent)?.trim()?.takeIf {
+                it.isNotEmpty() && !it.equals("MIDPOINT", ignoreCase = true)
+            }
+            val namedStop = stopQuery?.let { query ->
+                val existingIndex = queries.indexOfFirst { matchesStopLocationQuery(it, query) }
+                if (existingIndex >= 0) waypoints[existingIndex]
+                else resolveSinglePlace(query, true, initialBias, searchPlace).primary
+            }
+            AiPlaceValidation.Resolved(waypoints, destination, namedStop)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AiPlaceValidation.DestinationNotFound) {
+            e
+        } catch (e: Exception) {
+            AiPlaceValidation.LookupFailed(e.message ?: "Ricerca geografica non disponibile.")
+        }
+    }
+
+    /**
+     * A partial FTS/token hit is not a confirmed geographical target.
+     * Keep strong qualified matches and the existing bounded fuzzy name
+     * correction, but never turn an unrelated result into a destination.
+     */
+    internal fun isValidAiPlace(query: String, place: PlaceSearchResult): Boolean {
+        if (place.requiresRoadAccess ||
+            !place.latitude.isFinite() || !place.longitude.isFinite() ||
+            place.latitude !in -90.0..90.0 || place.longitude !in -180.0..180.0
+        ) return false
+        if (HybridPlaceSearch.confident(query, place)) return true
+        if (query.contains(',')) return false
+        val roadQuery = PhotonOfflineRanking.isRoadQuery(PhotonOfflineRanking.normalize(query))
+        if (roadQuery || PhotonOfflineRanking.startsWithRoadPrefix(place.name)) return false
+        return PhotonOfflineRanking.isFuzzyMatch(query, place.name)
+    }
+
+    /**
      * Resolves all intermediate [waypointQueries] in strict order.
      * Uses [initialBias] (typically current GPS) for the first stop, then shifts proximity bias
      * to each newly resolved stop's coordinates to reduce homonym ambiguity.
@@ -1454,26 +1533,11 @@ object MotoAiRouteMapper {
         OfflineCoordinateSearch.parse(query)?.let { parsed ->
             return ResolvedPlace(primary = parsed, candidates = listOf(parsed))
         }
-        val results = searchPlace(query, bias)
-        val candidate = results.firstOrNull { !it.requiresRoadAccess }
-        if (candidate != null) {
-            return ResolvedPlace(primary = candidate, candidates = results)
-        }
-        if (results.isEmpty()) {
-            throw IllegalStateException(
-                if (isWaypoint) {
-                    "Tappa intermedia non trovata: '$query'. Verifica il nome o riprova."
-                } else {
-                    "Nessun risultato trovato per '$query'"
-                }
-            )
-        }
-        throw IllegalStateException(
-            if (isWaypoint) {
-                "La tappa intermedia '$query' richiede la selezione manuale di un accesso stradale"
-            } else {
-                "Seleziona manualmente un accesso stradale per '$query'"
-            }
-        )
+        val results = searchPlace(query, bias).filter { isValidAiPlace(query, it) }
+        // Prefer a confirmed exact/qualified match over any fuzzy alternative.
+        val candidate = results.firstOrNull { HybridPlaceSearch.confident(query, it) }
+            ?: results.firstOrNull()
+            ?: throw AiPlaceValidation.DestinationNotFound(query, isWaypoint)
+        return ResolvedPlace(primary = candidate, candidates = results)
     }
 }

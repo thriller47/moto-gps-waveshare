@@ -137,6 +137,61 @@ class MotoAiRouteMapperTest {
         assertTrue(message.contains("Tappa intermedia"))
     }
 
+    @Test fun nonexistentDestinationProducesTypedErrorAndNoResolvedRoute() = runBlocking {
+        val name = "Passo di Paperopoli"
+        val intent = AiRouteIntent(name, true, CurvyLevel.MEDIUM, false, 20)
+        val invalid = MotoAiRouteMapper.validateExplicitPlaces(intent) { _, _ -> emptyList() }
+        assertTrue(invalid is AiPlaceValidation.DestinationNotFound)
+        assertEquals(name, (invalid as AiPlaceValidation.DestinationNotFound).queryName)
+        assertEquals("Non trovo \"Passo di Paperopoli\" nelle mappe offline.", invalid.userMessage)
+        val plan = MotoAiRouteMapper.map(intent).getOrThrow() as MappedAiRouteAction.DestinationRoutePlan
+        val result = MotoAiRouteMapper.resolveDestinationPlan(plan) { _, _ -> emptyList() }
+        assertTrue(result.isFailure)
+        assertNull(result.getOrNull())
+        assertTrue(result.exceptionOrNull() is AiPlaceValidation.DestinationNotFound)
+    }
+
+    @Test fun rejectsWeakPhotonHitsAndDoesNotInvokeComparisonRouters() = runBlocking {
+        val intent = AiRouteIntent("Passo di Paperopoli", true, CurvyLevel.MEDIUM, false, 20)
+        val unrelated = PlaceSearchResult("Passo del Tonale", "", "Trentino", 46.25, 10.58)
+        val result = MotoAiRouteMapper.validateExplicitPlaces(intent) { _, _ -> listOf(unrelated) }
+        assertTrue(result is AiPlaceValidation.DestinationNotFound)
+        var calls = 0
+        val comparison = MotoAiRouteMapper.resolveHighwayComparisonWithRouters(
+            intent = intent,
+            gpsCenter = 45.0 to 7.0,
+            searchPlace = { _, _ -> listOf(unrelated) },
+            computeRoute = { _, _, _, _ -> calls++; ComputedRouteSummary(1200, 10000) }
+        )
+        assertNull(comparison)
+        assertEquals(0, calls)
+    }
+
+    @Test fun unresolvedExplicitLoopWaypointCannotBeSilentlyDropped() = runBlocking {
+        val intent = AiRouteIntent(null, true, CurvyLevel.HIGH, true, 120,
+            waypoints = listOf("Asti", "Passo di Paperopoli"))
+        val asti = PlaceSearchResult("Asti", "", "Piemonte", 44.90, 8.20)
+        val result = MotoAiRouteMapper.validateExplicitPlaces(intent) { query, _ ->
+            if (query == "Asti") listOf(asti) else emptyList()
+        }
+        assertTrue(result is AiPlaceValidation.DestinationNotFound)
+        val failure = result as AiPlaceValidation.DestinationNotFound
+        assertTrue(failure.isWaypoint)
+        assertEquals("Passo di Paperopoli", failure.queryName)
+    }
+
+    @Test fun validatesRealFuzzyTownAndRejectsNonFiniteCoordinates() = runBlocking {
+        val intent = AiRouteIntent("Domo Ossola", false, CurvyLevel.LOW, false, null)
+        val real = PlaceSearchResult("Domodossola", "", "Piemonte", 46.11, 8.29)
+        val result = MotoAiRouteMapper.validateExplicitPlaces(intent) { _, _ -> listOf(real) }
+        assertTrue(result is AiPlaceValidation.Resolved)
+        assertEquals(real, (result as AiPlaceValidation.Resolved).destination)
+        val invalid = MotoAiRouteMapper.validateExplicitPlaces(intent) { _, _ ->
+            listOf(real.copy(latitude = Double.NaN))
+        }
+        assertTrue(invalid is AiPlaceValidation.DestinationNotFound)
+    }
+
     @Test fun mapsServicePoiRequestsAcrossNearbyDestinationAndRoundTripModes() {
         val nearbyRestaurant = AiRouteIntent(
             destination = null,
