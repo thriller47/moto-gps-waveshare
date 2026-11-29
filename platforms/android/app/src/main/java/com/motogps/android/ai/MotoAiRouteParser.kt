@@ -1,6 +1,7 @@
 package com.motogps.android.ai
 
 import org.json.JSONObject
+import java.text.Normalizer
 import kotlin.math.roundToInt
 
 enum class CurvyLevel(val labelIt: String) {
@@ -20,7 +21,8 @@ data class AiRouteIntent(
     val asphaltOnly: Boolean = true,
     val touristCategories: List<String> = emptyList(),
     val avoidBadWeather: Boolean = false,
-    val transcript: String? = null
+    val transcript: String? = null,
+    val poiCategory: String? = null
 )
 
 data class AiCopilotChoice(
@@ -36,6 +38,8 @@ data class AiCopilotChoice(
 object MotoAiRouteParser {
     private val MARKDOWN_FENCE_REGEX = Regex("""```(?:json)?\s*""", RegexOption.IGNORE_CASE)
     private val WAYPOINT_SPLIT_REGEX = Regex("""\s*(?:,|;|->|→)\s*""")
+    private val COMBINING_MARKS_REGEX = Regex("""\p{M}+""")
+    private val WHITESPACE_REGEX = Regex("""\s+""")
 
     val VALID_TOURIST_CATEGORIES: Set<String> = setOf(
         "belvedere",
@@ -53,6 +57,91 @@ object MotoAiRouteParser {
         "giardino",
         "riserva",
         "attrazione"
+    )
+
+    val VALID_POI_CATEGORIES: Set<String> = setOf(
+        "restaurant",
+        "bar",
+        "cafe",
+        "hotel",
+        "fuel"
+    )
+
+    private val POI_CATEGORY_SYNONYMS: Map<String, String> = mapOf(
+        // restaurant
+        "restaurant" to "restaurant",
+        "restaurants" to "restaurant",
+        "ristorante" to "restaurant",
+        "ristoranti" to "restaurant",
+        "pizzeria" to "restaurant",
+        "pizzerie" to "restaurant",
+        "trattoria" to "restaurant",
+        "trattorie" to "restaurant",
+        "osteria" to "restaurant",
+        "osterie" to "restaurant",
+        "fast food" to "restaurant",
+        "fastfood" to "restaurant",
+        "tavola calda" to "restaurant",
+        "paninoteca" to "restaurant",
+        "mangiare" to "restaurant",
+        // bar
+        "bar" to "bar",
+        "pub" to "bar",
+        "birreria" to "bar",
+        "birrerie" to "bar",
+        "enoteca" to "bar",
+        // cafe
+        "cafe" to "cafe",
+        "caffe" to "cafe",
+        "caffetteria" to "cafe",
+        "caffetterie" to "cafe",
+        "pasticceria" to "cafe",
+        "pasticcerie" to "cafe",
+        "coffee" to "cafe",
+        "coffee shop" to "cafe",
+        // hotel
+        "hotel" to "hotel",
+        "motel" to "hotel",
+        "albergo" to "hotel",
+        "alberghi" to "hotel",
+        "pensione" to "hotel",
+        "pensioni" to "hotel",
+        "ostello" to "hotel",
+        "ostelli" to "hotel",
+        "affittacamere" to "hotel",
+        "b&b" to "hotel",
+        "b & b" to "hotel",
+        "b e b" to "hotel",
+        "bnb" to "hotel",
+        "bed and breakfast" to "hotel",
+        "bed & breakfast" to "hotel",
+        "chalet" to "hotel",
+        "alloggio" to "hotel",
+        "alloggi" to "hotel",
+        "dormire" to "hotel",
+        // fuel
+        "fuel" to "fuel",
+        "gas station" to "fuel",
+        "petrol" to "fuel",
+        "petrol station" to "fuel",
+        "benzinaio" to "fuel",
+        "benzinai" to "fuel",
+        "distributore" to "fuel",
+        "distributori" to "fuel",
+        "distributore di benzina" to "fuel",
+        "distributore benzina" to "fuel",
+        "distributori benzina" to "fuel",
+        "distributore di carburante" to "fuel",
+        "distributore carburante" to "fuel",
+        "distributori carburante" to "fuel",
+        "stazione di servizio" to "fuel",
+        "stazioni di servizio" to "fuel",
+        "area di servizio" to "fuel",
+        "carburante" to "fuel",
+        "rifornimento" to "fuel",
+        "benzina" to "fuel",
+        "gasolio" to "fuel",
+        "diesel" to "fuel"
     )
 
     fun parse(rawOutput: String): Result<AiRouteIntent> = runCatching {
@@ -82,6 +171,9 @@ object MotoAiRouteParser {
             "avoidRain",
             default = false
         )
+        val poiCategory = normalizePoiCategory(
+            extractOptionalString(json, "poiCategory", "poi_category", "poiQuery", "poi_query")
+        )
 
         AiRouteIntent(
             destination = destination,
@@ -94,8 +186,56 @@ object MotoAiRouteParser {
             asphaltOnly = asphaltOnly,
             touristCategories = touristCategories,
             avoidBadWeather = avoidBadWeather,
-            transcript = transcript
+            transcript = transcript,
+            poiCategory = poiCategory
         )
+    }
+
+    /**
+     * Normalizes English/Italian everyday service POI terms onto the strict SQLite
+     * `photon-italy-v2.sqlite` (`poi_places`) whitelist:
+     * `{"restaurant", "bar", "cafe", "hotel", "fuel"}`.
+     */
+    fun normalizePoiCategory(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return null
+        val folded = Normalizer.normalize(trimmed.lowercase(), Normalizer.Form.NFKD)
+            .replace(COMBINING_MARKS_REGEX, "")
+            .replace("'", "")
+            .replace("’", "")
+            .replace('-', ' ')
+            .replace('_', ' ')
+            .replace(WHITESPACE_REGEX, " ")
+            .trim()
+        POI_CATEGORY_SYNONYMS[folded]?.let { return it }
+        val withoutArticle = folded
+            .removePrefix("un ")
+            .removePrefix("una ")
+            .removePrefix("uno ")
+            .removePrefix("il ")
+            .removePrefix("lo ")
+            .removePrefix("la ")
+            .trim()
+        POI_CATEGORY_SYNONYMS[withoutArticle]?.let { return it }
+        return if (withoutArticle in VALID_POI_CATEGORIES) withoutArticle else null
+    }
+
+    fun poiCategoryDisplayLabel(category: String): String = when (category) {
+        "restaurant" -> "Ristorante"
+        "bar" -> "Bar"
+        "cafe" -> "Caffè"
+        "hotel" -> "Hotel"
+        "fuel" -> "Distributore"
+        else -> category
+    }
+
+    fun poiCategoryNotFoundMessage(category: String): String = when (category) {
+        "fuel" -> "Nessun distributore trovato nelle vicinanze offline"
+        "restaurant" -> "Nessun ristorante trovato nelle vicinanze offline"
+        "bar" -> "Nessun bar trovato nelle vicinanze offline"
+        "cafe" -> "Nessun caffè trovato nelle vicinanze offline"
+        "hotel" -> "Nessun hotel trovato nelle vicinanze offline"
+        else -> "Nessun POI trovato nelle vicinanze offline"
     }
 
     /**
