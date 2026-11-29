@@ -1231,11 +1231,54 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private var prevLon: Double? = null
     private var isCompassSensorActive: Boolean = false
     private var telemetryJob: Job? = null
+    @Volatile private var aiBleConfirmationText: String? = null
+    @Volatile private var aiBleConfirmationUntilMs: Long = 0L
 
     private var navigationJob: Job? = null
     private var rerouteJob: Job? = null
     @Volatile private var navigationSessionId: Long = 0L
     @Volatile private var cachedMapRepo: HybridMapRepository? = null
+
+    private fun buildAiPlanningConfirmationSnapshot(confirmationText: String): MotoBLENavigationSnapshot =
+        MotoBLENavigationSnapshot(
+            stateName = "planning",
+            networkName = "online",
+            displayPageName = "navigation",
+            maneuverName = "none",
+            trafficName = "none",
+            hasDestination = true,
+            hasFix = hasFirstFix,
+            gnssStale = false,
+            offRoute = false,
+            routeRequestInFlight = true,
+            trafficRequestInFlight = false,
+            routeToken = 0L,
+            routeGeneration = 0L,
+            maneuverID = 0L,
+            distanceToManeuverM = 0L,
+            remainingDistanceM = 0L,
+            remainingDurationS = 0L,
+            routeProgressM = 0L,
+            totalDistanceM = 0L,
+            speedDeciKPH = currentSpeedDeciKph,
+            speedLimitKPH = lastSpeedLimitKph,
+            headingCentiDegrees = currentHeadingCentiDeg,
+            accuracyDecimeters = 50,
+            crossTrackDecimeters = 0,
+            roundaboutExit = 0,
+            instructionText = confirmationText
+        )
+
+    private fun sendAiBriefBleConfirmation(label: String) {
+        val clean = label.trim().take(64)
+        if (clean.isEmpty()) return
+        aiBleConfirmationText = clean
+        aiBleConfirmationUntilMs = SystemClock.elapsedRealtime() + 2_500L
+        DiagnosticLog.event("AI_BLE_CONFIRM", "text=$clean")
+        if (!NavigationReconnectPolicy.isReady(_connectionState.value)) return
+        bleManager.sendNavigationSnapshot(buildAiPlanningConfirmationSnapshot(clean))
+    }
+
     // A bit in the existing 16-bit navigation flags tells the device whether
     // any intermediate stop remains. It is independent of the visible BLE
     // geometry window, so the circular >> button is available even kilometres
@@ -1676,9 +1719,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     /**
      * Connects a parsed Gemma 4 E2B route intent directly to circular-tour generation
-     * (supporting 0, 1, or more mandatory waypoints via [CircularTourPlanner]), direct
-     * `poi_places` service POI routing, or ordered sequential waypoint + destination
-     * resolution + Valhalla preview routing.
+     * (supporting 0, 1, or more mandatory waypoints via [CircularTourPlanner]), direct or
+     * intermediate-stop `poi_places` service POI routing, or ordered sequential waypoint +
+     * destination resolution + Valhalla preview routing and brief ESP32 BLE confirmation.
      */
     fun applyAiRouteIntent(
         context: Context,
@@ -1718,6 +1761,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         "AI_ROUTE_INTENT",
                         "type=round_trip stops=0 km=${action.distanceKm} curvy=${action.curvyLevel} avoid_hw=${action.preferences.avoidHighways}"
                     )
+                    sendAiBriefBleConfirmation("Giro ad anello ${action.distanceKm} km")
                     previewCircularTourInternal(
                         distanceKm = action.distanceKm,
                         orientationDegrees = action.orientationDegrees,
@@ -1803,6 +1847,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             mandatoryStops = combinedStops,
                             hasExplicitDuration = intent.maxDurationMin != null
                         )
+                        sendAiBriefBleConfirmation("Giro ad anello ${effectiveKm} km")
                         if (serviceStops != null) {
                             // The reference loop already exists; don't ask the circular planner
                             // to reject or regenerate its synthetic anchors after inserting a POI.
@@ -1846,9 +1891,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             is MappedAiRouteAction.DestinationRoutePlan -> {
                 persistRoutePreferences(context, action.preferences)
                 clearRoutePreview()
+                val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(intent)
+                val intermediatePoiStop = intent.isIntermediatePoiStop
                 DiagnosticLog.event(
                     "AI_ROUTE_INTENT",
-                    "type=destination stops=${action.waypointQueries.size} curvy=${action.preferences.curveLevel} avoid_hw=${action.preferences.avoidHighways} poi=${intent.poiCategory ?: "none"}"
+                    "type=destination stops=${action.waypointQueries.size} curvy=${action.preferences.curveLevel} avoid_hw=${action.preferences.avoidHighways} poi=${intent.poiCategory ?: "none"} stop=${stopQuery ?: "none"}"
                 )
                 val initialBias = if (hasFirstFix) currentLocation.value else null
                 val signal = CancellationSignal()
@@ -1858,8 +1905,21 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     _errorMessage.value = null
                     try {
                         val (resolvedResult, dnaStops, poiLookupError) = withContext(Dispatchers.IO) {
+                            val planForResolution = if (intermediatePoiStop &&
+                                selectedServicePoi != null &&
+                                stopQuery != null &&
+                                !stopQuery.equals("MIDPOINT", ignoreCase = true)
+                            ) {
+                                action.copy(
+                                    waypointQueries = action.waypointQueries.filterNot {
+                                        it.equals(stopQuery, ignoreCase = true)
+                                    }
+                                )
+                            } else {
+                                action
+                            }
                             val planResult = MotoAiRouteMapper.resolveDestinationPlan(
-                                plan = action,
+                                plan = planForResolution,
                                 initialBias = initialBias
                             ) { query, bias ->
                                 searchPhotonPlaces(query, signal, bias)
@@ -1880,37 +1940,26 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 }
                             }
                             var poiSelectionError: String? = null
-                            val alongStops = if (intent.deferredService && intent.poiCategory != null && resolvedDest != null) {
-                                val origin = initialBias ?: throw IllegalStateException("Attendi un fix GPS valido per cercare una sosta lungo il percorso.")
-                                insertAiServiceAlongRoute(context.applicationContext, origin, resolvedDest,
-                                    planResult.getOrThrow().waypoints + dna?.toMandatoryPlaces().orEmpty(), intent.poiCategory)
-                            } else null
                             val resolvedPoi = when {
-                                alongStops != null -> null
                                 selectedServicePoi != null -> selectedServicePoi
                                 intent.poiCategory != null && resolvedDest != null -> {
-                                    val queryResult = OfflinePoiCategorySearch.searchExactCategory(
+                                    val poiLookup = MotoAiRouteMapper.resolveServicePoiSelection(
                                         context = context.applicationContext,
-                                        category = intent.poiCategory,
-                                        centerLat = resolvedDest.latitude,
-                                        centerLon = resolvedDest.longitude,
-                                        radiiKm = listOf(15.0, 30.0),
-                                        limit = 4,
-                                        centerLabel = resolvedDest.name
-                                    )
-                                    queryResult.candidates.firstOrNull().also { hit ->
+                                        intent = intent,
+                                        gpsCenter = initialBias
+                                    ) { query, bias ->
+                                        searchPhotonPlaces(query, signal, bias)
+                                    }
+                                    poiLookup?.selectedPlace.also { hit ->
                                         if (hit == null) {
-                                            poiSelectionError = if (!queryResult.indexAvailable) {
-                                                "${MotoAiRouteParser.poiCategoryNotFoundMessage(intent.poiCategory)} (indice poi_places assente)"
-                                            } else {
-                                                MotoAiRouteParser.poiCategoryNotFoundMessage(intent.poiCategory)
-                                            }
+                                            poiSelectionError = poiLookup?.errorMessage
+                                                ?: MotoAiRouteParser.poiCategoryNotFoundMessage(intent.poiCategory)
                                         }
                                     }
                                 }
                                 else -> null
                             }
-                            Triple(planResult, Triple(dna, resolvedPoi, alongStops), poiSelectionError)
+                            Triple(planResult, Triple(dna, resolvedPoi, planForResolution.waypointQueries), poiSelectionError)
                         }
                         if (activeSearchSignal !== signal) return@launch
                         activeSearchSignal = null
@@ -1922,19 +1971,33 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             return@launch
                         }
                         val chosenServicePoi = dnaStops.second
-                        if (intent.poiCategory != null && chosenServicePoi == null && dnaStops.third == null) {
+                        if (intent.poiCategory != null && chosenServicePoi == null) {
                             _routeWaypoints.value = emptyList()
                             _errorMessage.value = poiLookupError
                                 ?: MotoAiRouteParser.poiCategoryNotFoundMessage(intent.poiCategory)
                             return@launch
                         }
                         val baseDna = dnaStops.first
-                        _routeWaypoints.value = dnaStops.third ?: mergeMandatoryStops(
-                            baseStops = resolved.waypoints + baseDna?.toMandatoryPlaces().orEmpty(),
-                            servicePoi = null
+                        val (routeWaypoints, finalTarget) = MotoAiRouteMapper.resolveDestinationRouteTargets(
+                            intent = intent,
+                            waypoints = resolved.waypoints,
+                            waypointQueries = dnaStops.third,
+                            dnaStops = baseDna?.toMandatoryPlaces().orEmpty(),
+                            destination = resolved.destination,
+                            selectedServicePoi = chosenServicePoi
                         )
-                        val finalTarget = chosenServicePoi ?: resolved.destination
-                        _searchResults.value = if (chosenServicePoi != null) listOf(chosenServicePoi) else resolved.destinationCandidates
+                        _routeWaypoints.value = routeWaypoints
+                        _searchResults.value = if (!intermediatePoiStop && chosenServicePoi != null) {
+                            listOf(chosenServicePoi)
+                        } else {
+                            resolved.destinationCandidates
+                        }
+                        val confirmationLabel = if (intermediatePoiStop && chosenServicePoi != null) {
+                            "${chosenServicePoi.name} → ${finalTarget.name}"
+                        } else {
+                            finalTarget.name
+                        }
+                        sendAiBriefBleConfirmation(confirmationLabel)
                         previewRouteInternal(finalTarget, intent.maxDurationMin)
                     } catch (e: CancellationException) {
                         throw e
@@ -2030,6 +2093,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         _routeWaypoints.value = (resolvedWaypoints + dnaStops?.toMandatoryPlaces().orEmpty())
                             .take(ValhallaRouteLocations.MAX_STOPS)
                         _searchResults.value = poiLookup?.candidates?.takeIf { it.isNotEmpty() } ?: listOf(targetPoi)
+                        sendAiBriefBleConfirmation(targetPoi.name)
                         previewRouteInternal(targetPoi, intent.maxDurationMin)
                     } catch (e: CancellationException) {
                         throw e
@@ -2144,6 +2208,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
         if (_isLoading.value || _isNavigating.value) return
 
+        aiBleConfirmationText = null
+        aiBleConfirmationUntilMs = 0L
         clearSpeedPackPreview()
         resetRoutePreviewElevation()
         _routePreviewError.value = null
@@ -3839,6 +3905,15 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 delay(600)
                 if (!_isNavigating.value &&
                     NavigationReconnectPolicy.isReady(_connectionState.value)) {
+                    val confirmText = aiBleConfirmationText
+                    val confirmUntil = aiBleConfirmationUntilMs
+                    if (confirmText != null && SystemClock.elapsedRealtime() < confirmUntil) {
+                        sendNavigationSnapshotWithStops(buildAiPlanningConfirmationSnapshot(confirmText))
+                        continue
+                    } else if (confirmText != null) {
+                        aiBleConfirmationText = null
+                        aiBleConfirmationUntilMs = 0L
+                    }
                     val pageName = when (_currentDevicePage.value) {
                         1 -> "speedometer"
                         2 -> "heading"
