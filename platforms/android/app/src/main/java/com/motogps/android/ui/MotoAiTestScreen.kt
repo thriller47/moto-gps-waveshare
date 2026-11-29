@@ -74,6 +74,7 @@ import org.json.JSONObject
 import com.motogps.android.ai.AiBackend
 import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.ai.RouteComparisonOption
 import com.motogps.android.viewmodel.AiEngineInitState
 import com.motogps.android.viewmodel.MotoAiTestUiState
 import com.motogps.android.viewmodel.PlaceSearchResult
@@ -104,8 +105,9 @@ fun MotoAiTestScreen(
     onCancelVoiceRecording: () -> Unit = {},
     onAudioPermissionDenied: () -> Unit = {},
     onSelectPoiCandidate: (Int) -> Unit = {},
+    onSelectRouteComparison: (Int) -> Unit = {},
     onCheckWeather: () -> Unit = {},
-    onApplyRouteIntent: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?) -> Unit = { _, _, _ -> },
+    onApplyRouteIntent: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?, RouteComparisonOption?) -> Unit = { _, _, _, _ -> },
     onOpenOfflineMaps: () -> Unit,
     onRefreshModel: () -> Unit,
     onDismiss: () -> Unit
@@ -646,6 +648,9 @@ fun MotoAiTestScreen(
                 if (parsedIntent != null && !state.isGenerating) {
                     val dnaSelection = state.dnaSelection
                     val selectedServicePoi = state.poiSelection?.selectedPlace
+                    val selectedComparisonOption = state.routeComparison
+                        ?.takeIf { it.hasComparison }
+                        ?.selectedOption
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -669,7 +674,8 @@ fun MotoAiTestScreen(
                                 dnaSelection = dnaSelection,
                                 isCopilotSelecting = state.isCopilotSelecting,
                                 selectedServicePoi = selectedServicePoi,
-                                poiSelection = state.poiSelection
+                                poiSelection = state.poiSelection,
+                                overrideAvoidHighways = selectedComparisonOption?.avoidHighways
                             )
 
                             AiPoiSelectionSection(
@@ -710,6 +716,13 @@ fun MotoAiTestScreen(
                                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Green)
                             }
 
+                            AiHighwayComparisonSection(
+                                routeComparison = state.routeComparison,
+                                isComparingRoutes = state.isComparingRoutes,
+                                enabled = !isNavigating && !isBusy,
+                                onSelectOption = onSelectRouteComparison
+                            )
+
                             val missingPoiTarget = parsedIntent.poiCategory != null &&
                                 !parsedIntent.isRoundTrip &&
                                 selectedServicePoi == null &&
@@ -718,10 +731,16 @@ fun MotoAiTestScreen(
                             Button(
                                 onClick = {
                                     onCancelVoiceRecording()
-                                    onApplyRouteIntent(parsedIntent, dnaSelection, selectedServicePoi)
+                                    onApplyRouteIntent(
+                                        parsedIntent,
+                                        dnaSelection,
+                                        selectedServicePoi,
+                                        selectedComparisonOption
+                                    )
                                 },
                                 enabled = parsedIntent.hasRouteTarget && !isNavigating &&
-                                    !state.isCopilotSelecting && !state.isSearchingPoi && !state.isCheckingWeather && !missingPoiTarget,
+                                    !state.isCopilotSelecting && !state.isSearchingPoi &&
+                                    !state.isComparingRoutes && !state.isCheckingWeather && !missingPoiTarget,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 56.dp),
