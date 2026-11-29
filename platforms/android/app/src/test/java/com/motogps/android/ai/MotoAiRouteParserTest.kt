@@ -342,10 +342,26 @@ class MotoAiRouteParserTest {
             assertFalse(repaired.deferredService)
             assertFalse(repaired.isRoundTrip)
         }
+        val torinoRepaired = MotoAiRouteParser.repairExplicitService(wrong, "un ristorante a Torino")
+        assertTrue(torinoRepaired.destination.equals("Torino", ignoreCase = true))
+        assertEquals("restaurant", torinoRepaired.poiCategory)
+        assertFalse(torinoRepaired.deferredService)
+        assertFalse(torinoRepaired.isRoundTrip)
+
         val hotel = MotoAiRouteParser.repairExplicitService(wrong, "Un hotel ad Asti")
         assertEquals("hotel", hotel.poiCategory)
         assertEquals(wrong, MotoAiRouteParser.repairExplicitService(wrong, "Non voglio un ristorante ad Asti"))
         assertEquals(wrong, MotoAiRouteParser.repairExplicitService(wrong, "Un ristorante vicino a me"))
+    }
+
+    @Test fun preservesSttCorrectedPlaceNameAndTranscript() {
+        val raw = """
+            {"transcript":"Portami a Domodossola","destination":"Domodossola","waypoints":[],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"poiCategory":null}
+        """.trimIndent()
+        val parsed = MotoAiRouteParser.parse(raw).getOrThrow()
+        assertEquals("Portami a Domodossola", parsed.transcript)
+        assertEquals("Domodossola", parsed.destination)
+        assertTrue(parsed.hasRouteTarget)
     }
 
     @Test fun recoversExplicitMealStopWithoutLosingFinalDestination() {
