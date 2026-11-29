@@ -11,7 +11,9 @@ import com.motogps.android.viewmodel.ExplorerWeather
 import com.motogps.android.viewmodel.OfflineCoordinateSearch
 import com.motogps.android.viewmodel.OfflinePoiCategorySearch
 import com.motogps.android.viewmodel.PlaceSearchResult
+import java.text.Normalizer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -111,6 +113,30 @@ object MotoAiRouteMapper {
     const val DEFAULT_DNA_RADIUS_KM = 35
     const val WEATHER_OFFLINE_BADGE = "Meteo non disponibile (modalità offline)"
     private const val WEATHER_TIMEOUT_MS = 3_000
+    private val COMBINING_MARKS_REGEX = Regex("""\p{M}+""")
+    private val STOP_NON_ALNUM_REGEX = Regex("""[^\p{L}\p{N}\s]""")
+    private val STOP_SPACES_REGEX = Regex("""\s+""")
+
+    private fun warnLog(message: String, error: Throwable? = null) {
+        runCatching {
+            if (error != null) Log.w(TAG, message, error) else Log.w(TAG, message)
+        }
+    }
+
+    internal fun normalizeStopToken(raw: String?): String = raw?.trim().orEmpty()
+        .let { Normalizer.normalize(it.lowercase(), Normalizer.Form.NFKD) }
+        .replace(COMBINING_MARKS_REGEX, "")
+        .replace(STOP_NON_ALNUM_REGEX, " ")
+        .replace(STOP_SPACES_REGEX, " ")
+        .trim()
+
+    internal fun matchesStopLocationQuery(candidateText: String?, stopQuery: String?): Boolean {
+        val stopNorm = normalizeStopToken(stopQuery)
+        if (stopNorm.isEmpty() || stopNorm == "midpoint") return false
+        val candidateNorm = normalizeStopToken(candidateText)
+        if (candidateNorm.isEmpty()) return false
+        return candidateNorm == stopNorm || candidateNorm.startsWith("$stopNorm ")
+    }
 
     fun toRoutePreferences(
         intent: AiRouteIntent,
@@ -206,8 +232,9 @@ object MotoAiRouteMapper {
 
     /**
      * Inserts [selectedPoi] as an intermediate stop along the trip to [destination] (`[POI] -> destination`).
-     * If [stopLocationQuery] matches an entry in [waypointQueries] (e.g. `"Fossano"`), replaces the
-     * town-center placeholder with [selectedPoi] so Valhalla routes through the chosen POI directly.
+     * If [stopLocationQuery] names a town (e.g. `"Fossano"`), replaces any matching town-center
+     * waypoint in [waypoints] / [waypointQueries] with [selectedPoi] so Valhalla routes through the
+     * chosen POI directly without creating a double waypoint (`Fossano centro -> Ristorante a Fossano`).
      */
     fun buildIntermediatePoiStopRoute(
         waypoints: List<PlaceSearchResult>,
@@ -220,28 +247,40 @@ object MotoAiRouteMapper {
             return waypoints.take(ValhallaRouteLocations.MAX_STOPS) to destination
         }
         val normalizedStop = stopLocationQuery?.trim()?.takeIf { it.isNotEmpty() }
-        val replaceIndex = if (normalizedStop != null && !normalizedStop.equals("MIDPOINT", ignoreCase = true)) {
-            waypointQueries.indexOfFirst { it.equals(normalizedStop, ignoreCase = true) }
-        } else {
-            -1
-        }
+        val isMidpoint = normalizedStop.equals("MIDPOINT", ignoreCase = true)
         val updated = waypoints.toMutableList()
-        if (replaceIndex in updated.indices) {
-            updated[replaceIndex] = selectedPoi
-        } else {
-            val duplicate = updated.any {
-                abs(it.latitude - selectedPoi.latitude) < 1e-4 &&
-                    abs(it.longitude - selectedPoi.longitude) < 1e-4 &&
-                    it.name.equals(selectedPoi.name, ignoreCase = true)
+        if (normalizedStop != null && !isMidpoint) {
+            val placeMatchIdx = updated.indexOfFirst { wp ->
+                matchesStopLocationQuery(wp.name, normalizedStop)
             }
-            if (!duplicate) {
-                val insertIdx = if (normalizedStop.equals("MIDPOINT", ignoreCase = true) && updated.isNotEmpty()) {
-                    updated.size / 2
-                } else {
-                    updated.size
+            val queryMatchIdx = waypointQueries.indexOfFirst {
+                matchesStopLocationQuery(it, normalizedStop)
+            }
+            val replaceIndex = when {
+                placeMatchIdx in updated.indices -> placeMatchIdx
+                queryMatchIdx in updated.indices -> queryMatchIdx
+                else -> -1
+            }
+            if (replaceIndex in updated.indices) {
+                updated[replaceIndex] = selectedPoi
+                val deduplicated = updated.filterIndexed { index, place ->
+                    index == replaceIndex || !matchesStopLocationQuery(place.name, normalizedStop)
                 }
-                updated.add(insertIdx, selectedPoi)
+                return deduplicated.take(ValhallaRouteLocations.MAX_STOPS) to destination
             }
+        }
+        val duplicate = updated.any {
+            abs(it.latitude - selectedPoi.latitude) < 1e-4 &&
+                abs(it.longitude - selectedPoi.longitude) < 1e-4 &&
+                it.name.equals(selectedPoi.name, ignoreCase = true)
+        }
+        if (!duplicate) {
+            val insertIdx = if (isMidpoint && updated.isNotEmpty()) {
+                updated.size / 2
+            } else {
+                updated.size
+            }
+            updated.add(insertIdx, selectedPoi)
         }
         return updated.take(ValhallaRouteLocations.MAX_STOPS) to destination
     }
@@ -524,6 +563,79 @@ object MotoAiRouteMapper {
     }
 
     /**
+     * Pure Level 2 Copilot selection with silent Level 1 fallback when [askCopilot] times out
+     * ([TimeoutCancellationException] / [AiInferenceTimeoutException]), fails, or returns invalid JSON.
+     */
+    internal suspend fun selectDnaWithCopilotOrFallback(
+        intent: AiRouteIntent,
+        centerLat: Double,
+        centerLon: Double,
+        radiusKm: Int,
+        filteredRoads: List<DnaCurvySegment>,
+        filteredTourists: List<DnaTouristPoi>,
+        weatherOfflineNotice: String? = null,
+        weatherResidualWarning: String? = null,
+        askCopilot: (suspend (String) -> String?)? = null
+    ): AiDnaSelection {
+        if (isExploratoryRequest(intent) && askCopilot != null) {
+            val candidates = MotoAiDnaRepository.buildExploratoryCandidates(
+                centerLat = centerLat,
+                centerLon = centerLon,
+                roadSegments = filteredRoads,
+                touristPois = filteredTourists,
+                maxTotal = 6
+            )
+            if (candidates.isNotEmpty()) {
+                val prompt = buildCopilotPrompt(intent, radiusKm, candidates)
+                val rawResponse = try {
+                    askCopilot(prompt)
+                } catch (_: TimeoutCancellationException) {
+                    warnLog("Copilot L2 timed out; falling back cleanly to Level 1")
+                    null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    warnLog("Copilot L2 generation failed; using Level 1 fallback", e)
+                    null
+                }
+                if (!rawResponse.isNullOrBlank()) {
+                    val byId = candidates.associateBy { it.id }
+                    val parsedChoice = MotoAiRouteParser.parseCopilotSelection(rawResponse, byId.keys)
+                        .getOrNull()
+                    if (parsedChoice != null) {
+                        val chosenCandidates = parsedChoice.selectedDnaIds.mapNotNull { byId[it] }
+                        if (chosenCandidates.isNotEmpty()) {
+                            val chosenRoad = chosenCandidates
+                                .filterIsInstance<DnaCandidate.Road>()
+                                .firstOrNull()?.segment
+                            val chosenTourist = chosenCandidates
+                                .filterIsInstance<DnaCandidate.Tourist>()
+                                .firstOrNull()?.poi
+                            return AiDnaSelection(
+                                curvySegment = chosenRoad,
+                                touristPoi = chosenTourist,
+                                customStops = chosenCandidates.map { it.toPlaceSearchResult() },
+                                copilotNote = parsedChoice.copilotNote,
+                                copilotUsed = true,
+                                weatherOfflineNotice = weatherOfflineNotice,
+                                weatherResidualWarning = weatherResidualWarning
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Level 1 safe fallback
+        return AiDnaSelection(
+            curvySegment = filteredRoads.firstOrNull(),
+            touristPoi = filteredTourists.firstOrNull(),
+            weatherOfflineNotice = weatherOfflineNotice,
+            weatherResidualWarning = weatherResidualWarning
+        )
+    }
+
+    /**
      * Full DNA selection supporting:
      * 1) Explicit `intent.avoidBadWeather`: queries Open-Meteo (3s timeout) for 3–4 directionally
      *    diverse DNA candidates over the next 2–3 hours, ranking by motorcycle risk score
@@ -599,10 +711,14 @@ object MotoAiRouteMapper {
                         targetEpochs = targetEpochs,
                         timeoutMs = WEATHER_TIMEOUT_MS
                     )
+                } catch (_: TimeoutCancellationException) {
+                    warnLog("Open-Meteo avoidBadWeather timed out")
+                    weatherOfflineNotice = WEATHER_OFFLINE_BADGE
+                    null
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w(TAG, "Open-Meteo avoidBadWeather check unavailable: ${e.javaClass.simpleName}")
+                    warnLog("Open-Meteo avoidBadWeather check unavailable: ${e.javaClass.simpleName}")
                     weatherOfflineNotice = WEATHER_OFFLINE_BADGE
                     null
                 }
@@ -649,58 +765,16 @@ object MotoAiRouteMapper {
             }
         }
 
-        if (exploratory && askCopilot != null) {
-            val candidates = MotoAiDnaRepository.buildExploratoryCandidates(
-                centerLat = centerLat,
-                centerLon = centerLon,
-                roadSegments = filteredRoads,
-                touristPois = filteredTourists,
-                maxTotal = 6
-            )
-            if (candidates.isNotEmpty()) {
-                val prompt = buildCopilotPrompt(intent, radiusKm, candidates)
-                val rawResponse = try {
-                    askCopilot(prompt)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "Copilot L2 generation failed; using Level 1 fallback", e)
-                    null
-                }
-                if (!rawResponse.isNullOrBlank()) {
-                    val byId = candidates.associateBy { it.id }
-                    val parsedChoice = MotoAiRouteParser.parseCopilotSelection(rawResponse, byId.keys)
-                        .getOrNull()
-                    if (parsedChoice != null) {
-                        val chosenCandidates = parsedChoice.selectedDnaIds.mapNotNull { byId[it] }
-                        if (chosenCandidates.isNotEmpty()) {
-                            val chosenRoad = chosenCandidates
-                                .filterIsInstance<DnaCandidate.Road>()
-                                .firstOrNull()?.segment
-                            val chosenTourist = chosenCandidates
-                                .filterIsInstance<DnaCandidate.Tourist>()
-                                .firstOrNull()?.poi
-                            return AiDnaSelection(
-                                curvySegment = chosenRoad,
-                                touristPoi = chosenTourist,
-                                customStops = chosenCandidates.map { it.toPlaceSearchResult() },
-                                copilotNote = parsedChoice.copilotNote,
-                                copilotUsed = true,
-                                weatherOfflineNotice = weatherOfflineNotice,
-                                weatherResidualWarning = weatherResidualWarning
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Level 1 safe fallback
-        return AiDnaSelection(
-            curvySegment = filteredRoads.firstOrNull(),
-            touristPoi = filteredTourists.firstOrNull(),
+        return selectDnaWithCopilotOrFallback(
+            intent = intent,
+            centerLat = centerLat,
+            centerLon = centerLon,
+            radiusKm = radiusKm,
+            filteredRoads = filteredRoads,
+            filteredTourists = filteredTourists,
             weatherOfflineNotice = weatherOfflineNotice,
-            weatherResidualWarning = weatherResidualWarning
+            weatherResidualWarning = weatherResidualWarning,
+            askCopilot = askCopilot
         )
     }
 
