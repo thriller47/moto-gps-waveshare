@@ -491,6 +491,106 @@ class MotoAiRouteMapperTest {
         assertEquals(listOf("Asti", "Caffe del Corso", "Bra"), loopWithReplacedTown.map { it.name })
     }
 
+    @Test fun parallelHighwayComparisonPreselectsHighwayWhenNoHighwayExceedsThreshold() = runBlocking {
+        val origin = 45.0150 to 7.8800
+        val torino = PlaceSearchResult("Torino", "TO", "Piemonte", 45.0703, 7.6869)
+        val intent = AiRouteIntent(
+            destination = "Torino",
+            avoidHighways = true,
+            curvyLevel = CurvyLevel.LOW,
+            isRoundTrip = false,
+            maxDurationMin = 20
+        )
+
+        val observedPrefs = mutableListOf<RoutePreferences>()
+        val activeCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val maxConcurrentCalls = java.util.concurrent.atomic.AtomicInteger(0)
+
+        val comparison = MotoAiRouteMapper.resolveHighwayComparisonWithRouters(
+            intent = intent,
+            gpsCenter = origin,
+            searchPlace = { q, _ -> if (q == "Torino") listOf(torino) else emptyList() },
+            computeRoute = { _, destination, _, preferences ->
+                assertEquals("Torino", destination.name)
+                val concurrent = activeCalls.incrementAndGet()
+                maxConcurrentCalls.updateAndGet { prev -> maxOf(prev, concurrent) }
+                synchronized(observedPrefs) { observedPrefs.add(preferences) }
+                delay(30L)
+                activeCalls.decrementAndGet()
+                if (preferences.avoidHighways) {
+                    ComputedRouteSummary(durationSeconds = 35L * 60L, distanceMeters = 32_000L, provider = "valhalla-local")
+                } else {
+                    ComputedRouteSummary(durationSeconds = 18L * 60L, distanceMeters = 36_000L, provider = "valhalla-local")
+                }
+            }
+        )
+
+        val resolved = requireNotNull(comparison)
+        assertEquals(2, maxConcurrentCalls.get())
+        assertEquals(2, observedPrefs.size)
+        assertTrue(observedPrefs.any { it.avoidHighways && !it.preferHighways })
+        assertTrue(observedPrefs.any { !it.avoidHighways && it.preferHighways && it.style == RouteStyle.FASTEST })
+
+        assertTrue(resolved.hasComparison)
+        assertEquals(1, resolved.selectedIndex)
+        assertFalse(resolved.selectedAvoidHighways)
+        assertEquals(35, resolved.noHighwaysOption.durationMinutes)
+        assertEquals(32, resolved.noHighwaysOption.distanceKm)
+        assertTrue(resolved.noHighwaysOption.exceedsMaxDuration)
+
+        val withHw = requireNotNull(resolved.withHighwaysOption)
+        assertEquals(18, withHw.durationMinutes)
+        assertEquals(36, withHw.distanceKm)
+        assertFalse(withHw.exceedsMaxDuration)
+        assertEquals(17, withHw.savedMinutesVsAlternative)
+    }
+
+    @Test fun parallelHighwayComparisonPreselectsNoHighwayWhenWithinThreshold() {
+        val comparison = MotoAiRouteMapper.evaluateHighwayComparison(
+            maxDurationMin = 40,
+            destinationLabel = "Torino",
+            waypointNames = emptyList(),
+            noHighwaysRoute = ComputedRouteSummary(durationSeconds = 28L * 60L, distanceMeters = 26_000L),
+            withHighwaysRoute = ComputedRouteSummary(durationSeconds = 20L * 60L, distanceMeters = 30_000L)
+        )
+
+        val resolved = requireNotNull(comparison)
+        assertTrue(resolved.hasComparison)
+        assertEquals(0, resolved.selectedIndex)
+        assertTrue(resolved.selectedAvoidHighways)
+        assertFalse(resolved.noHighwaysOption.exceedsMaxDuration)
+        assertEquals(8, resolved.withHighwaysOption?.savedMinutesVsAlternative)
+    }
+
+    @Test fun parallelHighwayComparisonSuppressesNoiseUnderFiveMinutesOrSlowerHighway() {
+        val minorSavings = MotoAiRouteMapper.evaluateHighwayComparison(
+            maxDurationMin = 20,
+            destinationLabel = "Torino",
+            waypointNames = emptyList(),
+            noHighwaysRoute = ComputedRouteSummary(durationSeconds = 25L * 60L, distanceMeters = 24_000L),
+            withHighwaysRoute = ComputedRouteSummary(durationSeconds = 22L * 60L, distanceMeters = 29_000L)
+        )
+        val resolvedMinor = requireNotNull(minorSavings)
+        assertFalse(resolvedMinor.hasComparison)
+        assertNull(resolvedMinor.withHighwaysOption)
+        assertEquals(0, resolvedMinor.selectedIndex)
+        assertTrue(resolvedMinor.selectedAvoidHighways)
+        assertEquals(1, resolvedMinor.options.size)
+
+        val slowerHighway = MotoAiRouteMapper.evaluateHighwayComparison(
+            maxDurationMin = 20,
+            destinationLabel = "Torino",
+            waypointNames = emptyList(),
+            noHighwaysRoute = ComputedRouteSummary(durationSeconds = 25L * 60L, distanceMeters = 24_000L),
+            withHighwaysRoute = ComputedRouteSummary(durationSeconds = 26L * 60L, distanceMeters = 31_000L)
+        )
+        val resolvedSlower = requireNotNull(slowerHighway)
+        assertFalse(resolvedSlower.hasComparison)
+        assertNull(resolvedSlower.withHighwaysOption)
+        assertEquals(0, resolvedSlower.selectedIndex)
+        assertTrue(resolvedSlower.selectedAvoidHighways)
+    }
+
     @Test fun copilotLevel2TimeoutFallsBackSilentlyToLevel1() = runBlocking {
         val intent = AiRouteIntent(
             destination = null,
