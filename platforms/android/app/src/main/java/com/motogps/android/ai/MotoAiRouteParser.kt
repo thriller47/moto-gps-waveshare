@@ -24,6 +24,7 @@ data class AiRouteIntent(
  */
 object MotoAiRouteParser {
     private val MARKDOWN_FENCE_REGEX = Regex("""```(?:json)?\s*""", RegexOption.IGNORE_CASE)
+    private val WAYPOINT_SPLIT_REGEX = Regex("""\s*(?:,|;|->|→)\s*""")
 
     fun parse(rawOutput: String): Result<AiRouteIntent> = runCatching {
         val cleanedJson = extractJsonObject(rawOutput)
@@ -34,7 +35,10 @@ object MotoAiRouteParser {
         val curvyLevel = parseCurvyLevel(extractOptionalString(json, "curvy_level", "curvyLevel"))
         val isRoundTrip = extractBoolean(json, "is_round_trip", "isRoundTrip", default = false)
         val maxDurationMin = extractPositiveInt(json, "max_duration_min", "maxDurationMin")
-        val waypoints = extractStringList(json, "waypoints")
+        val waypoints = normalizeWaypoints(
+            rawItems = extractStringList(json, "waypoints"),
+            destination = destination
+        )
 
         AiRouteIntent(
             destination = destination,
@@ -57,6 +61,30 @@ object MotoAiRouteParser {
             "Nessun oggetto JSON valido trovato nell'output del modello"
         }
         return stripped.substring(firstBrace, lastBrace + 1)
+    }
+
+    internal fun normalizeWaypoints(
+        rawItems: List<String>,
+        destination: String?
+    ): List<String> {
+        val normalizedDestination = destination?.trim()?.takeIf { it.isNotEmpty() }
+        val result = ArrayList<String>(rawItems.size)
+        for (raw in rawItems) {
+            for (part in raw.split(WAYPOINT_SPLIT_REGEX)) {
+                val cleaned = part.trim()
+                if (cleaned.isEmpty() || cleaned.equals("null", ignoreCase = true)) continue
+                if (normalizedDestination != null &&
+                    cleaned.equals(normalizedDestination, ignoreCase = true)
+                ) {
+                    continue
+                }
+                if (result.lastOrNull()?.equals(cleaned, ignoreCase = true) == true) {
+                    continue
+                }
+                result.add(cleaned)
+            }
+        }
+        return result
     }
 
     private fun extractOptionalString(json: JSONObject, vararg keys: String): String? {
