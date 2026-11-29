@@ -898,7 +898,9 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     is AiStreamEvent.Completed -> {
                         val finalOutput = buffer.toString()
                         val parsed = MotoAiRouteParser.parse(finalOutput)
-                        val intent = parsed.getOrNull()
+                        val intent = parsed.getOrNull()?.let {
+                            MotoAiRouteParser.repairExplicitService(it, explicitPrompt ?: it.transcript)
+                        }
                         val displayTranscript = when {
                             intent == null -> explicitPrompt
                             !intent.transcript.isNullOrBlank() -> intent.transcript

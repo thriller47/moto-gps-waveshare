@@ -201,6 +201,45 @@ object MotoAiRouteParser {
     }
 
     /**
+     * Repair only unambiguous positive Italian requests with a literal town in
+     * the original text (or the voice transcript). Leave negations, multi-stop
+     * instructions and other expressions entirely to the model. The recovered
+     * town is still resolved by Photon, never by the language model.
+     */
+    internal fun repairExplicitService(intent: AiRouteIntent, request: String?): AiRouteIntent {
+        val phrase = request?.trim()?.trimEnd('.', '!', '?')?.trim() ?: return intent
+        val townPattern = """[\p{L}][\p{L}'’ -]{0,59}"""
+        fun literalTown(value: String): String? {
+            val town = value.trim()
+            val normalized = Normalizer.normalize(town.lowercase(), Normalizer.Form.NFKD)
+                .replace(COMBINING_MARKS_REGEX, "")
+            if (Regex("""\b(non|senza|ma|oppure|anzi|e|o|passando|via|vicino|qui|me|casa|strada|meta|percorso)\b""").containsMatchIn(normalized))
+                return null
+            return town.takeIf { it.isNotBlank() }
+        }
+        val named = Regex(
+            """^(?:(?:cerca(?:mi)?|trova(?:mi)?|vorrei|cerco|portami\s+a)\s+)?(?:un[oa]?\s+|una\s+)?(ristorante|pizzeria|trattoria|osteria|hotel|albergo|motel|bar|caffetteria|benzinaio|distributore)\s+(?:vicino\s+)?(?:a|ad|in)\s+($townPattern)$""",
+            RegexOption.IGNORE_CASE
+        ).matchEntire(phrase)
+        if (named != null) {
+            val category = normalizePoiCategory(named.groupValues[1]) ?: return intent
+            val town = literalTown(named.groupValues[2]) ?: return intent
+            return intent.copy(destination = town, poiCategory = category,
+                isRoundTrip = false, serviceAlongRoute = false, noAction = false, waypoints = emptyList())
+        }
+        val mealStop = Regex(
+            """^(?:(?:voglio|vorrei)\s+andare|andiamo|andare|portami|portaci)\s+(?:a|ad|in)\s+($townPattern?)\s*(?:,|\s+e)\s*(?:di\s+)?(?:fermiamoci|fermarci|fermarsi|fermandomi|fermandoci|facciamo\s+una\s+sosta)\s+(?:a|per)\s+(?:mangiare(?:\s+qualcosa|\s+una\s+pizza)?|pranzare|cenare)\s+(?:a\s+met[àa]\s+strada|lungo\s+il\s+percorso)$""",
+            RegexOption.IGNORE_CASE
+        ).matchEntire(phrase)
+        if (mealStop != null) {
+            val town = literalTown(mealStop.groupValues[1]) ?: return intent
+            return intent.copy(destination = town, poiCategory = "restaurant",
+                isRoundTrip = false, serviceAlongRoute = true, noAction = false, waypoints = emptyList())
+        }
+        return intent
+    }
+
+    /**
      * Normalizes English/Italian everyday service POI terms onto the strict SQLite
      * `photon-italy-v2.sqlite` (`poi_places`) whitelist:
      * `{"restaurant", "bar", "cafe", "hotel", "fuel"}`.

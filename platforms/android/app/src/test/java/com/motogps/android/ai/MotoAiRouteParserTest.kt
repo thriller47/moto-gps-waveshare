@@ -334,6 +334,35 @@ class MotoAiRouteParserTest {
         assertTrue(loop.deferredService)
     }
 
+    @Test fun recoversExplicitNamedServiceWithoutUsingGps() {
+        val wrong = MotoAiRouteParser.parse("""{"poiCategory":"restaurant"}""").getOrThrow()
+        for (request in listOf("Cercami un ristorante ad Asti", "un ristorante ad asti", "Trova un hotel ad Asti")) {
+            val repaired = MotoAiRouteParser.repairExplicitService(wrong, request)
+            assertTrue(repaired.destination.equals("Asti", ignoreCase = true))
+            assertFalse(repaired.deferredService)
+            assertFalse(repaired.isRoundTrip)
+        }
+        val hotel = MotoAiRouteParser.repairExplicitService(wrong, "Un hotel ad Asti")
+        assertEquals("hotel", hotel.poiCategory)
+        assertEquals(wrong, MotoAiRouteParser.repairExplicitService(wrong, "Non voglio un ristorante ad Asti"))
+        assertEquals(wrong, MotoAiRouteParser.repairExplicitService(wrong, "Un ristorante vicino a me"))
+    }
+
+    @Test fun recoversExplicitMealStopWithoutLosingFinalDestination() {
+        val wrong = MotoAiRouteParser.parse("""{"destination":null,"noAction":true}""").getOrThrow()
+        for (request in listOf("Andiamo ad Asti e fermiamoci a mangiare a metà strada",
+            "Vorrei andare ad Asti e fermarci a mangiare a metà strada")) {
+            val repaired = MotoAiRouteParser.repairExplicitService(wrong, request)
+            assertEquals("Asti", repaired.destination)
+            assertEquals("restaurant", repaired.poiCategory)
+            assertTrue(repaired.deferredService)
+            assertTrue(repaired.hasRouteTarget)
+            assertFalse(repaired.isRoundTrip)
+        }
+        assertEquals(wrong, MotoAiRouteParser.repairExplicitService(wrong,
+            "Non voglio andare ad Asti e fermarci a mangiare a metà strada"))
+    }
+
     @Test fun missingWeatherIsNotNoRisk() {
         assertEquals(ExplorerWeather.RiskLevel.UNKNOWN, ExplorerWeather.assessWindowRisk(emptyList()).riskLevel)
         assertEquals(ExplorerWeather.RiskLevel.UNKNOWN, ExplorerWeather.assessWindowRisk(listOf(null)).riskLevel)

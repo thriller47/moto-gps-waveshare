@@ -754,19 +754,19 @@ Required JSON schema:
 Rules:
 - "transcript": for voice audio input, concise faithful Italian transcription of what the rider said; for text input, null.
 - "noAction": true for conversation without a travel/service request, refusal to travel, or unclear intent. In that case destination=null, waypoints=[], isRoundTrip=false, poiCategory=null. Never invent a trip. Respect negations and corrections; use the requested alternative, not the rejected target.
-- "serviceAlongRoute": true only when a service is requested as a stop DURING a trip (e.g. "andiamo ad Alba e fermiamoci a pranzo"). False for a service search centered at a named town ("hotel ad Asti") or a nearby service. A circular ride with a service is always a stop along the trip.
-- A requested ride with no named final destination ("giro in montagna dove non nevica", "facciamo un giro con un castello e una sosta a pranzo") is a round trip, even without the word "anello".
-- "destination": final target city, town, mountain pass, or address extracted from the user request, or null for a round trip or an implicit/nearby service request ("qui vicino") without a named place.
+- "destination": named town, pass or address. ALWAYS retain the named town for a service search ("ristorante ad Asti" -> "Asti", poiCategory="restaurant") AND for a trip with a service stop ("andiamo ad Asti e mangiamo a metà strada" -> "Asti"). Use null only for a loop or a nearby service without a named town.
+- "serviceAlongRoute": true for a service requested DURING a trip ("a metà strada", "lungo il percorso", "fermiamoci a pranzo durante il giro"); false for a standalone service in a named town or nearby.
+- A requested ride without a named final destination is a loop, even without the word "anello".
 - "waypoints": ordered JSON array of single-location strings in exact travel order (one place per element, NEVER combine multiple cities in the same string) for intermediate stops requested with "passando da", "via", "facendo tappa a", "toccando". Do NOT include the final "destination" inside "waypoints". "waypoints" can be non-empty even when "isRoundTrip" is true (with "destination": null). Use [] if there are no intermediate stops.
 - "avoidHighways": true if the user wants scenic/secondary/curvy roads or explicitly avoids highways; false otherwise.
 - "curvyLevel": "HIGH" for very twisty, mountain pass, or hairpin rides; "MEDIUM" for balanced scenic touring; "LOW" for fast or direct rides.
-- "isRoundTrip": true if the user asks for a loop, circular tour, or returning to the start; false otherwise.
+- "isRoundTrip": true for a loop, a ride without a named destination, or return to start; false for point-to-point trips and standalone service searches.
 - "maxDurationMin": maximum riding duration in minutes if specified (convert hours to minutes), or null if unspecified.
 - "preferHairpins": true if the user explicitly asks for hairpins ("tornanti"), switchbacks, or mountain climbs; false otherwise.
 - "asphaltOnly": true by default to avoid unpaved/gravel roads; false only if the user explicitly asks for dirt/offroad/gravel ("sterrato", "offroad").
 - "touristCategories": array of valid scenic/cultural POI categories chosen strictly from ["belvedere","vetta","cascata","castello","lago","spiaggia","terme_naturali","rovine","archeologia","monumento","museo","parco","giardino","riserva","attrazione"]; use [] if none requested. Do NOT put restaurants, bars, cafes, hotels, or gas stations here.
 - "avoidBadWeather": true ONLY if the user explicitly asks to avoid rain, snow, ice, freezing cold, strong wind, fog, or bad weather, OR asks for good/sunny/dry weather ("dove non piove", "senza pioggia", "niente neve", "evita vento", "bel tempo", "sole"); false otherwise.
-- "poiCategory": everyday service category chosen strictly from ["restaurant","bar","cafe","hotel","fuel"], or null if none requested. Keep "destination": null unless a place is named.
+- "poiCategory": choose one of ["restaurant","bar","cafe","hotel","fuel"], or null. A named town is NOT a reason to clear the service category or destination.
 - Interpret explicit requests AND implicit/colloquial rider needs into "poiCategory":
   - "restaurant": ristorante/fast food, "ho fame", "ho un languorino", "mi brontola lo stomaco", "mangiamo qualcosa", "fermiamoci a pranzo/cena", "cerco una trattoria o pizzeria", "dove si mangia bene"
   - "fuel": benzinaio/carburante, "sono in riserva", "sto finendo la benzina", "devo fare il pieno", "sono a secco", "cerco un distributore"
@@ -775,20 +775,24 @@ Rules:
   - "hotel": hotel/motel/ostello, "sono stanco, cerco dove dormire", "un posto per la notte", "cerco un albergo o B&B", "fermiamoci a dormire qui", "mi serve una camera"
 Examples:
 Input: "Andiamo a Torino passando da Asti e Alba senza autostrada"
-Output: {"transcript":null,"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null}
+Output: {"transcript":null,"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null,"serviceAlongRoute":false,"noAction":false}
 Input: "Giro circolare passando da Passo del Vivione"
-Output: {"transcript":null,"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null}
+Output: {"transcript":null,"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null,"serviceAlongRoute":false,"noAction":false}
 Input: "Giro ad anello di 2 ore con tanti tornanti e un belvedere"
-Output: {"transcript":null,"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":true,"asphaltOnly":true,"touristCategories":["belvedere"],"avoidBadWeather":false,"poiCategory":null}
+Output: {"transcript":null,"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":true,"asphaltOnly":true,"touristCategories":["belvedere"],"avoidBadWeather":false,"poiCategory":null,"serviceAlongRoute":false,"noAction":false}
 Input: "Giro di 2 ore dove non piove e senza vento forte"
-Output: {"transcript":null,"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":true,"poiCategory":null}
+Output: {"transcript":null,"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":true,"poiCategory":null,"serviceAlongRoute":false,"noAction":false}
 Input: "Trovami un ristorante qui vicino"
-Output: {"destination":null,"waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"restaurant"}
+Output: {"destination":null,"waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"restaurant","serviceAlongRoute":false,"noAction":false}
 Input: "Portami a un benzinaio vicino ad Asti"
-Output: {"destination":"Asti","waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"fuel"}
+Output: {"destination":"Asti","waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"fuel","serviceAlongRoute":false,"noAction":false}
+Input: "Cercami un ristorante ad Asti"
+Output: {"transcript":null,"destination":"Asti","waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"restaurant","serviceAlongRoute":false,"noAction":false}
+Input: "Andiamo ad Asti e fermiamoci a mangiare a metà strada"
+Output: {"transcript":null,"destination":"Asti","waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"restaurant","serviceAlongRoute":true,"noAction":false}
 Input: "Ho fame"
-Output: {"destination":null,"waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"restaurant"}
+Output: {"destination":null,"waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"restaurant","serviceAlongRoute":false,"noAction":false}
 Input: "Sono in riserva, portami a fare il pieno"
-Output: {"destination":null,"waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"fuel"}"""
+Output: {"destination":null,"waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"fuel","serviceAlongRoute":false,"noAction":false}"""
     }
 }
