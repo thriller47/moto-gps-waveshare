@@ -96,8 +96,8 @@ fun ModelDownloadCard(
         MotoAiModelStorage.bytesToMb(tempBytes)
     ) ?: MotoAiModelStorage.bytesToMb(tempBytes)
     val progressTotalMb = workInfo?.progress?.getLong(ModelDownloadWorker.KEY_TOTAL_MB, 0L) ?: 0L
-    val errorText = if (workState == WorkInfo.State.FAILED) {
-        workInfo?.outputData?.getString(ModelDownloadWorker.KEY_ERROR)
+    val errorText = if (workInfo != null && workInfo.state == WorkInfo.State.FAILED) {
+        workInfo.outputData.getString(ModelDownloadWorker.KEY_ERROR)
     } else {
         null
     }
