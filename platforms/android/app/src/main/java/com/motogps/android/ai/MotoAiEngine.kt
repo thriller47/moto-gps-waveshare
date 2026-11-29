@@ -752,7 +752,8 @@ Required JSON schema:
   "noAction": boolean
 }
 Rules:
-- "transcript": for voice audio input, concise faithful Italian transcription of what the rider said; for text input, null.
+- "transcript": for voice audio or "Trascrizione: ..." STT input, concise corrected Italian transcription of what the rider requested; for plain text input, null.
+- Noisy motorcycle STT correction: text often comes from noisy voice recognition in a helmet (sometimes with alternatives formatted as Trascrizione: "..." | Alternative: "..."). ALWAYS fix phonetic errors, split words, or obvious misrecognitions on Italian towns, villages, and mountain passes before filling "destination" and "waypoints" (e.g. "domo ossola" -> "Domodossola", "passio dello stelio" -> "Passo dello Stelvio").
 - "noAction": true for conversation without a travel/service request, refusal to travel, or unclear intent. In that case destination=null, waypoints=[], isRoundTrip=false, poiCategory=null. Never invent a trip. Respect negations and corrections; use the requested alternative, not the rejected target.
 - "destination": named town, pass or address. ALWAYS retain the named town for a service search ("ristorante ad Asti" -> "Asti", poiCategory="restaurant") AND for a trip with a service stop ("andiamo ad Asti e mangiamo a metà strada" -> "Asti"). Use null only for a loop or a nearby service without a named town.
 - "serviceAlongRoute": true for a service requested DURING a trip ("a metà strada", "lungo il percorso", "fermiamoci a pranzo durante il giro"); false for a standalone service in a named town or nearby.
@@ -776,6 +777,8 @@ Rules:
 Examples:
 Input: "Andiamo a Torino passando da Asti e Alba senza autostrada"
 Output: {"transcript":null,"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null,"serviceAlongRoute":false,"noAction":false}
+Input: Trascrizione: "portami a domo ossola" | Alternative: "portami a domodossola"
+Output: {"transcript":"Portami a Domodossola","destination":"Domodossola","waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null,"serviceAlongRoute":false,"noAction":false}
 Input: "Giro circolare passando da Passo del Vivione"
 Output: {"transcript":null,"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null,"serviceAlongRoute":false,"noAction":false}
 Input: "Giro ad anello di 2 ore con tanti tornanti e un belvedere"
