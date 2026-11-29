@@ -78,7 +78,7 @@ import com.motogps.android.viewmodel.MotoAiTestUiState
 
 private val PRESET_PROMPTS = listOf(
     "Giro curvo 2h" to "Voglio fare un giro ad anello con tante curve di massimo 2 ore senza autostrada",
-    "Dove non piove" to "Giro ad anello di 2 ore con belle curve dove non piove",
+    "Bel tempo" to "Giro ad anello di 2 ore con belle curve dove non piove e senza vento forte",
     "Passo dello Stelvio" to "Portami al Passo dello Stelvio evitando autostrade, strade molto guidate"
 )
 
@@ -737,9 +737,9 @@ fun MotoAiTestScreen(
                                 label = "Durata max",
                                 value = parsedIntent.maxDurationMin?.let { "$it min" } ?: "Non specificata"
                             )
-                            if (parsedIntent.avoidRain) {
+                            if (parsedIntent.avoidBadWeather) {
                                 IntentSummaryRow(
-                                    label = "Filtro pioggia",
+                                    label = "Filtro maltempo",
                                     value = "Attivo (Open-Meteo)",
                                     valueColor = MotoChatColors.Green
                                 )
@@ -772,6 +772,24 @@ fun MotoAiTestScreen(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MotoChatColors.Warning
+                                    )
+                                }
+                            }
+                            if (!dnaSelection?.weatherResidualWarning.isNullOrBlank()) {
+                                val residualText = dnaSelection!!.weatherResidualWarning!!
+                                val isCritical = residualText.startsWith("Rischio", ignoreCase = true)
+                                val alertColor = if (isCritical) MotoChatColors.Error else MotoChatColors.Warning
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = alertColor.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, alertColor.copy(alpha = 0.6f))
+                                ) {
+                                    Text(
+                                        residualText,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = alertColor
                                     )
                                 }
                             }
