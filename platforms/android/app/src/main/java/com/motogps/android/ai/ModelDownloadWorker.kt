@@ -22,9 +22,10 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
@@ -47,9 +48,24 @@ class ModelDownloadWorker(
     private val notificationManager: NotificationManager? =
         applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
 
+    override suspend fun getForegroundInfo(): ForegroundInfo =
+        createForegroundInfo(progress = 0, downloadedMb = 0L, totalMb = 0L, indeterminate = true)
+
     override suspend fun doWork(): Result {
         ensureNotificationChannel()
-        setForeground(createForegroundInfo(progress = 0, downloadedMb = 0L, totalMb = 0L, indeterminate = true))
+        try {
+            setForeground(
+                createForegroundInfo(
+                    progress = 0,
+                    downloadedMb = 0L,
+                    totalMb = 0L,
+                    indeterminate = true
+                )
+            )
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "Unable to promote download worker to foreground service", e)
+        }
 
         val modelsDir = MotoAiModelStorage.modelsDir(applicationContext)
         if (modelsDir == null || (!modelsDir.exists() && !modelsDir.mkdirs())) {
@@ -77,6 +93,7 @@ class ModelDownloadWorker(
         val availableBytes = try {
             StatFs(modelsDir.absolutePath).availableBytes
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             return failureResult("Impossibile verificare lo spazio libero: ${e.message}")
         }
 
@@ -101,13 +118,14 @@ class ModelDownloadWorker(
                     initialExistingBytes = existingTempBytes,
                     allowFreshRestart = true
                 )
-            } catch (e: CancellationException) {
-                // Keep tempFile untouched so the user can resume later.
-                throw e
             } catch (e: IOException) {
+                if (isStopped || !currentCoroutineContext().isActive) {
+                    throw CancellationException("Download annullato").apply { initCause(e) }
+                }
                 Log.w(TAG, "Download I/O error (partial progress preserved)", e)
                 failureResult(e.message ?: "Errore di rete durante il download")
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 Log.e(TAG, "Unexpected download failure", e)
                 failureResult(e.message ?: "Errore imprevisto durante il download")
             }
@@ -128,7 +146,7 @@ class ModelDownloadWorker(
         }
 
         val call = httpClient.newCall(requestBuilder.build())
-        val cancellationHandle = coroutineContext.job.invokeOnCompletion { cause ->
+        val cancellationHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
             if (cause != null) {
                 call.cancel()
             }
@@ -137,6 +155,11 @@ class ModelDownloadWorker(
         var shouldRestartFresh = false
         try {
             call.execute().use { response ->
+                if (isStopped) {
+                    throw CancellationException("Download annullato")
+                }
+                currentCoroutineContext().ensureActive()
+
                 val code = response.code
 
                 if (code == 416 && initialExistingBytes > 0L) {
@@ -204,9 +227,10 @@ class ModelDownloadWorker(
                 body.byteStream().use { input ->
                     FileOutputStream(tempFile, appendMode).use { output ->
                         while (true) {
-                            if (isStopped || !coroutineContext.isActive) {
+                            if (isStopped) {
                                 throw CancellationException("Download annullato")
                             }
+                            currentCoroutineContext().ensureActive()
                             val read = input.read(buffer)
                             if (read == -1) break
                             output.write(buffer, 0, read)
@@ -222,9 +246,10 @@ class ModelDownloadWorker(
                     }
                 }
 
-                if (isStopped || !coroutineContext.isActive) {
+                if (isStopped) {
                     throw CancellationException("Download annullato")
                 }
+                currentCoroutineContext().ensureActive()
 
                 val actualSize = tempFile.length()
                 if (totalBytes <= 0L) {
@@ -298,6 +323,11 @@ class ModelDownloadWorker(
         totalBytes: Long,
         forceNotification: Boolean
     ) {
+        if (isStopped) {
+            throw CancellationException("Download annullato")
+        }
+        currentCoroutineContext().ensureActive()
+
         val downloadedMb = MotoAiModelStorage.bytesToMb(downloadedBytes)
         val totalMb = if (totalBytes > 0L) MotoAiModelStorage.bytesToMb(totalBytes) else 0L
         val progress = if (totalBytes > 0L) {
@@ -316,7 +346,7 @@ class ModelDownloadWorker(
             )
         )
 
-        if (forceNotification) {
+        if (forceNotification && !isStopped && currentCoroutineContext().isActive) {
             val notification = buildNotification(
                 progress = progress,
                 downloadedMb = downloadedMb,
