@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -15,9 +16,9 @@ import android.speech.SpeechRecognizer
  *   reconsiderations (e.g. "Portami a Cuneo... no aspetta, andiamo ad Alba") are stitched
  *   together seamlessly without a manual Stop button.
  * - Starts a `2000 ms` grace window after each segment while transparently restarting recognition,
- *   cancelling the timer if the rider resumes speaking (`onBeginningOfSpeech` / non-empty
- *   `onPartialResults`), and auto-finalizing when the grace window expires, on `ERROR_NO_MATCH` /
- *   `ERROR_SPEECH_TIMEOUT` with buffered speech, or when guardrails hit (`max 3 segments` / `15 s`).
+ *   cancelling the watchdog only on new text from STT, never on acoustic activity alone.
+ *   Empty terminal results / NO_MATCH / SPEECH_TIMEOUT during grace leave its original deadline
+ *   intact; auto-finalization does not wait for Android callbacks. Guardrails: 3 segments / 15 s.
  * - Preserves up to 3 unique STT hypotheses (`EXTRA_MAX_RESULTS = 5`) when a single segment is
  *   spoken and sets generous silence extras (`5000 ms` min / `2500 ms` complete / `2200 ms` partial).
  */
@@ -56,7 +57,7 @@ class MotoSpeechRecognizerHelper(context: Context) {
             }
 
             val sessionToken = ++activeSessionToken
-            val sessionAcc = MotoSttSegmentAccumulator(sessionStartMs = System.currentTimeMillis())
+            val sessionAcc = MotoSttSegmentAccumulator(sessionStartMs = SystemClock.elapsedRealtime())
             accumulator = sessionAcc
             activeLanguageTag = languageTag
             activeOnPartialTranscript = onPartialTranscript
@@ -124,9 +125,8 @@ class MotoSpeechRecognizerHelper(context: Context) {
 
             override fun onBeginningOfSpeech() {
                 if (sessionToken != activeSessionToken || segmentToken != activeSegmentToken) return
-                if (currentAcc.onSpeechStarted()) {
-                    cancelGraceTimerLocked()
-                }
+                // Acoustic activity is not a new word. Never cancel grace here.
+                currentAcc.onSpeechStarted()
             }
 
             override fun onRmsChanged(rmsdB: Float) = Unit
@@ -138,23 +138,24 @@ class MotoSpeechRecognizerHelper(context: Context) {
                 val partial = extractBestPartial(
                     partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 ) ?: return
-                cancelGraceTimerLocked()
                 val combinedDisplay = currentAcc.onPartialResult(partial) ?: return
+                // The accumulator accepted new meaningful text; only now disarm grace.
+                cancelGraceTimerLocked()
                 activeOnPartialTranscript?.invoke(combinedDisplay)
             }
 
             override fun onResults(results: Bundle?) {
                 if (sessionToken != activeSessionToken || segmentToken != activeSegmentToken) return
-                cancelGraceTimerLocked()
-                destroyRecognizerLocked()
+                val receivedAtMs = SystemClock.elapsedRealtime()
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val decision = currentAcc.onSegmentResults(matches, System.currentTimeMillis())
-                handleDecisionLocked(sessionToken, decision, SpeechRecognizer.ERROR_NO_MATCH)
+                val decision = currentAcc.onSegmentResults(matches, receivedAtMs)
+                destroyRecognizerLocked()
+                // Only a valid new segment replaces the old grace watchdog.
+                handleDecisionLocked(sessionToken, decision, SpeechRecognizer.ERROR_NO_MATCH, receivedAtMs)
             }
 
             override fun onError(error: Int) {
                 if (sessionToken != activeSessionToken || segmentToken != activeSegmentToken) return
-                cancelGraceTimerLocked()
                 destroyRecognizerLocked()
                 val isNoMatchOrTimeout = error == SpeechRecognizer.ERROR_NO_MATCH ||
                     error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
@@ -185,12 +186,19 @@ class MotoSpeechRecognizerHelper(context: Context) {
     private fun handleDecisionLocked(
         sessionToken: Long,
         decision: SttSegmentDecision,
-        rawErrorCode: Int
+        rawErrorCode: Int,
+        receivedAtMs: Long = SystemClock.elapsedRealtime()
     ) {
         if (sessionToken != activeSessionToken) return
         when (decision) {
+            SttSegmentDecision.AwaitGrace -> {
+                // Recognition ended without words. Keep the existing watchdog;
+                // do not start a fresh grace period or loop on empty segments.
+            }
+
             is SttSegmentDecision.ContinueWithGrace -> {
                 activeOnPartialTranscript?.invoke(decision.combinedDisplayTranscript)
+                if (sessionToken != activeSessionToken) return
                 cancelGraceTimerLocked()
                 cancelRestartRunnableLocked()
 
@@ -205,7 +213,9 @@ class MotoSpeechRecognizerHelper(context: Context) {
                     )
                 }
                 graceRunnable = graceTask
-                mainHandler.postDelayed(graceTask, decision.graceTimeoutMs)
+                val remainingGraceMs = (receivedAtMs + decision.graceTimeoutMs -
+                    SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                mainHandler.postDelayed(graceTask, remainingGraceMs)
 
                 val restartTask = Runnable {
                     restartSegmentRunnable = null
@@ -271,6 +281,9 @@ class MotoSpeechRecognizerHelper(context: Context) {
 
     private fun destroyRecognizerLocked() {
         val current = recognizer ?: return
+        // Invalidate callbacks before cancel/destroy, including callbacks arriving
+        // during the transition to the next segment or from a timed-out recognizer.
+        activeSegmentToken++
         recognizer = null
         runCatching { current.cancel() }
         runCatching { current.destroy() }

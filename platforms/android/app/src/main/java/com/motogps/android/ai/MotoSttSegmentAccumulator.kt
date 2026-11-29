@@ -16,6 +16,9 @@ sealed interface SttSegmentDecision {
         val graceTimeoutMs: Long
     ) : SttSegmentDecision
 
+    /** A terminal callback without new words during grace: keep the original watchdog. */
+    data object AwaitGrace : SttSegmentDecision
+
     /**
      * Completes listening and forwards [hypotheses] (multiple hypotheses when single-segment,
      * concatenated phrase when multi-segment) to Gemma 4 E2B.
@@ -89,25 +92,17 @@ class MotoSttSegmentAccumulator(
     fun hasReachedTimeLimit(nowMs: Long): Boolean =
         (nowMs - sessionStartMs).coerceAtLeast(0L) >= maxSessionDurationMs
 
-    /**
-     * Marks active speech start (`onBeginningOfSpeech`). Returns `true` if a pending grace
-     * timer was active and should be cancelled.
-     */
-    fun onSpeechStarted(): Boolean {
-        if (finalized) return false
-        val wasInGrace = inGraceWindow
-        inGraceWindow = false
-        return wasInGrace
-    }
+    /** Acoustic activity alone (wind, engine, traffic) never changes grace state. */
+    fun onSpeechStarted() = Unit
 
     /**
-     * Updates the live partial hypothesis for the active segment and cancels any grace window.
-     * Returns the full live text (`"$accumulatedTranscript $currentPartial"`) when non-blank.
+     * Updates the live partial only on new, meaningful text. Empty, punctuation-only
+     * and repeated hypotheses leave the watchdog untouched.
      */
     fun onPartialResult(partialText: String?): String? {
         if (finalized) return null
         val cleaned = partialText?.trim().orEmpty()
-        if (cleaned.isEmpty()) return null
+        if (!hasWords(cleaned) || normalizedPartial(cleaned) == normalizedPartial(currentPartial)) return null
         currentPartial = cleaned
         inGraceWindow = false
         return combinedDisplayTranscript
@@ -126,12 +121,16 @@ class MotoSttSegmentAccumulator(
                 SttSegmentDecision.FailNoSpeech(errorCode = 0)
             }
         }
-        val hypotheses = extractTopUniqueHypotheses(rawMatches, maxCount = MAX_FORWARDED_HYPOTHESES)
+        val hypotheses = extractTopUniqueHypotheses(
+            rawMatches?.filter { hasWords(it) },
+            maxCount = MAX_FORWARDED_HYPOTHESES
+        )
         val fallbackPartial = currentPartial.takeIf { it.isNotEmpty() }
         currentPartial = ""
 
         val segmentText = hypotheses.firstOrNull() ?: fallbackPartial
         if (segmentText == null) {
+            if (inGraceWindow) return SttSegmentDecision.AwaitGrace
             inGraceWindow = false
             finalized = true
             return if (segments.isNotEmpty()) {
@@ -198,8 +197,8 @@ class MotoSttSegmentAccumulator(
 
     /**
      * Handles recognizer errors during initial listening or transparent segment restart:
-     * - When `accumulatedTranscript` is already non-empty (or a partial exists on timeout/no-match),
-     *   finalizes immediately rather than discarding the captured phrase.
+     * - A no-match/timeout during grace without new words leaves the original watchdog armed.
+     * - Otherwise, preserve buffered speech (or a partial on timeout/no-match) on termination.
      * - When no speech was captured, returns [SttSegmentDecision.FailNoSpeech].
      */
     fun onError(
@@ -213,6 +212,9 @@ class MotoSttSegmentAccumulator(
             } else {
                 SttSegmentDecision.FailNoSpeech(errorCode)
             }
+        }
+        if (inGraceWindow && isNoMatchOrTimeout && !isFatalPermission) {
+            return SttSegmentDecision.AwaitGrace
         }
         inGraceWindow = false
         val hasCommittedSegments = segments.isNotEmpty()
@@ -249,6 +251,11 @@ class MotoSttSegmentAccumulator(
         commitPartialIfPresent()
         return SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
     }
+
+    private fun hasWords(text: String): Boolean = text.any { it.isLetterOrDigit() }
+
+    private fun normalizedPartial(text: String): String =
+        text.trim().lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ")
 
     private fun appendSegment(primary: String, multiHypotheses: List<String>) {
         segments.add(primary)

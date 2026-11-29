@@ -76,14 +76,16 @@ class MotoSpeechRecognizerHelperTest {
         assertNull(acc.onPartialResult("   "))
         assertTrue(acc.isWithinGraceWindow)
 
-        // Rider resumes speaking during the grace window
-        assertTrue(acc.onSpeechStarted())
-        assertFalse(acc.isWithinGraceWindow)
-        assertNull(acc.onGraceTimeoutExpired())
+        // Acoustic activity alone is not proof that the rider resumed speaking.
+        acc.onSpeechStarted()
+        assertTrue(acc.isWithinGraceWindow)
         assertEquals(
             "Portami a Cuneo no aspetta, andiamo ad",
             acc.onPartialResult("  no aspetta, andiamo ad ")
         )
+        assertFalse(acc.isWithinGraceWindow)
+        assertNull(acc.onGraceTimeoutExpired())
+        assertNull(acc.onPartialResult("NO ASPETTA,   ANDIAMO AD"))
 
         val secondDecision = acc.onSegmentResults(
             listOf("no aspetta, andiamo ad Alba"),
@@ -104,7 +106,7 @@ class MotoSpeechRecognizerHelperTest {
     }
 
     @Test
-    fun `single segment preserves multiple STT hypotheses on grace timeout or restart NO_MATCH`() {
+    fun `single segment preserves multiple STT hypotheses on grace timeout including restart NO_MATCH`() {
         val accGrace = MotoSttSegmentAccumulator(sessionStartMs = 1_000L)
         val seg1Decision = accGrace.onSegmentResults(
             listOf("domo ossola", "Domodossola", "Domo d'Ossola"),
@@ -121,11 +123,62 @@ class MotoSpeechRecognizerHelperTest {
                 nowMs = 3_000L
             ) is SttSegmentDecision.ContinueWithGrace
         )
-        val errorFinal = accNoMatch.onError(
+        val errorDecision = accNoMatch.onError(
             errorCode = 7,
             isNoMatchOrTimeout = true
-        ) as SttSegmentDecision.FinalizeHypotheses
+        )
+        assertEquals(SttSegmentDecision.AwaitGrace, errorDecision)
+        assertTrue(accNoMatch.isWithinGraceWindow)
+        val errorFinal = accNoMatch.onGraceTimeoutExpired() as SttSegmentDecision.FinalizeHypotheses
         assertEquals(listOf("domo ossola", "Domodossola"), errorFinal.hypotheses)
+    }
+
+    @Test
+    fun `acoustic events and blank partials leave fixed two second grace armed`() {
+        val acc = MotoSttSegmentAccumulator(sessionStartMs = 0L)
+        val grace = acc.onSegmentResults(listOf("Portami a Torino"), nowMs = 4_000L)
+            as SttSegmentDecision.ContinueWithGrace
+        assertEquals(2_000L, grace.graceTimeoutMs)
+        repeat(5) {
+            acc.onSpeechStarted()
+            assertNull(acc.onPartialResult(null))
+            assertNull(acc.onPartialResult(""))
+            assertNull(acc.onPartialResult("   "))
+            assertNull(acc.onPartialResult("..."))
+            assertTrue(acc.isWithinGraceWindow)
+        }
+        val final = acc.onGraceTimeoutExpired() as SttSegmentDecision.FinalizeHypotheses
+        assertEquals(listOf("Portami a Torino"), final.hypotheses)
+        assertTrue(acc.isSessionFinished)
+        assertNull(acc.onGraceTimeoutExpired())
+        assertNull(acc.onPartialResult("callback tardiva"))
+    }
+
+    @Test
+    fun `empty final result does not replace grace deadline or consume a segment`() {
+        val acc = MotoSttSegmentAccumulator(sessionStartMs = 0L)
+        acc.onSegmentResults(listOf("Voglio un caffè"), nowMs = 3_000L)
+        acc.onSpeechStarted()
+        val decision = acc.onSegmentResults(listOf(" ", "..."), nowMs = 4_500L)
+        assertEquals(SttSegmentDecision.AwaitGrace, decision)
+        assertEquals(1, acc.segmentCount)
+        assertTrue(acc.isWithinGraceWindow)
+        val final = acc.onGraceTimeoutExpired() as SttSegmentDecision.FinalizeHypotheses
+        assertEquals(listOf("Voglio un caffè"), final.hypotheses)
+    }
+
+    @Test
+    fun `real final result without partial starts a fresh grace and keeps session cap`() {
+        val acc = MotoSttSegmentAccumulator(sessionStartMs = 0L)
+        acc.onSegmentResults(listOf("Portami a Cuneo"), nowMs = 10_000L)
+        acc.onSpeechStarted()
+        val next = acc.onSegmentResults(listOf("no, ad Alba"), nowMs = 14_000L)
+            as SttSegmentDecision.ContinueWithGrace
+        assertEquals("Portami a Cuneo no, ad Alba", next.combinedDisplayTranscript)
+        assertEquals(1_000L, next.graceTimeoutMs)
+        assertTrue(acc.isWithinGraceWindow)
+        val final = acc.onGraceTimeoutExpired() as SttSegmentDecision.FinalizeHypotheses
+        assertEquals(listOf("Portami a Cuneo no, ad Alba"), final.hypotheses)
     }
 
     @Test
