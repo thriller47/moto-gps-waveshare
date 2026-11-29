@@ -45,6 +45,7 @@ import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.routing.RouteStyle
 import com.motogps.android.routing.ValhallaTurnGuidance
 import com.motogps.android.routing.ValhallaRouteLocations
+import com.motogps.android.routing.ValhallaAccessMismatch
 import com.motogps.android.routing.CircularTourPlanner
 import com.motogps.android.routing.RerouteDepartureDirection
 import java.util.concurrent.atomic.AtomicBoolean
@@ -484,6 +485,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
     private val _routePreviewError = MutableStateFlow<String?>(null)
     val routePreviewError: StateFlow<String?> = _routePreviewError
+    private val _routeAccessIssue = MutableStateFlow<RouteAccessIssue?>(null)
+    val routeAccessIssue: StateFlow<RouteAccessIssue?> = _routeAccessIssue
     private val _routingSource = MutableStateFlow<String?>(null)
     val routingSource: StateFlow<String?> = _routingSource
 
@@ -2197,13 +2200,57 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     fun previewRoute(place: PlaceSearchResult) = previewRouteInternal(place, null)
 
+    private fun publishRouteAccessIssue(
+        target: PlaceSearchResult, index: Int?, distance: Double?,
+        point: Pair<Double, Double>?, maxDurationMin: Int?
+    ) {
+        _routeAccessIssue.value = RouteAccessIssue(
+            target, index, distance?.let { kotlin.math.round(it).toInt() },
+            if (point != null && distance != null) RoadDnaAreaAccess.pointCandidate(point, distance) else null,
+            maxDurationMin
+        )
+        _routeOptions.value = emptyList()
+        _routingSource.value = null
+        _routePreviewError.value = "Accesso stradale non verificato: ${target.name}" +
+            (distance?.let { " · scarto ${kotlin.math.round(it).toInt()} m" } ?: "")
+    }
+
+    fun searchRouteAccesses() {
+        val issue = _routeAccessIssue.value ?: return
+        searchRoadDnaAreaAccesses(RoadDnaPoi(issue.target.name, "accesso stradale",
+            true, 0, issue.target.latitude, issue.target.longitude))
+    }
+
+    fun confirmRouteAccess(roadside: Boolean, onlineAccess: RoadDnaOnlinePoi? = null) {
+        val issue = _routeAccessIssue.value ?: return
+        val destination = _routePreview.value ?: return
+        if (_isNavigating.value || _isLoading.value) return
+        val replacement = if (roadside) {
+            issue.roadCandidate?.let { RoadDnaAreaAccess.roadPlace(issue.target.name, it) }
+        } else {
+            onlineAccess?.takeIf { it in _roadDnaAreaAccesses.value }
+                ?.let { RoadDnaAreaAccess.onlinePlace(it) }
+        } ?: return
+        val index = issue.waypointIndex
+        if (index == null) {
+            if (destination != issue.target) return
+            previewRouteInternal(replacement, issue.maxDurationMin)
+        } else {
+            val stops = _routeWaypoints.value.toMutableList()
+            if (stops.getOrNull(index) != issue.target) return
+            stops[index] = replacement
+            _routeWaypoints.value = stops
+            // Preserve a circular mandatory stop if this was a loop preview.
+            _circularMandatoryStops.value = _circularMandatoryStops.value.map {
+                if (it == issue.target) replacement else it
+            }
+            previewRouteInternal(destination, issue.maxDurationMin)
+        }
+    }
+
     private fun previewRouteInternal(place: PlaceSearchResult, maxDurationMin: Int?) {
         invalidateRoadDna()
-        if (place.requiresRoadAccess) {
-            _errorMessage.value = "Road DNA: posizione indicativa. L'accesso stradale " +
-                "non è verificato: cerca una strada o località vicina per navigare."
-            return
-        }
+        _routeAccessIssue.value = null
         resetRoutePreviewElevation()
         routePreviewJob?.cancel()
         DiagnosticLog.event("ROUTE_PREVIEW", "begin stops=${_routeWaypoints.value.size}")
@@ -2213,6 +2260,18 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         _routingSource.value = null
         _routePreviewError.value = null
         _errorMessage.value = null
+
+        // Existing RoadDNA indicative points use the same access recovery as
+        // Photon locations rejected by Valhalla. Do not route to a centroid.
+        val requestedStops = _routeWaypoints.value.toList()
+        val unresolvedIndex = requestedStops.indexOfFirst { it.requiresRoadAccess }
+        if (unresolvedIndex >= 0 || place.requiresRoadAccess) {
+            val index = unresolvedIndex.takeIf { it >= 0 }
+            publishRouteAccessIssue(index?.let { requestedStops[it] } ?: place,
+                index, null, null, maxDurationMin)
+            _isLoading.value = false
+            return
+        }
 
         routePreviewJob = viewModelScope.launch {
             _isLoading.value = true
@@ -2230,6 +2289,15 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: ValhallaAccessMismatch) {
+                val index = e.locationIndex - 1
+                val target = (requestedStops + place).getOrNull(index)
+                if (target != null && (target.latitude to target.longitude) == e.requested) {
+                    publishRouteAccessIssue(target, index.takeIf { it < requestedStops.size },
+                        e.distanceMeters, e.roadPoint, maxDurationMin)
+                } else {
+                    _routePreviewError.value = e.message
+                }
             } catch (e: Exception) {
                 _routePreviewError.value = e.message ?: "Impossibile calcolare il percorso Valhalla"
                 DiagnosticLog.event("ROUTE_PREVIEW_ERROR",
@@ -2253,6 +2321,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     fun clearRoutePreview() {
         invalidateRoadDna()
+        _routeAccessIssue.value = null
         resetRoutePreviewElevation()
         resumeOriginSession = null
         _hasArrived.value = false
@@ -3699,6 +3768,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         strictBearing: Boolean = false
     ): JSONObject {
         var localError = "nessuna regione Valhalla installata"
+        var localAccessMismatch: ValhallaAccessMismatch? = null
         val preferences = _routePreferences.value
         val context = appContext ?: navigationMapsContext
         if (context != null && OfflineValhallaRouter.hasTiles(context)) {
@@ -3717,6 +3787,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 throw e
             } catch (e: Exception) {
                 localError = e.message ?: "grafo locale non utilizzabile"
+                localAccessMismatch = e as? ValhallaAccessMismatch
                 DiagnosticLog.event("ROUTING_HYBRID","provider=offline rejected=$localError")
                 Log.w("NavigationVM", "Local Valhalla unavailable: $localError")
             }
@@ -3737,6 +3808,13 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             throw e
         } catch (e: Exception) {
             DiagnosticLog.event("ROUTING_HYBRID","provider=online rejected=${e.message}")
+            // Preserve typed endpoint information only after both routing
+            // attempts have failed. Never suggest replacing the GPS origin.
+            if (!isReroute) {
+                val access = (e as? ValhallaAccessMismatch)?.takeIf { it.locationIndex > 0 }
+                    ?: localAccessMismatch?.takeIf { it.locationIndex > 0 }
+                if (access != null) throw access
+            }
             throw IllegalStateException(
                 "Grafo locale: $localError; servizio di routing: ${e.message}. " +
                     "Controlla connessione o scarica la regione.", e)

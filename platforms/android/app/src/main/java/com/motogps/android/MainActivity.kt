@@ -333,6 +333,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val waypointSearchError = viewModel.waypointSearchError.collectAsState().value
             val routingSource = viewModel.routingSource.collectAsState().value
             val routePreviewError = viewModel.routePreviewError.collectAsState().value
+            val routeAccessIssue = viewModel.routeAccessIssue.collectAsState().value
             val routePreferences = viewModel.routePreferences.collectAsState().value
             val selectedRouteIndex = viewModel.selectedRouteIndex.collectAsState().value
             val previewElevation = viewModel.routePreviewElevation.collectAsState().value
@@ -484,6 +485,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     },
                     routingSource = routingSource,
                     routePreviewError = routePreviewError,
+                    routeAccessIssue = routeAccessIssue,
+                    onSearchRouteAccesses = { viewModel.searchRouteAccesses() },
+                    onConfirmRouteAccess = { roadside, access ->
+                        viewModel.confirmRouteAccess(roadside, access)
+                    },
                     routePreferences = routePreferences,
                     onRoutePreferencesChange = {
                         viewModel.updateRoutePreferences(this@MainActivity, it)

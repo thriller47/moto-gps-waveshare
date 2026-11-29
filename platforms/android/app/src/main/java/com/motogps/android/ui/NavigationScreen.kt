@@ -80,6 +80,7 @@ import com.motogps.android.viewmodel.RoadDnaElevation
 import com.motogps.android.viewmodel.RoadDnaTerrainAnalysis
 import com.motogps.android.viewmodel.RoadDnaPoi
 import com.motogps.android.viewmodel.RoadDnaAreaAccess
+import com.motogps.android.viewmodel.RouteAccessIssue
 import com.motogps.android.viewmodel.RoadDnaRoadsideCandidate
 import com.motogps.android.viewmodel.RoadDnaOfflineFilter
 import com.motogps.android.viewmodel.RoadDnaCategories
@@ -971,6 +972,9 @@ fun NavigationScreen(
     onTestRoadDnaKey: (String) -> Unit = {},
     routingSource: String? = null,
     routePreviewError: String? = null,
+    routeAccessIssue: RouteAccessIssue? = null,
+    onSearchRouteAccesses: () -> Unit = {},
+    onConfirmRouteAccess: (Boolean, RoadDnaOnlinePoi?) -> Unit = { _, _ -> },
     routePreferences: RoutePreferences = RoutePreferences(),
     onRoutePreferencesChange: (RoutePreferences) -> Unit = {},
     isNavigating: Boolean = false,
@@ -1344,13 +1348,7 @@ fun NavigationScreen(
                                         "e percorso pedonale prima di confermare.",
                                         style = MaterialTheme.typography.bodySmall)
                                     Button(onClick = {
-                                        onAddWaypoint(PlaceSearchResult(
-                                            name = poi.name + " · sosta stradale",
-                                            address = "Sosta stradale; accesso pedonale non verificato",
-                                            displayArea = "Road DNA · punto sulla rotta",
-                                            latitude = candidate.latitude,
-                                            longitude = candidate.longitude
-                                        ))
+                                        onAddWaypoint(RoadDnaAreaAccess.roadPlace(poi.name, candidate))
                                         showRoadDnaMap = false
                                         proposedRoadsideStop = null
                                     }) { Text("Conferma tappa stradale") }
@@ -3407,6 +3405,8 @@ fun NavigationScreen(
                         currentLocation = currentLocation,
                         destinationLocation = Pair(routePreview.latitude, routePreview.longitude),
                         waypoints = routeWaypoints,
+                        roadsideProposal = routeAccessIssue?.roadCandidate,
+                        areaAccesses = if (routeAccessIssue != null) roadDnaAreaAccesses else emptyList(),
                         onWaypointLongPress = if (!isNavigating) { lat, lon ->
                             onAddWaypoint(PlaceSearchResult(
                                 "Tappa sulla mappa",
@@ -3630,7 +3630,7 @@ fun NavigationScreen(
                         }
                     } else {
                         Column(
-                            modifier = Modifier.weight(1f).fillMaxWidth().padding(16.dp),
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
@@ -3648,6 +3648,43 @@ fun NavigationScreen(
                                 OutlinedButton(onClick = { showOfflineDialog = true }) {
                                     Text("Installa grafo Valhalla")
                                 }
+                            }
+                            if (routeAccessIssue != null && !isNavigating) {
+                                val issue = routeAccessIssue
+                                Text(
+                                    if (issue.waypointIndex == null) "Destinazione: ${issue.target.name}"
+                                    else "Tappa ${issue.waypointIndex + 1}: ${issue.target.name}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MotoChatColors.Text
+                                )
+                                issue.roadCandidate?.let { candidate ->
+                                    Text("Punto stradale proposto sulla mappa, a circa ${candidate.distanceToAreaMeters} m. " +
+                                        "Non è un parcheggio né un ingresso verificato. Controlla prima di confermare.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Button(onClick = { onConfirmRouteAccess(true, null) },
+                                        enabled = !isLoading,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                                        Text("Conferma punto stradale")
+                                    }
+                                }
+                                OutlinedButton(onClick = onSearchRouteAccesses,
+                                    enabled = geoapifyConfigured && !roadDnaAreaAccessLoading && !isLoading,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                    Text("Cerca parcheggi / accessi online")
+                                }
+                                if (!geoapifyConfigured) Text("Configura Geoapify in API Road DNA per cercare accessi online.",
+                                    style = MaterialTheme.typography.bodySmall)
+                                if (roadDnaAreaAccessLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                roadDnaAreaAccessError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                roadDnaAreaAccesses.take(6).forEach { access ->
+                                    OutlinedButton(onClick = { onConfirmRouteAccess(false, access) },
+                                        enabled = !isLoading,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                        Text("Conferma ${access.name} · ${access.distanceMeters} m")
+                                    }
+                                }
+                                Text("La tappa originale non verrà sostituita senza conferma. Valhalla verificherà l'intero percorso.",
+                                    style = MaterialTheme.typography.bodySmall)
                             }
                             OutlinedButton(onClick = { onRouteSelected(routePreview) }) {
                                 Text(if (routePreviewError?.startsWith("Explorer:") == true)

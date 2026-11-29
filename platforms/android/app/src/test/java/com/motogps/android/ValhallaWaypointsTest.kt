@@ -4,11 +4,41 @@ import com.motogps.android.routing.OnlineValhallaRouter
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.routing.RouteStyle
 import com.motogps.android.routing.ValhallaRouteLocations
+import com.motogps.android.routing.ValhallaRouteValidation
+import com.motogps.android.routing.ValhallaAccessMismatch
+import com.motogps.android.viewmodel.RoadDnaAreaAccess
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
 class ValhallaWaypointsTest {
     private val stops = listOf(45.7 to 9.2, 45.9 to 9.4)
+
+    @Test fun distantEndpointProducesTypedAccessIssueWithoutRelaxingSnapLimit() {
+        // Polyline6: (0,0) -> (0,0.001), requested stop is (0,0.009).
+        val leg = JSONObject().put("shape", "???o}@")
+        val response = JSONObject().put("trip", JSONObject().put("legs", JSONArray().put(leg)))
+        try {
+            ValhallaRouteValidation.requireValid(response, listOf(0.0 to 0.0, 0.0 to 0.009), false)
+            fail("Distant endpoint must not be accepted")
+        } catch (e: ValhallaAccessMismatch) {
+            assertEquals(1, e.locationIndex)
+            assertEquals(0.0 to 0.009, e.requested)
+            assertEquals(0.001, e.roadPoint.second, 0.000001)
+            assertTrue(e.distanceMeters > 300)
+            val candidate = requireNotNull(RoadDnaAreaAccess.pointCandidate(e.roadPoint, e.distanceMeters))
+            assertEquals(e.roadPoint.first, candidate.latitude, 0.0)
+            assertEquals(e.roadPoint.second, candidate.longitude, 0.0)
+        }
+    }
+
+    @Test fun distantCoverageFailureDoesNotOfferArbitraryRoadPoint() {
+        assertNull(RoadDnaAreaAccess.pointCandidate(45.0 to 7.0, 3000.0))
+        assertNull(RoadDnaAreaAccess.pointCandidate(Double.NaN to 7.0, 848.0))
+        assertNotNull(RoadDnaAreaAccess.pointCandidate(45.0 to 7.0, 848.0))
+        assertEquals(300.0, ValhallaRouteValidation.MAX_SNAP_M, 0.0)
+    }
 
     @Test fun stopsAreOrderedBreakLocations() {
         val json = OnlineValhallaRouter.request(

@@ -50,7 +50,45 @@ data class RoadDnaRoadsideCandidate(
     val distanceToAreaMeters: Int
 )
 
+/** An explicit replacement for one ordered route target. No route is usable
+ * until the rider chooses an access and Valhalla validates the new itinerary. */
+data class RouteAccessIssue(
+    val target: PlaceSearchResult,
+    val waypointIndex: Int?,
+    val snapDistanceMeters: Int?,
+    val roadCandidate: RoadDnaRoadsideCandidate?,
+    val maxDurationMin: Int?
+)
+
 internal object RoadDnaAreaAccess {
+    // Same local search radius used by the existing Geoapify area-access UI.
+    private const val MAX_POINT_ACCESS_M = 2500.0
+
+    fun pointCandidate(point: Pair<Double, Double>, distanceMeters: Double): RoadDnaRoadsideCandidate? {
+        if (!point.first.isFinite() || !point.second.isFinite() ||
+            point.first !in -90.0..90.0 || point.second !in -180.0..180.0 ||
+            !distanceMeters.isFinite() || distanceMeters !in 0.0..MAX_POINT_ACCESS_M) return null
+        return RoadDnaRoadsideCandidate(point.first, point.second, kotlin.math.round(distanceMeters).toInt())
+    }
+
+    fun roadPlace(name: String, candidate: RoadDnaRoadsideCandidate): PlaceSearchResult =
+        PlaceSearchResult(
+            name = "$name · sosta stradale",
+            address = "Sosta stradale; accesso pedonale e parcheggio non verificati",
+            displayArea = "Punto stradale proposto",
+            latitude = candidate.latitude,
+            longitude = candidate.longitude
+        )
+
+    fun onlinePlace(access: RoadDnaOnlinePoi): PlaceSearchResult =
+        PlaceSearchResult(
+            name = access.name,
+            address = access.category + " · Geoapify",
+            displayArea = "Punto d'accesso indicativo",
+            latitude = access.latitude,
+            longitude = access.longitude
+        )
+
     // Only suggest an existing Valhalla route vertex OUTSIDE area bounds.
     // An OSM bounding rectangle is not the polygon: the user must review the
     // suggested road-side location, especially for concave lakes/parks.

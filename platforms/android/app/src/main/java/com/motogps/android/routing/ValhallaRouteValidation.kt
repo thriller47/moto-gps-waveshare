@@ -3,6 +3,16 @@ package com.motogps.android.routing
 import org.json.JSONObject
 import kotlin.math.*
 
+/** A rejected correlation, not an accepted route or verified parking place.
+ * locationIndex indexes the original ordered request (origin = 0). */
+internal class ValhallaAccessMismatch(
+    val locationIndex: Int,
+    val requested: Pair<Double, Double>,
+    val roadPoint: Pair<Double, Double>,
+    val distanceMeters: Double,
+    message: String
+) : IllegalArgumentException(message)
+
 /** Validate the actual raw Valhalla leg geometry before the adapter copies
  * requested coordinates into the route envelope. A successful response is
  * not evidence of coverage: graph extracts can correlate to distant roads. */
@@ -37,9 +47,14 @@ internal object ValhallaRouteValidation {
             require(points.size >= 2) { "Percorso incompleto: geometria tratta ${i+1}" }
             val start = distance(requested[i],points.first())
             val end = distance(requested[i+1],points.last())
-            require(start.isFinite() && end.isFinite() &&
-                start <= MAX_SNAP_M && end <= MAX_SNAP_M) {
-                "Percorso fuori copertura: tratta ${i+1}, scarto partenza ${start.roundToInt()} m, arrivo ${end.roundToInt()} m"
+            require(start.isFinite() && end.isFinite()) { "Coordinate percorso non valide" }
+            val mismatchMessage = "Percorso fuori copertura: tratta ${i+1}, " +
+                "scarto partenza ${start.roundToInt()} m, arrivo ${end.roundToInt()} m"
+            if (start > MAX_SNAP_M) {
+                throw ValhallaAccessMismatch(i, requested[i], points.first(), start, mismatchMessage)
+            }
+            if (end > MAX_SNAP_M) {
+                throw ValhallaAccessMismatch(i + 1, requested[i+1], points.last(), end, mismatchMessage)
             }
             if (avoidFerries) {
                 require(!hasFerry(leg.optJSONObject("summary"))) {
