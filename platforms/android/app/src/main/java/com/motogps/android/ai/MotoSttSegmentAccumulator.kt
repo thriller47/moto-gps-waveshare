@@ -1,0 +1,323 @@
+package com.motogps.android.ai
+
+import java.util.Locale
+
+/**
+ * Outcome emitted by [MotoSttSegmentAccumulator] after a speech segment, partial update,
+ * grace timer expiration, total-session deadline, or recognizer error.
+ */
+sealed interface SttSegmentDecision {
+    /**
+     * Keeps the voice session open, displays [combinedDisplayTranscript], waits up to
+     * [graceTimeoutMs] for continuation speech, and transparently restarts recognition.
+     */
+    data class ContinueWithGrace(
+        val combinedDisplayTranscript: String,
+        val graceTimeoutMs: Long
+    ) : SttSegmentDecision
+
+    /**
+     * Completes listening and forwards [hypotheses] (multiple hypotheses when single-segment,
+     * concatenated phrase when multi-segment) to Gemma 4 E2B.
+     */
+    data class FinalizeHypotheses(
+        val hypotheses: List<String>
+    ) : SttSegmentDecision
+
+    /**
+     * Completes listening with no usable speech collected so normal error/fallback handling runs.
+     */
+    data class FailNoSpeech(
+        val errorCode: Int
+    ) : SttSegmentDecision
+}
+
+/**
+ * Pure Kotlin state machine managing continuous multi-segment Android STT buffering with an
+ * automatic inter-segment grace window (`2000 ms`) and anti-loop guardrails (`max 3 segments`
+ * or `15 s` total session duration). Zero Android framework dependencies for fast JVM testing.
+ */
+class MotoSttSegmentAccumulator(
+    private var sessionStartMs: Long = 0L,
+    val maxSegments: Int = MAX_SEGMENTS,
+    val maxSessionDurationMs: Long = MAX_SESSION_DURATION_MS,
+    val graceWindowMs: Long = GRACE_WINDOW_MS
+) {
+    private val segments = ArrayList<String>(maxSegments)
+    private var singleSegmentHypotheses: List<String> = emptyList()
+    private var currentPartial: String = ""
+    private var inGraceWindow: Boolean = false
+    private var finalized: Boolean = false
+
+    val accumulatedTranscript: String
+        get() = segments.joinToString(" ")
+
+    val combinedDisplayTranscript: String
+        get() {
+            val acc = accumulatedTranscript
+            val partial = currentPartial
+            return when {
+                acc.isNotEmpty() && partial.isNotEmpty() -> "$acc $partial"
+                acc.isNotEmpty() -> acc
+                else -> partial
+            }
+        }
+
+    val segmentCount: Int
+        get() = segments.size
+
+    val isWithinGraceWindow: Boolean
+        get() = inGraceWindow
+
+    val isSessionFinished: Boolean
+        get() = finalized
+
+    fun reset(nowMs: Long) {
+        sessionStartMs = nowMs
+        segments.clear()
+        singleSegmentHypotheses = emptyList()
+        currentPartial = ""
+        inGraceWindow = false
+        finalized = false
+    }
+
+    fun remainingSessionMs(nowMs: Long): Long {
+        val elapsedMs = (nowMs - sessionStartMs).coerceAtLeast(0L)
+        return (maxSessionDurationMs - elapsedMs).coerceAtLeast(0L)
+    }
+
+    fun hasReachedTimeLimit(nowMs: Long): Boolean =
+        (nowMs - sessionStartMs).coerceAtLeast(0L) >= maxSessionDurationMs
+
+    /**
+     * Marks active speech start (`onBeginningOfSpeech`). Returns `true` if a pending grace
+     * timer was active and should be cancelled.
+     */
+    fun onSpeechStarted(): Boolean {
+        if (finalized) return false
+        val wasInGrace = inGraceWindow
+        inGraceWindow = false
+        return wasInGrace
+    }
+
+    /**
+     * Updates the live partial hypothesis for the active segment and cancels any grace window.
+     * Returns the full live text (`"$accumulatedTranscript $currentPartial"`) when non-blank.
+     */
+    fun onPartialResult(partialText: String?): String? {
+        if (finalized) return null
+        val cleaned = partialText?.trim().orEmpty()
+        if (cleaned.isEmpty()) return null
+        currentPartial = cleaned
+        inGraceWindow = false
+        return combinedDisplayTranscript
+    }
+
+    /**
+     * Processes final matches (`onResults`) for the current STT segment at [nowMs].
+     * Appends recognized speech and either enters the grace window or finalizes when
+     * segment count / total duration guardrails are hit.
+     */
+    fun onSegmentResults(rawMatches: List<String>?, nowMs: Long): SttSegmentDecision {
+        if (finalized) {
+            return if (segments.isNotEmpty()) {
+                SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+            } else {
+                SttSegmentDecision.FailNoSpeech(errorCode = 0)
+            }
+        }
+        val hypotheses = extractTopUniqueHypotheses(rawMatches, maxCount = MAX_FORWARDED_HYPOTHESES)
+        val fallbackPartial = currentPartial.takeIf { it.isNotEmpty() }
+        currentPartial = ""
+
+        val segmentText = hypotheses.firstOrNull() ?: fallbackPartial
+        if (segmentText == null) {
+            inGraceWindow = false
+            finalized = true
+            return if (segments.isNotEmpty()) {
+                SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+            } else {
+                SttSegmentDecision.FailNoSpeech(errorCode = 0)
+            }
+        }
+
+        val segmentHypotheses = hypotheses.ifEmpty { listOf(segmentText) }
+        appendSegment(segmentText, segmentHypotheses)
+
+        val remainingMs = remainingSessionMs(nowMs)
+        if (segments.size >= maxSegments || remainingMs <= 0L) {
+            inGraceWindow = false
+            finalized = true
+            return SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+        }
+
+        inGraceWindow = true
+        return SttSegmentDecision.ContinueWithGrace(
+            combinedDisplayTranscript = accumulatedTranscript,
+            graceTimeoutMs = minOf(graceWindowMs, remainingMs)
+        )
+    }
+
+    /**
+     * Finalizes the accumulated speech when the inter-segment grace timer expires without new speech.
+     * Returns `null` if the grace window was already cancelled or the session already finished.
+     */
+    fun onGraceTimeoutExpired(): SttSegmentDecision? {
+        if (finalized || !inGraceWindow) return null
+        inGraceWindow = false
+        finalized = true
+        commitPartialIfPresent()
+        return if (segments.isNotEmpty()) {
+            SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+        } else {
+            SttSegmentDecision.FailNoSpeech(errorCode = 0)
+        }
+    }
+
+    /**
+     * Anti-loop total-session timeout (`15 s`): closes listening and finalizes whatever
+     * accumulated transcript / active partial was captured so far.
+     */
+    fun onSessionDeadlineExpired(): SttSegmentDecision {
+        if (finalized) {
+            return if (segments.isNotEmpty()) {
+                SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+            } else {
+                SttSegmentDecision.FailNoSpeech(errorCode = 0)
+            }
+        }
+        inGraceWindow = false
+        finalized = true
+        commitPartialIfPresent()
+        return if (segments.isNotEmpty()) {
+            SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+        } else {
+            SttSegmentDecision.FailNoSpeech(errorCode = 0)
+        }
+    }
+
+    /**
+     * Handles recognizer errors during initial listening or transparent segment restart:
+     * - When `accumulatedTranscript` is already non-empty (or a partial exists on timeout/no-match),
+     *   finalizes immediately rather than discarding the captured phrase.
+     * - When no speech was captured, returns [SttSegmentDecision.FailNoSpeech].
+     */
+    fun onError(
+        errorCode: Int,
+        isNoMatchOrTimeout: Boolean,
+        isFatalPermission: Boolean = false
+    ): SttSegmentDecision {
+        if (finalized) {
+            return if (segments.isNotEmpty()) {
+                SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+            } else {
+                SttSegmentDecision.FailNoSpeech(errorCode)
+            }
+        }
+        inGraceWindow = false
+        val hasCommittedSegments = segments.isNotEmpty()
+        val hasPartial = currentPartial.isNotEmpty()
+        if ((hasCommittedSegments && !isFatalPermission) ||
+            (isNoMatchOrTimeout && (hasCommittedSegments || hasPartial))
+        ) {
+            commitPartialIfPresent()
+            finalized = true
+            return SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+        }
+        finalized = true
+        return SttSegmentDecision.FailNoSpeech(errorCode)
+    }
+
+    /**
+     * Handles explicit send/stop requests (`onStopAndSendVoice`). If any accumulated segment
+     * or partial transcript already exists, finalizes immediately; otherwise returns `null` so
+     * the caller can invoke `SpeechRecognizer.stopListening()`.
+     */
+    fun onManualStop(): SttSegmentDecision? {
+        if (finalized) {
+            return if (segments.isNotEmpty()) {
+                SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+            } else {
+                null
+            }
+        }
+        if (segments.isEmpty() && currentPartial.isEmpty()) {
+            return null
+        }
+        inGraceWindow = false
+        finalized = true
+        commitPartialIfPresent()
+        return SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+    }
+
+    private fun appendSegment(primary: String, multiHypotheses: List<String>) {
+        segments.add(primary)
+        singleSegmentHypotheses = if (segments.size == 1 && multiHypotheses.isNotEmpty()) {
+            multiHypotheses
+        } else {
+            emptyList()
+        }
+    }
+
+    private fun commitPartialIfPresent() {
+        val partial = currentPartial
+        currentPartial = ""
+        if (partial.isNotEmpty()) {
+            appendSegment(partial, listOf(partial))
+        }
+    }
+
+    private fun buildFinalHypotheses(): List<String> =
+        if (segments.size == 1 && singleSegmentHypotheses.isNotEmpty()) {
+            singleSegmentHypotheses
+        } else {
+            listOf(accumulatedTranscript)
+        }
+
+    companion object {
+        const val MAX_SEGMENTS = 3
+        const val MAX_SESSION_DURATION_MS = 15_000L
+        const val MAX_SESSION_DURATION_SECONDS = 15
+        const val GRACE_WINDOW_MS = 2_000L
+        const val MAX_FORWARDED_HYPOTHESES = 3
+
+        fun extractBestPartial(matches: List<String>?): String? =
+            matches?.firstOrNull { it.isNotBlank() }?.trim()
+
+        /**
+         * Collects up to [maxCount] distinct non-blank STT hypotheses from `RESULTS_RECOGNITION`,
+         * preserving original casing/ordering while deduplicating case-insensitively.
+         */
+        fun extractTopUniqueHypotheses(
+            matches: List<String>?,
+            maxCount: Int = MAX_FORWARDED_HYPOTHESES
+        ): List<String> {
+            if (matches.isNullOrEmpty() || maxCount <= 0) return emptyList()
+            val seen = HashSet<String>(maxCount)
+            val unique = ArrayList<String>(maxCount)
+            for (raw in matches) {
+                val cleaned = raw.trim()
+                if (cleaned.isEmpty()) continue
+                val key = cleaned.lowercase(Locale.ROOT)
+                if (seen.add(key)) {
+                    unique.add(cleaned)
+                    if (unique.size >= maxCount) break
+                }
+            }
+            return unique
+        }
+
+        /**
+         * Formats one or more STT hypotheses compactly for Gemma 4 E2B, e.g.:
+         * `Trascrizione: "domo ossola" | Alternative: "domodossola"` when alternatives exist.
+         */
+        fun formatSttPromptForGemma(hypotheses: List<String>): String {
+            val cleaned = extractTopUniqueHypotheses(hypotheses, maxCount = MAX_FORWARDED_HYPOTHESES)
+            if (cleaned.isEmpty()) return ""
+            val primary = cleaned.first()
+            if (cleaned.size == 1) return primary
+            val alternatives = cleaned.drop(1).joinToString(", ") { "\"$it\"" }
+            return "Trascrizione: \"$primary\" | Alternative: $alternatives"
+        }
+    }
+}
