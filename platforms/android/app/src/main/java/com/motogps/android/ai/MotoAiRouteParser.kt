@@ -268,56 +268,102 @@ object MotoAiRouteParser {
     }
 
     /**
-     * Repair only unambiguous positive Italian requests with a literal town in
-     * the original text (or the voice transcript). Leave negations, multi-stop
-     * instructions and other expressions entirely to the model. The recovered
-     * town is still resolved by Photon, never by the language model.
+     * Parses unambiguous positive Italian service requests directly from raw text/STT ONLY as a
+     * fallback when Gemma JSON parsing fails completely or leaves individual fields `null`/blank.
      */
-    internal fun repairExplicitService(intent: AiRouteIntent, request: String?): AiRouteIntent {
-        val phrase = request?.trim()?.trimEnd('.', '!', '?')?.trim() ?: return intent
+    internal fun fallbackFromRawRequest(request: String?): AiRouteIntent? {
+        val phrase = request?.trim()?.trimEnd('.', '!', '?')?.trim() ?: return null
         val townPattern = """[\p{L}][\p{L}'’ -]{0,59}"""
         fun literalTown(value: String): String? {
             val town = value.trim()
             val normalized = Normalizer.normalize(town.lowercase(), Normalizer.Form.NFKD)
                 .replace(COMBINING_MARKS_REGEX, "")
-            if (Regex("""\b(non|senza|ma|oppure|anzi|e|o|passando|via|vicino|qui|me|casa|strada|meta|percorso)\b""").containsMatchIn(normalized))
+            if (Regex("""\b(non|senza|ma|oppure|anzi|e|o|passando|via|vicino|qui|me|casa|strada|meta|percorso)\b""")
+                    .containsMatchIn(normalized)
+            ) {
                 return null
+            }
             return town.takeIf { it.isNotBlank() }
         }
+
         val named = Regex(
             """^(?:(?:cerca(?:mi)?|trova(?:mi)?|vorrei|cerco|portami\s+a)\s+)?(?:un[oa]?\s+|una\s+)?(ristorante|pizzeria|trattoria|osteria|hotel|albergo|motel|bar|caffetteria|benzinaio|distributore)\s+(?:vicino\s+)?(?:a|ad|in)\s+($townPattern)$""",
             RegexOption.IGNORE_CASE
         ).matchEntire(phrase)
         if (named != null) {
-            val category = normalizePoiCategory(named.groupValues[1]) ?: return intent
-            val town = literalTown(named.groupValues[2]) ?: return intent
-            return intent.copy(
+            val category = normalizePoiCategory(named.groupValues[1]) ?: return null
+            val town = literalTown(named.groupValues[2]) ?: return null
+            return AiRouteIntent(
                 destination = town,
+                avoidHighways = false,
+                curvyLevel = CurvyLevel.MEDIUM,
+                isRoundTrip = false,
+                maxDurationMin = null,
+                waypoints = emptyList(),
+                transcript = phrase,
                 poiCategory = category,
                 poiStopLocation = null,
-                isRoundTrip = false,
                 serviceAlongRoute = false,
-                noAction = false,
-                waypoints = emptyList()
+                noAction = false
             )
         }
+
         val mealStop = Regex(
             """^(?:(?:voglio|vorrei)\s+andare|andiamo|andare|portami|portaci)\s+(?:a|ad|in)\s+($townPattern?)\s*(?:,|\s+e)\s*(?:di\s+)?(?:fermiamoci|fermarci|fermarsi|fermandomi|fermandoci|facciamo\s+una\s+sosta)\s+(?:a|per)\s+(?:mangiare(?:\s+qualcosa|\s+una\s+pizza)?|pranzare|cenare)\s+(?:a\s+met[àa]\s+strada|lungo\s+il\s+percorso)$""",
             RegexOption.IGNORE_CASE
         ).matchEntire(phrase)
         if (mealStop != null) {
-            val town = literalTown(mealStop.groupValues[1]) ?: return intent
-            return intent.copy(
+            val town = literalTown(mealStop.groupValues[1]) ?: return null
+            return AiRouteIntent(
                 destination = town,
+                avoidHighways = false,
+                curvyLevel = CurvyLevel.MEDIUM,
+                isRoundTrip = false,
+                maxDurationMin = null,
+                waypoints = emptyList(),
+                transcript = phrase,
                 poiCategory = "restaurant",
                 poiStopLocation = "MIDPOINT",
-                isRoundTrip = false,
                 serviceAlongRoute = true,
-                noAction = false,
-                waypoints = emptyList()
+                noAction = false
             )
         }
-        return intent
+        return null
+    }
+
+    /**
+     * Fills ONLY `null`/blank fields (`destination`, `waypoints`, `poiCategory`, `poiStopLocation`)
+     * from unambiguous Italian patterns in [request]. Any value already extracted or phonetically
+     * corrected by Gemma 4 E2B is strictly preserved and never overwritten by raw STT text.
+     */
+    internal fun repairExplicitService(intent: AiRouteIntent, request: String?): AiRouteIntent {
+        val fallback = fallbackFromRawRequest(request) ?: return intent
+        val preservedDestination = intent.destination?.trim()?.takeIf { it.isNotEmpty() }
+        val preservedCategory = intent.poiCategory?.trim()?.takeIf { it.isNotEmpty() }
+        val preservedStop = intent.poiStopLocation?.trim()?.takeIf { it.isNotEmpty() }
+        val preservedWaypoints = intent.waypoints.ifEmpty { fallback.waypoints }
+
+        val finalDestination = preservedDestination ?: fallback.destination
+        val finalCategory = preservedCategory ?: fallback.poiCategory
+        val finalStop = preservedStop ?: fallback.poiStopLocation
+        val recoveredAny = preservedDestination == null ||
+            preservedCategory == null ||
+            (fallback.poiStopLocation != null && preservedStop == null)
+
+        if (!recoveredAny && intent.hasRouteTarget) {
+            return intent
+        }
+
+        return intent.copy(
+            destination = finalDestination,
+            poiCategory = finalCategory,
+            poiStopLocation = finalStop,
+            isRoundTrip = if (preservedDestination == null) false else intent.isRoundTrip,
+            serviceAlongRoute = intent.serviceAlongRoute ||
+                (finalStop != null && !finalDestination.isNullOrBlank()),
+            noAction = false,
+            waypoints = preservedWaypoints
+        )
     }
 
     /**
