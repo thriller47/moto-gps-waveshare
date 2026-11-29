@@ -1680,7 +1680,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 val offlineReady = OfflineValhallaRouter.hasTiles(context.applicationContext)
                 val needsDna = preselectedDna != null ||
                     intent.preferHairpins ||
-                    intent.avoidRain ||
+                    intent.avoidBadWeather ||
                     intent.touristCategories.isNotEmpty() ||
                     action.curvyLevel != CurvyLevel.LOW
                 if (action.waypointQueries.isEmpty() && !needsDna) {
@@ -1808,7 +1808,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             val dna = planResult.getOrNull()?.let { resolved ->
                                 when {
                                     preselectedDna != null -> preselectedDna
-                                    intent.touristCategories.isNotEmpty() || intent.preferHairpins || intent.avoidRain -> {
+                                    intent.touristCategories.isNotEmpty() || intent.preferHairpins || intent.avoidBadWeather -> {
                                         MotoAiRouteMapper.selectDnaStopsAsync(
                                             context = context.applicationContext,
                                             intent = intent,
