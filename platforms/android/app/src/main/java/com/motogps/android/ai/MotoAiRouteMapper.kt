@@ -42,7 +42,8 @@ data class AiDnaSelection(
     val customStops: List<PlaceSearchResult> = emptyList(),
     val copilotNote: String? = null,
     val copilotUsed: Boolean = false,
-    val weatherOfflineNotice: String? = null
+    val weatherOfflineNotice: String? = null,
+    val weatherResidualWarning: String? = null
 ) {
     val hasAny: Boolean
         get() = customStops.isNotEmpty() || curvySegment != null || touristPoi != null
@@ -73,8 +74,8 @@ data class AiDnaSelection(
 /**
  * Translates parsed [AiRouteIntent] parameters into Valhalla motorcycle [RoutePreferences],
  * circular-tour / destination resolution inputs, sequential proximity-biased geocoding,
- * offline Road DNA + Tourist DNA stop selection, explicit `avoidRain` Open-Meteo filtering,
- * and Level 2 Mini-RAG Copilot selection.
+ * offline Road DNA + Tourist DNA stop selection, explicit `avoidBadWeather` Open-Meteo
+ * motorcycle risk filtering (snow/ice, rain/storm, strong wind, fog), and Level 2 Copilot.
  */
 object MotoAiRouteMapper {
     private const val TAG = "MotoAiRouteMapper"
@@ -148,8 +149,8 @@ object MotoAiRouteMapper {
         if (intent.maxDurationMin != null) {
             append(", durataMaxMin=").append(intent.maxDurationMin)
         }
-        if (intent.avoidRain) {
-            append(", evitaPioggia=true")
+        if (intent.avoidBadWeather) {
+            append(", evitaMaltempo=true")
         }
         append(", raggioKm=").append(radiusKm)
         append("\nCandidati DNA:\n")
@@ -215,9 +216,10 @@ object MotoAiRouteMapper {
 
     /**
      * Full DNA selection supporting:
-     * 1) Explicit `intent.avoidRain`: queries Open-Meteo (3s timeout) for 3–4 directionally diverse
-     *    DNA candidates, discarding rain threats over the next 2–3 hours, or attaching
-     *    [WEATHER_OFFLINE_BADGE] on timeout/offline failure without blocking routing.
+     * 1) Explicit `intent.avoidBadWeather`: queries Open-Meteo (3s timeout) for 3–4 directionally
+     *    diverse DNA candidates over the next 2–3 hours, ranking by motorcycle risk score
+     *    (snow/ice, rain/storm, strong wind, fog), picking zero-risk candidates first or the
+     *    least critical candidate with an explicit residual warning.
      * 2) Level 2 exploratory Copilot (Mini-RAG): builds 5–6 real candidates and lets Gemma 4 E2B
      *    choose `selectedDnaIds` + `copilotNote`, with silent fallback to Level 1 on invalid JSON,
      *    unknown IDs, or timeout.
@@ -231,7 +233,7 @@ object MotoAiRouteMapper {
     ): AiDnaSelection {
         val exploratory = isExploratoryRequest(intent)
         val shouldQueryRoadDna = intent.preferHairpins ||
-            intent.avoidRain ||
+            intent.avoidBadWeather ||
             (exploratory && intent.curvyLevel != CurvyLevel.LOW) ||
             exploratory
         val shouldQueryTourist = intent.touristCategories.isNotEmpty() || exploratory
@@ -270,10 +272,11 @@ object MotoAiRouteMapper {
         }
 
         var weatherOfflineNotice: String? = null
+        var weatherResidualWarning: String? = null
         var filteredRoads = rawRoads
         var filteredTourists = rawTourists
 
-        if (intent.avoidRain) {
+        if (intent.avoidBadWeather) {
             val checkPoints = buildList {
                 rawRoads.take(4).forEach { add(it.centerLat to it.centerLon) }
                 if (size < 4) {
@@ -292,28 +295,43 @@ object MotoAiRouteMapper {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w(TAG, "Open-Meteo avoidRain check unavailable: ${e.javaClass.simpleName}")
+                    Log.w(TAG, "Open-Meteo avoidBadWeather check unavailable: ${e.javaClass.simpleName}")
                     weatherOfflineNotice = WEATHER_OFFLINE_BADGE
                     null
                 }
                 if (forecasts != null) {
                     val roadChecks = rawRoads.take(4)
-                    val dryRoads = roadChecks.filterIndexed { index, _ ->
-                        val readings = forecasts.getOrNull(index).orEmpty()
-                        readings.isEmpty() || !ExplorerWeather.hasRainThreat(readings)
+                    val roadAssessments = roadChecks.mapIndexed { index, road ->
+                        road to ExplorerWeather.assessWindowRisk(forecasts.getOrNull(index).orEmpty())
                     }
-                    if (dryRoads.isNotEmpty()) {
-                        filteredRoads = dryRoads
+                    val zeroRiskRoads = roadAssessments
+                        .filter { it.second.riskLevel == ExplorerWeather.RiskLevel.NONE }
+                        .map { it.first }
+                    if (zeroRiskRoads.isNotEmpty()) {
+                        filteredRoads = zeroRiskRoads
+                    } else if (roadAssessments.isNotEmpty()) {
+                        val ranked = roadAssessments.sortedBy { it.second.riskScore }
+                        filteredRoads = ranked.map { it.first }
+                        weatherResidualWarning = ranked.first().second.warningLabel
                     }
+
                     val offset = roadChecks.size
                     val touristChecks = rawTourists.take((4 - offset).coerceAtLeast(0))
                     if (touristChecks.isNotEmpty()) {
-                        val dryTourists = touristChecks.filterIndexed { index, _ ->
-                            val readings = forecasts.getOrNull(offset + index).orEmpty()
-                            readings.isEmpty() || !ExplorerWeather.hasRainThreat(readings)
+                        val touristAssessments = touristChecks.mapIndexed { index, poi ->
+                            poi to ExplorerWeather.assessWindowRisk(forecasts.getOrNull(offset + index).orEmpty())
                         }
-                        if (dryTourists.isNotEmpty()) {
-                            filteredTourists = dryTourists + rawTourists.drop(touristChecks.size)
+                        val zeroRiskTourists = touristAssessments
+                            .filter { it.second.riskLevel == ExplorerWeather.RiskLevel.NONE }
+                            .map { it.first }
+                        if (zeroRiskTourists.isNotEmpty()) {
+                            filteredTourists = zeroRiskTourists + rawTourists.drop(touristChecks.size)
+                        } else {
+                            val rankedTourists = touristAssessments.sortedBy { it.second.riskScore }
+                            filteredTourists = rankedTourists.map { it.first } + rawTourists.drop(touristChecks.size)
+                            if (weatherResidualWarning == null && roadChecks.isEmpty()) {
+                                weatherResidualWarning = rankedTourists.first().second.warningLabel
+                            }
                         }
                     }
                 }
@@ -357,7 +375,8 @@ object MotoAiRouteMapper {
                                 customStops = chosenCandidates.map { it.toPlaceSearchResult() },
                                 copilotNote = parsedChoice.copilotNote,
                                 copilotUsed = true,
-                                weatherOfflineNotice = weatherOfflineNotice
+                                weatherOfflineNotice = weatherOfflineNotice,
+                                weatherResidualWarning = weatherResidualWarning
                             )
                         }
                     }
@@ -369,7 +388,8 @@ object MotoAiRouteMapper {
         return AiDnaSelection(
             curvySegment = filteredRoads.firstOrNull(),
             touristPoi = filteredTourists.firstOrNull(),
-            weatherOfflineNotice = weatherOfflineNotice
+            weatherOfflineNotice = weatherOfflineNotice,
+            weatherResidualWarning = weatherResidualWarning
         )
     }
 
