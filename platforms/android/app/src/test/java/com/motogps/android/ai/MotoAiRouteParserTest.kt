@@ -244,6 +244,13 @@ class MotoAiRouteParserTest {
         assertFalse(nearbyRestaurant.isRoundTrip)
         assertEquals("restaurant", nearbyRestaurant.poiCategory)
 
+        val implicitFuelReserve = MotoAiRouteParser.parse(
+            """{"destination":null,"waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"fuel"}"""
+        ).getOrThrow()
+        assertNull(implicitFuelReserve.destination)
+        assertFalse(implicitFuelReserve.isRoundTrip)
+        assertEquals("fuel", implicitFuelReserve.poiCategory)
+
         val fuelNearAsti = MotoAiRouteParser.parse(
             """{"destination":"Asti","waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"fuel"}"""
         ).getOrThrow()
