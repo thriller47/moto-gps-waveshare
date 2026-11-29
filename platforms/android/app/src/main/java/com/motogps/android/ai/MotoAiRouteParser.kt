@@ -37,6 +37,10 @@ data class AiRouteIntent(
     val isRoundTripPoiStop: Boolean
         get() = isRoundTrip && poiCategory != null
 
+    val supportsHighwayComparison: Boolean
+        get() = !noAction && !isRoundTrip && avoidHighways &&
+            maxDurationMin != null && !destination.isNullOrBlank()
+
     val deferredService: Boolean
         get() = poiCategory != null &&
             (isRoundTrip || (!destination.isNullOrBlank() &&
