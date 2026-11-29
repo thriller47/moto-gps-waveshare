@@ -6,9 +6,13 @@ import android.util.Log
 import com.motogps.android.viewmodel.OfflineTouristPlaceSearch
 import com.motogps.android.viewmodel.PlaceSearchResult
 import com.motogps.android.viewmodel.RoadDnaRoadIndex
+import java.util.Locale
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 data class DnaCurvySegment(
     val id: Long,
@@ -58,12 +62,66 @@ data class DnaTouristPoi(
     )
 }
 
+sealed interface DnaCandidate {
+    val id: String
+    val name: String
+    val latitude: Double
+    val longitude: Double
+    val distanceKmFromOrigin: Double
+    val compassDirection: String
+
+    fun toPlaceSearchResult(): PlaceSearchResult
+    fun toCompactLine(): String
+
+    data class Road(
+        override val id: String,
+        val segment: DnaCurvySegment,
+        override val distanceKmFromOrigin: Double,
+        override val compassDirection: String
+    ) : DnaCandidate {
+        override val name: String get() = segment.name
+        override val latitude: Double get() = segment.centerLat
+        override val longitude: Double get() = segment.centerLon
+
+        override fun toPlaceSearchResult(): PlaceSearchResult = segment.toPlaceSearchResult()
+
+        override fun toCompactLine(): String {
+            val km = String.format(Locale.US, "%.1f", segment.lengthMeters / 1000.0)
+            val hairpinPart = if (segment.hairpins > 0) ", ${segment.hairpins}torn" else ""
+            val reliefPart = segment.reliefMeters?.takeIf { it > 0.0 }
+                ?.let { ", +${it.roundToInt()}m" }.orEmpty()
+            return "$id: ${segment.name} | ${km}km, ${segment.bends}curve$hairpinPart$reliefPart | " +
+                "${distanceKmFromOrigin.roundToInt()}km $compassDirection"
+        }
+    }
+
+    data class Tourist(
+        override val id: String,
+        val poi: DnaTouristPoi,
+        override val distanceKmFromOrigin: Double,
+        override val compassDirection: String
+    ) : DnaCandidate {
+        override val name: String get() = poi.name
+        override val latitude: Double get() = poi.latitude
+        override val longitude: Double get() = poi.longitude
+
+        override fun toPlaceSearchResult(): PlaceSearchResult = poi.toPlaceSearchResult()
+
+        override fun toCompactLine(): String =
+            "$id: ${poi.name} | ${poi.category} | ${distanceKmFromOrigin.roundToInt()}km $compassDirection"
+    }
+}
+
 /**
  * Read-only SQLite repository querying the installed MotoPack v4 Road DNA (`road-dna-italy.sqlite`)
  * and Tourist DNA (`tourist-italy-v1.sqlite`) databases directly without network or Photon calls.
  */
 object MotoAiDnaRepository {
     private const val TAG = "MotoAiDnaRepo"
+    private val COMPASS_LABELS = arrayOf("N", "NE", "E", "SE", "S", "SO", "O", "NO")
+    val DEFAULT_EXPLORER_CATEGORIES: List<String> = listOf(
+        "belvedere", "vetta", "cascata", "lago", "castello", "riserva"
+    )
 
     fun findBestCurvySegments(
         context: Context,
@@ -192,6 +250,48 @@ object MotoAiDnaRepository {
         }
     }
 
+    /**
+     * Selects up to [limit] top curvy road segments preferring spread across compass sectors
+     * so weather checks (`avoidRain`) and Copilot L2 receive candidates in different directions.
+     */
+    fun findDirectionalRoadCandidates(
+        context: Context,
+        centerLat: Double,
+        centerLon: Double,
+        radiusKm: Int,
+        preferHairpins: Boolean,
+        asphaltOnly: Boolean,
+        limit: Int = 4
+    ): List<DnaCurvySegment> {
+        val pool = findBestCurvySegments(
+            context = context,
+            centerLat = centerLat,
+            centerLon = centerLon,
+            radiusKm = radiusKm,
+            preferHairpins = preferHairpins,
+            asphaltOnly = asphaltOnly,
+            limit = (limit * 4).coerceAtLeast(12)
+        )
+        if (pool.size <= limit) return pool
+
+        val selected = ArrayList<DnaCurvySegment>(limit)
+        val usedSectors = HashSet<Int>()
+        for (segment in pool) {
+            val sector = compassSector(centerLat, centerLon, segment.centerLat, segment.centerLon)
+            if (usedSectors.add(sector)) {
+                selected.add(segment)
+                if (selected.size == limit) return selected
+            }
+        }
+        for (segment in pool) {
+            if (segment !in selected) {
+                selected.add(segment)
+                if (selected.size == limit) break
+            }
+        }
+        return selected
+    }
+
     fun findTouristPois(
         context: Context,
         centerLat: Double,
@@ -293,6 +393,52 @@ object MotoAiDnaRepository {
             emptyList()
         }
     }
+
+    /**
+     * Builds a compact list of 5–6 real Road DNA + Tourist DNA candidates with short IDs
+     * (`R1..R3`, `T1..T3`) for Level 2 exploratory Copilot selection.
+     */
+    fun buildExploratoryCandidates(
+        centerLat: Double,
+        centerLon: Double,
+        roadSegments: List<DnaCurvySegment>,
+        touristPois: List<DnaTouristPoi>,
+        maxTotal: Int = 6
+    ): List<DnaCandidate> {
+        val roadQuota = when {
+            touristPois.isEmpty() -> maxTotal
+            roadSegments.size >= 3 && touristPois.size >= 3 -> 3
+            else -> minOf(roadSegments.size, (maxTotal - minOf(touristPois.size, 2)).coerceAtLeast(1))
+        }
+        val pickedRoads = roadSegments.take(roadQuota)
+        val pickedTourists = touristPois.take((maxTotal - pickedRoads.size).coerceAtLeast(0))
+
+        val candidates = ArrayList<DnaCandidate>(pickedRoads.size + pickedTourists.size)
+        pickedRoads.forEachIndexed { idx, seg ->
+            val distKm = approxMeters(centerLat, centerLon, seg.centerLat, seg.centerLon) / 1000.0
+            val dir = compassLabel(centerLat, centerLon, seg.centerLat, seg.centerLon)
+            candidates.add(DnaCandidate.Road("R${idx + 1}", seg, distKm, dir))
+        }
+        pickedTourists.forEachIndexed { idx, poi ->
+            val distKm = poi.distanceMeters / 1000.0
+            val dir = compassLabel(centerLat, centerLon, poi.latitude, poi.longitude)
+            candidates.add(DnaCandidate.Tourist("T${idx + 1}", poi, distKm, dir))
+        }
+        return candidates
+    }
+
+    private fun compassSector(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Int {
+        val phi1 = Math.toRadians(lat1)
+        val phi2 = Math.toRadians(lat2)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val y = sin(dLon) * cos(phi2)
+        val x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(dLon)
+        val deg = ((Math.toDegrees(atan2(y, x)) % 360.0) + 360.0) % 360.0
+        return (((deg + 22.5) % 360.0) / 45.0).toInt().coerceIn(0, 7)
+    }
+
+    private fun compassLabel(lat1: Double, lon1: Double, lat2: Double, lon2: Double): String =
+        COMPASS_LABELS[compassSector(lat1, lon1, lat2, lon2)]
 
     private fun hasColumn(db: SQLiteDatabase, table: String, column: String): Boolean {
         return try {
