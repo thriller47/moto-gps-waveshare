@@ -4,6 +4,7 @@ import com.motogps.android.routing.CircularTourPlanner
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.routing.RouteStyle
 import com.motogps.android.viewmodel.ExplorerProfile
+import com.motogps.android.viewmodel.OfflinePoiCategorySearch
 import com.motogps.android.viewmodel.PlaceSearchResult
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -173,6 +174,158 @@ class MotoAiRouteMapperTest {
         )
         val loopAction = MotoAiRouteMapper.map(loopWithCafe).getOrThrow()
         assertTrue(loopAction is MappedAiRouteAction.CircularTourPlan)
+    }
+
+    @Test fun computesMidpointAndBuildsIntermediateStopRouteBeforeTorino() = runBlocking {
+        val start = 45.4642 to 9.1900 // Milano
+        val torino = PlaceSearchResult("Torino", "TO", "Piemonte", 45.0703, 7.6869)
+        val midpoint = MotoAiRouteMapper.computeGeographicMidpoint(start, torino.latitude to torino.longitude)
+        assertEquals(45.26725, midpoint.first, 1e-5)
+        assertEquals(8.43845, midpoint.second, 1e-5)
+
+        val midRestaurants = listOf(
+            PlaceSearchResult("Trattoria Vercelli", "VC", "Piemonte", midpoint.first, midpoint.second, 1200.0),
+            PlaceSearchResult("Osteria Risaia", "VC", "Piemonte", midpoint.first + 0.01, midpoint.second, 2400.0),
+            PlaceSearchResult("Locanda Sesia", "VC", "Piemonte", midpoint.first, midpoint.second + 0.01, 3100.0),
+            PlaceSearchResult("Pizzeria Ponte", "VC", "Piemonte", midpoint.first - 0.01, midpoint.second, 4200.0),
+            PlaceSearchResult("Extra Quinto", "VC", "Piemonte", midpoint.first + 0.02, midpoint.second, 5500.0)
+        )
+        var capturedCenter: Triple<String, Double, Double>? = null
+        val intent = AiRouteIntent(
+            destination = "Torino",
+            avoidHighways = false,
+            curvyLevel = CurvyLevel.LOW,
+            isRoundTrip = false,
+            maxDurationMin = null,
+            poiCategory = "restaurant",
+            poiStopLocation = "MIDPOINT",
+            serviceAlongRoute = true
+        )
+
+        val selection = MotoAiRouteMapper.resolveServicePoiSelectionWithSearch(
+            intent = intent,
+            gpsCenter = start,
+            searchPlace = { q, _ -> if (q == "Torino") listOf(torino) else emptyList() },
+            searchCategoryPois = { category, lat, lon, _ ->
+                capturedCenter = Triple(category, lat, lon)
+                OfflinePoiCategorySearch.ExactCategoryQueryResult(
+                    indexAvailable = true,
+                    radiusKmUsed = 15.0,
+                    candidates = midRestaurants
+                )
+            }
+        )
+
+        assertNotNull(selection)
+        val nonNullSelection = requireNotNull(selection)
+        assertTrue(nonNullSelection.isIntermediateStop)
+        assertEquals("Sosta a metà strada → Torino", nonNullSelection.stopHeaderLabel)
+        assertEquals(4, nonNullSelection.candidates.size)
+        assertEquals("restaurant", capturedCenter?.first)
+        assertEquals(midpoint.first, requireNotNull(capturedCenter).second, 1e-5)
+        assertEquals(midpoint.second, requireNotNull(capturedCenter).third, 1e-5)
+
+        val (routeWaypoints, finalTarget) = MotoAiRouteMapper.resolveDestinationRouteTargets(
+            intent = intent,
+            waypoints = emptyList(),
+            waypointQueries = intent.waypoints,
+            dnaStops = emptyList(),
+            destination = torino,
+            selectedServicePoi = nonNullSelection.selectedPlace
+        )
+        assertEquals(listOf("Trattoria Vercelli"), routeWaypoints.map { it.name })
+        assertEquals("Torino", finalTarget.name)
+    }
+
+    @Test fun resolvesNamedTownIntermediateStopAndDistinguishesDirectRestaurantSearch() = runBlocking {
+        val start = 44.3900 to 7.5500 // Cuneo
+        val fossano = PlaceSearchResult("Fossano", "CN", "Piemonte", 44.5499, 7.7249)
+        val torino = PlaceSearchResult("Torino", "TO", "Piemonte", 45.0703, 7.6869)
+        val restaurantInFossano = PlaceSearchResult("Osteria del Castello", "Fossano", "Piemonte", 44.5505, 7.7252, 180.0)
+        val restaurantInTorino = PlaceSearchResult("Trattoria Mole", "Torino", "Piemonte", 45.0690, 7.6930, 350.0)
+
+        val fossanoStopIntent = AiRouteIntent(
+            destination = "Torino",
+            avoidHighways = false,
+            curvyLevel = CurvyLevel.LOW,
+            isRoundTrip = false,
+            maxDurationMin = null,
+            waypoints = listOf("Fossano"),
+            poiCategory = "restaurant",
+            poiStopLocation = null // Also covers Gemma omitting poiStopLocation while waypoints is non-empty
+        )
+
+        var searchedLatLon: Pair<Double, Double>? = null
+        val stopSelection = MotoAiRouteMapper.resolveServicePoiSelectionWithSearch(
+            intent = fossanoStopIntent,
+            gpsCenter = start,
+            searchPlace = { q, _ ->
+                when (q) {
+                    "Torino" -> listOf(torino)
+                    "Fossano" -> listOf(fossano)
+                    else -> emptyList()
+                }
+            },
+            searchCategoryPois = { _, lat, lon, _ ->
+                searchedLatLon = lat to lon
+                OfflinePoiCategorySearch.ExactCategoryQueryResult(
+                    indexAvailable = true,
+                    radiusKmUsed = 15.0,
+                    candidates = listOf(restaurantInFossano)
+                )
+            }
+        )
+
+        assertTrue(requireNotNull(stopSelection).isIntermediateStop)
+        assertEquals("Sosta a Fossano → Torino", stopSelection.stopHeaderLabel)
+        assertEquals(fossano.latitude, requireNotNull(searchedLatLon).first, 1e-5)
+        assertEquals(fossano.longitude, requireNotNull(searchedLatLon).second, 1e-5)
+
+        val (stopWaypoints, finalDest) = MotoAiRouteMapper.resolveDestinationRouteTargets(
+            intent = fossanoStopIntent,
+            waypoints = listOf(fossano),
+            waypointQueries = fossanoStopIntent.waypoints,
+            dnaStops = emptyList(),
+            destination = torino,
+            selectedServicePoi = stopSelection.selectedPlace
+        )
+        assertEquals(listOf("Osteria del Castello"), stopWaypoints.map { it.name })
+        assertEquals("Torino", finalDest.name)
+
+        // Direct POI request ("Un ristorante a Torino"): POI becomes final destination directly.
+        val directIntent = AiRouteIntent(
+            destination = "Torino",
+            avoidHighways = false,
+            curvyLevel = CurvyLevel.LOW,
+            isRoundTrip = false,
+            maxDurationMin = null,
+            waypoints = emptyList(),
+            poiCategory = "restaurant",
+            poiStopLocation = null
+        )
+        val directSelection = MotoAiRouteMapper.resolveServicePoiSelectionWithSearch(
+            intent = directIntent,
+            gpsCenter = start,
+            searchPlace = { q, _ -> if (q == "Torino") listOf(torino) else emptyList() },
+            searchCategoryPois = { _, _, _, _ ->
+                OfflinePoiCategorySearch.ExactCategoryQueryResult(
+                    indexAvailable = true,
+                    radiusKmUsed = 15.0,
+                    candidates = listOf(restaurantInTorino)
+                )
+            }
+        )
+        assertFalse(requireNotNull(directSelection).isIntermediateStop)
+        val (directWaypoints, directTarget) = MotoAiRouteMapper.resolveDestinationRouteTargets(
+            intent = directIntent,
+            waypoints = emptyList(),
+            waypointQueries = emptyList(),
+            dnaStops = emptyList(),
+            destination = torino,
+            selectedServicePoi = directSelection.selectedPlace
+        )
+        assertTrue(directWaypoints.isEmpty())
+        assertEquals("Trattoria Mole", directTarget.name)
     }
 
     @Test fun servicePositionUsesRouteProgress() {
