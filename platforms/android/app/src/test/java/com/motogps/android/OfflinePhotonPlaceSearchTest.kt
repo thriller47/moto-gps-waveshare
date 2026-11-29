@@ -4,6 +4,7 @@ import com.motogps.android.viewmodel.OfflinePhotonPlaceSearch
 import com.motogps.android.viewmodel.PhotonOfflineRanking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -117,6 +118,60 @@ class OfflinePhotonPlaceSearchTest {
         assertEquals("Torino", hits.first().name)
         assertEquals("city", hits.first().kind)
         assertEquals(45.0703, hits.first().lat, 0.001)
+    }
+
+    @Test fun torinoResolvesCityWhileViaTorinoResolvesStreetAndNotCity() {
+        val items = listOf(
+            place("Torino", "Torino", "city", 45.0703, 7.6869, 0.95),
+            place("Via Torino", "Milano", "other", 45.4642, 9.1859, 0.90),
+            place("Via Torino 12", "Milano", "house", 45.4645, 9.1862, 0.40),
+            place("Via Torino", "Milano", "street", 45.4640, 9.1855, 0.50),
+            place("Via Torino", "Roma", "city", 41.9000, 12.5000, 0.99)
+        )
+
+        val cityHits = PhotonOfflineRanking.rank(items, "Torino", 45.46 to 9.18)
+        assertEquals("Torino", cityHits.first().name)
+        assertEquals("city", cityHits.first().kind)
+
+        val streetHits = PhotonOfflineRanking.rank(items, "Via Torino", null)
+        assertEquals("Via Torino", streetHits.first().name)
+        assertEquals("street", streetHits.first().kind)
+        assertNotEquals("city", streetHits.first().kind)
+    }
+
+    @Test fun roadPrefixesAndHouseNumbersDisableCityBoost() {
+        for (roadQuery in listOf(
+            "via torino",
+            "viale certosa",
+            "corso torino",
+            "piazza torino",
+            "piazzale loreto",
+            "largo augusto",
+            "strada del colle",
+            "vicolo stretto",
+            "ss 36",
+            "sp 11",
+            "torino 12",
+            "garibaldi 15a"
+        )) {
+            assertTrue("Expected road query for '$roadQuery'", PhotonOfflineRanking.isRoadQuery(roadQuery))
+        }
+        assertFalse(PhotonOfflineRanking.isRoadQuery("torino"))
+        assertFalse(PhotonOfflineRanking.isRoadQuery("domodossola"))
+
+        val items = listOf(
+            place("Torino", "Torino", "city", 45.0703, 7.6869, 0.95),
+            place("Torino 12", "Milano", "house", 45.46, 9.18, 0.30),
+            place("Piazzale Torino", "Milano", "city", 45.46, 9.18, 0.90),
+            place("Piazzale Torino", "Milano", "street", 45.46, 9.18, 0.40)
+        )
+        val piazzaleHits = PhotonOfflineRanking.rank(items, "Piazzale Torino", null)
+        assertEquals("Piazzale Torino", piazzaleHits.first().name)
+        assertEquals("street", piazzaleHits.first().kind)
+
+        val houseHits = PhotonOfflineRanking.rank(items, "Torino 12", null)
+        assertEquals("Torino 12", houseHits.first().name)
+        assertEquals("house", houseHits.first().kind)
     }
 
     @Test fun explicitMunicipalityAndTownBeatNearbyHomonymousStreets() {
