@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -151,8 +152,10 @@ private fun IntentSummaryRow(
         Spacer(Modifier.width(12.dp))
         Text(
             text = value,
+            modifier = Modifier.weight(1f, fill = false),
             style = MaterialTheme.typography.titleSmall,
-            color = valueColor
+            color = valueColor,
+            textAlign = TextAlign.End
         )
     }
 }
@@ -703,6 +706,13 @@ fun MotoAiTestScreen(
                                 value = parsedIntent.destination
                                     ?: if (parsedIntent.isRoundTrip) "Partenza GPS (anello)" else "Non specificata"
                             )
+                            if (parsedIntent.waypoints.isNotEmpty()) {
+                                IntentSummaryRow(
+                                    label = "Passando da",
+                                    value = parsedIntent.waypoints.joinToString(" → "),
+                                    valueColor = MotoChatColors.Text
+                                )
+                            }
                             IntentSummaryRow(
                                 label = "Tipo giro",
                                 value = if (parsedIntent.isRoundTrip) "Giro ad anello" else "Destinazione diretta"
