@@ -104,7 +104,7 @@ data class AiDnaSelection(
 /**
  * Translates parsed [AiRouteIntent] parameters into Valhalla motorcycle [RoutePreferences],
  * circular-tour / destination resolution inputs, sequential proximity-biased geocoding,
- * offline Road DNA + Tourist DNA stop selection, direct and intermediate-stop `poi_places`
+ * offline Road DNA + Tourist DNA stop selection, direct/intermediate/round-trip `poi_places`
  * service lookup (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`), explicit `avoidBadWeather`
  * Open-Meteo motorcycle risk filtering, and Level 2 Copilot.
  */
@@ -218,16 +218,163 @@ object MotoAiRouteMapper {
         ((start.first + destination.first) / 2.0) to ((start.second + destination.second) / 2.0)
 
     /**
-     * Resolves the stop location query when [AiRouteIntent.isIntermediatePoiStop] is active:
-     * uses explicit [AiRouteIntent.poiStopLocation], falling back to the first intermediate
-     * waypoint when Gemma omitted `poiStopLocation`, or `"MIDPOINT"` when only `serviceAlongRoute`
-     * was set.
+     * Generates base circular-loop waypoints surrounding [origin] while preserving all
+     * [mandatoryStops] (resolved town stops + Road DNA / Tourist DNA).
      */
-    fun effectivePoiStopLocation(intent: AiRouteIntent): String? {
-        if (!intent.isIntermediatePoiStop) return null
-        return intent.poiStopLocation?.trim()?.takeIf { it.isNotEmpty() }
-            ?: intent.waypoints.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-            ?: "MIDPOINT"
+    fun buildCircularBaseStops(
+        origin: Pair<Double, Double>,
+        distanceKm: Int,
+        orientationDegrees: Int = 0,
+        mandatoryStops: List<PlaceSearchResult> = emptyList()
+    ): List<PlaceSearchResult> {
+        val capped = mandatoryStops.take(ValhallaRouteLocations.MAX_STOPS)
+        val rawPoints = CircularTourPlanner.planStops(
+            latitude = origin.first,
+            longitude = origin.second,
+            distanceKm = distanceKm.coerceIn(
+                CircularTourPlanner.MIN_DISTANCE_KM,
+                CircularTourPlanner.MAX_DISTANCE_KM
+            ),
+            orientationDegrees = orientationDegrees,
+            mandatory = capped.map { it.latitude to it.longitude }
+        )
+        return rawPoints.mapIndexed { index, point ->
+            capped.getOrNull(index) ?: PlaceSearchResult(
+                name = "Tappa automatica ${index + 1}",
+                address = "",
+                displayArea = "Tour automatico",
+                latitude = point.first,
+                longitude = point.second
+            )
+        }
+    }
+
+    /**
+     * Computes the spatial anchor coordinate for a circular loop (`"MIDPOINT"` / unspecified stop town):
+     * picks the loop apex (the waypoint farthest from [origin] by Haversine distance), generating
+     * provisional [CircularTourPlanner.planStops] when [loopWaypoints] is empty. Falls back to the
+     * geometric midpoint if needed.
+     */
+    fun computeCircularLoopAnchor(
+        origin: Pair<Double, Double>,
+        loopWaypoints: List<PlaceSearchResult>,
+        fallbackDistanceKm: Int = CircularTourPlanner.DEFAULT_DISTANCE_KM,
+        orientationDegrees: Int = 0
+    ): Pair<Double, Double> {
+        val stops = if (loopWaypoints.isNotEmpty()) {
+            loopWaypoints
+        } else {
+            buildCircularBaseStops(
+                origin = origin,
+                distanceKm = fallbackDistanceKm,
+                orientationDegrees = orientationDegrees,
+                mandatoryStops = emptyList()
+            )
+        }
+        if (stops.size == 1) {
+            return stops.first().latitude to stops.first().longitude
+        }
+        val apex = stops.maxByOrNull { wp ->
+            OfflinePoiCategorySearch.haversineMeters(
+                origin.first,
+                origin.second,
+                wp.latitude,
+                wp.longitude
+            )
+        }
+        if (apex != null) {
+            return apex.latitude to apex.longitude
+        }
+        val avgLat = stops.sumOf { it.latitude } / stops.size
+        val avgLon = stops.sumOf { it.longitude } / stops.size
+        return avgLat to avgLon
+    }
+
+    /**
+     * Inserts [selectedPoi] into circular-loop [waypoints] at the half-loop apex position
+     * (before returning toward [origin]), replacing any matching named town placeholder for
+     * [stopLocationQuery] and preventing spatial/name duplicates.
+     */
+    fun insertPoiIntoCircularWaypoints(
+        waypoints: List<PlaceSearchResult>,
+        origin: Pair<Double, Double>?,
+        selectedPoi: PlaceSearchResult?,
+        stopLocationQuery: String? = null
+    ): List<PlaceSearchResult> {
+        if (selectedPoi == null) {
+            return waypoints.take(ValhallaRouteLocations.MAX_STOPS)
+        }
+        val normalizedStop = stopLocationQuery?.trim()?.takeIf { it.isNotEmpty() }
+        val isNamedStop = normalizedStop != null && !normalizedStop.equals("MIDPOINT", ignoreCase = true)
+        val updated = waypoints.toMutableList()
+
+        if (isNamedStop) {
+            val matchIdx = updated.indexOfFirst { wp ->
+                matchesStopLocationQuery(wp.name, normalizedStop)
+            }
+            if (matchIdx in updated.indices) {
+                updated[matchIdx] = selectedPoi
+                val deduplicated = updated.filterIndexed { index, place ->
+                    index == matchIdx || !matchesStopLocationQuery(place.name, normalizedStop)
+                }
+                return deduplicated.take(ValhallaRouteLocations.MAX_STOPS)
+            }
+        }
+
+        val duplicate = updated.any { existing ->
+            val distMeters = OfflinePoiCategorySearch.haversineMeters(
+                existing.latitude,
+                existing.longitude,
+                selectedPoi.latitude,
+                selectedPoi.longitude
+            )
+            distMeters < 50.0 ||
+                (abs(existing.latitude - selectedPoi.latitude) < 1e-4 &&
+                    abs(existing.longitude - selectedPoi.longitude) < 1e-4 &&
+                    existing.name.equals(selectedPoi.name, ignoreCase = true))
+        }
+        if (duplicate) {
+            return updated.take(ValhallaRouteLocations.MAX_STOPS)
+        }
+
+        val insertIdx = if (updated.isEmpty()) {
+            0
+        } else if (origin != null) {
+            val apexIdx = updated.indices.maxByOrNull { idx ->
+                OfflinePoiCategorySearch.haversineMeters(
+                    origin.first,
+                    origin.second,
+                    updated[idx].latitude,
+                    updated[idx].longitude
+                )
+            } ?: (updated.size / 2)
+            if (updated.size == 1) 1 else (apexIdx + 1).coerceIn(1, updated.size)
+        } else {
+            ((updated.size + 1) / 2).coerceIn(0, updated.size)
+        }
+
+        if (updated.size >= ValhallaRouteLocations.MAX_STOPS) {
+            updated.removeAt(updated.lastIndex)
+        }
+        updated.add(insertIdx.coerceIn(0, updated.size), selectedPoi)
+        return updated.take(ValhallaRouteLocations.MAX_STOPS)
+    }
+
+    /**
+     * Resolves the stop location query when an intermediate POI stop is requested:
+     * - Point-to-point ([AiRouteIntent.isIntermediatePoiStop]): explicit `poiStopLocation`,
+     *   first intermediate waypoint, or `"MIDPOINT"`.
+     * - Circular loop ([AiRouteIntent.isRoundTripPoiStop]): explicit `poiStopLocation`
+     *   (e.g. `"Alba"` or `"MIDPOINT"`), defaulting to `"MIDPOINT"` (loop apex).
+     */
+    fun effectivePoiStopLocation(intent: AiRouteIntent): String? = when {
+        intent.isIntermediatePoiStop ->
+            intent.poiStopLocation?.trim()?.takeIf { it.isNotEmpty() }
+                ?: intent.waypoints.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "MIDPOINT"
+        intent.isRoundTripPoiStop ->
+            intent.poiStopLocation?.trim()?.takeIf { it.isNotEmpty() } ?: "MIDPOINT"
+        else -> null
     }
 
     /**
@@ -344,19 +491,25 @@ object MotoAiRouteMapper {
     /**
      * Resolves everyday service POIs (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`) directly
      * from `poi_places` inside `photon-italy.sqlite`, handling:
-     * 1) Intermediate stop (`poiStopLocation != null` or `waypoints.isNotEmpty()` with `destination != null`):
-     *    geocodes `destination`, then searches either around the GPS-to-destination midpoint (`"MIDPOINT"`)
-     *    or around the geocoded stop town (`"Fossano"`), returning up to 4 intermediate stop candidates.
-     * 2) Direct POI lookup: searches around `destination` or current GPS.
+     * 1) Circular loop (`isRoundTrip == true`): searches either around a named town (`poiStopLocation`)
+     *    or around the loop apex (`computeCircularLoopAnchor`) computed from [roundTripMandatoryStops]
+     *    and loop distance, expanding radii 15 km -> 30 km and returning top 4 candidates.
+     * 2) Point-to-point intermediate stop (`isIntermediatePoiStop`): searches around GPS->destination
+     *    midpoint (`"MIDPOINT"`) or the geocoded stop town (`"Fossano"`).
+     * 3) Direct POI lookup: searches around `destination` or current GPS.
      */
     suspend fun resolveServicePoiSelection(
         context: Context,
         intent: AiRouteIntent,
         gpsCenter: Pair<Double, Double>?,
+        roundTripMandatoryStops: List<PlaceSearchResult> = emptyList(),
+        roundTripOrientationDegrees: Int = 0,
         searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>
     ): AiPoiSelection? = resolveServicePoiSelectionWithSearch(
         intent = intent,
         gpsCenter = gpsCenter,
+        roundTripMandatoryStops = roundTripMandatoryStops,
+        roundTripOrientationDegrees = roundTripOrientationDegrees,
         searchPlace = searchPlace
     ) { category, centerLat, centerLon, centerLabel ->
         OfflinePoiCategorySearch.searchExactCategory(
@@ -373,6 +526,8 @@ object MotoAiRouteMapper {
     internal suspend fun resolveServicePoiSelectionWithSearch(
         intent: AiRouteIntent,
         gpsCenter: Pair<Double, Double>?,
+        roundTripMandatoryStops: List<PlaceSearchResult> = emptyList(),
+        roundTripOrientationDegrees: Int = 0,
         searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>,
         searchCategoryPois: (
             category: String,
@@ -415,8 +570,72 @@ object MotoAiRouteMapper {
         val centerLabel: String?
         val stopHeaderLabel: String?
         val isIntermediateStop: Boolean
+        var destinationLabel: String? = resolvedDest?.name
 
-        if (resolvedDest != null && stopQuery != null) {
+        if (intent.isRoundTrip) {
+            isIntermediateStop = true
+            destinationLabel = "Partenza GPS (anello)"
+            if (!stopQuery.isNullOrBlank() && !stopQuery.equals("MIDPOINT", ignoreCase = true)) {
+                val resolvedStop = try {
+                    resolveSinglePlace(
+                        query = stopQuery,
+                        isWaypoint = true,
+                        bias = validGps,
+                        searchPlace = searchPlace
+                    ).primary
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    return AiPoiSelection(
+                        category = category,
+                        centerLabel = stopQuery,
+                        isIntermediateStop = true,
+                        stopLocationQuery = stopQuery,
+                        stopHeaderLabel = "Sosta a $stopQuery · anello",
+                        destinationLabel = destinationLabel,
+                        errorMessage = e.message ?: "Impossibile localizzare la sosta '$stopQuery' nell'anello."
+                    )
+                }
+                centerLat = resolvedStop.latitude
+                centerLon = resolvedStop.longitude
+                centerLabel = resolvedStop.name
+                stopHeaderLabel = "Sosta a ${resolvedStop.name} · anello"
+            } else {
+                if (validGps == null) {
+                    return AiPoiSelection(
+                        category = category,
+                        centerLabel = "metà giro",
+                        isIntermediateStop = true,
+                        stopLocationQuery = "MIDPOINT",
+                        stopHeaderLabel = "Sosta a metà giro ad anello",
+                        destinationLabel = destinationLabel,
+                        errorMessage = "Attendi un fix GPS per cercare un ${MotoAiRouteParser.poiCategoryDisplayLabel(category).lowercase()} a metà giro."
+                    )
+                }
+                val estimatedKm = effectiveCircularDistanceKm(
+                    requestedDistanceKm = estimateRoundTripDistanceKm(intent.maxDurationMin, intent.curvyLevel),
+                    origin = validGps,
+                    mandatoryStops = roundTripMandatoryStops,
+                    hasExplicitDuration = intent.maxDurationMin != null
+                )
+                val baseStops = buildCircularBaseStops(
+                    origin = validGps,
+                    distanceKm = estimatedKm,
+                    orientationDegrees = roundTripOrientationDegrees,
+                    mandatoryStops = roundTripMandatoryStops
+                )
+                val anchor = computeCircularLoopAnchor(
+                    origin = validGps,
+                    loopWaypoints = baseStops,
+                    fallbackDistanceKm = estimatedKm,
+                    orientationDegrees = roundTripOrientationDegrees
+                )
+                centerLat = anchor.first
+                centerLon = anchor.second
+                centerLabel = "metà giro"
+                stopHeaderLabel = "Sosta a metà giro (apice anello)"
+            }
+        } else if (resolvedDest != null && stopQuery != null) {
             isIntermediateStop = true
             if (stopQuery.equals("MIDPOINT", ignoreCase = true)) {
                 if (validGps == null) {
@@ -505,7 +724,7 @@ object MotoAiRouteMapper {
             isIntermediateStop = isIntermediateStop,
             stopLocationQuery = stopQuery,
             stopHeaderLabel = stopHeaderLabel,
-            destinationLabel = resolvedDest?.name
+            destinationLabel = destinationLabel
         )
     }
 
