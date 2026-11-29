@@ -3,17 +3,22 @@ package com.motogps.android.ai
 import android.content.Context
 import android.util.Log
 import com.motogps.android.routing.CircularTourPlanner
+import com.motogps.android.routing.OfflineValhallaRouter
+import com.motogps.android.routing.OnlineValhallaRouter
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.routing.RouteStyle
 import com.motogps.android.routing.ValhallaRouteLocations
 import com.motogps.android.viewmodel.ExplorerProfile
 import com.motogps.android.viewmodel.ExplorerWeather
 import com.motogps.android.viewmodel.OfflineCoordinateSearch
+import com.motogps.android.viewmodel.OfflinePhotonPlaceSearch
 import com.motogps.android.viewmodel.OfflinePoiCategorySearch
 import com.motogps.android.viewmodel.PlaceSearchResult
 import java.text.Normalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -46,6 +51,47 @@ data class ResolvedDestinationRoute(
     val destination: PlaceSearchResult,
     val destinationCandidates: List<PlaceSearchResult>
 )
+
+data class ComputedRouteSummary(
+    val durationSeconds: Long,
+    val distanceMeters: Long,
+    val provider: String? = null
+)
+
+data class RouteComparisonOption(
+    val durationMinutes: Int,
+    val distanceKm: Int,
+    val durationSeconds: Long,
+    val distanceMeters: Long,
+    val avoidHighways: Boolean,
+    val exceedsMaxDuration: Boolean = false,
+    val savedMinutesVsAlternative: Int = 0
+)
+
+data class AiRouteComparison(
+    val noHighwaysOption: RouteComparisonOption,
+    val withHighwaysOption: RouteComparisonOption?,
+    val selectedIndex: Int = 0,
+    val maxDurationMin: Int,
+    val destinationLabel: String,
+    val waypointNames: List<String> = emptyList(),
+    val errorMessage: String? = null
+) {
+    val options: List<RouteComparisonOption>
+        get() = listOfNotNull(noHighwaysOption, withHighwaysOption)
+
+    val hasComparison: Boolean
+        get() = withHighwaysOption != null
+
+    val selectedOption: RouteComparisonOption
+        get() = when (selectedIndex) {
+            1 -> withHighwaysOption ?: noHighwaysOption
+            else -> noHighwaysOption
+        }
+
+    val selectedAvoidHighways: Boolean
+        get() = selectedOption.avoidHighways
+}
 
 data class AiPoiSelection(
     val category: String,
@@ -104,13 +150,15 @@ data class AiDnaSelection(
 /**
  * Translates parsed [AiRouteIntent] parameters into Valhalla motorcycle [RoutePreferences],
  * circular-tour / destination resolution inputs, sequential proximity-biased geocoding,
- * offline Road DNA + Tourist DNA stop selection, direct/intermediate/round-trip `poi_places`
- * service lookup (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`), explicit `avoidBadWeather`
- * Open-Meteo motorcycle risk filtering, and Level 2 Copilot.
+ * parallel highway vs. no-highway comparison when `maxDurationMin` is specified on a
+ * point-to-point trip, offline Road DNA + Tourist DNA stop selection, direct/intermediate/
+ * round-trip `poi_places` service lookup, Open-Meteo risk filtering, and Level 2 Copilot.
  */
 object MotoAiRouteMapper {
     private const val TAG = "MotoAiRouteMapper"
     const val DEFAULT_DNA_RADIUS_KM = 35
+    const val MIN_HIGHWAY_SAVINGS_MINUTES = 5
+    const val MIN_HIGHWAY_SAVINGS_SECONDS = 300L
     const val WEATHER_OFFLINE_BADGE = "Meteo non disponibile (modalità offline)"
     private const val WEATHER_TIMEOUT_MS = 3_000
     private val COMBINING_MARKS_REGEX = Regex("""\p{M}+""")
@@ -155,6 +203,260 @@ object MotoAiRouteMapper {
             style = style,
             avoidHighways = intent.avoidHighways,
             curveLevel = curveLevel
+        )
+    }
+
+    /**
+     * Builds Valhalla [RoutePreferences] explicitly enforcing either `use_highways = 0`
+     * ([avoidHighways] = true) or `use_highways = 1` ([avoidHighways] = false) for the
+     * parallel point-to-point comparison flow.
+     */
+    fun comparisonRoutePreferences(
+        intent: AiRouteIntent,
+        avoidHighways: Boolean,
+        basePreferences: RoutePreferences = RoutePreferences()
+    ): RoutePreferences = if (avoidHighways) {
+        toRoutePreferences(intent.copy(avoidHighways = true), basePreferences)
+            .copy(preferHighways = false)
+    } else {
+        basePreferences.copy(
+            style = RouteStyle.FASTEST,
+            avoidHighways = false,
+            curveLevel = 0,
+            preferHighways = true
+        )
+    }
+
+    /**
+     * Evaluates two parallel Valhalla results (`avoidHighways = true` vs `avoidHighways = false`):
+     * - Anti-noise filter: if the highway variant is not faster by at least
+     *   [MIN_HIGHWAY_SAVINGS_MINUTES] (`5 min`), suppresses comparison (`withHighwaysOption = null`)
+     *   and retains only the no-highway route (`selectedIndex = 0`).
+     * - Pre-selection: when the no-highway route exceeds [maxDurationMin], pre-selects index `1`
+     *   ("Con autostrada"); otherwise pre-selects index `0` ("Senza autostrada").
+     */
+    internal fun evaluateHighwayComparison(
+        maxDurationMin: Int,
+        destinationLabel: String,
+        waypointNames: List<String>,
+        noHighwaysRoute: ComputedRouteSummary?,
+        withHighwaysRoute: ComputedRouteSummary?
+    ): AiRouteComparison? {
+        if (noHighwaysRoute == null ||
+            noHighwaysRoute.durationSeconds <= 0L ||
+            noHighwaysRoute.distanceMeters <= 0L
+        ) {
+            return null
+        }
+        val noHwMinutes = (noHighwaysRoute.durationSeconds / 60.0).roundToInt().coerceAtLeast(1)
+        val noHwKm = (noHighwaysRoute.distanceMeters / 1000.0).roundToInt().coerceAtLeast(1)
+        val exceedsMaxDuration = noHwMinutes > maxDurationMin
+        val noHwOption = RouteComparisonOption(
+            durationMinutes = noHwMinutes,
+            distanceKm = noHwKm,
+            durationSeconds = noHighwaysRoute.durationSeconds,
+            distanceMeters = noHighwaysRoute.distanceMeters,
+            avoidHighways = true,
+            exceedsMaxDuration = exceedsMaxDuration,
+            savedMinutesVsAlternative = 0
+        )
+
+        if (withHighwaysRoute == null ||
+            withHighwaysRoute.durationSeconds <= 0L ||
+            withHighwaysRoute.distanceMeters <= 0L
+        ) {
+            return AiRouteComparison(
+                noHighwaysOption = noHwOption,
+                withHighwaysOption = null,
+                selectedIndex = 0,
+                maxDurationMin = maxDurationMin,
+                destinationLabel = destinationLabel,
+                waypointNames = waypointNames
+            )
+        }
+
+        val withHwMinutes = (withHighwaysRoute.durationSeconds / 60.0).roundToInt().coerceAtLeast(1)
+        val withHwKm = (withHighwaysRoute.distanceMeters / 1000.0).roundToInt().coerceAtLeast(1)
+        val savedSeconds = noHighwaysRoute.durationSeconds - withHighwaysRoute.durationSeconds
+        val savedMinutes = noHwMinutes - withHwMinutes
+        if (savedSeconds < MIN_HIGHWAY_SAVINGS_SECONDS || savedMinutes < MIN_HIGHWAY_SAVINGS_MINUTES) {
+            return AiRouteComparison(
+                noHighwaysOption = noHwOption,
+                withHighwaysOption = null,
+                selectedIndex = 0,
+                maxDurationMin = maxDurationMin,
+                destinationLabel = destinationLabel,
+                waypointNames = waypointNames
+            )
+        }
+
+        val withHwOption = RouteComparisonOption(
+            durationMinutes = withHwMinutes,
+            distanceKm = withHwKm,
+            durationSeconds = withHighwaysRoute.durationSeconds,
+            distanceMeters = withHighwaysRoute.distanceMeters,
+            avoidHighways = false,
+            exceedsMaxDuration = withHwMinutes > maxDurationMin,
+            savedMinutesVsAlternative = savedMinutes
+        )
+        return AiRouteComparison(
+            noHighwaysOption = noHwOption,
+            withHighwaysOption = withHwOption,
+            selectedIndex = if (exceedsMaxDuration) 1 else 0,
+            maxDurationMin = maxDurationMin,
+            destinationLabel = destinationLabel,
+            waypointNames = waypointNames
+        )
+    }
+
+    /**
+     * Resolves destination + waypoints and runs two Valhalla calculations in parallel
+     * (`use_highways = 0` vs `use_highways = 1`) when `!isRoundTrip && avoidHighways &&
+     * maxDurationMin != null` with the real offline graph (falling back to online Valhalla).
+     */
+    suspend fun resolveHighwayComparison(
+        context: Context,
+        intent: AiRouteIntent,
+        gpsCenter: Pair<Double, Double>?,
+        basePreferences: RoutePreferences = RoutePreferences(),
+        preselectedDnaStops: List<PlaceSearchResult> = emptyList(),
+        selectedServicePoi: PlaceSearchResult? = null
+    ): AiRouteComparison? {
+        val appContext = context.applicationContext
+        return resolveHighwayComparisonWithRouters(
+            intent = intent,
+            gpsCenter = gpsCenter,
+            basePreferences = basePreferences,
+            preselectedDnaStops = preselectedDnaStops,
+            selectedServicePoi = selectedServicePoi,
+            searchPlace = { query, bias ->
+                OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+            },
+            computeRoute = { origin, destination, waypoints, preferences ->
+                val offlineResponse = if (OfflineValhallaRouter.hasTiles(appContext)) {
+                    try {
+                        OfflineValhallaRouter.route(
+                            context = appContext,
+                            originLat = origin.first,
+                            originLon = origin.second,
+                            destinationLat = destination.latitude,
+                            destinationLon = destination.longitude,
+                            preferences = preferences,
+                            waypoints = waypoints
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        warnLog("Offline Valhalla comparison route unavailable: ${e.message}")
+                        null
+                    }
+                } else {
+                    null
+                }
+                val response = offlineResponse ?: OnlineValhallaRouter.route(
+                    fromLat = origin.first,
+                    fromLon = origin.second,
+                    toLat = destination.latitude,
+                    toLon = destination.longitude,
+                    preferences = preferences,
+                    waypoints = waypoints
+                )
+                val routeObj = response.getJSONObject("route")
+                ComputedRouteSummary(
+                    durationSeconds = routeObj.getLong("estimated_duration_s"),
+                    distanceMeters = routeObj.getLong("total_distance_m"),
+                    provider = routeObj.optString("provider", "")
+                )
+            }
+        )
+    }
+
+    internal suspend fun resolveHighwayComparisonWithRouters(
+        intent: AiRouteIntent,
+        gpsCenter: Pair<Double, Double>?,
+        basePreferences: RoutePreferences = RoutePreferences(),
+        preselectedDnaStops: List<PlaceSearchResult> = emptyList(),
+        selectedServicePoi: PlaceSearchResult? = null,
+        searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>,
+        computeRoute: suspend (
+            origin: Pair<Double, Double>,
+            destination: PlaceSearchResult,
+            waypoints: List<Pair<Double, Double>>,
+            preferences: RoutePreferences
+        ) -> ComputedRouteSummary?
+    ): AiRouteComparison? {
+        if (!intent.supportsHighwayComparison) return null
+        val thresholdMin = intent.maxDurationMin ?: return null
+        val validGps = gpsCenter?.takeIf {
+            it.first.isFinite() && it.second.isFinite() &&
+                it.first in -85.0..85.0 && it.second in -180.0..180.0
+        } ?: return null
+
+        val action = map(intent, basePreferences).getOrNull() as? MappedAiRouteAction.DestinationRoutePlan
+            ?: return null
+        val stopQuery = effectivePoiStopLocation(intent)
+        val planForResolution = if (intent.isIntermediatePoiStop &&
+            selectedServicePoi != null &&
+            stopQuery != null &&
+            !stopQuery.equals("MIDPOINT", ignoreCase = true)
+        ) {
+            action.copy(
+                waypointQueries = action.waypointQueries.filterNot {
+                    matchesStopLocationQuery(it, stopQuery)
+                }
+            )
+        } else {
+            action
+        }
+
+        val resolved = resolveDestinationPlan(
+            plan = planForResolution,
+            initialBias = validGps,
+            searchPlace = searchPlace
+        ).getOrElse { error ->
+            if (error is CancellationException) throw error
+            warnLog("Highway comparison place resolution failed: ${error.message}")
+            return null
+        }
+
+        val (routeWaypoints, finalTarget) = resolveDestinationRouteTargets(
+            intent = intent,
+            waypoints = resolved.waypoints,
+            waypointQueries = planForResolution.waypointQueries,
+            dnaStops = preselectedDnaStops,
+            destination = resolved.destination,
+            selectedServicePoi = selectedServicePoi
+        )
+        val stopCoords = routeWaypoints.map { it.latitude to it.longitude }
+        val noHwPrefs = comparisonRoutePreferences(intent, avoidHighways = true, basePreferences = basePreferences)
+        val withHwPrefs = comparisonRoutePreferences(intent, avoidHighways = false, basePreferences = basePreferences)
+
+        val (noHwResult, withHwResult) = coroutineScope {
+            val noHwDeferred = async {
+                runCatching { computeRoute(validGps, finalTarget, stopCoords, noHwPrefs) }
+            }
+            val withHwDeferred = async {
+                runCatching { computeRoute(validGps, finalTarget, stopCoords, withHwPrefs) }
+            }
+            noHwDeferred.await() to withHwDeferred.await()
+        }
+
+        noHwResult.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        withHwResult.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+
+        noHwResult.exceptionOrNull()?.let {
+            warnLog("No-highway comparison route failed: ${it.message}")
+        }
+        withHwResult.exceptionOrNull()?.let {
+            warnLog("With-highway comparison route failed: ${it.message}")
+        }
+
+        return evaluateHighwayComparison(
+            maxDurationMin = thresholdMin,
+            destinationLabel = finalTarget.name,
+            waypointNames = routeWaypoints.map { it.name },
+            noHighwaysRoute = noHwResult.getOrNull(),
+            withHighwaysRoute = withHwResult.getOrNull()
         )
     }
 
