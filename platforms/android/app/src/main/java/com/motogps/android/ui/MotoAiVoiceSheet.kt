@@ -820,11 +820,36 @@ fun MotoAiVoiceSheet(
                                 color = MotoChatColors.Error,
                                 trackColor = MotoChatColors.Surface
                             )
-                            Text(
-                                "Es. \"Andiamo a Torino passando da Asti\", \"Giro ad anello di 2 ore con tornanti\", oppure \"Trovami un ristorante qui vicino\"",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MotoChatColors.TextMuted
-                            )
+                            if (state.livePartialTranscript.isNotBlank()) {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MotoChatColors.Surface,
+                                    border = BorderStroke(1.dp, MotoChatColors.Outline)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            "TRASCRIZIONE LIVE",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MotoChatColors.Green
+                                        )
+                                        Text(
+                                            state.livePartialTranscript,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MotoChatColors.Text
+                                        )
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    "Es. \"Andiamo a Torino passando da Asti\", \"Giro ad anello di 2 ore con tornanti\", oppure \"Trovami un ristorante qui vicino\"",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MotoChatColors.TextMuted
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -885,15 +910,23 @@ fun MotoAiVoiceSheet(
                                 color = MotoChatColors.Green,
                                 trackColor = MotoChatColors.Surface
                             )
-                            Text(
-                                if (state.voicePhase == AiVoicePhase.WAITING_FOR_MODEL) {
-                                    "Audio acquisito: attendo il caricamento automatico del modello..."
-                                } else {
-                                    "Estrazione tappe, POI offline, preferenze curve e meteo..."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MotoChatColors.TextMuted
-                            )
+                            if (!state.recognizedText.isNullOrBlank()) {
+                                Text(
+                                    "\"${state.recognizedText}\"",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MotoChatColors.Text
+                                )
+                            } else {
+                                Text(
+                                    if (state.voicePhase == AiVoicePhase.WAITING_FOR_MODEL) {
+                                        "Audio acquisito: attendo il caricamento automatico del modello..."
+                                    } else {
+                                        "Estrazione tappe, POI offline, preferenze curve e meteo..."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MotoChatColors.TextMuted
+                                )
+                            }
                             OutlinedButton(
                                 onClick = onCancelVoiceOrInference,
                                 modifier = Modifier
@@ -981,13 +1014,25 @@ fun MotoAiVoiceSheet(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MotoChatColors.Green
                                 )
+                                val displayedTranscript = state.recognizedText?.takeIf { it.isNotBlank() }
+                                    ?: parsedIntent.destination
+                                    ?: "Giro ad anello personalizzato"
                                 Text(
-                                    state.recognizedText?.takeIf { it.isNotBlank() }
-                                        ?: parsedIntent.destination
-                                        ?: "Giro ad anello personalizzato",
+                                    displayedTranscript,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MotoChatColors.Text
                                 )
+                                val altHypotheses = state.sttHypotheses.drop(1)
+                                    .filter { !it.equals(displayedTranscript, ignoreCase = true) }
+                                if (altHypotheses.isNotEmpty()) {
+                                    Text(
+                                        "Alternative STT: ${altHypotheses.joinToString(" · ")}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MotoChatColors.TextMuted,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = onRetryVoice,
