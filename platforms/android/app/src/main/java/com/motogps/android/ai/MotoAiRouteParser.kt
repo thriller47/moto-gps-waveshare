@@ -216,15 +216,15 @@ object MotoAiRouteParser {
     private fun extractBoolean(json: JSONObject, vararg keys: String, default: Boolean): Boolean {
         for (key in keys) {
             if (!json.has(key) || json.isNull(key)) continue
-            when (val raw = json.opt(key)) {
-                is Boolean -> return raw
-                is Number -> return raw.toInt() != 0
-                is String -> when (raw.trim().lowercase()) {
+            val raw = json.opt(key)
+            if (raw is Boolean) return raw
+            if (raw is Number) return raw.toInt() != 0
+            if (raw is String) {
+                when (raw.trim().lowercase()) {
                     "true", "1", "yes", "si", "sì" -> return true
                     "false", "0", "no" -> return false
                     else -> Unit
                 }
-                else -> Unit
             }
         }
         return default
@@ -233,12 +233,17 @@ object MotoAiRouteParser {
     private fun extractPositiveInt(json: JSONObject, vararg keys: String): Int? {
         for (key in keys) {
             if (!json.has(key) || json.isNull(key)) continue
-            val value = when (val raw = json.opt(key)) {
-                is Int -> raw
-                is Long -> raw.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
-                is Number -> raw.toDouble().takeIf { it.isFinite() }?.roundToInt()
-                is String -> raw.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.roundToInt()
-                else -> null
+            val raw = json.opt(key)
+            val value = if (raw is Int) {
+                raw
+            } else if (raw is Long) {
+                raw.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+            } else if (raw is Number) {
+                raw.toDouble().takeIf { it.isFinite() }?.roundToInt()
+            } else if (raw is String) {
+                raw.trim().toDoubleOrNull()?.takeIf { it.isFinite() }?.roundToInt()
+            } else {
+                null
             }
             if (value != null) {
                 return value.takeIf { it > 0 }

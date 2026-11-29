@@ -775,8 +775,8 @@ fun MotoAiTestScreen(
                                     )
                                 }
                             }
-                            if (!dnaSelection?.weatherResidualWarning.isNullOrBlank()) {
-                                val residualText = dnaSelection!!.weatherResidualWarning!!
+                            val residualText = dnaSelection?.weatherResidualWarning?.takeIf { it.isNotBlank() }
+                            if (residualText != null) {
                                 val isCritical = residualText.startsWith("Rischio", ignoreCase = true)
                                 val alertColor = if (isCritical) MotoChatColors.Error else MotoChatColors.Warning
                                 Surface(
@@ -833,7 +833,8 @@ fun MotoAiTestScreen(
                                 }
                             }
 
-                            if (!dnaSelection?.copilotNote.isNullOrBlank()) {
+                            val copilotNote = dnaSelection?.copilotNote?.takeIf { it.isNotBlank() }
+                            if (copilotNote != null) {
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(10.dp),
@@ -850,7 +851,7 @@ fun MotoAiTestScreen(
                                             color = MotoChatColors.Green
                                         )
                                         Text(
-                                            dnaSelection!!.copilotNote!!,
+                                            copilotNote,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MotoChatColors.Text
                                         )

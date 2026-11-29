@@ -465,10 +465,10 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         val center = currentCenterLocation ?: return
         dnaPreviewJob?.cancel()
         dnaPreviewJob = viewModelScope.launch {
-            val engine = aiEngine
-            val canCopilot = MotoAiRouteMapper.isExploratoryRequest(intent) &&
-                engine != null && engine.isInitialized()
-            if (canCopilot) {
+            val copilotEngine = aiEngine?.takeIf {
+                MotoAiRouteMapper.isExploratoryRequest(intent) && it.isInitialized()
+            }
+            if (copilotEngine != null) {
                 _uiState.update { state ->
                     if (state.parsedIntent == intent) state.copy(isCopilotSelecting = true) else state
                 }
@@ -480,10 +480,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         intent = intent,
                         centerLat = center.first,
                         centerLon = center.second,
-                        askCopilot = if (canCopilot) {
-                            { prompt -> engine!!.generateCopilotSelection(prompt) }
-                        } else {
-                            null
+                        askCopilot = copilotEngine?.let { activeEngine ->
+                            { prompt -> activeEngine.generateCopilotSelection(prompt) }
                         }
                     )
                 }
