@@ -2,6 +2,8 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**Offline AI — diagnostica JSON (29/11):** utente riferisce che Asti funziona ma Torino no e non riesce a leggere tutti i campi JSON. Schermata test AI: accesso JSON dalla barra superiore, dialog a schermo intero scorrevole, JSON formattato se valido, copia del raw originale negli appunti, trascrizione e campi Kotlin dopo normalizzazione visibili separatamente. Nessuna modifica a inferenza, ricerca o routing; build da verificare. Acquisire output originali delle richieste su città diverse prima di altri fix.
+
 **Offline AI — regressione POI (29/11):** utente conferma build e warning Kotlin spariti, ma riferisce ristorante ad Asti cercato presso GPS e richiesta Asti + pranzo a metà strada senza risultati validi. JSON e trascrizione dei tentativi non disponibili, causa precisa non dimostrata. Prompt coerente con esempi completi e destinazione esplicita, recupero Kotlin limitato a richieste positive letterali di servizio in città e pranzo lungo rotta dal testo/trascrizione, nessuna correzione di frasi negate o ambigue. Test sintetici aggiunti; verificare build e frasi reali. Nessun cambio a Valhalla, ricerca SQLite, meteo, BLE o altri branch.
 
 **Offline AI — pulizia warning (29/11):** utente riferisce warning non bloccanti Kotlin su build Android. Rimosso controllo ridondante `center != null` già garantito da `needsDna`; soppressione locale motivata della deprecazione `connectGatt` (compileSdk 37, minSdk 26) per conservare trasporto LE, autoConnect e comportamento BLE collaudato. Nessuna migrazione BLE, firmware o modifica agli altri branch. Warning JVM class data sharing lasciato invariato (ambiente test, non codice applicativo). Build dopo la pulizia da verificare.

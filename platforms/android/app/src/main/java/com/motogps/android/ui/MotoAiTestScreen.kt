@@ -1,6 +1,10 @@
 package com.motogps.android.ui
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,10 +51,15 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import org.json.JSONObject
 import com.motogps.android.ai.AiBackend
 import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiRouteIntent
@@ -103,6 +113,22 @@ fun MotoAiTestScreen(
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    var showJson by remember { mutableStateOf(false) }
+    val formattedJson = remember(state.streamedOutput, state.isGenerating) {
+        if (state.isGenerating) state.streamedOutput else runCatching {
+            JSONObject(state.streamedOutput).toString(2)
+        }.getOrDefault(state.streamedOutput)
+    }
+    val copyJson: () -> Unit = {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (clipboard != null && state.streamedOutput.isNotBlank()) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("JSON Gemma", state.streamedOutput))
+            // Android 13+ displays its own clipboard confirmation.
+            if (android.os.Build.VERSION.SDK_INT < 33) {
+                Toast.makeText(context, "JSON copiato", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
     val isBusy = state.initState == AiEngineInitState.INITIALIZING ||
         state.isGenerating || state.isRecordingAudio
     val isReady = state.initState == AiEngineInitState.READY
@@ -155,7 +181,8 @@ fun MotoAiTestScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("AI Routing Locale", style = MaterialTheme.typography.titleLarge)
+                            Text("AI Routing Locale", style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.weight(1f), maxLines = 1)
                             val (pillLabel, pillColor) = when {
                                 state.isRecordingAudio -> "VOCE" to MotoChatColors.Error
                                 state.initState == AiEngineInitState.READY ->
@@ -176,6 +203,15 @@ fun MotoAiTestScreen(
                                     color = pillColor
                                 )
                             }
+                        }
+                    },
+                    actions = {
+                        TextButton(onClick = {
+                            focusManager.clearFocus()
+                            showJson = true
+                        }, enabled = state.streamedOutput.isNotBlank()) {
+                            Text("JSON", color = if (state.streamedOutput.isNotBlank()) MotoChatColors.Green
+                                else MotoChatColors.TextMuted)
                         }
                     }
                 )
@@ -758,9 +794,20 @@ fun MotoAiTestScreen(
                             )
                         }
 
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { focusManager.clearFocus(); showJson = true },
+                                enabled = state.streamedOutput.isNotBlank(), modifier = Modifier.weight(1f)) {
+                                Text("Apri JSON")
+                            }
+                            OutlinedButton(onClick = copyJson, enabled = state.streamedOutput.isNotBlank(),
+                                modifier = Modifier.weight(1f)) {
+                                Text("Copia JSON")
+                            }
+                        }
+
                         SelectionContainer {
                             Text(
-                                text = state.streamedOutput.ifEmpty {
+                                text = formattedJson.ifEmpty {
                                     "Il JSON Valhalla generato dal modello apparirà qui in streaming."
                                 },
                                 style = MaterialTheme.typography.bodyMedium.copy(
@@ -772,6 +819,63 @@ fun MotoAiTestScreen(
                                     .fillMaxWidth()
                                     .heightIn(min = 120.dp)
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showJson) {
+        Dialog(onDismissRequest = { showJson = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = MotoChatColors.Background,
+                contentColor = MotoChatColors.Text,
+                topBar = {
+                    TopAppBar(
+                        title = { Text("JSON Gemma") },
+                        navigationIcon = {
+                            IconButton(onClick = { showJson = false }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Chiudi JSON")
+                            }
+                        },
+                        actions = {
+                            TextButton(onClick = copyJson, enabled = state.streamedOutput.isNotBlank()) {
+                                Text("Copia JSON", color = MotoChatColors.Green)
+                            }
+                        }
+                    )
+                }
+            ) { padding ->
+                Column(
+                    modifier = Modifier.padding(padding).fillMaxSize()
+                        .verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Testo riconosciuto", style = MaterialTheme.typography.labelMedium,
+                        color = MotoChatColors.Green)
+                    SelectionContainer {
+                        Text(state.recognizedText.orEmpty().ifBlank { "Non disponibile" })
+                    }
+                    Text("Risposta originale di Gemma", style = MaterialTheme.typography.labelMedium,
+                        color = MotoChatColors.Green)
+                    SelectionContainer {
+                        Text(formattedJson.ifBlank { "Nessun output" },
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                            softWrap = true)
+                    }
+                    state.parsedIntent?.let { intent ->
+                        HorizontalDivider(color = MotoChatColors.Outline)
+                        Text("Interpretazione finale Kotlin", style = MaterialTheme.typography.labelMedium,
+                            color = MotoChatColors.Green)
+                        SelectionContainer {
+                            Text("destination: ${intent.destination}\npoiCategory: ${intent.poiCategory}\n" +
+                                "serviceAlongRoute: ${intent.serviceAlongRoute}\nisRoundTrip: ${intent.isRoundTrip}\n" +
+                                "noAction: ${intent.noAction}\nwaypoints: ${intent.waypoints}",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
                         }
                     }
                 }
