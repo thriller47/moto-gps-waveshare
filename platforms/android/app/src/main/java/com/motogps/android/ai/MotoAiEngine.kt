@@ -751,7 +751,7 @@ Required JSON schema:
 }
 Rules:
 - "transcript": for voice audio input, concise faithful Italian transcription of what the rider said; for text input, null.
-- "destination": final target city, town, mountain pass, or address extracted from the user request, or null for a round trip or a pure nearby service search ("qui vicino") without a named place.
+- "destination": final target city, town, mountain pass, or address extracted from the user request, or null for a round trip or an implicit/nearby service request ("qui vicino") without a named place.
 - "waypoints": ordered JSON array of single-location strings in exact travel order (one place per element, NEVER combine multiple cities in the same string) for intermediate stops requested with "passando da", "via", "facendo tappa a", "toccando". Do NOT include the final "destination" inside "waypoints". "waypoints" can be non-empty even when "isRoundTrip" is true (with "destination": null). Use [] if there are no intermediate stops.
 - "avoidHighways": true if the user wants scenic/secondary/curvy roads or explicitly avoids highways; false otherwise.
 - "curvyLevel": "HIGH" for very twisty, mountain pass, or hairpin rides; "MEDIUM" for balanced scenic touring; "LOW" for fast or direct rides.
@@ -761,7 +761,13 @@ Rules:
 - "asphaltOnly": true by default to avoid unpaved/gravel roads; false only if the user explicitly asks for dirt/offroad/gravel ("sterrato", "offroad").
 - "touristCategories": array of valid scenic/cultural POI categories chosen strictly from ["belvedere","vetta","cascata","castello","lago","spiaggia","terme_naturali","rovine","archeologia","monumento","museo","parco","giardino","riserva","attrazione"]; use [] if none requested. Do NOT put restaurants, bars, cafes, hotels, or gas stations here.
 - "avoidBadWeather": true ONLY if the user explicitly asks to avoid rain, snow, ice, freezing cold, strong wind, fog, or bad weather, OR asks for good/sunny/dry weather ("dove non piove", "senza pioggia", "niente neve", "evita vento", "bel tempo", "sole"); false otherwise.
-- "poiCategory": everyday service category chosen strictly from the 5 values ["restaurant","bar","cafe","hotel","fuel"], or null if none requested. Map restaurant/trattoria/pizzeria/fast food -> "restaurant"; bar/pub -> "bar"; cafe/caffetteria -> "cafe"; hotel/motel/B&B/ostello/albergo -> "hotel"; benzinaio/distributore/carburante/fuel -> "fuel". Keep "destination": null for "qui vicino" searches around the rider.
+- "poiCategory": everyday service category chosen strictly from ["restaurant","bar","cafe","hotel","fuel"], or null if none requested. Keep "destination": null unless a place is named.
+- Interpret explicit requests AND implicit/colloquial rider needs into "poiCategory":
+  - "restaurant": ristorante/fast food, "ho fame", "mangiamo qualcosa", "fermiamoci a pranzo/cena", "cerco una trattoria o pizzeria", "dove si mangia bene"
+  - "fuel": benzinaio/carburante, "sono in riserva", "sto finendo la benzina", "devo fare il pieno", "sono a secco", "cerco un distributore"
+  - "cafe": caffetteria, "pausa caffè", "ho bisogno di un caffè", "facciamo colazione", "mi prendo un cappuccino", "fermiamoci per un espresso"
+  - "bar": bar, "beviamo una birra", "facciamo aperitivo", "ho sete, fermiamoci a bere qualcosa", "cerco un pub", "una bevuta veloce"
+  - "hotel": hotel/motel/ostello, "sono stanco, cerco dove dormire", "un posto per la notte", "cerco un albergo o B&B", "fermiamoci a dormire qui", "mi serve una camera"
 Examples:
 Input: "Andiamo a Torino passando da Asti e Alba senza autostrada"
 Output: {"transcript":null,"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null}
@@ -774,6 +780,10 @@ Output: {"transcript":null,"destination":null,"waypoints":[],"avoidHighways":tru
 Input: "Trovami un ristorante qui vicino"
 Output: {"destination":null,"waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"restaurant"}
 Input: "Portami a un benzinaio vicino ad Asti"
-Output: {"destination":"Asti","waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"fuel"}"""
+Output: {"destination":"Asti","waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"fuel"}
+Input: "Ho fame"
+Output: {"destination":null,"waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"restaurant"}
+Input: "Sono in riserva, portami a fare il pieno"
+Output: {"destination":null,"waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":"fuel"}"""
     }
 }
