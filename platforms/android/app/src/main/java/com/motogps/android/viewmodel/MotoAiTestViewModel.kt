@@ -361,6 +361,26 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
+    private fun cancelActiveWorkForNewRecording(): Pair<Job?, Job?> {
+        val previousAudioJob = audioRecordingJob
+        val previousVoiceJob = voiceFlowJob
+        audioRecordingJob = null
+        voiceFlowJob = null
+        weatherCheckJob?.cancel()
+        dnaPreviewJob?.cancel()
+        generationJob?.cancel()
+        previousAudioJob?.cancel()
+        previousVoiceJob?.cancel()
+        aiEngine.cancelGeneration()
+        audioRecorder.requestStop()
+        return previousAudioJob to previousVoiceJob
+    }
+
+    private suspend fun joinPreviousVoiceJobs(previousJobs: Pair<Job?, Job?>) {
+        previousJobs.first?.join()
+        previousJobs.second?.join()
+    }
+
     /**
      * Entry point for [MotoAiVoiceSheet] opened directly from [NavigationScreen]:
      * - If model is [AiModelState.NotDownloaded] or [AiModelState.Error] (unless retrying), keeps the
@@ -370,14 +390,10 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
      *   parallel; if Gemma is still loading after recording ends, awaits `initializeIfNeeded()`.
      */
     fun startVoiceSheetFlow(forceRetryInit: Boolean = false) {
-        weatherCheckJob?.cancel()
-        dnaPreviewJob?.cancel()
-        generationJob?.cancel()
-        audioRecordingJob?.cancel()
-        voiceFlowJob?.cancel()
-        audioRecorder.requestStop()
+        val previousVoiceJobs = cancelActiveWorkForNewRecording()
 
         voiceFlowJob = viewModelScope.launch {
+            joinPreviousVoiceJobs(previousVoiceJobs)
             _uiState.update {
                 it.copy(
                     voicePhase = AiVoicePhase.IDLE,
@@ -490,11 +506,9 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             return
         }
 
-        weatherCheckJob?.cancel()
-        dnaPreviewJob?.cancel()
-        generationJob?.cancel()
-        audioRecordingJob?.cancel()
+        val previousVoiceJobs = cancelActiveWorkForNewRecording()
         audioRecordingJob = viewModelScope.launch {
+            joinPreviousVoiceJobs(previousVoiceJobs)
             _uiState.update {
                 it.copy(
                     isRecordingAudio = true,
