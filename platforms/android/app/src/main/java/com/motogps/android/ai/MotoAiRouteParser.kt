@@ -34,6 +34,9 @@ data class AiRouteIntent(
         get() = poiCategory != null && !destination.isNullOrBlank() &&
             (!poiStopLocation.isNullOrBlank() || waypoints.isNotEmpty() || serviceAlongRoute)
 
+    val isRoundTripPoiStop: Boolean
+        get() = isRoundTrip && poiCategory != null
+
     val deferredService: Boolean
         get() = poiCategory != null &&
             (isRoundTrip || (!destination.isNullOrBlank() &&
@@ -203,7 +206,7 @@ object MotoAiRouteParser {
             "stop_location"
         )
         val poiStopLocation = when {
-            poiCategory == null || destination.isNullOrBlank() -> null
+            poiCategory == null || (!isRoundTrip && destination.isNullOrBlank()) -> null
             rawPoiStopLocation != null -> normalizePoiStopLocation(
                 raw = rawPoiStopLocation,
                 destination = destination,
@@ -213,7 +216,7 @@ object MotoAiRouteParser {
             else -> null
         }
         val serviceAlongRoute = rawServiceAlongRoute ||
-            (poiStopLocation != null && poiCategory != null && !destination.isNullOrBlank())
+            (poiStopLocation != null && poiCategory != null && (isRoundTrip || !destination.isNullOrBlank()))
 
         AiRouteIntent(
             destination = destination,
@@ -360,7 +363,7 @@ object MotoAiRouteParser {
             poiStopLocation = finalStop,
             isRoundTrip = if (preservedDestination == null) false else intent.isRoundTrip,
             serviceAlongRoute = intent.serviceAlongRoute ||
-                (finalStop != null && !finalDestination.isNullOrBlank()),
+                (finalStop != null && (intent.isRoundTrip || !finalDestination.isNullOrBlank())),
             noAction = false,
             waypoints = preservedWaypoints
         )
