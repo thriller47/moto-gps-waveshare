@@ -67,6 +67,7 @@ import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.MotoAudioRecorder
 import com.motogps.android.viewmodel.AiEngineInitState
 import com.motogps.android.viewmodel.MotoAiTestUiState
+import com.motogps.android.viewmodel.PlaceSearchResult
 
 private val PRESET_PROMPTS = listOf(
     "Giro curvo 2h" to "Voglio fare un giro ad anello con tante curve di massimo 2 ore senza autostrada",
@@ -93,8 +94,9 @@ fun MotoAiTestScreen(
     onToggleVoiceRecording: () -> Unit = {},
     onCancelVoiceRecording: () -> Unit = {},
     onAudioPermissionDenied: () -> Unit = {},
+    onSelectPoiCandidate: (Int) -> Unit = {},
     onCheckWeather: () -> Unit = {},
-    onApplyRouteIntent: (AiRouteIntent, AiDnaSelection?) -> Unit = { _, _ -> },
+    onApplyRouteIntent: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?) -> Unit = { _, _, _ -> },
     onOpenOfflineMaps: () -> Unit,
     onRefreshModel: () -> Unit,
     onDismiss: () -> Unit
@@ -599,6 +601,7 @@ fun MotoAiTestScreen(
                 val parsedIntent = state.parsedIntent
                 if (parsedIntent != null && !state.isGenerating) {
                     val dnaSelection = state.dnaSelection
+                    val selectedServicePoi = state.poiSelection?.selectedPlace
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
@@ -620,7 +623,16 @@ fun MotoAiTestScreen(
                             AiDnaStopsAndCopilotBlock(
                                 parsedIntent = parsedIntent,
                                 dnaSelection = dnaSelection,
-                                isCopilotSelecting = state.isCopilotSelecting
+                                isCopilotSelecting = state.isCopilotSelecting,
+                                selectedServicePoi = selectedServicePoi
+                            )
+
+                            AiPoiSelectionSection(
+                                poiCategory = parsedIntent.poiCategory,
+                                poiSelection = state.poiSelection,
+                                isSearchingPoi = state.isSearchingPoi,
+                                enabled = !isNavigating && !isBusy,
+                                onSelectCandidate = onSelectPoiCandidate
                             )
 
                             AiWeatherCheckSection(
@@ -645,12 +657,17 @@ fun MotoAiTestScreen(
                                 )
                             }
 
+                            val missingPoiTarget = parsedIntent.poiCategory != null &&
+                                !parsedIntent.isRoundTrip &&
+                                parsedIntent.destination.isNullOrBlank() &&
+                                selectedServicePoi == null
+
                             Button(
                                 onClick = {
                                     onCancelVoiceRecording()
-                                    onApplyRouteIntent(parsedIntent, dnaSelection)
+                                    onApplyRouteIntent(parsedIntent, dnaSelection, selectedServicePoi)
                                 },
-                                enabled = !isNavigating,
+                                enabled = !isNavigating && !state.isSearchingPoi && !missingPoiTarget,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 56.dp),
