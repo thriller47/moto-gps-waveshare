@@ -398,8 +398,10 @@ class MotoAiRouteParserTest {
         assertNull(torinoRepaired.poiStopLocation)
         assertFalse(torinoRepaired.isRoundTrip)
 
-        val hotel = MotoAiRouteParser.repairExplicitService(wrong, "Un hotel ad Asti")
+        val missingCategory = MotoAiRouteParser.parse("""{"destination":null,"poiCategory":null}""").getOrThrow()
+        val hotel = MotoAiRouteParser.repairExplicitService(missingCategory, "Un hotel ad Asti")
         assertEquals("hotel", hotel.poiCategory)
+        assertEquals("Asti", hotel.destination)
         assertEquals(wrong, MotoAiRouteParser.repairExplicitService(wrong, "Non voglio un ristorante ad Asti"))
         assertEquals(wrong, MotoAiRouteParser.repairExplicitService(wrong, "Un ristorante vicino a me"))
     }
@@ -412,6 +414,69 @@ class MotoAiRouteParserTest {
         assertEquals("Portami a Domodossola", parsed.transcript)
         assertEquals("Domodossola", parsed.destination)
         assertTrue(parsed.hasRouteTarget)
+    }
+
+    @Test fun repairExplicitServiceNeverOverwritesGemmaPhoneticOrExtractedFields() {
+        val gemmaFixedNamed = MotoAiRouteParser.parse(
+            """{"destination":"Domodossola","poiCategory":"restaurant"}"""
+        ).getOrThrow()
+        val preservedDirect = MotoAiRouteParser.repairExplicitService(
+            gemmaFixedNamed,
+            "un ristorante a domo ossola"
+        )
+        assertEquals("Domodossola", preservedDirect.destination)
+        assertEquals("restaurant", preservedDirect.poiCategory)
+
+        val gemmaPartialMissingCategory = MotoAiRouteParser.parse(
+            """{"destination":"Domodossola","poiCategory":null}"""
+        ).getOrThrow()
+        val filledCategoryOnly = MotoAiRouteParser.repairExplicitService(
+            gemmaPartialMissingCategory,
+            "un ristorante a domo ossola"
+        )
+        assertEquals("Domodossola", filledCategoryOnly.destination)
+        assertEquals("restaurant", filledCategoryOnly.poiCategory)
+
+        val gemmaWithCustomStop = MotoAiRouteParser.parse(
+            """{"destination":"Domodossola","waypoints":["Ornavasso"],"poiCategory":"restaurant","poiStopLocation":"Ornavasso"}"""
+        ).getOrThrow()
+        val preservedStop = MotoAiRouteParser.repairExplicitService(
+            gemmaWithCustomStop,
+            "un ristorante a domo ossola"
+        )
+        assertEquals("Domodossola", preservedStop.destination)
+        assertEquals(listOf("Ornavasso"), preservedStop.waypoints)
+        assertEquals("Ornavasso", preservedStop.poiStopLocation)
+
+        val gemmaMidpointMissingStop = MotoAiRouteParser.parse(
+            """{"destination":"Domodossola","poiCategory":"restaurant","poiStopLocation":null}"""
+        ).getOrThrow()
+        val filledMidpointOnly = MotoAiRouteParser.repairExplicitService(
+            gemmaMidpointMissingStop,
+            "andiamo a domo ossola e fermiamoci a mangiare a metà strada"
+        )
+        assertEquals("Domodossola", filledMidpointOnly.destination)
+        assertEquals("restaurant", filledMidpointOnly.poiCategory)
+        assertEquals("MIDPOINT", filledMidpointOnly.poiStopLocation)
+        assertTrue(filledMidpointOnly.serviceAlongRoute)
+    }
+
+    @Test fun fallbackFromRawRequestRecoversOnlyUnambiguousLiteralRequests() {
+        val direct = MotoAiRouteParser.fallbackFromRawRequest("Cercami un ristorante ad Asti")
+        assertNotNull(direct)
+        assertEquals("Asti", direct?.destination)
+        assertEquals("restaurant", direct?.poiCategory)
+
+        val midpoint = MotoAiRouteParser.fallbackFromRawRequest(
+            "Voglio andare a Torino e fermarmi a mangiare a metà strada"
+        )
+        assertNotNull(midpoint)
+        assertEquals("Torino", midpoint?.destination)
+        assertEquals("restaurant", midpoint?.poiCategory)
+        assertEquals("MIDPOINT", midpoint?.poiStopLocation)
+
+        assertNull(MotoAiRouteParser.fallbackFromRawRequest("Portami a Firenze passando da Bologna"))
+        assertNull(MotoAiRouteParser.fallbackFromRawRequest("Non voglio un ristorante ad Asti"))
     }
 
     @Test fun recoversExplicitMealStopWithoutLosingFinalDestination() {
