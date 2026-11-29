@@ -193,7 +193,7 @@ class MotoAiEngine(context: Context) {
 
     /**
      * Generates a single concise Italian motorcycle weather briefing sentence from a
-     * compact ~40-50 token Open-Meteo summary string.
+     * compact Open-Meteo summary string.
      */
     suspend fun generateWeatherBriefing(
         compactWeatherSummary: String,
@@ -430,7 +430,7 @@ Rules:
 - "copilotNote": a single short motivational Italian sentence for the rider (max 15 words)."""
 
         const val WEATHER_BRIEFING_SYSTEM_PROMPT =
-            "Sei un navigatore motociclistico esperto. Ricevi dati meteo compatti di partenza, metà giro e arrivo. Rispondi con UNA SOLA frase breve e pratica in italiano sul meteo/vento e abbigliamento consigliato (max 22 parole, senza markdown)."
+            "Sei un navigatore motociclistico esperto. Ricevi dati meteo compatti di partenza, metà giro, arrivo, temperatura minima, raffiche massime ed eventuale neve o nebbia. Rispondi con UNA SOLA frase breve e pratica in italiano sul meteo/vento/sicurezza e abbigliamento consigliato (max 22 parole, senza markdown)."
 
         const val SYSTEM_PROMPT = """You are a motorcycle route parser for Valhalla routing.
 Respond ONLY with a single valid JSON object and nothing else. Do not wrap in markdown code fences, do not add explanations or extra text.
@@ -445,7 +445,7 @@ Required JSON schema:
   "preferHairpins": boolean,
   "asphaltOnly": boolean,
   "touristCategories": ["..."],
-  "avoidRain": boolean
+  "avoidBadWeather": boolean
 }
 Rules:
 - "destination": final target place, mountain pass, city, or address extracted from the user request, or null for a round trip without a specific destination.
@@ -457,15 +457,15 @@ Rules:
 - "preferHairpins": true if the user explicitly asks for hairpins ("tornanti"), switchbacks, or mountain climbs; false otherwise.
 - "asphaltOnly": true by default to avoid unpaved/gravel roads; false only if the user explicitly asks for dirt/offroad/gravel ("sterrato", "offroad").
 - "touristCategories": array of valid POI categories chosen strictly from ["belvedere","vetta","cascata","castello","lago","spiaggia","terme_naturali","rovine","archeologia","monumento","museo","parco","giardino","riserva","attrazione"]; use [] if none requested.
-- "avoidRain": true ONLY if the user explicitly asks to avoid rain or asks for dry/sunny/good weather (e.g. "dove non piove", "senza pioggia", "bel tempo", "sole"); false otherwise.
+- "avoidBadWeather": true ONLY if the user explicitly asks to avoid rain, snow, ice, freezing cold, strong wind, fog, or bad weather, OR asks for good/sunny/dry weather ("dove non piove", "senza pioggia", "niente neve", "evita vento", "bel tempo", "sole"); false otherwise.
 Examples:
 Input: "Andiamo a Torino passando da Asti e Alba senza autostrada"
-Output: {"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidRain":false}
+Output: {"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false}
 Input: "Giro circolare passando da Passo del Vivione"
-Output: {"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidRain":false}
+Output: {"destination":null,"waypoints":["Passo del Vivione"],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false}
 Input: "Giro ad anello di 2 ore con tanti tornanti e un belvedere"
-Output: {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":true,"asphaltOnly":true,"touristCategories":["belvedere"],"avoidRain":false}
-Input: "Giro di 2 ore dove non piove"
-Output: {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidRain":true}"""
+Output: {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":true,"asphaltOnly":true,"touristCategories":["belvedere"],"avoidBadWeather":false}
+Input: "Giro di 2 ore dove non piove e senza vento forte"
+Output: {"destination":null,"waypoints":[],"avoidHighways":true,"curvyLevel":"HIGH","isRoundTrip":true,"maxDurationMin":120,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":true}"""
     }
 }
