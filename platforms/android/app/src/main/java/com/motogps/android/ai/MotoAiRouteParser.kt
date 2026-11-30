@@ -488,8 +488,15 @@ object MotoAiRouteParser {
 
         // Guardrail: never undo Gemma's intentional join of split STT words (e.g. "domo ossola" -> "Domodossola").
         for (i in 0 until foldedTranscriptWords.lastIndex) {
-            val joined = foldedTranscriptWords[i] + foldedTranscriptWords[i + 1]
-            if (joined == foldedToken || levenshteinDistance(foldedToken, joined) <= 2) {
+            val left = foldedTranscriptWords[i]
+            val right = foldedTranscriptWords[i + 1]
+            if (left.length < 3 || right.length < 3) continue
+            val joined = left + right
+            val distJoined = levenshteinDistance(foldedToken, joined)
+            if (distJoined <= 2 &&
+                distJoined < levenshteinDistance(foldedToken, left) &&
+                distJoined < levenshteinDistance(foldedToken, right)
+            ) {
                 return token
             }
         }
