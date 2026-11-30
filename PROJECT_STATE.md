@@ -1,6 +1,6 @@
 # Moto Chat GPS — stato operativo del progetto
 
-**Esperimento test/offline-nlu (30/11):** nuovo ramo separato da offline-ai (`e9b4d8f`), destinato a rimuovere completamente Gemma dopo validazione di un encoder NLU dedicato. Contratto, corpus iniziale e validatore in [docs/OFFLINE_NLU_DESIGN.md](docs/OFFLINE_NLU_DESIGN.md). Codice Android ancora invariato; nessun modello addestrato, nessuna build. Rami offline-ai, NewUI e valhalla intatti.
+**Esperimento test/offline-nlu (30/11):** nuovo ramo separato da offline-ai (`e9b4d8f`), destinato a rimuovere completamente Gemma dopo validazione di un encoder NLU dedicato. Contratto, corpus iniziale e validatore in [docs/OFFLINE_NLU_DESIGN.md](docs/OFFLINE_NLU_DESIGN.md). Pilot BERTino: generatore per 500 frasi, training CPU a due teste, checkpoint/resume, valutazione ed export ONNX FP32/INT8 in `scripts/offline_nlu/`. Istruzioni in `scripts/offline_nlu/README.md`. Script non ancora eseguiti. Codice Android ancora invariato; nessun modello addestrato, nessuna build. Rami offline-ai, NewUI e valhalla intatti.
 
 **Aggiornato: 30 novembre 2026.** Repository: [thriller47/moto-gps-waveshare](https://github.com/thriller47/moto-gps-waveshare).
 

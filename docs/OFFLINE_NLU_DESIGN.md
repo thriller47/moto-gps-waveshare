@@ -27,3 +27,7 @@ Schema e validatore: `scripts/offline_nlu/schema.json`, `validate_dataset.py`. O
 4. Collaudi con/ senza rete, GPS, indirizzi, negazioni, servizi, RoadDNA, meteo, tour, tempi e RAM Samsung. Nessun percorso automatico in caso di incertezza. Build e merge solo con consenso.
 
 **Stato attuale:** preparazione dati, non sostituzione runtime. Il codice Android è ancora quello di offline-ai, non è ancora possibile usare MotoNLU. Nessun modello addestrato, esportato, scaricato o collaudato. Nessuna build/CI avviata.
+
+## Pilot implementato (30/11/2026)
+
+Preparati generatore 500 esempi (400 train, 95 validation, 5 regression), modello BERTino a due teste, checkpoint, metriche exact match/F1 ed export ONNX con gate di parità. Vedi [istruzioni WSL](../scripts/offline_nlu/README.md). Non ancora eseguiti: verificare installazione, generazione, training ed export sul PC prima di toccare Android. GLiNER non viene integrato.
