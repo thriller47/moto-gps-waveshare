@@ -5,15 +5,31 @@ from pathlib import Path
 from collections import Counter
 from generate_dataset_v4 import build as build_v4
 from validate_dataset import validate
+from stt_normalize import normalize_row, normalized_key, signature, self_test
 ROOT=Path(__file__).resolve().parent
 def read(p): return [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines()]
 def norm(t): return " ".join(t.casefold().split())
 def build(out):
     with tempfile.TemporaryDirectory() as tmp:
         p=Path(tmp)/"v4.jsonl"; build_v4(p); base=read(p)
-    rows=base+read(ROOT/"user_train_v51.jsonl")
-    seen={norm(r["text"]) for r in rows}
-    forbidden={norm(r["text"]) for p in (ROOT/"dataset_v2.jsonl",ROOT/"blind_v5.jsonl") for r in read(p)}
+    self_test()
+    rows=[r for r in base if r["split"]!="train"]
+    forbidden={normalized_key(r["text"]) for r in rows}
+    forbidden.update(normalized_key(r["text"]) for p in (ROOT/"dataset_v2.jsonl",ROOT/"blind_v5.jsonl") for r in read(p))
+    # V2 training is inherited by v4: only exclude held-out v2 phrases, not its training rows.
+    forbidden={normalized_key(r["text"]) for r in rows+read(ROOT/"blind_v5.jsonl")+[r for r in read(ROOT/"dataset_v2.jsonl") if r["split"]!="train"]}
+    seen=set(forbidden)
+    inherited={}; conflicts=set(); dropped=0
+    for raw in [r for r in base if r["split"]=="train"]+read(ROOT/"user_train_v51.jsonl"):
+        r=normalize_row(raw); k=r["text"]
+        if k in forbidden: dropped+=1; continue
+        if k in inherited:
+            if signature(r)!=signature(inherited[k]): conflicts.add(k)
+            dropped+=1; continue
+        inherited[k]=r
+    for k in conflicts: inherited.pop(k); dropped+=1
+    rows.extend(inherited.values()); seen.update(inherited); seen.update(conflicts)
+    print("Normalized inherited train:",len(inherited),"dropped:",dropped,"conflicting keys:",len(conflicts))
     rng=random.Random(4706)
     cities=["Cuneo","Bra","Alba","Fermo","Prato","Nove","Ora","Chiusa","Ala","Potenza","La Spezia","Narni","Vasto","Bastardo","Paperino","Strada in Chianti","Cava de' Tirreni","Ponte di Legno","Passo di Giau","Colle del Lys","Passo del Faiallo","Lago di Viverone","Santo Stefano Belbo","Borgo San Dalmazzo","San Giorgio a Cremano","Fossano","Dronero","Saluzzo","Pinerolo","Susa","Acqui Terme","Finale Ligure","Savona","Ventimiglia","Ceva","Sampeyre","Entracque","Nizza Monferrato","Torino","Asti","Ivrea","Chivasso","Rivoli","Chieri","Savigliano","Busca","Boves","Limone Piemonte","Garessio","Ormea","Cortemilia","Dogliani","Cherasco","Racconigi","Sommariva del Bosco","Caraglio","Peveragno","Bagnasco","Roburent","Vicoforte","Castelnuovo Don Bosco","Sant'Anna di Vinadio","Colle della Maddalena","Passo del Turchino","Saint-Raphaël","Sestri Levante","Rapallo","Camogli","Recco","Varazze","Spotorno","Noli","Albenga","Andora","Diano Marina","Bordighera","Sanremo","Imperia","Ovada","Gavi","Tortona","Novi Ligure","Bubbio","Canelli","Costigliole d'Asti","Moncalvo","Cocconato","Montà","Govone","Neive","Barbaresco","Barolo","La Morra","Monforte d'Alba","Serralunga d'Alba"]
     novel=["Orvieto","Spoleto","Norcia","Amatrice","Sulmona","Scanno","Pescocostanzo","Roccaraso","Penne","Atri","Guardiagrele","Lanciano","Atessa","Termini Imerese","Cefalù","Castelbuono","Petralia Sottana","Nicosia","Sperlinga","Troina","Randazzo","Bronte","Linguaglossa","Zafferana Etnea","Aci Castello","Aci Trezza","Sambuca di Sicilia","Menfi","Sciacca","Bivona"]
@@ -29,9 +45,11 @@ def build(out):
             else:
                 role,value=part; start=len(text); text+=value
                 entities.append(dict(role=role,start=start,end=len(text),text=value))
-        k=norm(text)
+        row=dict(id=f"v6-{split}-{family}-{len(target)}",group=f"v6-{split}-{family}",split=split,text=text,tags=tags,entities=entities)
+        k=normalized_key(text)
         if k in seen or k in forbidden: return False
-        seen.add(k); target.append(dict(id=f"v6-{split}-{family}-{len(target)}",group=f"v6-{split}-{family}",split=split,text=text,tags=tags,entities=entities))
+        if split=="train": row=normalize_row(row)
+        seen.add(k); target.append(row)
         return True
     def fill(family,n,pool,split,target):
         made=0
@@ -74,14 +92,15 @@ def build(out):
                 forms=[(["Ieri sono stato a ",a],["NO_ACTION"]),(["Non partire, sto parlando di ",a],["NO_ACTION"]),(["Ho già trovato un albergo a ",a],["NO_ACTION"]),(["Non occorre navigare fino a ",a],["NO_ACTION"]),(["Mi piace ricordare il giro tra ",a," e ",b],["NO_ACTION"]),(["A ",a," pioveva ieri"],["NO_ACTION"]),(["Non cercare benzina, ho fatto il pieno a ",a],["NO_ACTION"]),(["Fermo, non avviare il viaggio a ",a],["NO_ACTION"]),(["Mio fratello vive a ",a," ma resto qui"],["NO_ACTION"]),(["Ho letto di un castello vicino a ",a],["NO_ACTION"])]
                 if split=="validation": forms=[(["Non impostare niente, ti dicevo soltanto che conosco ",a],["NO_ACTION"])]
             parts,tags=forms[i%len(forms)]
-            # Punctuation/case variation, without changing role annotations.
-            if i%7==0: parts=parts+["."]
-            if i%11==0: parts=["senti, "]+parts
+            # Spoken filler variety; punctuation/case alone never creates a new training example.
+            prefix=["","senti ","allora ","per favore ","ehi ","oh ","dai "][(i//13)%7]
+            if prefix: parts=[prefix]+parts
             if add(parts,tags,family,split,target): made+=1
             if made==n: break
         if made!=n: raise RuntimeError(f"Exhausted {split}/{family}: {made}/{n}")
     quotas={"single":1800,"order":1700,"address":1200,"reject":1200,"service":1000,"preference":1000,"tourism":600,"loop":500,"noaction":480}
     assert sum(quotas.values())==9480
+    quotas["order"]+=5520-len(inherited)
     for family,n in quotas.items(): fill(family,n,cities,"train",rows)
     novel_rows=[]
     for family in quotas: fill(family,50,novel,"validation",novel_rows)
@@ -89,6 +108,9 @@ def build(out):
     data="".join(json.dumps(r,ensure_ascii=False)+"\n" for r in rows)
     # Novel validation is separate: never influences checkpoint selection.
     novel_data="".join(json.dumps(r,ensure_ascii=False)+"\n" for r in novel_rows)
+    stt_rows=[normalize_row(r) for r in rows if r["split"]=="validation"]
+    stt_data="".join(json.dumps(r,ensure_ascii=False)+"\n" for r in stt_rows)
+    assert all(r["text"]==normalized_key(r["text"]) for r in rows if r["split"]=="train")
     with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         p=Path(tmp)/"dataset.jsonl"; p.write_text(data,encoding="utf-8")
         counts=validate(ROOT/"schema_v3.json",p)
@@ -96,9 +118,10 @@ def build(out):
         combined=Path(tmp)/"combined.jsonl"; combined.write_text(data+novel_data,encoding="utf-8")
         assert validate(ROOT/"schema_v3.json",combined)=={"train":15000,"validation":850,"regression":5}
         npath=out.parent/"novel.jsonl"
-        for path,content in [(out,data),(npath,novel_data)]:
+        for path,content in [(out,data),(npath,novel_data),(out.parent/"stt.jsonl",stt_data)]:
             if path.exists() and path.read_text(encoding="utf-8")!=content: raise RuntimeError("Dataset changed; choose new work directory")
         p.replace(out)
         candidate=Path(tmp)/"novel.jsonl"; candidate.write_text(novel_data,encoding="utf-8"); candidate.replace(npath)
+        candidate=Path(tmp)/"stt.jsonl"; candidate.write_text(stt_data,encoding="utf-8"); candidate.replace(out.parent/"stt.jsonl")
     print("V6",counts,"novel validation",len(novel_rows),"new family quotas",quotas)
 if __name__=="__main__": build(Path(sys.argv[1]))
