@@ -119,3 +119,19 @@ bash scripts/offline_nlu/run_motonlu_v6_post.sh --checkpoint epoch-5
 ```
 
 Test unitari prima dell'inferenza, oppure argomento test. Default best.pt e tutte le suite (storica, regressioni, STT, novel, blind 30). Opzione --suite historical|regression|stt|novel|blind. Report in $MOTONLU_WORK/postprocess-v1/<checkpoint>/original/ oppure normalized (default work ~/motogps-build/MotoNLU/v6). Raw e corretto dalla stessa inferenza; report con cambiamenti, repaired, regressed, SHA256 checkpoint. Non sovrascrive i report V6 precedenti; ripetere una combinazione sostituisce solo il relativo report sperimentale. Normalizzazione opt-in valuta input e annotazioni normalizzati, non è ancora mapping di runtime Android. Suite già osservate, non test ciechi. Non usare le 80 frasi riservate. V6.1 (scheduler/accumulo) e V7 (varietà contrastiva) rinviate al confronto. Test Python da eseguire sul PC; nessuna build, export o training eseguito dall'assistente.
+
+## V6.1 — optimizer controlled experiment
+
+Stesso corpus V6 già addestrato, senza rigenerazione: copia byte-identica dataset.jsonl, stt.jsonl e novel.jsonl in ~/motogps-build/MotoNLU/v61. Hash del dataset verificato contro metadata V6; nessuna sovrascrittura di file differenti. Override sorgente MOTONLU_V6_WORK e destinazione MOTONLU_WORK. BERTino base, seed 47, freeze 3, batch fisico 8, accumulo 2 (effettivo 16), encoder LR max 2e-5, teste 1e-4, warmup 10%, cosine decay per update optimizer, 5 epoche fisse. Loss normalizzate per denominatore effettivo di ciascuna testa, ultimo gruppo incluso. Clipping una volta per update. 938 update/epoca, 4690 totali, warmup 469 per 15000 righe. Best selezionato solo su validation storica raw, ogni epoca salvata. Resume conserva scheduler/optimizer e richiede stessa durata totale, batch, accumulo e altri parametri; non estendere una run cosine in corso.
+
+```bash
+git pull --ff-only origin test/offline-nlu
+bash scripts/offline_nlu/run_motonlu_v61.sh train
+# solo dopo interruzione con almeno un checkpoint:
+bash scripts/offline_nlu/run_motonlu_v61.sh train --resume
+# dopo training:
+bash scripts/offline_nlu/run_motonlu_v61.sh post
+bash scripts/offline_nlu/run_motonlu_v61.sh post --suite novel --normalize-input
+```
+
+Test meccanica accumulo, denominatori e scheduler prima del training, senza download del modello durante i test. Output V6.1 separati; test Python e training da eseguire sul PC. Confronto post-processing v2: promozione esplicita continua a correggere il ruolo, ma conserva richiesta di revisione (postprocess_destination_review) perché gli span possono contenere località fuse. Report sotto postprocess-v2, non sovrascrive v1. V6 post-v1: storico 97%, STT 94,5%, novel 77,56%, novel normalizzato 71,33%, blind 86,67%, regressioni 4/5, zero regressioni Full Exact osservate; un caso STT parzialmente corretto aveva perso richiesta di conferma. V7 corpus misto/contrastivo da valutare successivamente. 80 frasi riservate non utilizzate.

@@ -39,6 +39,7 @@ def postprocess(text, prediction):
         last=spans[-1]
         changes.append(dict(rule="explicit_ordered_final_destination",before="WAYPOINT",after="DESTINATION",span=[last["start"],last["end"]]))
         last["role"]="DESTINATION"
-        p["issues"]=[]
-        p["requires_confirmation"]=False
+        # Structural repair is not proof of correct entity segmentation.
+        p["issues"]=["postprocess_destination_review"]
+        p["requires_confirmation"]=True
     return p,changes

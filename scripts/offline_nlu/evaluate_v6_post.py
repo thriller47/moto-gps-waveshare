@@ -30,7 +30,7 @@ def main():
         raise ValueError("Dataset differs from training checkpoint")
     runner=torch_runner(model)
     checkpoint_hash=digest(args.work/(args.checkpoint+".pt"))
-    output=args.work/"postprocess-v1"/args.checkpoint/("normalized" if args.normalize_input else "original")
+    output=args.work/"postprocess-v2"/args.checkpoint/("normalized" if args.normalize_input else "original")
     suite_files={"stt":args.work/"stt.jsonl","novel":args.work/"novel.jsonl","blind":ROOT/"blind_v5.jsonl"}
     suites=["historical","regression","stt","novel","blind"] if args.suite=="all" else [args.suite]
     for suite in suites:

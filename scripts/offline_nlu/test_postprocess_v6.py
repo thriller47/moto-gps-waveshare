@@ -25,10 +25,19 @@ class TestPost(unittest.TestCase):
                 out,changes=postprocess(text,p)
                 self.assertEqual(out["entities"][-1]["role"],"DESTINATION")
                 self.assertEqual(out["entities"][-1]["text"],names[-1].rstrip("."))
-                self.assertFalse(out["requires_confirmation"])
+                self.assertTrue(out["requires_confirmation"])
+                self.assertEqual(out["issues"],["postprocess_destination_review"])
                 self.assertEqual(p["entities"][-1]["role"],"WAYPOINT")
                 self.assertTrue(changes)
                 self.assertEqual(postprocess(text,out),(out,[]))
+
+    def test_merged_waypoint_requires_review(self):
+        text="in ordine lago di san giuliano melfi ultima fermata castelmezzano"
+        p=pred(text,[("WAYPOINT","lago di san giuliano melfi"),("WAYPOINT","castelmezzano")])
+        out,_=postprocess(text,p)
+        self.assertEqual(out["entities"][0]["text"],"lago di san giuliano melfi")
+        self.assertEqual(out["entities"][1]["role"],"DESTINATION")
+        self.assertTrue(out["requires_confirmation"])
 
     def test_ambiguous(self):
         for text,names in [
