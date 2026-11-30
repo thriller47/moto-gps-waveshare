@@ -78,6 +78,27 @@ def round_robin(rows,rng):
         yield buckets[k].pop()
         if buckets[k]: active.append(k)
 
+def fill_balanced(size,target,try_add,max_misses=256):
+    """Rotate even on rejected candidates; retire locally saturated templates."""
+    active=deque(range(size))
+    counts=Counter()
+    misses=Counter()
+    retired=[]
+    made=0
+    while active and made<target:
+        idx=active.popleft()
+        if try_add(idx):
+            counts[idx]+=1
+            misses[idx]=0
+            made+=1
+        else:
+            misses[idx]+=1
+        if misses[idx]>=max_misses:
+            retired.append(idx)
+        else:
+            active.append(idx)
+    return counts,retired
+
 def render(template,values,tags,id,group):
     roles={"D":"DESTINATION","W":"WAYPOINT","Z":"WAYPOINT","Q":"WAYPOINT",
            "R":"REJECTED_LOCATION","S":"STOP_LOCATION","T":"DURATION",
@@ -350,23 +371,24 @@ def build(source,out):
     rng.shuffle(new_formats)
     templates=forms()
     template_counts=Counter()
+    retired_templates=[]
     for name,n in QUOTAS.items():
-        made=0
         variants=templates[name]
-        # Cycle all templates, not a random draw dominated by easy cases.
-        for attempt in range(n*100):
-            idx=made%len(variants)
+        def try_add(idx):
             template,tags=variants[idx]
             values,poi,tourist=sample_values(rng)
             tags=[("POI_"+poi if t=="POI_X" else "TOURIST_"+tourist if t=="TOURIST_X" else t) for t in tags]
             row=render(template,values,tags,"candidate","candidate")
-            fmt=new_formats[sum(template_counts.values())]
+            fmt=new_formats[formats["natural"]+formats["stt"]-len(selected)]
             if fmt=="stt": row=normalize_row(row)
-            if append(row,name,fmt,"contrastive"):
-                template_counts[f"{name}/{idx}"]+=1
-                made+=1
-                if made==n//2: break
-        if made!=n//2: raise RuntimeError(f"Exhausted {name}: {made}/{n//2}")
+            return append(row,name,fmt,"contrastive")
+        counts,retired=fill_balanced(len(variants),n//2,try_add)
+        template_counts.update({f"{name}/{idx}":count for idx,count in counts.items()})
+        retired_templates.extend(f"{name}/{idx}" for idx in retired)
+        made=sum(counts.values())
+        print(f"V7 {name}: new={made}/{n//2}, used_templates={len(counts)}/{len(variants)}, saturated={len(retired)}",flush=True)
+        if made!=n//2:
+            raise RuntimeError(f"Exhausted family {name}: {made}/{n//2}; all active templates saturated")
     assert family_counts==QUOTAS and formats=={"stt":4800,"natural":3200}
     assert len(rows)==8000 and len({normalized_key(r["text"]) for r in rows})==8000
     assert not ({normalized_key(r["text"]) for r in rows}&forbidden)
@@ -381,7 +403,7 @@ def build(source,out):
                formats=dict(formats),origins=dict(Counter(r["origin"] for r in rows)),
                natural_replay=len(natural_idx),template_counts=dict(template_counts),
                distinct_replay_skeletons=len({skeleton(r) for r in rows if r["origin"]=="replay"}),
-               distinct_new_templates=len(template_counts),tag_counts=dict(tag_counts),
+               distinct_new_templates=len(template_counts),retired_templates=retired_templates,tag_counts=dict(tag_counts),
                role_counts=dict(role_counts),user_training_retained=sum(normalized_key(r["text"]) in user_keys for r in rows),
                source_sha256=meta["dataset_sha256"],
                note="Quotas are generation families, not mutually exclusive semantic labels. Novel/STT are diagnostics already observed.")

@@ -153,3 +153,5 @@ bash scripts/offline_nlu/run_motonlu_v7.sh post --suite novel --normalize-input
 ```
 
 Default ~/motogps-build/MotoNLU/v7, sorgente ~/motogps-build/MotoNLU/v6, override MOTONLU_WORK e MOTONLU_V6_WORK. Nessuna sovrascrittura corpus differente; corpus_audit.json con SHA e statistiche. Test template e optimizer prima di generate/train. Batch 8, accumulo 2, seed 47, encoder 2e-5, teste 1e-4, cosine con warmup 10%, 5 epoche (500 update/epoca, 2500 totali, 250 warmup). Best raw storica; post-v2 invariato. V6/V6.1 intatti. Test Python/generazione/training da verificare sul PC, nessuna build CI/Android/ESP32.
+
+**V7 fix generazione:** rotazione round-robin anche se il candidato è duplicato o escluso; dopo 256 mancate accettazioni consecutive il template viene ritirato e la quota redistribuita nella stessa famiglia. Nessuna deroga al dedup o alle quote. Audit `retired_templates` e riepilogo per famiglia; non certifica l'esaurimento matematico di tutte le combinazioni. Se l'intera famiglia non raggiunge la quota, errore esplicito. Test automatici aggiunti.

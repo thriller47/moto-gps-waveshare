@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from collections import Counter
-from generate_dataset_v7 import forms, sample_values, render, skeleton, round_robin, QUOTAS, ROOT
+from generate_dataset_v7 import forms, sample_values, render, skeleton, round_robin, fill_balanced, QUOTAS, ROOT
 from stt_normalize import normalize_row, normalized_key
 from validate_dataset import validate
 
@@ -33,6 +33,22 @@ class V7Tests(unittest.TestCase):
             p=Path(tmp)/"test.jsonl"
             p.write_text("".join(json.dumps(r,ensure_ascii=False)+"\n" for r in rows),encoding="utf-8")
             self.assertEqual(validate(ROOT/"schema_v3.json",p)["train"],len(rows)-2)
+
+    def test_saturated_template_does_not_block_family(self):
+        capacities=[2,0,20]
+        def add(idx):
+            if capacities[idx]==0:
+                return False
+            capacities[idx]-=1
+            return True
+        counts,retired=fill_balanced(3,10,add,max_misses=3)
+        self.assertEqual(dict(counts),{0:2,2:8})
+        self.assertEqual(set(retired),{0,1})
+
+    def test_all_templates_saturated(self):
+        counts,retired=fill_balanced(2,10,lambda idx: False,max_misses=2)
+        self.assertEqual(sum(counts.values()),0)
+        self.assertEqual(set(retired),{0,1})
 
     def test_skeleton_and_balance(self):
         values,_,_=sample_values(random.Random(2))
