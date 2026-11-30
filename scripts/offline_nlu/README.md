@@ -69,3 +69,38 @@ $HOME/motonlu-bertino-env/bin/python scripts/offline_nlu/test_generate_dataset.p
 ```
 
 Verifica capacità e bilanciamento delle richieste di servizi vicini, conteggi 400/95/5, riproducibilità su tre seed e conservazione dei casi originali. Corretto il pool nearby che prima conteneva soltanto 20 frasi uniche per una quota di 25.
+
+
+## MotoNLU v2 — corpus da 3.000 frasi
+
+Il pilot originale resta in `~/motogps-build/MotoNLU/pilot`; il v2 usa una nuova cartella `~/motogps-build/MotoNLU/v2`. Non sovrascrive i checkpoint v1, non riprende il training dal checkpoint v1 e non modifica Android. Riutilizza la stessa venv Python e la cache BERTino.
+
+```bash
+git pull --ff-only origin test/offline-nlu
+bash scripts/offline_nlu/run_motonlu_v2.sh generate
+MOTONLU_THREADS=2 bash scripts/offline_nlu/run_motonlu_v2.sh train --batch 4
+```
+
+Generate valida e copia il corpus già pubblicato `dataset_v2.jsonl`, poi esegue i test unitari. Non serve Node.js per usare il corpus; il generatore riproducibile opzionale è `node scripts/offline_nlu/generate_dataset_v2.cjs /percorso/dataset.jsonl` (Node 18+). Verifiche previste: 2400 training, 595 nuova validation, 5 regressione originali; 195 STOP_LOCATION nel training, 33 in validation. Dataset sintetico: indirizzi e civici sono esempi linguistici e non dati geografici confermati.
+
+Training v2: stessa architettura e iperparametri di base, 5 epoche; sequenze ridotte dinamicamente ai token effettivi nei batch per ridurre il costo CPU. Il decoder word aggrega gli score BIO dei subword entro ogni parola e usa Viterbi con transizioni BIO valide. I confini delle parole sono vincolati, non viene garantita la completezza dell'indirizzo o l'esattezza del ruolo. Il decoder è salvato nei metadata; v1 usa ancora quello token. Il report include supporto e falsi positivi per ruolo, F1 null se non esistono esempi positivi. Nessun recupero inventato di nomi né regole basate su città specifiche.
+
+Ripresa (dopo almeno un checkpoint):
+```bash
+MOTONLU_THREADS=2 bash scripts/offline_nlu/run_motonlu_v2.sh train --batch 4 --resume
+```
+
+Valutazione:
+```bash
+MOTONLU_THREADS=2 bash scripts/offline_nlu/run_motonlu_v2.sh evaluate
+MOTONLU_THREADS=2 bash scripts/offline_nlu/run_motonlu_v2.sh evaluate --regression
+```
+
+Confronto facoltativo del v1 già addestrato sulle STESSE 595 frasi v2 (report in v2/comparison-v1, non sovrascrive i report v1):
+```bash
+MOTONLU_THREADS=2 bash scripts/offline_nlu/run_motonlu_v2.sh compare-v1 --regression
+```
+
+La validazione v1 è stata analizzata e ha guidato la progettazione v2. Le 595 frasi v2 usano nuovi pool di località e nuove formulazioni generate; non sono un test cieco su trascrizioni reali e saranno utilizzate per selezionare il checkpoint. Le cinque regressioni sono già state osservate, conservate senza training. Prima di integrare Android servirà un ulteriore insieme cieco di richieste reali e test di negazione/ambiguità. Non confrontare percentuali di v1 e v2 su dataset diversi come se fossero lo stesso benchmark.
+
+Risultato v1 comunicato dall'utente, epoca 5: exact 60/95, span F1 68,85%, tag F1 96,94%, mode accuracy 94/95; regressione 4/5, tutti e tre gli indirizzi Mondovì esatti, Passo di Paperopoli troncato in Paperopoli. v2 non ancora addestrato. I test Python del v2 non sono stati eseguiti dall'assistente; il corpus è stato generato e verificato in fase di preparazione, il launcher esegue i test prima del training.

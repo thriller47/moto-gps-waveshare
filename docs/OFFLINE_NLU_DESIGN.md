@@ -31,3 +31,7 @@ Schema e validatore: `scripts/offline_nlu/schema.json`, `validate_dataset.py`. O
 ## Pilot implementato (30/11/2026)
 
 Preparati generatore 500 esempi (400 train, 95 validation, 5 regression), modello BERTino a due teste, checkpoint, metriche exact match/F1 ed export ONNX con gate di parità. Vedi [istruzioni WSL](../scripts/offline_nlu/README.md). Non ancora eseguiti: verificare installazione, generazione, training ed export sul PC prima di toccare Android. GLiNER non viene integrato.
+
+## V2 dopo il primo training
+
+Pilot v1 validato dall'utente, risultati sopra documentati in PROJECT_STATE. Corpus v2 già generato e controllato: 2400/595/5, 195/33 STOP_LOCATION. Nuove famiglie sintattiche, toponimi composti, destinazione dopo tappe, servizi negati, condizioni meteo, conversazioni senza azione. Decoder Viterbi BIO con aggregazione di wordpiece entro confini lessicali, nessuna generazione di parole. Il vincolo non risolve ambiguità semantiche; destinazioni/routing richiedono ancora validazione. V2 riparte da BERTino originale; il checkpoint v1 è conservato per benchmark. Non considerare la nuova validation un test indipendente dal processo di tuning. Nessun training v2, export o Android test svolto.

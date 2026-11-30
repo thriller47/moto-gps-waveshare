@@ -101,3 +101,7 @@ Soglie indicative: freddo <5 °C, possibile ghiaccio ≤0 °C, freddo + precipit
 - [Roadmap](docs/ROADMAP.md), [Manuale operativo](docs/MANUALE_OPERATIVO.md).
 - [Road DNA design](docs/ROAD_DNA_DESIGN.md), [fonti](docs/ROAD_DNA_DATA_SOURCES.md), [review Photon](docs/PHOTON_ROAD_DNA_REVIEW.md): riferimenti tecnici/storici.
 - Snapshot integrali: [30/11](docs/archive/PROJECT_STATE_SNAPSHOT_2026-11-30.md), [22/11](docs/archive/PROJECT_STATE_SNAPSHOT_2026-11-22.md), [19/11](docs/archive/PROJECT_STATE_PRE_CLEANUP_2026-11-19.md), [15/11](docs/archive/PROJECT_STATE_PRE_CLEANUP_2026-11-15.md). Conservano diagnosi, cronologia e ipotesi superate.
+
+### MotoNLU pilot v2 — 30/11/2026
+
+Solo ramo test/offline-nlu. L'utente ha completato il training v1 sul PC officina: epoca 5 exact 60/95, mode 94/95, span F1 68,85%, tag F1 96,94%, 4/5 regressioni, tre indirizzi Mondovì corretti. Errori: ruoli invertiti quando destinazione finale dopo tappe, frammenti di nomi, negazioni, soste e prefisso Passo di. V2: corpus 3000 esempi (2400/595/5), decoder word-level BIO vincolato, padding dinamico, report per ruolo e confronto v1 sulla nuova validation. Venv condivisa, cartelle checkpoint separate. V2 non ancora eseguito; nessuna modifica Android o build. Vedi scripts/offline_nlu/README.md.

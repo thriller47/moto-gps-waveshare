@@ -13,6 +13,7 @@ from torch import nn
 from torch.utils.data import DataLoader
 from transformers import AutoConfig, AutoModel, AutoTokenizer
 from validate_dataset import validate
+from word_decoder import decode_words
 
 ROOT = Path(__file__).resolve().parent
 BASE = "indigo-ai/BERTino"
@@ -69,7 +70,7 @@ def encode(row, tokenizer, length):
                 tag_labels=torch.tensor([float(t in row["tags"]) for t in TAGS]),
                 offsets=offsets)
 
-def decode(text, offsets, token_logits, tag_logits):
+def decode(text, offsets, token_logits, tag_logits, decoder="token"):
     # Source offsets only, never reconstruct words from subword tokens.
     spans = []
     active = None
@@ -87,6 +88,8 @@ def decode(text, offsets, token_logits, tag_logits):
         else:
             active = dict(role=role,start=s,end=e,text=text[s:e])
             spans.append(active)
+    if decoder == "word":
+        spans = decode_words(text, offsets, token_logits, BIO)
     probs = 1/(1+np.exp(-np.clip(tag_logits,-50,50)))
     tags = {t for t,p in zip(TAGS,probs) if p >= .5}
     # Enforce mutually exclusive groups; mode is mandatory; others may abstain.
@@ -125,15 +128,19 @@ def metrics(rows, predictions):
                 mode_accuracy=mode_exact/max(1,n),span_f1=f1(tp,fp,fn),
                 span_precision=tp/max(1,tp+fp),span_recall=tp/max(1,tp+fn),
                 tag_f1=f1(tag_tp,tag_fp,tag_fn),
-                role_f1={r:f1(*v) for r,v in by_role.items()})
+                role_f1={r:f1(*v) if v[0]+v[2] else None for r,v in by_role.items()},
+                role_support={r:v[0]+v[2] for r,v in by_role.items()},
+                role_false_positives={r:v[1] for r,v in by_role.items()})
 
-def predict(rows, tokenizer, length, runner):
+def predict(rows, tokenizer, length, runner, decoder="token"):
     predictions=[]
     for row in rows:
         enc=encode(row,tokenizer,length)
         start=time.perf_counter()
-        token,tag=runner(enc["input_ids"].unsqueeze(0),enc["attention_mask"].unsqueeze(0))
-        pred=decode(row["text"],enc["offsets"],token[0],tag[0])
+        # Skip trailing padding for v2; ONNX already has a dynamic sequence axis.
+        end = int(enc["attention_mask"].sum()) if decoder == "word" else length
+        token,tag=runner(enc["input_ids"][:end].unsqueeze(0),enc["attention_mask"][:end].unsqueeze(0))
+        pred=decode(row["text"],enc["offsets"][:end],token[0],tag[0],decoder)
         pred["elapsed_ms"]=round((time.perf_counter()-start)*1000,2)
         predictions.append(pred)
     return predictions
@@ -174,12 +181,13 @@ def train(args):
     val_rows=[r for r in rows if r["split"]=="validation"]
     meta=dict(base=BASE,revision=REVISION,bio=BIO,tags=TAGS,length=args.length,
               seed=args.seed,freeze=args.freeze,batch=args.batch,lr=args.lr,
-              dataset_sha256=digest(args.dataset))
+              dataset_sha256=digest(args.dataset),decoder=args.decoder)
     checkpoint=out/"last.pt"
     if args.resume:
         if not checkpoint.is_file():
             raise FileNotFoundError("No last.pt to resume")
         old=json.loads((out/"metadata.json").read_text(encoding="utf-8"))
+        old.setdefault("decoder", "token")
         if old!=meta:
             raise ValueError("Resume requires identical dataset and settings (epochs may increase)")
         if not (out/"best.pt").is_file():
@@ -240,15 +248,16 @@ def train(args):
         running=0.
         for step,batch in enumerate(loader,1):
             optimizer.zero_grad(set_to_none=True)
-            token,tag=model(batch["input_ids"],batch["attention_mask"])
-            loss=loss_token(token.reshape(-1,len(BIO)),batch["token_labels"].reshape(-1))+loss_tag(tag,batch["tag_labels"])
+            end = int(batch["attention_mask"].sum(dim=1).max()) if args.decoder == "word" else args.length
+            token,tag=model(batch["input_ids"][:,:end],batch["attention_mask"][:,:end])
+            loss=loss_token(token.reshape(-1,len(BIO)),batch["token_labels"][:,:end].reshape(-1))+loss_tag(tag,batch["tag_labels"])
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(),1.)
             optimizer.step()
             running+=loss.item()
             if step%10==0 or step==len(loader):
                 print(f"epoch {epoch}/{args.epochs} batch {step}/{len(loader)} loss={running/step:.4f}",flush=True)
-        predictions=predict(val_rows,tokenizer,args.length,torch_runner(model))
+        predictions=predict(val_rows,tokenizer,args.length,torch_runner(model),args.decoder)
         score=metrics(val_rows,predictions)
         rank=(score["exact"],(score["span_f1"]+score["tag_f1"])/2)
         if rank>best:
@@ -264,11 +273,13 @@ def evaluate(args):
     rows=read_rows(args)
     model,tokenizer,meta=load_model(args.out)
     splits=["validation","regression"] if args.regression else ["validation"]
+    report_dir = args.report_dir or args.out
+    report_dir.mkdir(parents=True,exist_ok=True)
     for split in splits:
         subset=[r for r in rows if r["split"]==split]
-        predictions=predict(subset,tokenizer,meta["length"],torch_runner(model))
+        predictions=predict(subset,tokenizer,meta["length"],torch_runner(model),meta.get("decoder","token"))
         report=metrics(subset,predictions)
-        write_json(args.out/f"{split}_report.json",{"metrics":report,"cases":[{"expected":r,"predicted":p} for r,p in zip(subset,predictions)]})
+        write_json(report_dir/f"{split}_report.json",{"metrics":report,"cases":[{"expected":r,"predicted":p} for r,p in zip(subset,predictions)]})
         print(split,json.dumps(report),flush=True)
         for r,p in zip(subset,predictions):
             if split=="regression" or set(r["tags"])!=set(p["tags"]) or r["entities"]!=p["entities"]:
@@ -300,9 +311,9 @@ def export(args):
     def ort_runner(path):
         session=ort.InferenceSession(str(path),sess_options=opts,providers=["CPUExecutionProvider"])
         return lambda ids,mask: session.run(None,{"input_ids":ids.numpy(),"attention_mask":mask.numpy()})
-    baseline=predict(rows,tokenizer,meta["length"],torch_runner(model))
-    floats=predict(rows,tokenizer,meta["length"],ort_runner(fp))
-    ints=predict(rows,tokenizer,meta["length"],ort_runner(quant))
+    baseline=predict(rows,tokenizer,meta["length"],torch_runner(model),meta.get("decoder","token"))
+    floats=predict(rows,tokenizer,meta["length"],ort_runner(fp),meta.get("decoder","token"))
+    ints=predict(rows,tokenizer,meta["length"],ort_runner(quant),meta.get("decoder","token"))
     def parity(a,b):
         return sum(x["tags"]==y["tags"] and x["entities"]==y["entities"] for x,y in zip(a,b))/len(a)
     report=dict(pytorch=metrics(rows,baseline),onnx_fp32=metrics(rows,floats),
@@ -328,6 +339,8 @@ def main():
     parser.add_argument("--freeze",type=int,default=3)
     parser.add_argument("--lr",type=float,default=5e-5)
     parser.add_argument("--resume",action="store_true")
+    parser.add_argument("--decoder",choices=["token","word"],default="token",help="Saved in training metadata; evaluation/export use checkpoint setting")
+    parser.add_argument("--report-dir",type=Path,help="Keep comparative evaluation reports separate")
     parser.add_argument("--regression",action="store_true",help="Report held-out real cases; do not tune on them")
     args=parser.parse_args()
     if min(args.threads,args.batch,args.epochs,args.length)<1:
