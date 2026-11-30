@@ -1,5 +1,7 @@
 # Moto Chat GPS — stato operativo del progetto
 
+**Esperimento test/offline-nlu (30/11):** nuovo ramo separato da offline-ai (`e9b4d8f`), destinato a rimuovere completamente Gemma dopo validazione di un encoder NLU dedicato. Contratto, corpus iniziale e validatore in [docs/OFFLINE_NLU_DESIGN.md](docs/OFFLINE_NLU_DESIGN.md). Codice Android ancora invariato; nessun modello addestrato, nessuna build. Rami offline-ai, NewUI e valhalla intatti.
+
 **Aggiornato: 30 novembre 2026.** Repository: [thriller47/moto-gps-waveshare](https://github.com/thriller47/moto-gps-waveshare).
 
 Stato corrente e decisioni da preservare; le attività aperte sono in [docs/ROADMAP.md](docs/ROADMAP.md), le procedure in [docs/MANUALE_OPERATIVO.md](docs/MANUALE_OPERATIVO.md). La cronologia precedente è conservata integralmente nello [snapshot 30/11](docs/archive/PROJECT_STATE_SNAPSHOT_2026-11-30.md), non istruzioni correnti.

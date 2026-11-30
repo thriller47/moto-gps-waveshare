@@ -1,0 +1,29 @@
+# MotoNLU — esperimento senza Gemma
+
+Branch isolato `test/offline-nlu`, creato da `offline-ai` a `e9b4d8f` il 30/11/2026. **Obiettivo finale: nessun modello generativo Gemma, nessun download Gemma, nessuna dipendenza LiteRT-LM relativa a Gemma.** Non integrare in valhalla o NewUI senza autorizzazione.
+
+## Architettura obiettivo
+
+STT Android (trascrizione originale immutabile) → encoder NLU testuale → span del testo e classi → Kotlin costruisce AiRouteIntent → Photon verifica la geografia → RoadDNA / Open-Meteo / Valhalla esistenti → anteprima → conferma.
+
+- Primo candidato: [indigo-ai/BERTino](https://huggingface.co/indigo-ai/BERTino), DistilBERT italiano, licenza MIT dichiarata nel model card. È un encoder preaddestrato, **non** un modello già addestrato per navigazione. Confrontare con un encoder multilingue solo dopo un benchmark italiano. Fissare revisione e verificare hash/licenze prima del rilascio.
+- Due teste: token classification BIO per span DESTINATION, WAYPOINT, STOP_LOCATION, DURATION; multilabel classification per tipo percorso e preferenze. Mai generare stringhe di indirizzo: gli offset puntano al testo originale. I tag non richiedono generazione JSON. Convertire code point in indici UTF-16 Android in modo esplicito, non ricostruire da token decodificati.
+- Geografia: Photon risolve il testo integrale, indirizzo/comune/civico come entità indivisibile, anche senza virgola; non riscrivere via come tappa. Conservare tappe ordinate e riconciliare il comune con riscontro geografico. Toponimo sconosciuto resta span valido, ma Photon lo rifiuta. Domo Ossola resta il testo pronunciato, risoluzione fuzzy geografica separata. Non accettare risultati deboli. Non inventare tappe. Se confidenza bassa o conflitto tra interpretazioni, chiedere conferma.
+- Kotlin converte durata (es. un'ora e quarantacinque minuti = 105), flag e categorie whitelist; impone esclusività modalità e categoria POI; gestione negazioni/alternative da apprendere e testare, non fidarsi di singole parole. STOP_LOCATION viene inserita come tappa di servizio secondo mapper, non duplicata. HIGHWAY_THRESHOLD distingue la soglia condizionale da una durata massima; per compatibilità AiRouteIntent attuale usa maxDurationMin e avoidHighways. Non cambiare routing implicitamente.
+- RoadDNA: usare selezione deterministica Level 1 già esistente, senza askCopilot. Mantenere ranking, meteo quick e vincoli. Briefing meteo da Kotlin usando dati disponibili e avvertenze per dati mancanti, non inferenza generativa.
+- Audio: conservare STT Android 3 segmenti/15 s e grazia 2 s. Rimuovere fallback WAV Gemma; se STT indisponibile mostrare messaggio e input testuale, senza fingere disponibilità offline su ogni telefono. Un altro STT locale dedicato può essere valutato separatamente.
+
+## Primo corpus
+
+`scripts/offline_nlu/seed.jsonl`: 44 esempi annotati (34 training, 5 validation, 5 regression). I tre errori reali di indirizzo sono **solo regression**, mai training o tuning. Gli altri sono esempi sintetici, non dati geografici verificati. Non usare il corpus iniziale come prova di qualità: è minuscolo e non bilanciato. Ampliare con esempi diversificati, negazioni, rumore STT, città/lingue diverse, civici, toponimi ambigui e conversazione. Separare train/validation/test per famiglie di template e comuni, non duplicati di una stessa frase. Conservare il set reale intatto.
+
+Schema e validatore: `scripts/offline_nlu/schema.json`, `validate_dataset.py`. Offset zero-based in code point, end escluso, testo letterale. Un solo ruolo per carattere nel seed. CURVY e ASPHALT sono etichette di preferenze con default da applicare in Kotlin; no-action non ha tag di percorso. Categoria POI singola coerente con contratto esistente. Per richieste ambigue/multiple non degradare silenziosamente: futura etichetta di chiarimento o conferma.
+
+## Sequenza di lavoro e criteri di passaggio
+
+1. Corpus e contratto di output (questa revisione). Validare dati e ampliare il dataset.
+2. Fine-tuning encoder con token BIO e multilabel; export ONNX INT8 oppure LiteRT dopo verifica tokenizer/offset e parità float/quantizzato. Non scegliere runtime in base a promessa di velocità. Misurare precisione/recall/F1 span esatti, match completo per richiesta, ordine delle tappe, noAction/negazioni, durata e flag, errori di falsa destinazione. Valutazione separata sui tre casi reali, senza addestrarli.
+3. Integrare motore Android solo quando l'artefatto è pronto e riproducibile; conservare mapper e pipeline downstream. Nessun fallback Gemma nel prodotto NLU finale. Rimuovere MotoAiEngine nativo, storage/download card/worker, inizializzazione GPU/CPU e fallback WAV; aggiornare schermate, dipendenze Gradle, test e manuale. Non cancellare automaticamente il file Gemma già installato dall'altro ramo: disinstallazione/rimozione su scelta utente.
+4. Collaudi con/ senza rete, GPS, indirizzi, negazioni, servizi, RoadDNA, meteo, tour, tempi e RAM Samsung. Nessun percorso automatico in caso di incertezza. Build e merge solo con consenso.
+
+**Stato attuale:** preparazione dati, non sostituzione runtime. Il codice Android è ancora quello di offline-ai, non è ancora possibile usare MotoNLU. Nessun modello addestrato, esportato, scaricato o collaudato. Nessuna build/CI avviata.
