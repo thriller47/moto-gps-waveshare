@@ -156,3 +156,17 @@ MOTONLU_THREADS=6 bash scripts/offline_nlu/run_motonlu_v3.sh evaluate --regressi
 MOTONLU_THREADS=6 bash scripts/offline_nlu/run_motonlu_v3.sh benchmark-v2 --regression
 ```
 Resume stesso batch con --resume. Generatore, test Python, training e export v3 non eseguiti dall'assistente; attendere esiti utente. Prima di Android occorrono test ciechi reali e verifica di negazioni, prefissi, coerenza e quantizzazione. Solo GitHub, [skip ci].
+
+
+## MotoNLU v4 — 30/11/2026
+V3 completato sul Ryzen di casa. Best validation v3 (220): exact 173/220=78,64%, span F1 93,57%, tag F1 98,80%, mode 100%, DEST 94,44%, WAYPOINT 92,88%, STOP 84,75%, DURATION 100%, boundary 92,95%, rejected 0/48 corretti, confirmation 20/220. Epoca 5 exact 74,09%, checkpoint precedente migliore. Benchmark storico v2 (595): exact v1 168/595, v2 401/595, v3 538/595 (90,42%); v3 span F1 96,30%, tag F1 99,30%, mode 100%, DEST 96,51%, WAYPOINT 94,86%, STOP e DURATION 100%; confirmation 19/595. Regressioni 4/5: tre indirizzi Mondovì e domo ossola corretti, Passo di Paperopoli diviso in due destinazioni, segnalato incoerente. Errori ricorrenti: negazioni, ordine tappe, MIDPOINT, meteo/asfalto, confini multi-parola. Benchmark storico non cieco: errori osservati usati per sviluppare corpus.
+V4: tre teste invariate, nuova cartella v4, partenza BERTino base. Generatore riproduce corpus v3 temporaneo, conserva train e regression, riannota otto famiglie esplicite di negazione attiva v2 con offset verificati, aggiunge 2000 train e 400 validation sintetiche (attesi 5500/400/5). Nuove formulazioni e località per validation; alcune famiglie conservano template già osservati in v3, non test cieco reale. NO_ACTION conserva contratto senza entità. Non affermare che tutte le negazioni residue siano annotate. Full_exact include rejected, selezione checkpoint su full_exact, exact legacy mantenuto; rejected precision/recall/FP e diagnostica incoerenze, mode confidence non calibrata. Nuovi controlli su servizio senza categoria, midpoint senza servizio, nearby+along route. Nessuna correzione arbitraria di ruoli o fusione nomi. V1/V2/V3 e Android invariati. Solo GitHub, [skip ci], niente build locali dall'assistente. Test e generazione da verificare sul PC utente.
+Comandi:
+```bash
+git pull --ff-only origin test/offline-nlu
+bash scripts/offline_nlu/run_motonlu_v4.sh generate
+MOTONLU_THREADS=6 bash scripts/offline_nlu/run_motonlu_v4.sh train --batch 8
+MOTONLU_THREADS=6 bash scripts/offline_nlu/run_motonlu_v4.sh evaluate --regression
+MOTONLU_THREADS=6 bash scripts/offline_nlu/run_motonlu_v4.sh benchmark-v2 --regression
+```
+Resume stesso batch con --resume. Prima di Android: test indipendente colloquiale, negazioni, regressioni, verifica export INT8 e confidenza. Aggiornare sempre PROJECT_STATE nello stesso commit di sviluppo.
