@@ -291,7 +291,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     fun updatePrompt(prompt: String) {
-        _uiState.update { it.copy(promptText = prompt) }\n    }
+        _uiState.update { it.copy(promptText = prompt) }
+    }
 
     fun onAudioPermissionDenied() {
         _uiState.update {
