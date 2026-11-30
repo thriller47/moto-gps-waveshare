@@ -105,3 +105,42 @@ Soglie indicative: freddo <5 °C, possibile ghiaccio ≤0 °C, freddo + precipit
 ### MotoNLU pilot v2 — 30/11/2026
 
 Solo ramo test/offline-nlu. L'utente ha completato il training v1 sul PC officina: epoca 5 exact 60/95, mode 94/95, span F1 68,85%, tag F1 96,94%, 4/5 regressioni, tre indirizzi Mondovì corretti. Errori: ruoli invertiti quando destinazione finale dopo tappe, frammenti di nomi, negazioni, soste e prefisso Passo di. V2: corpus 3000 esempi (2400/595/5), decoder word-level BIO vincolato, padding dinamico, report per ruolo e confronto v1 sulla nuova validation. Venv condivisa, cartelle checkpoint separate. V2 non ancora eseguito; nessuna modifica Android o build. Vedi scripts/offline_nlu/README.md.
+
+
+## 8. Handoff MotoNLU — ripartenza prossima chat (30/11/2026)
+
+**Branch attivo esclusivamente per questo esperimento: `test/offline-nlu`.** Derivato da offline-ai a e9b4d8f. Ultimo commit funzionale v2: 007c48e; precedenti e5dc9d1 (contratto/seed), 8ac360d (pilot CPU), 4c13c41 (fix esaurimento frasi nearby). Nessun merge, nessuna build Android/ESP32/CI richiesta. Modificare solo tramite GitHub, verificando HEAD e commit concorrenti; intermedi [skip ci]. Android conserva ancora Gemma: obiettivo finale rimuoverla interamente, inclusi download, runtime LiteRT-LM e fallback WAV, soltanto dopo validazione NLU. Conservare STT Android (grazia 2 s, max 3 segmenti/15 s), Photon, RoadDNA, meteo, Valhalla; in assenza STT offrire input testuale, nessun fallback Gemma. RoadDNA Level 1 deterministico già disponibile; briefing meteo Kotlin dai dati, non generativo.
+
+### Scelta modello e risultati
+- BERTino (indigo-ai/BERTino, revisione fissata in motonlu.py), DistilBERT italiano, due teste condivise: BIO per DESTINATION, WAYPOINT, STOP_LOCATION, DURATION; multilabel per 34 tag di modo, preferenze, turismo, meteo e servizi. Kotlin costruirà AiRouteIntent; estrazione solo da offset del testo, Photon verifica geografia, conferma in caso di ambiguità. Non confondere correttezza degli span con validità geografica.
+- GLiNER zero-shot accantonato, non integrato e nessuna modifica Android. Non serve ripetere l'esperimento.
+- V1: generatore corretto, utente conferma 400 train/95 validation/5 regression. Training completato sul PC officina con 2 thread, batch 4, 5 epoche, 128 token, embedding e primi 3 blocchi congelati. Epoca 2 exact 43,16%, span F1 68,33%, tag F1 93,18%; epoca 5 exact 63,16%, span exact 73,68%, mode 98,95%, span F1 68,85%, tag F1 96,94%, DESTINATION 70,50%, WAYPOINT 59,26%, DURATION 91,67%, STOP_LOCATION 0 (supporto insufficiente/non riportato nella metrica v1). Regressioni 4/5: tre indirizzi di Mondovì tutti esatti, domo ossola esatto, Passo di Paperopoli perde Passo di. I nomi restano quelli pronunciati, nessuna correzione geografica nel modello.
+- V1 errori osservati: 10/10 frasi con tappe prima della destinazione in validation fallite; frammenti di nomi/indirizzi, negazioni servizio, ripensamenti, meteo, no-action. Non basta aumentare epoche. Validation v1 ormai osservata, non test cieco.
+- V2 pubblicato: 3000 esempi (2400 train, 595 nuova validation, 5 regression originali), 1820 DESTINATION, 1503 WAYPOINT, 336 DURATION, 195 STOP_LOCATION, 198 NO_ACTION in train; 33 STOP_LOCATION in validation. Corpus sintetico: indirizzi non necessariamente reali. 34 seed train conservati, 5 seed validation non inclusi nel v2, cinque regression intatte. Pool e formulazioni nuovi. Decoder BIO a livello parola con Viterbi, conserva apostrofi/trattini e non spezza subword in ruoli diversi; non garantisce indirizzo completo. Dynamic padding nei batch per ridurre CPU. Report supporto/false positives per ruolo, F1 null se assente supporto. Stessa architettura, riparte da BERTino originale. Checkpoint v1 non sovrascritti.
+- V2 corpus generato e verificato in ambiente GitHub tramite JS (conteggi, unicità, offset). Test Python `test_v2.py` chiamati dal launcher generate; non ancora confermati dall'utente. Al momento del handoff non ci sono risultati v2 né conferma di avvio training. Nessun export ONNX verificato. Obiettivo <100 MB INT8 e bassa latenza, da misurare, non promessa.
+
+### Ambiente e comandi
+- Officina PC Intel 8 GB RAM, WSL Ubuntu 26.04.1/Python 3.14 di sistema; uv installa Python 3.12 separato (`uv python install 3.12`, PATH ~/.local/bin). Setup già riuscito. Casa Ryzen 5 3600, 16 GB, Radeon RX 570 4 GB, WSL Ubuntu 24.04; usare CPU. Non alterare venv Valhalla/GLiNER. Venv BERTino `~/motonlu-bertino-env`; requisiti fissati in scripts/offline_nlu/requirements.txt, torch CPU 2.7.1, Transformers 4.52.4. Cache Hugging Face ~/.cache/huggingface, modello base scaricato nel v1.
+- Repo WSL `~/MotoGPS/moto-gps-waveshare`. Da radice:
+```bash
+git fetch origin
+git switch test/offline-nlu
+git pull --ff-only origin test/offline-nlu
+# solo nuovo PC: bash scripts/offline_nlu/run_motonlu_v2.sh setup
+bash scripts/offline_nlu/run_motonlu_v2.sh generate
+MOTONLU_THREADS=2 bash scripts/offline_nlu/run_motonlu_v2.sh train --batch 4
+# dopo checkpoint, per ripresa:
+MOTONLU_THREADS=2 bash scripts/offline_nlu/run_motonlu_v2.sh train --batch 4 --resume
+MOTONLU_THREADS=2 bash scripts/offline_nlu/run_motonlu_v2.sh evaluate --regression
+# confronto v1 sulle stesse 595 nuove frasi:
+MOTONLU_THREADS=2 bash scripts/offline_nlu/run_motonlu_v2.sh compare-v1 --regression
+# solo dopo qualità sufficiente: bash scripts/offline_nlu/run_motonlu_v2.sh export
+```
+- Sul PC di casa impostare MOTONLU_THREADS=6; mantenere batch 4 se si riprende il training iniziato in officina. Un nuovo training può scegliere batch 8. Resume controlla hash dataset e meta (seed, freeze, batch, lr, length, decoder); epoch può aumentare, thread può cambiare. Ripresa dall'ultima epoca salvata, non dal batch interrotto. Se v2 completato non serve train --resume per valutare/esportare.
+- Output esterni al repo: `~/motogps-build/MotoNLU/pilot` (v1), `~/motogps-build/MotoNLU/v2` (v2). Per trasferimento tra PC fermare training dopo checkpoint o al termine, archiviare entrambe le cartelle con tar su disco/USB Windows (es. /mnt/c/MotoGPS/MotoNLU-transfer.tar), estrarre su PC casa sotto ~/motogps-build. Conservare last.pt (modello+optimizer+epoch), best.pt, metadata.json, dataset.jsonl, tokenizer/, encoder_config/, report e log. Non copiare venv; rifare setup. Cache base opzionale (riscaricabile), non necessaria al resume se config/tokenizer locali presenti. Prima estrazione verificare cartelle destinazione e spazio; non sovrascrivere run esistenti senza backup. Non caricare checkpoint pesanti su GitHub.
+- Istruzioni complete: [README MotoNLU](scripts/offline_nlu/README.md), [design](docs/OFFLINE_NLU_DESIGN.md). V2 generato già in repo `dataset_v2.jsonl`, Node non richiesto per training.
+
+### Prossimi passi, in ordine
+1. Confermare generate/test_v2 e training v2; raccogliere metriche per epoca, report JSON ed errori. Valutare v1 e v2 sullo stesso dataset; non confrontare direttamente percentuali su validation diverse.
+2. Preparare test ciechi ulteriori con richieste vocali reali, negazioni, tappe prima/dopo, indirizzi civici e passi, servizi, no-action. Non allenare sulle cinque regression originali. Se v2 insufficiente, ampliare/correggere dati e decoder in base a errori, non applicare sostituzioni arbitrarie.
+3. Export FP32/INT8, misurare dimensioni, parità (gate sperimentale 99% FP32/95% INT8), qualità assoluta e latenza/RAM su Samsung. Solo allora Android, rimozione Gemma e test completi; eventuale merge/build su esplicita autorizzazione.
