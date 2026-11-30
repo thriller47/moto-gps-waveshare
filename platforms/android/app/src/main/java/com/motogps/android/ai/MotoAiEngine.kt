@@ -845,6 +845,7 @@ Rules:
 - "serviceAlongRoute": true when the POI stop is requested during a trip toward "destination" or a loop; false for standalone direct POI searches.
 - A requested ride without a named final destination is a loop, even without the word "anello".
 - "waypoints": ordered JSON array of single-location strings in exact travel order (one place per element, NEVER combine multiple cities in the same string) for intermediate stops requested with "passando da", "via", "facendo tappa a", "toccando". Do NOT include the final "destination" inside "waypoints". "waypoints" can be non-empty even when "isRoundTrip" is true (with "destination": null). Use [] if there are no intermediate stops.
+- Street addresses and "via": if `via`, `viale`, `corso`, `piazza`, `piazzale`, `largo`, `strada`, or `vicolo` precedes a street name (e.g. "in via Ripe a Mondovì", "passando da via Venezia a Mondovì"), it is part of the address, NOT a waypoint separator. ALWAYS keep the full address in the format "<Prefisso + Nome Strada> [eventuale civico], <Comune>" as a SINGLE string inside "destination" or inside a single element of "waypoints". Use "via" as an intermediate stop indicator ONLY when it means "passando per <città/passo>" without a street prefix (e.g. "Torino via Alba" -> destination="Torino", waypoints=["Alba"]).
 - "avoidHighways": true if the user wants scenic/secondary/curvy roads or explicitly avoids highways (including conditional preference like "evitando possibilmente l'autostrada, ma se ci metto più di 20 minuti prendila pure"); false otherwise.
 - "curvyLevel": "HIGH" for very twisty, mountain pass, or hairpin rides; "MEDIUM" for balanced scenic touring; "LOW" for fast or direct rides.
 - "isRoundTrip": true for a loop, a ride without a named destination, or return to start (including when combining the loop with a "poiCategory" stop); false for point-to-point trips and standalone service searches.
@@ -863,6 +864,10 @@ Rules:
 Examples:
 Input: "Andiamo a Torino passando da Asti e Alba senza autostrada"
 Output: {"transcript":null,"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null,"poiStopLocation":null,"serviceAlongRoute":false,"noAction":false}
+Input: "Andiamo in via Ripe a Mondovì passando da via Venezia a Mondovì"
+Output: {"destination":"Via Ripe, Mondovì","waypoints":["Via Venezia, Mondovì"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null,"poiStopLocation":null}
+Input: "Portami in Corso Francia 12 a Torino passando da Piazza Galimberti a Cuneo"
+Output: {"destination":"Corso Francia 12, Torino","waypoints":["Piazza Galimberti, Cuneo"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null,"poiStopLocation":null}
 Input: "Portami a Torino, evitando possibilmente l'autostrada, ma se ci metto più di 20 minuti prendila pure"
 Output: {"destination":"Torino","waypoints":[],"avoidHighways":true,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":20,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null,"poiStopLocation":null}
 Input: Trascrizione: "portami a domo ossola" | Alternative: "portami a domodossola"

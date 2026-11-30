@@ -70,7 +70,7 @@ class MotoAiRouteParserTest {
 
     @Test fun parsesAndDefensivelyNormalizesWaypoints() {
         val raw = """
-            {"destination":"Torino","waypoints":[" Asti, Alba ; alba -> Bra ", null, "", "   ", "torino"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null}
+            {"destination":"Torino","waypoints":[" Asti ; Alba ; alba -> Bra ", null, "", "   ", "torino"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null}
         """.trimIndent()
 
         val result = MotoAiRouteParser.parse(raw)
@@ -83,6 +83,64 @@ class MotoAiRouteParserTest {
         assertFalse(intent.isRoundTrip)
         assertNull(intent.maxDurationMin)
         assertFalse(intent.avoidBadWeather)
+    }
+
+    @Test fun preservesCommasInsideStreetAddressWaypoints() {
+        val sameCityRaw = """
+            {"destination":"Via Ripe, Mondovì","waypoints":["Via Venezia, Mondovì"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null}
+        """.trimIndent()
+        val sameCity = MotoAiRouteParser.parse(sameCityRaw).getOrThrow()
+        assertEquals("Via Ripe, Mondovì", sameCity.destination)
+        assertEquals(listOf("Via Venezia, Mondovì"), sameCity.waypoints)
+
+        val differentCitiesRaw = """
+            {"destination":"Corso Francia 12, Torino","waypoints":["Piazza Galimberti, Cuneo"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null}
+        """.trimIndent()
+        val differentCities = MotoAiRouteParser.parse(differentCitiesRaw).getOrThrow()
+        assertEquals("Corso Francia 12, Torino", differentCities.destination)
+        assertEquals(listOf("Piazza Galimberti, Cuneo"), differentCities.waypoints)
+    }
+
+    @Test fun preservesViaAsTownPrepositionWithoutStreetPrefix() {
+        val raw = """
+            {"transcript":"Portami a Torino via Alba","destination":"Torino","waypoints":["Alba"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null}
+        """.trimIndent()
+        val intent = MotoAiRouteParser.parse(raw).getOrThrow()
+        assertEquals("Torino", intent.destination)
+        assertEquals(listOf("Alba"), intent.waypoints)
+    }
+
+    @Test fun repairsStreetAddressesWhenGemmaDropsViaPrefixAndPreservesPhoneticallyCorrectedFields() {
+        val brokenJson = """
+            {"transcript":"Andiamo in via ripe a Mondovì passando da via Venezia a Mondovì","destination":"Mondovì","waypoints":["Venezia","Mondovì"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false}
+        """.trimIndent()
+        val repairedFromTranscript = MotoAiRouteParser.parse(brokenJson).getOrThrow()
+        assertEquals("Via Ripe, Mondovì", repairedFromTranscript.destination)
+        assertEquals(listOf("Via Venezia, Mondovì"), repairedFromTranscript.waypoints)
+
+        val brokenNoTranscript = MotoAiRouteParser.parse(
+            """{"destination":"Torino","waypoints":["Galimberti"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false}"""
+        ).getOrThrow()
+        val repairedFromRequest = MotoAiRouteParser.repairExplicitService(
+            brokenNoTranscript,
+            "Portami in Corso Francia 12 a Torino passando da Piazza Galimberti a Cuneo"
+        )
+        assertEquals("Corso Francia 12, Torino", repairedFromRequest.destination)
+        assertEquals(listOf("Piazza Galimberti, Cuneo"), repairedFromRequest.waypoints)
+
+        // Guardrail: never overwrite already-prefixed or phonetically corrected destinations/waypoints
+        val alreadyPrefixed = MotoAiRouteParser.parse(
+            """{"transcript":"Andiamo in via ripa a Mondovì passando da via Venezia a Mondovì","destination":"Via Ripe, Mondovì","waypoints":["Via Venezia, Mondovì"]}"""
+        ).getOrThrow()
+        assertEquals("Via Ripe, Mondovì", alreadyPrefixed.destination)
+        assertEquals(listOf("Via Venezia, Mondovì"), alreadyPrefixed.waypoints)
+
+        val phoneticCity = MotoAiRouteParser.parse(
+            """{"destination":"Domodossola","waypoints":[]}"""
+        ).getOrThrow()
+        val preservedCity = MotoAiRouteParser.repairExplicitService(phoneticCity, "Portami a domo ossola")
+        assertEquals("Domodossola", preservedCity.destination)
+        assertTrue(preservedCity.waypoints.isEmpty())
     }
 
     @Test fun parsesAndWhitelistsDnaRoutingAndTouristFields() {
