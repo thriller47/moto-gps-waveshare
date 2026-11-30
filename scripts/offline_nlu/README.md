@@ -135,3 +135,21 @@ bash scripts/offline_nlu/run_motonlu_v61.sh post --suite novel --normalize-input
 ```
 
 Test meccanica accumulo, denominatori e scheduler prima del training, senza download del modello durante i test. Output V6.1 separati; test Python e training da eseguire sul PC. Confronto post-processing v2: promozione esplicita continua a correggere il ruolo, ma conserva richiesta di revisione (postprocess_destination_review) perché gli span possono contenere località fuse. Report sotto postprocess-v2, non sovrascrive v1. V6 post-v1: storico 97%, STT 94,5%, novel 77,56%, novel normalizzato 71,33%, blind 86,67%, regressioni 4/5, zero regressioni Full Exact osservate; un caso STT parzialmente corretto aveva perso richiesta di conferma. V7 corpus misto/contrastivo da valutare successivamente. 80 frasi riservate non utilizzate.
+
+
+## V7 — corpus più piccolo e misto
+
+Esperimento da BERTino base, stessi iperparametri V6.1. 8000 train, 400 validation storiche e 5 regressioni invariate; STT 400 e novel 450 copiati byte per byte da V6. Fonte: V6 già addestrata, hash dataset verificato. 4000 replay selezionati con round-robin sugli scheletri (entità mascherate e tag), conservando gli esempi utente già ammessi in V6, e 4000 esempi nuovi con oltre 100 formulazioni contrastive. 4800 STT/3200 naturali esatti: per replay naturale recupero originale V4/utente solo se normalizzazione e annotazioni coincidono; eventuale quota mancante compensata nei nuovi esempi. Quote di generazione: route 2000, reject 1500, address 1200, preference 1100, service/tourism 1000, noaction 700, loop/duration 500. Famiglie non sono etichette semantiche esclusive. Tutti i tag/ruoli devono comparire; audit con conteggi e scheletri, esclusione collisioni normalizzate con validation/regressioni/novel/STT/blind e V2 held-out. Non elimina ogni quasi duplicato, non verifica geografia, esempi sintetici. Le 80 frasi riservate non sono nel repo e non vengono usate. Novel già osservato: confronto diagnostico, non test cieco. Riduzione e composizione cambiano insieme.
+
+```bash
+git pull --ff-only origin test/offline-nlu
+bash scripts/offline_nlu/run_motonlu_v7.sh generate
+bash scripts/offline_nlu/run_motonlu_v7.sh train
+# dopo interruzione, stesso piano:
+bash scripts/offline_nlu/run_motonlu_v7.sh train --resume
+# dopo training:
+bash scripts/offline_nlu/run_motonlu_v7.sh post
+bash scripts/offline_nlu/run_motonlu_v7.sh post --suite novel --normalize-input
+```
+
+Default ~/motogps-build/MotoNLU/v7, sorgente ~/motogps-build/MotoNLU/v6, override MOTONLU_WORK e MOTONLU_V6_WORK. Nessuna sovrascrittura corpus differente; corpus_audit.json con SHA e statistiche. Test template e optimizer prima di generate/train. Batch 8, accumulo 2, seed 47, encoder 2e-5, teste 1e-4, cosine con warmup 10%, 5 epoche (500 update/epoca, 2500 totali, 250 warmup). Best raw storica; post-v2 invariato. V6/V6.1 intatti. Test Python/generazione/training da verificare sul PC, nessuna build CI/Android/ESP32.

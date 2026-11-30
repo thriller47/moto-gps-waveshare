@@ -64,7 +64,7 @@ def train(args):
     val_rows=[r for r in rows if r["split"]=="validation"]
     meta=dict(base=BASE,revision=REVISION,bio=BIO,tags=TAGS,length=args.length,
               seed=args.seed,freeze=args.freeze,batch=args.batch,lr=args.lr,
-              dataset_sha256=digest(args.dataset),decoder=args.decoder,roles=ROLES,experiment="v6.1",
+              dataset_sha256=digest(args.dataset),decoder=args.decoder,roles=ROLES,experiment=getattr(args,"experiment","v6.1"),
               epochs=args.epochs,accumulation=args.accumulation,warmup_ratio=args.warmup_ratio,
               scheduler="cosine",head_lr_multiplier=5)
     checkpoint=out/"last.pt"
