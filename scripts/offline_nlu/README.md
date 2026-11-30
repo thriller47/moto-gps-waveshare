@@ -155,3 +155,14 @@ bash scripts/offline_nlu/run_motonlu_v7.sh post --suite novel --normalize-input
 Default ~/motogps-build/MotoNLU/v7, sorgente ~/motogps-build/MotoNLU/v6, override MOTONLU_WORK e MOTONLU_V6_WORK. Nessuna sovrascrittura corpus differente; corpus_audit.json con SHA e statistiche. Test template e optimizer prima di generate/train. Batch 8, accumulo 2, seed 47, encoder 2e-5, teste 1e-4, cosine con warmup 10%, 5 epoche (500 update/epoca, 2500 totali, 250 warmup). Best raw storica; post-v2 invariato. V6/V6.1 intatti. Test Python/generazione/training da verificare sul PC, nessuna build CI/Android/ESP32.
 
 **V7 fix generazione:** rotazione round-robin anche se il candidato è duplicato o escluso; dopo 256 mancate accettazioni consecutive il template viene ritirato e la quota redistribuita nella stessa famiglia. Nessuna deroga al dedup o alle quote. Audit `retired_templates` e riepilogo per famiglia; non certifica l'esaurimento matematico di tutte le combinazioni. Se l'intera famiglia non raggiunge la quota, errore esplicito. Test automatici aggiunti.
+
+
+## V7.1 — contrasto destinazione/tappa/sosta
+V7 utente: best ep5 91% storico raw/93% post, STT 91,50% raw e post, novel 76,89%, novel normalizzato 81,11%, blind 26/30, regressioni 4/5. Novel normalizzato: STOP_LOCATION 25 FP, F1 65,75%, modalità 100%, rejected F1 96,15%. V7.1 conserva 7520/8000 righe V7 e sostituisce 300 route base +180 service lungo percorso, priorità a scheletri ripetuti. 54 nuove formulazioni con contrasti geografici con/senza ricerca servizi, più toponimi composti; nessun esempio held-out copiato, 20 user train conservati, 80 riservati esclusi. Quote famiglia e formati 4800 STT/3200 naturali esatte. Nessun cambio a modello, loss, post-processing, iperparametri. Riparte da BERTino base; output v71 separato, fonte v7 verificata via SHA. Test schema e dedup, audit rimozioni/aggiunte e conteggi ruoli. Non ancora eseguito dall'assistente, da verificare su PC.
+```bash
+git pull --ff-only origin test/offline-nlu
+bash scripts/offline_nlu/run_motonlu_v71.sh train
+bash scripts/offline_nlu/run_motonlu_v71.sh post
+bash scripts/offline_nlu/run_motonlu_v71.sh post --suite novel --normalize-input
+```
+Default ~/motogps-build/MotoNLU/v71; sorgente MOTONLU_V7_WORK (default ~/motogps-build/MotoNLU/v7). train genera automaticamente se necessario; generate separato opzionale, train --resume solo con checkpoint.

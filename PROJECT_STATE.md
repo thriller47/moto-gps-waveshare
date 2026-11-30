@@ -1,5 +1,16 @@
 # Moto Chat GPS — stato operativo del progetto
 
+## V7.1 — contrasto destinazione/tappa/sosta
+V7 utente: best ep5 91% storico raw/93% post, STT 91,50% raw e post, novel 76,89%, novel normalizzato 81,11%, blind 26/30, regressioni 4/5. Novel normalizzato: STOP_LOCATION 25 FP, F1 65,75%, modalità 100%, rejected F1 96,15%. V7.1 conserva 7520/8000 righe V7 e sostituisce 300 route base +180 service lungo percorso, priorità a scheletri ripetuti. 54 nuove formulazioni con contrasti geografici con/senza ricerca servizi, più toponimi composti; nessun esempio held-out copiato, 20 user train conservati, 80 riservati esclusi. Quote famiglia e formati 4800 STT/3200 naturali esatte. Nessun cambio a modello, loss, post-processing, iperparametri. Riparte da BERTino base; output v71 separato, fonte v7 verificata via SHA. Test schema e dedup, audit rimozioni/aggiunte e conteggi ruoli. Non ancora eseguito dall'assistente, da verificare su PC.
+```bash
+git pull --ff-only origin test/offline-nlu
+bash scripts/offline_nlu/run_motonlu_v71.sh train
+bash scripts/offline_nlu/run_motonlu_v71.sh post
+bash scripts/offline_nlu/run_motonlu_v71.sh post --suite novel --normalize-input
+```
+Default ~/motogps-build/MotoNLU/v71; sorgente MOTONLU_V7_WORK (default ~/motogps-build/MotoNLU/v7). train genera automaticamente se necessario; generate separato opzionale, train --resume solo con checkpoint.
+
+
 **V7 fix generazione:** test utente fallito su service 230/500. Il ciclo precedente avanzava template solo dopo accettazione: una forma con poche combinazioni bloccava tutta la famiglia. Rotazione anche sui duplicati/collisioni, ritiro del singolo template dopo 256 tentativi consecutivi senza successo e redistribuzione tra quelli ancora attivi; quote/formati/dedup/holdout invariati. Audit template saturi e progress per famiglia; test capacità limitata e saturazione totale aggiunti. Generazione completa e test da confermare sul PC; nessun training/build eseguito dall'assistente.
 
 **MotoNLU V7 (30/11):** V6.1 completata utente, best ep4 90,50% storica raw (post 92,50%), STT 88,25% raw/94,50% post, novel 78,89%, novel normalizzato 76,44% (+5,11 pp rispetto V6), blind 90%, regressioni 5/5 (incluso Passo di Paperopoli). Scelta V7: 8000 train (4000 replay diversificati + 4000 nuovi contrastivi), 4800 STT e 3200 naturali, quote per famiglia, audit, recupero forme naturali V4/utente solo se annotazioni normalizzate coincidono, collisioni con suite note escluse. Stessa validation storica 400, regressioni 5, STT/novel identici alla V6, 80 frasi riservate intatte. Stesso trainer V6.1 (500 update/epoca, 2500 totali, warmup 250), da BERTino base. Launcher run_motonlu_v7.sh generate/train/post, output ~/motogps-build/MotoNLU/v7. Nuovo corpus non ancora generato o testato dall'assistente; audit e test automatici sul PC. Nessun cambio Android/ESP32/CI, nessun merge. Solo test/offline-nlu.
