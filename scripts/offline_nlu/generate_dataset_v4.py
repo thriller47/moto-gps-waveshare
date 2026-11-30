@@ -123,6 +123,16 @@ def build(out):
                             (["Non evitare la pioggia, raggiungi ",d," via ",w],point),
                             (["Solo asfalto e niente pioggia, portami a ",d],point+["AVOID_BAD_WEATHER"]),
                             (["Anche sterrato va bene, ma niente autostrada fino a ",d],point[:-1]+["AVOID_HIGHWAYS"])]
+                    elif family=="noaction":
+                        forms += [
+                            (["Non impostare itinerari, sto soltanto guardando le foto di ",a],["NO_ACTION"]),
+                            (["La settimana scorsa ho incontrato un amico a ",a],["NO_ACTION"]),
+                            (["Ho già prenotato la camera a ",a,", non cercare altro"],["NO_ACTION"]),
+                            (["Non avviare nulla, il viaggio a ",a," è rimandato"],["NO_ACTION"]),
+                            (["Mi ricordo quella gita da ",a," a ",b],["NO_ACTION"]),
+                            (["Ieri ho fatto un giro tra ",a," e ",b],["NO_ACTION"]),
+                            (["Il mio amico abita a ",a,", ma oggi resto a casa"],["NO_ACTION"]),
+                            (["Ho letto un articolo sulle strade vicino a ",a],["NO_ACTION"])]
                     elif family=="loop":
                         forms += [(["Organizza un anello di ",dur," restando all'asciutto e fermandoci per ",action],loop+service+["AVOID_BAD_WEATHER"])]
                 else:
@@ -132,6 +142,8 @@ def build(out):
                         forms=[(["A ",r," proprio no, la meta stavolta è ",d],point),(["Cambia programma: al posto di ",r," raggiungiamo ",d],point),(["Arriviamo a ",d," facendo tappa a ",w,", escludi ",r," dalle tappe"],point)]
                     elif family=="service":
                         forms=[(["Quando siamo a metà del cammino per ",d," ci serve un posto per ",action],point+service+["MIDPOINT"]),(["Prima dell'arrivo a ",d," cerchiamo dove ",action," dalle parti di ",stop],point+service)]
+                    elif family=="noaction":
+                        forms=[(["Non organizzare viaggi, ti racconto solo di ",a],["NO_ACTION"]),(["Ricordi quando siamo stati a ",a," e ",b,"?"],["NO_ACTION"]),(["Ho già sistemato la moto a ",a],["NO_ACTION"])]
                     elif family=="preference":
                         forms=[(["Non mi dà fastidio lo sterrato, verso ",d," passando per ",w],point[:-1]),(["Verso ",d," via ",w," scegli strade dove non ci bagniamo"],point+["AVOID_BAD_WEATHER"]),(["Pioggia o sole non cambia nulla, andiamo a ",d],point)]
                 parts,tags=forms[(i//5 if family=="service" else i)%len(forms)]
@@ -142,8 +154,15 @@ def build(out):
     data="".join(json.dumps(r,ensure_ascii=False)+"\n" for r in rows)
     if out.exists() and out.read_text(encoding="utf-8")!=data:
         raise RuntimeError("Dataset changed; choose another work directory")
-    out.write_text(data,encoding="utf-8")
-    print(validate(ROOT/"schema_v3.json",out))
+    # Validate before publishing so a failed generation cannot leave a bad dataset.
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        candidate=Path(tmp)/"dataset.jsonl"
+        candidate.write_text(data,encoding="utf-8")
+        counts=validate(ROOT/"schema_v3.json",candidate)
+        if counts!={"train":5500,"validation":400,"regression":5}:
+            raise RuntimeError(f"Unexpected counts: {counts}")
+        candidate.replace(out)
+    print(counts)
 if __name__=="__main__":
     import sys
     build(Path(sys.argv[1]))

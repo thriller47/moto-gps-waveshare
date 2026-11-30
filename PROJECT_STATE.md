@@ -170,3 +170,6 @@ MOTONLU_THREADS=6 bash scripts/offline_nlu/run_motonlu_v4.sh evaluate --regressi
 MOTONLU_THREADS=6 bash scripts/offline_nlu/run_motonlu_v4.sh benchmark-v2 --regression
 ```
 Resume stesso batch con --resume. Prima di Android: test indipendente colloquiale, negazioni, regressioni, verifica export INT8 e confidenza. Aggiornare sempre PROJECT_STATE nello stesso commit di sviluppo.
+
+### V4 generator fix
+User run: v3 corpus generated (3500/220/5), 203 inherited rejected spans repaired; v4 failed at train/noaction 24/100 because duplicate exclusion exhausted old templates. Added eight training NO_ACTION templates (including two-place retrospective statements) and three validation templates. Atomic validation before publishing dataset, explicit counts 5500/400/5. Training never started; no checkpoints affected. Runtime retest on user PC pending. [skip ci]
