@@ -123,12 +123,24 @@ def sample(r, split, family, i):
         p,t = forms[(i//len(SERVICES))%len(forms)]
         return make(p,t,split,family)
     if family == "nearby":
-        prefix = ["Qui vicino vorrei ", "Nelle vicinanze mi occorre ", "Puoi cercarmi nei dintorni "]
-        if v:
-            p = [r.choice(prefix), noun, r.choice([" per favore", " adesso", " se possibile", ""])]
-        else:
-            p = r.choice([[need,", troviamo ",noun], ["Trova ",noun," vicino a me"],
-                          ["Dobbiamo ",action," qui vicino"],["Cercami ",noun," per una sosta"]])
+        # Enumerate service x template, rather than randomly retrying a finite
+        # pool. The first 25 training examples cover all five services evenly.
+        forms = [
+            ["Qui vicino vorrei ", noun],
+            ["Nelle vicinanze mi occorre ", noun],
+            ["Puoi cercarmi nei dintorni ", noun, "?"],
+            ["Mi indichi dove posso ", action, " nei paraggi?"],
+        ] if v else [
+            [need, ", troviamo ", noun],
+            ["Trova ", noun, " vicino a me"],
+            ["Dobbiamo ", action, " qui vicino"],
+            ["Cercami ", noun, " per una sosta"],
+            ["Dove possiamo ", action, " senza allontanarci?"],
+            ["Portami al posto più vicino dove posso ", action],
+            ["Ho bisogno di ", action, " da queste parti"],
+            ["Facciamo una sosta qui in zona per ", action],
+        ]
+        p = forms[(i // len(SERVICES)) % len(forms)]
         return make(p,near,split,family)
     if family == "tourism":
         return make(["Nel percorso per ",d," includi ",tourist] if v else

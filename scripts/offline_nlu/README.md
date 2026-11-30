@@ -61,3 +61,11 @@ Produce ONNX FP32 e dinamico INT8 (MatMul/Gather, dove supportato). Confronta pr
 Tutto in ~/motogps-build/MotoNLU/pilot (override MOTONLU_WORK), non in git. Log, dataset.jsonl, metadata.json, tokenizer/, encoder_config/, last.pt, best.pt, best_validation.json, validation_report.json, eventuale regression_report.json, eventuale export_report.json. Dopo il primo training condividere best_validation.json e il riepilogo console; non pubblicare checkpoint o artefatti pesanti su GitHub.
 
 **Stato:** codice preparato ma non eseguito dall'assistente. Nessun training, export, test Python o build Android verificato. Il pilot è intenzionalmente piccolo; ampliare e diversificare se necessario.
+
+### Test del generatore (senza training)
+
+```bash
+$HOME/motonlu-bertino-env/bin/python scripts/offline_nlu/test_generate_dataset.py
+```
+
+Verifica capacità e bilanciamento delle richieste di servizi vicini, conteggi 400/95/5, riproducibilità su tre seed e conservazione dei casi originali. Corretto il pool nearby che prima conteneva soltanto 20 frasi uniche per una quota di 25.
