@@ -96,6 +96,14 @@ object MotoAiRouteParser {
         "su", "sul", "sullo", "sulla", "sui", "sugli", "sulle",
         "con", "per", "e", "o"
     )
+    private val GROUNDING_WORD_REGEX = Regex("""\p{L}[\p{L}'’-]*""")
+    private val GROUNDING_IGNORED_WORDS = setOf(
+        "via", "viale", "corso", "piazza", "piazzale", "largo", "strada", "vicolo",
+        "passo", "colle", "monte", "lago", "valle", "ponte",
+        "della", "dello", "delle", "degli", "nella", "nello", "nelle", "negli",
+        "sulla", "sullo", "sulle", "sugli", "dalla", "dallo", "dalle", "dagli",
+        "alla", "allo", "alle", "agli", "verso", "senza", "passando", "facendo", "toccando"
+    )
 
     private data class StreetAddress(
         val prefix: String,
@@ -287,7 +295,8 @@ object MotoAiRouteParser {
             serviceAlongRoute = serviceAlongRoute,
             noAction = extractBoolean(json, "noAction", "no_action", default = false)
         )
-        repairStreetAddresses(parsedIntent, immutableRawStt ?: gemmaTranscript)
+        val addressRepaired = repairStreetAddresses(parsedIntent, immutableRawStt ?: gemmaTranscript)
+        groundProperNamesWithTranscript(addressRepaired, immutableRawStt)
     }
 
     internal fun normalizePoiStopLocation(
@@ -427,6 +436,95 @@ object MotoAiRouteParser {
             noAction = false,
             waypoints = preservedWaypoints
         )
+    }
+
+    /**
+     * Realigns truncated or subword-mangled proper names in `destination` and `waypoints`
+     * against the original [rawSttTranscript] (e.g. `"Cune"` -> `"Cuneo"`, `"Mondì"` -> `"Mondovì"`),
+     * while preserving intentional STT phonetic corrections by Gemma (e.g. `"domo ossola"` -> `"Domodossola"`).
+     */
+    internal fun groundProperNamesWithTranscript(
+        intent: AiRouteIntent,
+        rawSttTranscript: String?
+    ): AiRouteIntent {
+        val transcript = rawSttTranscript?.trim()?.takeIf { it.isNotEmpty() } ?: return intent
+        val transcriptWords = GROUNDING_WORD_REGEX.findAll(transcript).map { it.value }.toList()
+        if (transcriptWords.isEmpty()) return intent
+
+        val foldedTranscriptWords = transcriptWords.map(::foldForMatch)
+        val transcriptFoldedSet = foldedTranscriptWords.toSet()
+
+        fun realignField(value: String?): String? {
+            val trimmed = value?.trim()?.takeIf { it.isNotEmpty() } ?: return value
+            return GROUNDING_WORD_REGEX.replace(trimmed) { match ->
+                realignTokenWithTranscript(
+                    token = match.value,
+                    transcriptWords = transcriptWords,
+                    foldedTranscriptWords = foldedTranscriptWords,
+                    transcriptFoldedSet = transcriptFoldedSet
+                )
+            }
+        }
+
+        val updatedDest = realignField(intent.destination)
+        val updatedWaypoints = intent.waypoints.map { wp -> realignField(wp) ?: wp }
+        return if (updatedDest == intent.destination && updatedWaypoints == intent.waypoints) {
+            intent
+        } else {
+            intent.copy(destination = updatedDest, waypoints = updatedWaypoints)
+        }
+    }
+
+    private fun realignTokenWithTranscript(
+        token: String,
+        transcriptWords: List<String>,
+        foldedTranscriptWords: List<String>,
+        transcriptFoldedSet: Set<String>
+    ): String {
+        if (token.length < 4) return token
+        val foldedToken = foldForMatch(token)
+        if (foldedToken.length < 4 || foldedToken in GROUNDING_IGNORED_WORDS) return token
+        if (foldedToken in transcriptFoldedSet) return token
+
+        // Guardrail: never undo Gemma's intentional join of split STT words (e.g. "domo ossola" -> "Domodossola").
+        for (i in 0 until foldedTranscriptWords.lastIndex) {
+            val joined = foldedTranscriptWords[i] + foldedTranscriptWords[i + 1]
+            if (joined == foldedToken || levenshteinDistance(foldedToken, joined) <= 2) {
+                return token
+            }
+        }
+
+        val candidates = ArrayList<String>()
+        for (i in transcriptWords.indices) {
+            val candidate = transcriptWords[i]
+            val foldedCandidate = foldedTranscriptWords[i]
+            if (foldedCandidate.length < foldedToken.length) continue
+            val isPrefixMatch = foldedCandidate.startsWith(foldedToken)
+            val isCloseEditMatch = foldedCandidate.take(3) == foldedToken.take(3) &&
+                levenshteinDistance(foldedToken, foldedCandidate) <= 2
+            if (isPrefixMatch || isCloseEditMatch) {
+                candidates.add(candidate)
+            }
+        }
+
+        val distinctMatches = candidates.distinctBy(::foldForMatch)
+        if (distinctMatches.size != 1) return token
+        return preserveProperNameCapitalization(token, distinctMatches.first())
+    }
+
+    private fun preserveProperNameCapitalization(
+        originalToken: String,
+        transcriptWord: String
+    ): String {
+        if (transcriptWord.any { it.isUpperCase() }) return transcriptWord
+        val firstChar = originalToken.firstOrNull() ?: return transcriptWord
+        return if (firstChar.isUpperCase()) {
+            transcriptWord.replaceFirstChar { ch ->
+                if (ch.isLowerCase()) ch.titlecase(Locale.ITALIAN) else ch.toString()
+            }
+        } else {
+            transcriptWord
+        }
     }
 
     /**

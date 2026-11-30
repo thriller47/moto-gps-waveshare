@@ -161,6 +161,29 @@ class MotoAiRouteParserTest {
         assertTrue(phoneticIntent.waypoints.isEmpty())
     }
 
+    @Test fun regressionRealignsTruncatedProperNamesWithoutBreakingSplitWordCorrections() {
+        val rawStt = "Andiamo a Cuneo passando da via Ripe Mondovì"
+        val gemmaJson = """
+            {"transcript":"Andiamo a Cuneo passando da via Ripe Mondovì","destination":"Cune","waypoints":["Via Ripe, Mondì"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false}
+        """.trimIndent()
+
+        val intent = MotoAiRouteParser.parse(gemmaJson, rawSttTranscript = rawStt).getOrThrow()
+        assertEquals("Cuneo", intent.destination)
+        assertEquals(listOf("Via Ripe, Mondovì"), intent.waypoints)
+
+        val splitWordRawStt = "Portami a domo ossola"
+        val splitWordGemmaJson = """
+            {"transcript":"Portami a Domodossola","destination":"Domodossola","waypoints":[],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false}
+        """.trimIndent()
+
+        val splitWordIntent = MotoAiRouteParser.parse(
+            splitWordGemmaJson,
+            rawSttTranscript = splitWordRawStt
+        ).getOrThrow()
+        assertEquals("Domodossola", splitWordIntent.destination)
+        assertTrue(splitWordIntent.waypoints.isEmpty())
+    }
+
     @Test fun parsesAndWhitelistsDnaRoutingAndTouristFields() {
         val raw = """
             {

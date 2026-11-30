@@ -738,9 +738,9 @@ class MotoAiEngine(context: Context) {
     ): ConversationConfig = ConversationConfig(
         systemInstruction = Contents.of(systemInstruction),
         samplerConfig = SamplerConfig(
-            topK = 10,
-            topP = 0.9,
-            temperature = 0.2
+            topK = 1,
+            topP = 1.0,
+            temperature = 0.0
         ),
         thinkingConfig = ThinkingConfig(
             enableThinking = false
@@ -813,7 +813,7 @@ Rules:
             "Sei un navigatore motociclistico esperto. Ricevi dati meteo preliminari di partenza e punti indicativi, temperatura minima, raffiche massime ed eventuale neve o nebbia. Non affermare che le condizioni valgano sull'intero itinerario. Rispondi con UNA SOLA frase breve e pratica in italiano sul meteo/vento/sicurezza e abbigliamento consigliato (max 22 parole, senza markdown)."
 
         const val SYSTEM_PROMPT = """You are a motorcycle route parser for Valhalla routing.
-Respond ONLY with a single valid JSON object and nothing else. Do not wrap in markdown code fences, do not add explanations or extra text.
+Respond ONLY with a single valid JSON object without markdown fences or extra text.
 Required JSON schema:
 {
   "transcript": string or null,
@@ -833,34 +833,29 @@ Required JSON schema:
   "noAction": boolean
 }
 Rules:
-- "transcript": for voice audio, concise corrected Italian transcription; for "Trascrizione: ..." STT input, copy the rider's primary transcription verbatim without dropping towns or street names; for plain text input, null.
-- Noisy motorcycle STT correction: text often comes from noisy voice recognition in a helmet (sometimes with alternatives formatted as Trascrizione: "..." | Alternative: "..."). ALWAYS fix phonetic errors, split words, or obvious misrecognitions on Italian towns, villages, and mountain passes before filling "destination", "waypoints", and "poiStopLocation" (e.g. "domo ossola" -> "Domodossola", "passio dello stelio" -> "Passo dello Stelvio").
-- "noAction": true for conversation without a travel/service request, refusal to travel, or unclear intent. In that case destination=null, waypoints=[], isRoundTrip=false, poiCategory=null, poiStopLocation=null. Never invent a trip. Respect negations and corrections; use the requested alternative, not the rejected target.
-- "destination": named town, pass or address. ALWAYS retain the named town for a direct service search ("Un ristorante a Torino" -> "Torino", poiCategory="restaurant", poiStopLocation=null) AND for a trip with an intermediate service stop ("Voglio andare a Torino e fermarmi a mangiare a metà strada" -> "Torino"). Use null only for a loop or a nearby service without a named town.
-- Direct POI search vs intermediate POI stop (works both for point-to-point trips AND loops with "isRoundTrip": true):
-  - Direct POI search ONLY in a city or nearby ("Un ristorante a Torino", "Portami a un benzinaio vicino ad Asti", "Ho fame"): set "poiStopLocation": null, "serviceAlongRoute": false.
-  - Intermediate POI stop ALONG a trip toward "destination" OR during a loop ("isRoundTrip": true):
-    - "a metà strada" / "lungo il percorso" / unspecified stop town inside a loop -> "poiStopLocation": "MIDPOINT", "serviceAlongRoute": true.
-    - "fermiamoci a mangiare a Fossano" / "pausa caffè ad Alba" / "passando da Alba e mangiamo ad Alba" -> "poiStopLocation": "Fossano" (or "Alba"; keep/add in "waypoints" for point-to-point trips), "serviceAlongRoute": true.
-- "serviceAlongRoute": true when the POI stop is requested during a trip toward "destination" or a loop; false for standalone direct POI searches.
-- A requested ride without a named final destination is a loop, even without the word "anello".
-- "waypoints": ordered JSON array of single-location strings in exact travel order (one place per element, NEVER combine multiple cities in the same string) for intermediate stops requested with "passando da", "via", "facendo tappa a", "toccando". Do NOT include the final "destination" inside "waypoints". "waypoints" can be non-empty even when "isRoundTrip" is true (with "destination": null). Use [] if there are no intermediate stops.
-- Street addresses are indivisible: street prefix (`via`, `viale`, `corso`, `piazza`, `piazzale`, `largo`, `strada`, `vicolo`) + street name + optional house number + town/city ALWAYS form ONE single indivisible geographic entity, even when the city follows WITHOUT the preposition "a" (e.g. "Via Venezia Mondovì" -> "Via Venezia, Mondovì", "in via Ripe a Mondovì" -> "Via Ripe, Mondovì"). NEVER split them, NEVER drop the street prefix, NEVER turn a street name like "Via Venezia" into a city "Venezia", and NEVER create fake waypoints like "Via Mondovì". ALWAYS keep the full address in the format "<Prefisso + Nome Strada> [eventuale civico], <Comune>" as ONE string inside "destination" or inside a single element of "waypoints". "via" before a street name is NEVER a waypoint separator; use "via" as an intermediate stop indicator ONLY when it means "passando per <città/passo>" without a street prefix (e.g. "Torino via Alba" -> destination="Torino", waypoints=["Alba"]).
-- "avoidHighways": true if the user wants scenic/secondary/curvy roads or explicitly avoids highways (including conditional preference like "evitando possibilmente l'autostrada, ma se ci metto più di 20 minuti prendila pure"); false otherwise.
-- "curvyLevel": "HIGH" for very twisty, mountain pass, or hairpin rides; "MEDIUM" for balanced scenic touring; "LOW" for fast or direct rides.
-- "isRoundTrip": true for a loop, a ride without a named destination, or return to start (including when combining the loop with a "poiCategory" stop); false for point-to-point trips and standalone service searches.
-- "maxDurationMin": maximum riding duration in minutes if specified (convert hours to minutes), or null if unspecified. Set this ALSO on point-to-point trips ("isRoundTrip": false) when the user gives a time threshold to decide whether to take highways (e.g. "evitando l'autostrada, ma se ci metto più di 20 minuti prendila pure" -> avoidHighways=true, maxDurationMin=20).
-- "preferHairpins": true if the user explicitly asks for hairpins ("tornanti"), switchbacks, or mountain climbs; false otherwise.
-- "asphaltOnly": true by default to avoid unpaved/gravel roads; false only if the user explicitly asks for dirt/offroad/gravel ("sterrato", "offroad").
-- "touristCategories": array of valid scenic/cultural POI categories chosen strictly from ["belvedere","vetta","cascata","castello","lago","spiaggia","terme_naturali","rovine","archeologia","monumento","museo","parco","giardino","riserva","attrazione"]; use [] if none requested. Do NOT put restaurants, bars, cafes, hotels, or gas stations here.
-- "avoidBadWeather": true ONLY if the user explicitly asks to avoid rain, snow, ice, freezing cold, strong wind, fog, or bad weather, OR asks for good/sunny/dry weather ("dove non piove", "senza pioggia", "niente neve", "evita vento", "bel tempo", "sole"); false otherwise.
-- "poiCategory": choose one of ["restaurant","bar","cafe","hotel","fuel"], or null. A named town or "isRoundTrip": true is NOT a reason to clear "poiCategory" or "poiStopLocation".
-- Interpret explicit requests AND implicit/colloquial rider needs into "poiCategory":
-  - "restaurant": ristorante/fast food, "ho fame", "ho un languorino", "mi brontola lo stomaco", "mangiamo qualcosa", "fermiamoci a pranzo/cena", "cerco una trattoria o pizzeria", "dove si mangia bene"
-  - "fuel": benzinaio/carburante, "sono in riserva", "sto finendo la benzina", "devo fare il pieno", "sono a secco", "cerco un distributore"
-  - "cafe": caffetteria, "pausa caffè", "ho bisogno di un caffè", "facciamo colazione", "mi prendo un cappuccino", "fermiamoci per un espresso"
-  - "bar": bar, "beviamo una birra", "facciamo aperitivo", "ho sete, fermiamoci a bere qualcosa", "cerco un pub", "una bevuta veloce"
-  - "hotel": hotel/motel/ostello, "sono stanco, cerco dove dormire", "un posto per la notte", "cerco un albergo o B&B", "fermiamoci a dormire qui", "mi serve una camera"
+- "transcript": for voice audio, concise corrected Italian transcription; for "Trascrizione: ..." STT input, copy the primary transcription verbatim without dropping towns or street names; for plain text, null.
+- Noisy STT correction: fix phonetic errors or split words on Italian towns and mountain passes in "destination", "waypoints", and "poiStopLocation" (e.g. "domo ossola" -> "Domodossola", "passio dello stelio" -> "Passo dello Stelvio").
+- "noAction": true for non-travel chat, refusal, or unclear intent (set destination=null, waypoints=[], isRoundTrip=false, poiCategory=null, poiStopLocation=null). Never invent a trip; respect negations and corrections.
+- "destination": named town, pass, or address. Keep it for direct service searches ("Un ristorante a Torino" -> "Torino") and trips with intermediate stops; null only for loops or nearby searches without a town.
+- Direct POI search vs intermediate stop (for point-to-point trips and loops):
+  - Direct POI search in a city or nearby: "poiStopLocation": null, "serviceAlongRoute": false.
+  - Intermediate POI stop along a trip or loop: "a metà strada" / "lungo il percorso" / unspecified loop stop -> "poiStopLocation": "MIDPOINT", "serviceAlongRoute": true; named stop -> "poiStopLocation": "<town>" (also in "waypoints" for point-to-point trips), "serviceAlongRoute": true.
+- "isRoundTrip": true for loops, rides without a destination, or return-to-start (even with a POI stop); false for point-to-point trips and standalone service searches.
+- "waypoints": ordered array of single-location strings in travel order for intermediate stops ("passando da", "via", "facendo tappa a", "toccando"), excluding final "destination" (can be non-empty when "isRoundTrip": true).
+- Street addresses are indivisible: street prefix (via, viale, corso, piazza, piazzale, largo, strada, vicolo) + street name + optional house number + town ALWAYS form ONE string "<Prefix + Street> [civico], <Town>" in "destination" or one element of "waypoints", even without "a" (e.g. "Via Venezia Mondovì" -> "Via Venezia, Mondovì"). Never split, drop the prefix, turn a street into a city, or invent "Via <City>". Use "via" as a waypoint separator only before a city/pass without a street prefix ("Torino via Alba" -> destination="Torino", waypoints=["Alba"]).
+- "avoidHighways": true for scenic/curvy/secondary roads or avoiding highways (including conditional time thresholds); false otherwise.
+- "curvyLevel": "HIGH" (very twisty, passes, hairpins), "MEDIUM" (scenic touring), or "LOW" (fast/direct).
+- "maxDurationMin": max duration in minutes (convert hours), or highway-comparison time threshold in minutes even when "isRoundTrip": false; null if unspecified.
+- "preferHairpins": true only if hairpins ("tornanti") or switchbacks are requested.
+- "asphaltOnly": true by default; false only if dirt/offroad/gravel ("sterrato", "offroad") is requested.
+- "touristCategories": subset of ["belvedere","vetta","cascata","castello","lago","spiaggia","terme_naturali","rovine","archeologia","monumento","museo","parco","giardino","riserva","attrazione"]; [] if none.
+- "avoidBadWeather": true only if avoiding rain/snow/ice/wind/fog/bad weather or requesting sun/dry/good weather.
+- "poiCategory": one of ["restaurant","bar","cafe","hotel","fuel"] or null (even if a town or "isRoundTrip": true is set). Map colloquial needs:
+  - "restaurant": ristorante/trattoria/pizzeria, "ho fame", "languorino", "mangiamo qualcosa", "pranzo/cena"
+  - "fuel": benzinaio/distributore, "sono in riserva", "sto finendo la benzina", "fare il pieno", "a secco"
+  - "cafe": caffetteria, "pausa caffè", "un caffè", "colazione", "cappuccino", "espresso"
+  - "bar": bar/pub, "birra", "aperitivo", "ho sete", "bere qualcosa"
+  - "hotel": hotel/albergo/motel/ostello/B&B, "dove dormire", "posto per la notte", "camera"
 Examples:
 Input: "Andiamo a Torino passando da Asti e Alba senza autostrada"
 Output: {"transcript":null,"destination":"Torino","waypoints":["Asti","Alba"],"avoidHighways":true,"curvyLevel":"MEDIUM","isRoundTrip":false,"maxDurationMin":null,"preferHairpins":false,"asphaltOnly":true,"touristCategories":[],"avoidBadWeather":false,"poiCategory":null,"poiStopLocation":null,"serviceAlongRoute":false,"noAction":false}
