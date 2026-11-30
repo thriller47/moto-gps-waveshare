@@ -3,6 +3,7 @@ package com.motogps.android.ai
 import org.json.JSONObject
 import java.text.Normalizer
 import java.util.Locale
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 enum class CurvyLevel(val labelIt: String) {
@@ -23,6 +24,7 @@ data class AiRouteIntent(
     val touristCategories: List<String> = emptyList(),
     val avoidBadWeather: Boolean = false,
     val transcript: String? = null,
+    val rawSttTranscript: String? = null,
     val poiCategory: String? = null,
     val poiStopLocation: String? = null,
     val serviceAlongRoute: Boolean = false,
@@ -65,16 +67,26 @@ object MotoAiRouteParser {
     private val COMBINING_MARKS_REGEX = Regex("""\p{M}+""")
     private val WHITESPACE_REGEX = Regex("""\s+""")
     private val STREET_PREFIX_START_REGEX = Regex(
-        """^(via|viale|corso|piazza|piazzale|largo|strada|vicolo)\b""",
+        """^(via|viale|corso|piazza|piazzale|largo|strada|vicolo)\b\s*""",
         RegexOption.IGNORE_CASE
     )
-    private val STREET_ADDRESS_REGEX = Regex(
-        """\b(via|viale|corso|piazza|piazzale|largo|strada|vicolo)\s+([\p{L}0-9'’./-]+(?:\s+(?!(?:a|ad|di|in)\b)[\p{L}0-9'’./-]+){0,5}?)\s+(?:a|ad|di|in)\s+([\p{L}'’-]+(?:\s+(?!(?:passando|facendo|toccando|con|senza|evitando|per|e|o|ma|poi)\b)[\p{L}'’-]+){0,3})""",
+    private val STREET_CLAUSE_REGEX = Regex(
+        """\b(via|viale|corso|piazza|piazzale|largo|strada|vicolo)\s+(.+?)(?=\s+(?:passando\s+(?:da|per)|facendo\s+tappa|toccando|con\s+tappa|senza|evitando)\b|\s+(?:e|o|ma|poi)\s+(?=(?:via|viale|corso|piazza|piazzale|largo|strada|vicolo)\b)|\s*\|\s*|\s*[,;.!?]|\s*$)""",
         RegexOption.IGNORE_CASE
     )
+    private val PREPOSITION_CITY_SPLIT_REGEX = Regex(
+        """^(.+?)\s+(?:a|ad|di|in)\s+([\p{L}'’-]+(?:\s+[\p{L}'’-]+){0,3})$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val HOUSE_NUMBER_REGEX = Regex("""^\d+[a-zA-Z]?(?:/\d+[a-zA-Z]?)?$""")
+    private val CITY_TOKEN_REGEX = Regex("""^[\p{L}'’-]+$""")
     private val WAYPOINT_TRIGGER_REGEX = Regex(
-        """(?:passando\s+(?:da|per)|facendo\s+tappa\s+(?:a|ad|in)|toccando|con\s+tappa\s+(?:a|ad|in))\s+(?:in\s+)?$""",
+        """(?:passando\s+(?:da|per)|facendo\s+tappa\s+(?:a|ad|in)|toccando|con\s+tappa\s+(?:a|ad|in))\s+(?:a\s+|in\s+)?$""",
         RegexOption.IGNORE_CASE
+    )
+    private val NON_CITY_TRAILING_WORDS = setOf(
+        "veloce", "subito", "oggi", "domani", "ora", "adesso", "presto",
+        "autostrada", "curve", "tornanti", "sterrato", "moto", "piedi"
     )
     private val ITALIAN_LOWERCASE_PARTICLES = setOf(
         "di", "del", "dello", "della", "dei", "degli", "delle",
@@ -196,11 +208,16 @@ object MotoAiRouteParser {
         "diesel" to "fuel"
     )
 
-    fun parse(rawOutput: String): Result<AiRouteIntent> = runCatching {
+    fun parse(
+        rawOutput: String,
+        rawSttTranscript: String? = null
+    ): Result<AiRouteIntent> = runCatching {
         val cleanedJson = extractJsonObject(rawOutput)
         val json = JSONObject(cleanedJson)
 
-        val transcript = extractOptionalString(json, "transcript", "spoken_text", "spokenText")
+        val gemmaTranscript = extractOptionalString(json, "transcript", "spoken_text", "spokenText")
+        val immutableRawStt = rawSttTranscript?.trim()?.takeIf { it.isNotEmpty() }
+        val effectiveTranscript = immutableRawStt ?: gemmaTranscript
         val destination = extractOptionalString(json, "destination")
         val avoidHighways = extractBoolean(json, "avoid_highways", "avoidHighways", default = false)
         val curvyLevel = parseCurvyLevel(extractOptionalString(json, "curvy_level", "curvyLevel"))
@@ -263,13 +280,14 @@ object MotoAiRouteParser {
             asphaltOnly = asphaltOnly,
             touristCategories = touristCategories,
             avoidBadWeather = avoidBadWeather,
-            transcript = transcript,
+            transcript = effectiveTranscript,
+            rawSttTranscript = immutableRawStt,
             poiCategory = poiCategory,
             poiStopLocation = poiStopLocation,
             serviceAlongRoute = serviceAlongRoute,
             noAction = extractBoolean(json, "noAction", "no_action", default = false)
         )
-        repairStreetAddresses(parsedIntent, parsedIntent.transcript)
+        repairStreetAddresses(parsedIntent, immutableRawStt ?: gemmaTranscript)
     }
 
     internal fun normalizePoiStopLocation(
@@ -339,6 +357,7 @@ object MotoAiRouteParser {
                 maxDurationMin = null,
                 waypoints = emptyList(),
                 transcript = phrase,
+                rawSttTranscript = phrase,
                 poiCategory = category,
                 poiStopLocation = null,
                 serviceAlongRoute = false,
@@ -360,6 +379,7 @@ object MotoAiRouteParser {
                 maxDurationMin = null,
                 waypoints = emptyList(),
                 transcript = phrase,
+                rawSttTranscript = phrase,
                 poiCategory = "restaurant",
                 poiStopLocation = "MIDPOINT",
                 serviceAlongRoute = true,
@@ -372,11 +392,14 @@ object MotoAiRouteParser {
     /**
      * Fills ONLY `null`/blank fields (`destination`, `waypoints`, `poiCategory`, `poiStopLocation`)
      * from unambiguous Italian patterns in [request], and conservatively repairs street addresses
-     * whose street prefix (`via`, `corso`, `piazza`, ...) was dropped by the model.
-     * Any value already extracted or phonetically corrected by Gemma 4 E2B is strictly preserved.
+     * degraded by Gemma (e.g. dropped prefix, missing city, or spurious `"Via <City>"` fragment).
+     * Never overwrites `rawSttTranscript` or phonetically corrected toponyms without street prefixes.
      */
     internal fun repairExplicitService(intent: AiRouteIntent, request: String?): AiRouteIntent {
-        val addressRepaired = repairStreetAddresses(intent, request ?: intent.transcript)
+        val effectiveRequest = request?.trim()?.takeIf { it.isNotEmpty() }
+            ?: intent.rawSttTranscript
+            ?: intent.transcript
+        val addressRepaired = repairStreetAddresses(intent, effectiveRequest)
         val fallback = fallbackFromRawRequest(request) ?: return addressRepaired
         val preservedDestination = addressRepaired.destination?.trim()?.takeIf { it.isNotEmpty() }
         val preservedCategory = addressRepaired.poiCategory?.trim()?.takeIf { it.isNotEmpty() }
@@ -407,12 +430,12 @@ object MotoAiRouteParser {
     }
 
     /**
-     * Conservative post-parsing consistency check: if [request] contains explicit street addresses
-     * (`via/viale/corso/piazza/piazzale/largo/strada/vicolo <street> a/ad/di/in <city>`) and Gemma
-     * dropped the street prefix (emitting only the street name or only the city), reconstructs
-     * `"<Prefix> <Street>, <City>"` in the corresponding field and removes duplicate city-only
-     * entries. Never overwrites fields that already carry a street prefix or come from requests
-     * without an explicit street address.
+     * Conservative anti-degradation check based on [request] (preferring immutable `rawSttTranscript`):
+     * extracts explicit street addresses (`via/viale/corso/piazza/piazzale/largo/strada/vicolo` +
+     * street + optional house number + town, with or without preposition `"a"`), restores full
+     * `"<Prefix> <Street>, <City>"` entities when Gemma degraded them to a bare street, bare city,
+     * prefix+street without city, or spurious `"Via <City>"` fragment, and removes duplicate/spurious
+     * fragments. Guardrail: never touches fields when [request] has no explicit street prefixes.
      */
     internal fun repairStreetAddresses(intent: AiRouteIntent, request: String?): AiRouteIntent {
         val rawRequest = request?.trim()?.takeIf { it.isNotEmpty() } ?: return intent
@@ -425,8 +448,18 @@ object MotoAiRouteParser {
 
         if (currentDest != null) {
             if (hasStreetPrefix(currentDest)) {
-                val idx = addresses.indexOfFirst { matchesFullAddress(currentDest, it) }
-                if (idx >= 0) consumed[idx] = true
+                val fullIdx = addresses.indexOfFirst { matchesFullAddress(currentDest, it) }
+                if (fullIdx >= 0) {
+                    consumed[fullIdx] = true
+                } else if (!currentDest.contains(',')) {
+                    val partialIdx = addresses.indexOfFirst {
+                        !it.isWaypointContext && matchesPrefixStreetOnly(currentDest, it)
+                    }
+                    if (partialIdx >= 0) {
+                        updatedDest = addresses[partialIdx].formatted
+                        consumed[partialIdx] = true
+                    }
+                }
             } else {
                 val idx = addresses.indexOfFirst {
                     !it.isWaypointContext && matchesAddressWithoutPrefix(currentDest, it)
@@ -444,7 +477,7 @@ object MotoAiRouteParser {
             ?: addresses.firstOrNull { !it.isWaypointContext && updatedDest != null && matchesFullAddress(updatedDest, it) }
                 ?.let { foldForMatch(it.city) }
 
-        val waypointFoldedSet = intent.waypoints.map(::foldForMatch).toSet()
+        val waypointFoldedSet = intent.waypoints.map { foldForMatch(stripStreetPrefix(it)) }.toSet()
         val updatedWaypoints = ArrayList<String>(intent.waypoints.size)
 
         for (wp in intent.waypoints) {
@@ -452,8 +485,37 @@ object MotoAiRouteParser {
             if (trimmedWp.isEmpty()) continue
 
             if (hasStreetPrefix(trimmedWp)) {
-                val idx = addresses.indexOfFirst { matchesFullAddress(trimmedWp, it) }
-                if (idx >= 0) consumed[idx] = true
+                val fullIdx = addresses.indexOfFirst { matchesFullAddress(trimmedWp, it) }
+                if (fullIdx >= 0) {
+                    consumed[fullIdx] = true
+                    addUniqueWaypoint(updatedWaypoints, trimmedWp, updatedDest)
+                    continue
+                }
+
+                // Spurious "<Prefix> <City>" fragment (e.g. "Via Mondovì")
+                val spuriousCityAddrIdx = findSpuriousPrefixCityMatch(trimmedWp, addresses)
+                if (spuriousCityAddrIdx >= 0) {
+                    val addr = addresses[spuriousCityAddrIdx]
+                    val streetCoveredElsewhere = foldForMatch(addr.street) in waypointFoldedSet
+                    if (!consumed[spuriousCityAddrIdx] && addr.isWaypointContext && !streetCoveredElsewhere) {
+                        consumed[spuriousCityAddrIdx] = true
+                        addUniqueWaypoint(updatedWaypoints, addr.formatted, updatedDest)
+                    }
+                    continue
+                }
+
+                // Prefix + street without city (e.g. "Via Ripa" -> "Via Ripe, Mondovì")
+                if (!trimmedWp.contains(',')) {
+                    val partialIdx = addresses.indices.firstOrNull { i ->
+                        !consumed[i] && matchesPrefixStreetOnly(trimmedWp, addresses[i])
+                    }
+                    if (partialIdx != null) {
+                        consumed[partialIdx] = true
+                        addUniqueWaypoint(updatedWaypoints, addresses[partialIdx].formatted, updatedDest)
+                        continue
+                    }
+                }
+
                 addUniqueWaypoint(updatedWaypoints, trimmedWp, updatedDest)
                 continue
             }
@@ -498,11 +560,12 @@ object MotoAiRouteParser {
 
     private fun extractExplicitStreetAddresses(request: String): List<StreetAddress> {
         val result = ArrayList<StreetAddress>()
-        for (match in STREET_ADDRESS_REGEX.findAll(request)) {
+        for (match in STREET_CLAUSE_REGEX.findAll(request)) {
             val prefix = match.groupValues[1].trim()
-            val street = match.groupValues[2].trim()
-            val city = match.groupValues[3].trim()
-            if (street.isEmpty() || city.isEmpty()) continue
+            val clause = match.groupValues[2].trim()
+            if (clause.isEmpty()) continue
+
+            val (street, city) = parseStreetAndCityFromClause(clause) ?: continue
             val beforeStart = request.substring(0, match.range.first)
             val windowBefore = if (beforeStart.length > 40) {
                 beforeStart.substring(beforeStart.length - 40)
@@ -522,6 +585,41 @@ object MotoAiRouteParser {
             )
         }
         return result
+    }
+
+    private fun parseStreetAndCityFromClause(clause: String): Pair<String, String>? {
+        PREPOSITION_CITY_SPLIT_REGEX.matchEntire(clause)?.let { prepMatch ->
+            val street = prepMatch.groupValues[1].trim()
+            val city = prepMatch.groupValues[2].trim()
+            if (street.isNotEmpty() && city.isNotEmpty() &&
+                foldForMatch(city) !in NON_CITY_TRAILING_WORDS
+            ) {
+                return street to city
+            }
+        }
+
+        val tokens = clause.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
+        if (tokens.size < 2) return null
+
+        val lastToken = tokens.last()
+        if (!CITY_TOKEN_REGEX.matches(lastToken) ||
+            foldForMatch(lastToken) in NON_CITY_TRAILING_WORDS
+        ) {
+            return null
+        }
+
+        val lastDigitIdx = tokens.indexOfLast { HOUSE_NUMBER_REGEX.matches(it) }
+        if (lastDigitIdx in 0 until tokens.lastIndex) {
+            val cityTokens = tokens.subList(lastDigitIdx + 1, tokens.size)
+            if (cityTokens.all { CITY_TOKEN_REGEX.matches(it) }) {
+                val street = tokens.subList(0, lastDigitIdx + 1).joinToString(" ")
+                val city = cityTokens.joinToString(" ")
+                return street to city
+            }
+        }
+
+        val street = tokens.dropLast(1).joinToString(" ")
+        return street to lastToken
     }
 
     private fun formatAddressWords(raw: String): String {
@@ -547,6 +645,9 @@ object MotoAiRouteParser {
     private fun hasStreetPrefix(value: String): Boolean =
         STREET_PREFIX_START_REGEX.containsMatchIn(value.trim())
 
+    private fun stripStreetPrefix(value: String): String =
+        value.trim().replaceFirst(STREET_PREFIX_START_REGEX, "").trim()
+
     private fun matchesAddressWithoutPrefix(value: String, addr: StreetAddress): Boolean {
         val foldedVal = foldForMatch(value)
         val foldedStreet = foldForMatch(addr.street)
@@ -564,6 +665,48 @@ object MotoAiRouteParser {
             (hasStreetPrefix(value) &&
                 foldedVal.contains(foldForMatch(addr.street)) &&
                 foldedVal.contains(foldForMatch(addr.city)))
+    }
+
+    private fun matchesPrefixStreetOnly(value: String, addr: StreetAddress): Boolean {
+        if (!hasStreetPrefix(value)) return false
+        val bodyFolded = foldForMatch(stripStreetPrefix(value))
+        val streetFolded = foldForMatch(addr.street)
+        if (bodyFolded == streetFolded) return true
+        if (bodyFolded.length >= 3 && streetFolded.length >= 3 &&
+            levenshteinDistance(bodyFolded, streetFolded) <= 2
+        ) {
+            return true
+        }
+        return false
+    }
+
+    private fun findSpuriousPrefixCityMatch(
+        value: String,
+        addresses: List<StreetAddress>
+    ): Int {
+        val bodyFolded = foldForMatch(stripStreetPrefix(value))
+        if (bodyFolded.isEmpty()) return -1
+        return addresses.indexOfFirst { addr ->
+            bodyFolded == foldForMatch(addr.city) &&
+                bodyFolded != foldForMatch(addr.street)
+        }
+    }
+
+    private fun levenshteinDistance(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        val prev = IntArray(b.length + 1) { it }
+        val curr = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            curr[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = min(min(curr[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost)
+            }
+            curr.copyInto(prev)
+        }
+        return prev[b.length]
     }
 
     private fun addUniqueWaypoint(

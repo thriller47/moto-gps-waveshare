@@ -1189,9 +1189,11 @@ fun MotoAiVoiceSheet(
                                 color = MotoChatColors.Green,
                                 trackColor = MotoChatColors.Surface
                             )
-                            if (!state.recognizedText.isNullOrBlank()) {
+                            val activeTranscript = state.rawSttTranscript?.takeIf { it.isNotBlank() }
+                                ?: state.recognizedText?.takeIf { it.isNotBlank() }
+                            if (activeTranscript != null) {
                                 Text(
-                                    "\"${state.recognizedText}\"",
+                                    "\"$activeTranscript\"",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MotoChatColors.Text
                                 )
@@ -1294,7 +1296,7 @@ fun MotoAiVoiceSheet(
                             Text(
                                 "Riprova pronunciando il nome di una città, paese o passo vicino.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MotoChatColors.Text
+                                color = MotoChatColors.TextMuted
                             )
                             Button(
                                 onClick = onRetryVoice,
@@ -1336,7 +1338,10 @@ fun MotoAiVoiceSheet(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MotoChatColors.Green
                                 )
-                                val displayedTranscript = state.recognizedText?.takeIf { it.isNotBlank() }
+                                val displayedTranscript = state.rawSttTranscript?.takeIf { it.isNotBlank() }
+                                    ?: state.recognizedText?.takeIf { it.isNotBlank() }
+                                    ?: parsedIntent.rawSttTranscript?.takeIf { it.isNotBlank() }
+                                    ?: parsedIntent.transcript?.takeIf { it.isNotBlank() }
                                     ?: parsedIntent.destination
                                     ?: "Giro ad anello personalizzato"
                                 Text(

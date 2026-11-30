@@ -69,6 +69,7 @@ data class MotoAiTestUiState(
     val initState: AiEngineInitState = AiEngineInitState.UNINITIALIZED,
     val initDurationMs: Long? = null,
     val promptText: String = "",
+    val rawSttTranscript: String? = null,
     val recognizedText: String? = null,
     val livePartialTranscript: String = "",
     val sttHypotheses: List<String> = emptyList(),
@@ -290,8 +291,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     fun updatePrompt(prompt: String) {
-        _uiState.update { it.copy(promptText = prompt) }
-    }
+        _uiState.update { it.copy(promptText = prompt) }\n    }
 
     fun onAudioPermissionDenied() {
         _uiState.update {
@@ -388,6 +388,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         dnaSelection = null,
                         poiSelection = null,
                         routeComparison = null,
+                        rawSttTranscript = null,
                         recognizedText = null,
                         livePartialTranscript = "",
                         sttHypotheses = emptyList(),
@@ -487,6 +488,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     dnaSelection = null,
                     poiSelection = null,
                     routeComparison = null,
+                    rawSttTranscript = null,
                     recognizedText = null,
                     livePartialTranscript = "",
                     sttHypotheses = emptyList(),
@@ -623,6 +625,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     dnaSelection = null,
                     poiSelection = null,
                     routeComparison = null,
+                    rawSttTranscript = null,
                     recognizedText = null,
                     livePartialTranscript = "",
                     sttHypotheses = emptyList(),
@@ -740,6 +743,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         recordingSeconds = 0,
                         livePartialTranscript = "",
                         sttHypotheses = sttHypotheses,
+                        rawSttTranscript = primaryHypothesis,
                         recognizedText = primaryHypothesis
                     )
                 }
@@ -749,7 +753,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 executeRouteStream(
                     isAudio = true,
                     explicitPrompt = primaryHypothesis,
-                    sttHypotheses = sttHypotheses
+                    sttHypotheses = sttHypotheses,
+                    rawSttTranscript = primaryHypothesis
                 ) {
                     aiEngine.generateRouteJson(compactPrompt)
                 }
@@ -1148,10 +1153,12 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         isAudio: Boolean,
         explicitPrompt: String?,
         sttHypotheses: List<String> = emptyList(),
+        rawSttTranscript: String? = null,
         streamFactory: () -> Flow<AiStreamEvent>
     ) {
         val state = _uiState.value
         val buffer = StringBuilder()
+        val immutableStt = rawSttTranscript?.trim()?.takeIf { it.isNotEmpty() }
 
         _uiState.update {
             it.copy(
@@ -1166,7 +1173,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 dnaSelection = null,
                 poiSelection = null,
                 routeComparison = null,
-                recognizedText = explicitPrompt,
+                rawSttTranscript = immutableStt,
+                recognizedText = immutableStt ?: explicitPrompt,
                 livePartialTranscript = "",
                 sttHypotheses = sttHypotheses,
                 isCopilotSelecting = false,
@@ -1200,14 +1208,21 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     }
                     is AiStreamEvent.Completed -> {
                         val finalOutput = buffer.toString()
-                        val parsed = MotoAiRouteParser.parse(finalOutput)
+                        val parsed = MotoAiRouteParser.parse(
+                            rawOutput = finalOutput,
+                            rawSttTranscript = immutableStt
+                        )
                         val intent = parsed.getOrNull()?.let {
-                            MotoAiRouteParser.repairExplicitService(it, explicitPrompt ?: it.transcript)
-                        } ?: MotoAiRouteParser.fallbackFromRawRequest(explicitPrompt)
+                            MotoAiRouteParser.repairExplicitService(
+                                it,
+                                immutableStt ?: explicitPrompt ?: it.transcript
+                            )
+                        } ?: MotoAiRouteParser.fallbackFromRawRequest(immutableStt ?: explicitPrompt)
                         val displayTranscript = when {
+                            immutableStt != null -> immutableStt
                             intent == null -> explicitPrompt
-                            !intent.transcript.isNullOrBlank() -> intent.transcript
                             !explicitPrompt.isNullOrBlank() -> explicitPrompt
+                            !intent.transcript.isNullOrBlank() -> intent.transcript
                             else -> buildReadableIntentFallback(intent)
                         }
                         _uiState.update {
@@ -1222,6 +1237,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                                 dnaSelection = null,
                                 poiSelection = null,
                                 routeComparison = null,
+                                rawSttTranscript = immutableStt ?: it.rawSttTranscript,
                                 recognizedText = displayTranscript,
                                 parseError = if (intent == null) parsed.exceptionOrNull()?.message else null,
                                 errorMessage = if (intent == null) {
@@ -1365,6 +1381,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 dnaSelection = null,
                 poiSelection = null,
                 routeComparison = null,
+                rawSttTranscript = null,
                 recognizedText = null,
                 livePartialTranscript = "",
                 sttHypotheses = emptyList(),

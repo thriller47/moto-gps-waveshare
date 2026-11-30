@@ -85,7 +85,7 @@ class MotoAiRouteParserTest {
         assertFalse(intent.avoidBadWeather)
     }
 
-    @Test fun preservesCommasInsideStreetAddressWaypoints() {
+    @Test fun preservesCommasInsideStreetAddressWaypointsAndDifferentCitiesWithHouseNumber() {
         val sameCityRaw = """
             {"destination":"Via Ripe, Mondovì","waypoints":["Via Venezia, Mondovì"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null}
         """.trimIndent()
@@ -102,45 +102,63 @@ class MotoAiRouteParserTest {
     }
 
     @Test fun preservesViaAsTownPrepositionWithoutStreetPrefix() {
+        val rawStt = "Portami a Torino via Alba"
         val raw = """
             {"transcript":"Portami a Torino via Alba","destination":"Torino","waypoints":["Alba"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false,"maxDurationMin":null}
         """.trimIndent()
-        val intent = MotoAiRouteParser.parse(raw).getOrThrow()
+        val intent = MotoAiRouteParser.parse(raw, rawSttTranscript = rawStt).getOrThrow()
+        assertEquals(rawStt, intent.rawSttTranscript)
+        assertEquals(rawStt, intent.transcript)
         assertEquals("Torino", intent.destination)
         assertEquals(listOf("Alba"), intent.waypoints)
     }
 
-    @Test fun repairsStreetAddressesWhenGemmaDropsViaPrefixAndPreservesPhoneticallyCorrectedFields() {
-        val brokenJson = """
+    @Test fun regressionRealVoiceFailuresPreserveRawSttAndRepairDegradedAddresses() {
+        // Caso 1: "Andiamo in via ripe a Mondovì passando da via Venezia a Mondovì"
+        // Gemma ha prodotto destination="Mondovì", waypoints=["Venezia", "Mondovì"]
+        val case1RawStt = "Andiamo in via ripe a Mondovì passando da via Venezia a Mondovì"
+        val case1GemmaJson = """
             {"transcript":"Andiamo in via ripe a Mondovì passando da via Venezia a Mondovì","destination":"Mondovì","waypoints":["Venezia","Mondovì"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false}
         """.trimIndent()
-        val repairedFromTranscript = MotoAiRouteParser.parse(brokenJson).getOrThrow()
-        assertEquals("Via Ripe, Mondovì", repairedFromTranscript.destination)
-        assertEquals(listOf("Via Venezia, Mondovì"), repairedFromTranscript.waypoints)
+        val case1Intent = MotoAiRouteParser.parse(case1GemmaJson, rawSttTranscript = case1RawStt).getOrThrow()
+        assertEquals(case1RawStt, case1Intent.rawSttTranscript)
+        assertEquals(case1RawStt, case1Intent.transcript)
+        assertEquals("Via Ripe, Mondovì", case1Intent.destination)
+        assertEquals(listOf("Via Venezia, Mondovì"), case1Intent.waypoints)
 
-        val brokenNoTranscript = MotoAiRouteParser.parse(
-            """{"destination":"Torino","waypoints":["Galimberti"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false}"""
-        ).getOrThrow()
-        val repairedFromRequest = MotoAiRouteParser.repairExplicitService(
-            brokenNoTranscript,
-            "Portami in Corso Francia 12 a Torino passando da Piazza Galimberti a Cuneo"
-        )
-        assertEquals("Corso Francia 12, Torino", repairedFromRequest.destination)
-        assertEquals(listOf("Piazza Galimberti, Cuneo"), repairedFromRequest.waypoints)
+        // Caso 2: "Andiamo a via Venezia Mondovì passando da via Ripe Mondovì"
+        // Gemma ha alterato transcript perdendo "Mondovì" e ha prodotto destination="Venezia", waypoints=["Via Mondovì", "Via Ripa"]
+        val case2RawStt = "Andiamo a via Venezia Mondovì passando da via Ripe Mondovì"
+        val case2GemmaJson = """
+            {"transcript":"Andiamo a via Venezia passando da via Ripa","destination":"Venezia","waypoints":["Via Mondovì","Via Ripa"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false}
+        """.trimIndent()
+        val case2Intent = MotoAiRouteParser.parse(case2GemmaJson, rawSttTranscript = case2RawStt).getOrThrow()
+        assertEquals(case2RawStt, case2Intent.rawSttTranscript)
+        assertEquals(case2RawStt, case2Intent.transcript)
+        assertEquals("Via Venezia, Mondovì", case2Intent.destination)
+        assertEquals(listOf("Via Ripe, Mondovì"), case2Intent.waypoints)
 
-        // Guardrail: never overwrite already-prefixed or phonetically corrected destinations/waypoints
-        val alreadyPrefixed = MotoAiRouteParser.parse(
-            """{"transcript":"Andiamo in via ripa a Mondovì passando da via Venezia a Mondovì","destination":"Via Ripe, Mondovì","waypoints":["Via Venezia, Mondovì"]}"""
-        ).getOrThrow()
-        assertEquals("Via Ripe, Mondovì", alreadyPrefixed.destination)
-        assertEquals(listOf("Via Venezia, Mondovì"), alreadyPrefixed.waypoints)
+        // Indirizzi in comuni diversi con civico e piazza/corso senza preposizione "a"
+        val case3RawStt = "Portami in Corso Francia 12 a Torino passando da Piazza Galimberti Cuneo"
+        val case3GemmaJson = """
+            {"transcript":"Portami in Corso Francia 12 passando da Piazza Galimberti","destination":"Torino","waypoints":["Galimberti"],"avoidHighways":false,"curvyLevel":"LOW","isRoundTrip":false}
+        """.trimIndent()
+        val case3Intent = MotoAiRouteParser.parse(case3GemmaJson, rawSttTranscript = case3RawStt).getOrThrow()
+        assertEquals(case3RawStt, case3Intent.rawSttTranscript)
+        assertEquals(case3RawStt, case3Intent.transcript)
+        assertEquals("Corso Francia 12, Torino", case3Intent.destination)
+        assertEquals(listOf("Piazza Galimberti, Cuneo"), case3Intent.waypoints)
 
-        val phoneticCity = MotoAiRouteParser.parse(
-            """{"destination":"Domodossola","waypoints":[]}"""
-        ).getOrThrow()
-        val preservedCity = MotoAiRouteParser.repairExplicitService(phoneticCity, "Portami a domo ossola")
-        assertEquals("Domodossola", preservedCity.destination)
-        assertTrue(preservedCity.waypoints.isEmpty())
+        // Guardrail: se in rawSttTranscript non ci sono prefissi stradali, non toccare i toponimi corretti da Gemma
+        val phoneticRawStt = "Portami a domo ossola"
+        val phoneticGemmaJson = """
+            {"transcript":"Portami a Domodossola","destination":"Domodossola","waypoints":[]}
+        """.trimIndent()
+        val phoneticIntent = MotoAiRouteParser.parse(phoneticGemmaJson, rawSttTranscript = phoneticRawStt).getOrThrow()
+        assertEquals(phoneticRawStt, phoneticIntent.rawSttTranscript)
+        assertEquals(phoneticRawStt, phoneticIntent.transcript)
+        assertEquals("Domodossola", phoneticIntent.destination)
+        assertTrue(phoneticIntent.waypoints.isEmpty())
     }
 
     @Test fun parsesAndWhitelistsDnaRoutingAndTouristFields() {
