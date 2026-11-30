@@ -144,3 +144,15 @@ MOTONLU_THREADS=2 bash scripts/offline_nlu/run_motonlu_v2.sh compare-v1 --regres
 1. Confermare generate/test_v2 e training v2; raccogliere metriche per epoca, report JSON ed errori. Valutare v1 e v2 sullo stesso dataset; non confrontare direttamente percentuali su validation diverse.
 2. Preparare test ciechi ulteriori con richieste vocali reali, negazioni, tappe prima/dopo, indirizzi civici e passi, servizi, no-action. Non allenare sulle cinque regression originali. Se v2 insufficiente, ampliare/correggere dati e decoder in base a errori, non applicare sostituzioni arbitrarie.
 3. Export FP32/INT8, misurare dimensioni, parità (gate sperimentale 99% FP32/95% INT8), qualità assoluta e latenza/RAM su Samsung. Solo allora Android, rimozione Gemma e test completi; eventuale merge/build su esplicita autorizzazione.
+
+
+## 9. MotoNLU v3 — 30/11/2026
+V2 addestrato dall'utente: sulle stesse 595 frasi v2, v1/v2 exact 168/401 (28,24%/67,39%), span F1 46,05%/83,42%, tag F1 87,47%/96,39%, mode 85,88%/96,30%, destinazione 44,11%/85,30%, tappa 41,24%/81,54%, stop 3,51%/55,38%. Entrambi 4/5 regressioni, Paperopoli perde Passo di. V2 validation osservata e usata per selezione checkpoint, non cieca. V3 conserva solo train e regression v2, aggiunge 1100 train e 220 validation sintetiche con nuove località e formulazioni, attesi 3500/220/5. Benchmark v2 conservato separatamente, alcune nuove formulazioni train derivano dagli errori v2: benchmark diagnostico, non indipendente. Nuova testa BIO LOCATION/DURATION, testa per ruolo token-level aggregata per intero span (DESTINATION, WAYPOINT, STOP_LOCATION, REJECTED_LOCATION), testa tag. Rejected separati dall'output attivo; nuove frasi annotate, vecchie negazioni non riannotate (limite). Controllo strutturale segnala requires_confirmation, non corregge ruoli arbitrariamente; non misura confidenza calibrata. Metriche di confine e rejected aggiunte. V3 parte da BERTino base, cartella v3 separata, nessuna modifica a v1/v2 o Android. Utente conferma tar importato sul PC casa. Comandi:
+```bash
+git pull --ff-only origin test/offline-nlu
+bash scripts/offline_nlu/run_motonlu_v3.sh generate
+MOTONLU_THREADS=6 bash scripts/offline_nlu/run_motonlu_v3.sh train --batch 8
+MOTONLU_THREADS=6 bash scripts/offline_nlu/run_motonlu_v3.sh evaluate --regression
+MOTONLU_THREADS=6 bash scripts/offline_nlu/run_motonlu_v3.sh benchmark-v2 --regression
+```
+Resume stesso batch con --resume. Generatore, test Python, training e export v3 non eseguiti dall'assistente; attendere esiti utente. Prima di Android occorrono test ciechi reali e verifica di negazioni, prefissi, coerenza e quantizzazione. Solo GitHub, [skip ci].
