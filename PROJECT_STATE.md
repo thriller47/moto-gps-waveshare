@@ -1,5 +1,7 @@
 # Moto Chat GPS — stato operativo del progetto
 
+**MotoNLU v5 (30/11):** v4 completato dall’utente: validation 400 full_exact 82,75%, rejected F1 90,50%, benchmark storico 595 exact 96,81%, regressioni 4/5. Benchmark v2 privo di annotazioni rejected; 45 predizioni penalizzate non necessariamente errate. V5: warm start best.pt v4, LR 1e-5, tre epoche, replay 6260 train, stessa validation 400, 5 regressioni; baseline epoca zero eleggibile. 30 frasi manuali separate per confronto v4/v5 (non test umano indipendente), ONNX FP32/INT8 con gate parità ereditato. Launcher run_motonlu_v5.sh. Nessun training/build eseguito dall’assistente, Android invariato. Solo test/offline-nlu, [skip ci].
+
 **Esperimento test/offline-nlu (30/11):** nuovo ramo separato da offline-ai (`e9b4d8f`), destinato a rimuovere completamente Gemma dopo validazione di un encoder NLU dedicato. Contratto, corpus iniziale e validatore in [docs/OFFLINE_NLU_DESIGN.md](docs/OFFLINE_NLU_DESIGN.md). Pilot BERTino: generatore per 500 frasi, training CPU a due teste, checkpoint/resume, valutazione ed export ONNX FP32/INT8 in `scripts/offline_nlu/`. Istruzioni in `scripts/offline_nlu/README.md`. Script non ancora eseguiti. Codice Android ancora invariato; nessun modello addestrato, nessuna build. Rami offline-ai, NewUI e valhalla intatti.
 
 **Aggiornato: 30 novembre 2026.** Repository: [thriller47/moto-gps-waveshare](https://github.com/thriller47/moto-gps-waveshare).
