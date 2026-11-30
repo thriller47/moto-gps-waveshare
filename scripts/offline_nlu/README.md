@@ -104,3 +104,18 @@ MOTONLU_THREADS=2 bash scripts/offline_nlu/run_motonlu_v2.sh compare-v1 --regres
 La validazione v1 è stata analizzata e ha guidato la progettazione v2. Le 595 frasi v2 usano nuovi pool di località e nuove formulazioni generate; non sono un test cieco su trascrizioni reali e saranno utilizzate per selezionare il checkpoint. Le cinque regressioni sono già state osservate, conservate senza training. Prima di integrare Android servirà un ulteriore insieme cieco di richieste reali e test di negazione/ambiguità. Non confrontare percentuali di v1 e v2 su dataset diversi come se fossero lo stesso benchmark.
 
 Risultato v1 comunicato dall'utente, epoca 5: exact 60/95, span F1 68,85%, tag F1 96,94%, mode accuracy 94/95; regressione 4/5, tutti e tre gli indirizzi Mondovì esatti, Passo di Paperopoli troncato in Paperopoli. v2 non ancora addestrato. I test Python del v2 non sono stati eseguiti dall'assistente; il corpus è stato generato e verificato in fase di preparazione, il launcher esegue i test prima del training.
+
+
+## V6 — confronto post-processing sperimentale
+
+Checkpoint, corpus e launcher V6 originali invariati. Nuovo valutatore: pulizia dei bordi degli span con offset coerenti (punteggiatura interna e durate intatte); promozione solo per lista esplicitamente introdotta da "in ordine" e chiusa da "ultima fermata", "destinazione finale" o "arrivo a", senza altre issue, luoghi rifiutati, servizi o testo finale ambiguo. Nessun fallback posizionale generico.
+
+```bash
+git pull --ff-only origin test/offline-nlu
+bash scripts/offline_nlu/run_motonlu_v6_post.sh
+bash scripts/offline_nlu/run_motonlu_v6_post.sh --suite novel --normalize-input
+# opzionale: confronto diagnostico ultima epoca
+bash scripts/offline_nlu/run_motonlu_v6_post.sh --checkpoint epoch-5
+```
+
+Test unitari prima dell'inferenza, oppure argomento test. Default best.pt e tutte le suite (storica, regressioni, STT, novel, blind 30). Opzione --suite historical|regression|stt|novel|blind. Report in $MOTONLU_WORK/postprocess-v1/<checkpoint>/original/ oppure normalized (default work ~/motogps-build/MotoNLU/v6). Raw e corretto dalla stessa inferenza; report con cambiamenti, repaired, regressed, SHA256 checkpoint. Non sovrascrive i report V6 precedenti; ripetere una combinazione sostituisce solo il relativo report sperimentale. Normalizzazione opt-in valuta input e annotazioni normalizzati, non è ancora mapping di runtime Android. Suite già osservate, non test ciechi. Non usare le 80 frasi riservate. V6.1 (scheduler/accumulo) e V7 (varietà contrastiva) rinviate al confronto. Test Python da eseguire sul PC; nessuna build, export o training eseguito dall'assistente.
