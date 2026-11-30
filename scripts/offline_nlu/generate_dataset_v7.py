@@ -31,7 +31,7 @@ TOURISM=[("un belvedere","BELVEDERE"),("una vetta","VETTA"),("una cascata","CASC
          ("un sito archeologico","ARCHEOLOGIA"),("un monumento","MONUMENTO"),
          ("un museo","MUSEO"),("un parco","PARCO"),("un giardino","GIARDINO"),
          ("una riserva","RISERVA"),("un'attrazione","ATTRAZIONE")]
-DURATIONS=["45 minuti","due ore","un'ora e mezza","90 minuti","tre ore","mezz'ora","120 minuti","un quarto d'ora"]
+DURATIONS=["45 minuti","due ore","un'ora e mezza","90 minuti","tre ore","mezz'ora","120 minuti","un quarto d'ora"] + [f"{n} minuti" for n in range(20,181,5) if n not in (45,90,120)]
 STREETS=["via Roma","via della Pace","via XX Settembre","piazza Garibaldi","corso Italia",
          "via del Ponte","via dei Mille","viale della Libertà","vicolo del Forno","via delle Acacie"]
 
