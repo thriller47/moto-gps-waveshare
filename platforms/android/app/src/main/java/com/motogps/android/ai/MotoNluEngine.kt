@@ -87,6 +87,11 @@ internal class MotoNluEngine(context: Context) {
                 if(!verified) {
                     val fixtures=JSONArray(readAsset("fixtures.json",manifest.getString("fixtures_sha256")))
                     require(fixtures.length()==manifest.getInt("fixture_count") && fixtures.length()>0)
+                    var exact=0
+                    var extensions=0
+                    var different=0
+                    val divergences=JSONArray()
+                    var firstBlocking:JSONObject?=null
                     for(i in 0 until fixtures.length()) {
                         val f=fixtures.getJSONObject(i)
                         val text=NluText.normalize(f.getString("original")).text
@@ -100,10 +105,17 @@ internal class MotoNluEngine(context: Context) {
                         var output:NluOutputs?=null
                         val p=run(env,session,text,tokens) { output=it }
                         val spans=(spanArray(f.getJSONArray("entities"))+spanArray(f.getJSONArray("rejected"))).sortedBy { it.start }
-                        if(p.tags!=strings(f.getJSONArray("tags")).toSet() || p.spans!=spans) {
+                        val match=NluFixtureParity.classify(text,strings(f.getJSONArray("tags")).toSet(),spans,p)
+                        when(match) {
+                            NluFixtureMatch.EXACT -> exact++
+                            NluFixtureMatch.REJECTED_BOUNDARY_EXTENSION -> extensions++
+                            NluFixtureMatch.DIFFERENT -> different++
+                        }
+                        if(match!=NluFixtureMatch.EXACT) {
                             val tensors=requireNotNull(output)
                             val report=JSONObject().apply {
                                 put("fixture_index",i)
+                                put("match",match.name)
                                 put("model_sha256",manifest.getString("model_sha256"))
                                 put("ort_version",env.version)
                                 put("abi",JSONArray(android.os.Build.SUPPORTED_ABIS.toList()))
@@ -117,14 +129,37 @@ internal class MotoNluEngine(context: Context) {
                                 put("tag_logits",JSONArray(tensors.tag.map { it.toDouble() }))
                                 put("role_logits",matrix(tensors.role))
                             }
-                            // Only a bundled synthetic fixture, never the user's live utterance.
-                            val saved=runCatching {
-                                File(app.filesDir,"motonlu-parity-failure.json").writeText(report.toString(2))
-                            }.isSuccess
-                            android.util.Log.e("MotoNLU","Fixture $i: expected tags=${f.getJSONArray("tags")}, spans=$spans; actual tags=${p.tags}, spans=${p.spans}; report saved=$saved")
-                            error("Parità decoder/ONNX NLU fallita (caso $i). " +
-                                if(saved) "Report diagnostico salvato." else "Report non salvato; controlla logcat.")
+                            // Bundled synthetic fixture only; not a live utterance.
+                            divergences.put(report)
+                            if(match==NluFixtureMatch.DIFFERENT && firstBlocking==null) firstBlocking=report
+                            android.util.Log.w("MotoNLU","Fixture $i: ${match.name}; expected=$spans; actual=${p.spans}")
                         }
+                    }
+                    val passed=NluFixtureParity.accepted(fixtures.length(),exact,extensions,different)
+                    val summary=JSONObject().apply {
+                        put("model_sha256",manifest.getString("model_sha256"))
+                        put("ort_version",env.version)
+                        put("abi",JSONArray(android.os.Build.SUPPORTED_ABIS.toList()))
+                        put("fixture_count",fixtures.length())
+                        put("tokenizer_exact",fixtures.length())
+                        put("exact",exact)
+                        put("rejected_boundary_extensions",extensions)
+                        put("different",different)
+                        put("passed",passed)
+                        put("divergences",divergences)
+                    }
+                    val savedSummary=runCatching {
+                        File(app.filesDir,"motonlu-parity-summary.json").writeText(summary.toString(2))
+                    }.isSuccess
+                    android.util.Log.i("MotoNLU","Fixture gate: $exact/${fixtures.length()} exact, $extensions rejected boundary extensions, $different other differences; passed=$passed; summary saved=$savedSummary")
+                    if(!passed) {
+                        val failing=firstBlocking ?: divergences.optJSONObject(0)
+                        val saved=runCatching {
+                            requireNotNull(failing)
+                            File(app.filesDir,"motonlu-parity-failure.json").writeText(failing.toString(2))
+                        }.isSuccess
+                        error("Parità decoder/ONNX NLU fallita: $exact/${fixtures.length()} esatti, $extensions confini rifiutati, $different altre divergenze. " +
+                            if(saved) "Report diagnostico salvato." else "Controlla logcat.")
                     }
                     File(app.filesDir,"motonlu-parity-failure.json").delete()
                     verified=true

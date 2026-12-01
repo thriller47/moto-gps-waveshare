@@ -1,5 +1,8 @@
 # Moto Chat GPS — stato operativo del progetto
 
+### Parità ARM/x86 MotoNLU — 01/12/2026
+Confronto eseguito dall'utente: tokenizer fixture 18 identico, Kotlin e Python sugli stessi logits ARM identici. ORT Android 1.22.0 arm64-v8a vs desktop 1.22.1; stessa SHA ONNX. Destinazione Amatrice e tag invariati, solo span rifiutato Petralia → Petralia Sottana. Differenze max/mean logits token 0.70445/0.13933, tag 0.34111/0.10210, ruolo 0.24111/0.09771. Causa numerica confermata, non isolata tra versione, architettura e kernel. Modificato esclusivamente gate fixture: token/offset sempre identici, tutti i 32 casi valutati se tokenizer passa; tag e span attivi esatti in ogni caso; eccezione limitata a una parola aggiunta in coda a uno span rifiutato esistente, senza altri cambiamenti o sovrapposizioni. Almeno 95% exact (31/32), nessuna altra divergenza; riepilogo motonlu-parity-summary.json e logcat, report failure conservato in caso di blocco. Nessuna correzione live o cambio pesi/runtime. Test JVM aggiunti, non ancora eseguiti; serve build locale e verifica sul Samsung. Non è una misura statistica di affidabilità generale.
+
 ### Collaudo Android MotoNLU — 01/12/2026
 Utente: export V7.2 verificato, FP32 parità 100%, INT8 97,75%, STT 98,5%, Novel 95,11%; full exact INT8 95,75% storico, 95% STT, 86% Novel. Modello 67.995.625 byte, SHA 0f0b39d99a751ffeebaa9a96891ea051fdf5cf5b660549c519e3bd55115e7435. Build locale Android riuscita, APK installato; primo comando bloccato da parità decoder/ONNX al caso 18 (indice zero). Aggiunto report diagnostico del fixture sintetico con logits e confronto Python sul medesimo tensore; nessun gate rimosso. Causa ancora da verificare. Nessuna nuova build/CI eseguita dall'assistente.
 
