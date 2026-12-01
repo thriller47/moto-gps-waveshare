@@ -335,7 +335,7 @@ def export(args):
     report=dict(pytorch=metrics(rows,baseline),onnx_fp32=metrics(rows,floats),
                 onnx_int8=metrics(rows,ints),fp32_parity=parity(baseline,floats),
                 int8_parity=parity(baseline,ints),fp32_bytes=fp.stat().st_size,
-                int8_bytes=quant.stat().st_size,sha256=digest(quant))
+                int8_bytes=quant.stat().st_size,sha256=digest(quant),checkpoint_sha256=digest(args.out/"best.pt"))
     write_json(args.out/"export_report.json",report)
     print(json.dumps(report,indent=2),flush=True)
     if report["fp32_parity"]<.99 or report["int8_parity"]<.95:

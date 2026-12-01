@@ -14,6 +14,7 @@ import com.motogps.android.ai.AiPlaceValidation
 import com.motogps.android.ai.AiRouteComparison
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.AiStreamEvent
+import com.motogps.android.ai.MotoNluEngine
 import com.motogps.android.ai.MotoAiEngine
 import com.motogps.android.ai.MotoAiModelStorage
 import com.motogps.android.ai.MotoAiRouteMapper
@@ -57,6 +58,8 @@ enum class AiVoicePhase {
 }
 
 data class MotoAiTestUiState(
+    val nluPilot: Boolean = false,
+    val nluReview: List<String> = emptyList(),
     val modelState: AiModelState = AiModelState.Idle,
     val voicePhase: AiVoicePhase = AiVoicePhase.IDLE,
     val modelInstalled: Boolean = false,
@@ -113,6 +116,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     private val audioRecorder = MotoAudioRecorder(appContext)
     private val speechRecognizer = MotoSpeechRecognizerHelper(appContext)
     private val aiEngine: MotoAiEngine = MotoAiEngine.shared(appContext)
+    private val useNlu = MotoNluEngine.available(appContext)
+    private val nlu = MotoNluEngine(appContext)
 
     private var initJob: Job? = null
     private var warmUpJob: Job? = null
@@ -130,11 +135,11 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     private class SttFallbackToAudioException(message: String) : Exception(message)
 
-    private val _uiState = MutableStateFlow(MotoAiTestUiState())
+    private val _uiState = MutableStateFlow(MotoAiTestUiState(nluPilot=useNlu))
     val uiState: StateFlow<MotoAiTestUiState> = _uiState.asStateFlow()
 
     init {
-        viewModelScope.launch {
+        if (!useNlu) viewModelScope.launch {
             combine(aiEngine.modelState, aiEngine.lastInitResult) { modelState, initResult ->
                 modelState to initResult
             }.collect { (modelState, initResult) ->
@@ -237,6 +242,13 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     private suspend fun refreshModelAvailabilityAsync(): AiModelState {
+        if (useNlu) {
+            val bytes = withContext(Dispatchers.IO) { MotoNluEngine.bytes(appContext) }
+            _uiState.update { it.copy(modelState=AiModelState.Ready, initState=AiEngineInitState.READY,
+                modelInstalled=true, modelSizeMb=MotoAiModelStorage.bytesToMb(bytes), selectedBackend=AiBackend.CPU,
+                activeBackend=AiBackend.CPU, statusMessage="BERTino V7.2 sperimentale · verifica al primo comando") }
+            return AiModelState.Ready
+        }
         val installedBytes = withContext(Dispatchers.IO) {
             MotoAiModelStorage.installedModelSizeBytes(appContext)
         }
@@ -264,6 +276,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
      * Idempotent and single-flight: safe across recompositions, rotations, or concurrent mic taps.
      */
     fun warmUp() {
+        if (useNlu) return
         if (warmUpJob?.isActive == true) return
         val state = _uiState.value
         warmUpJob = viewModelScope.launch(Dispatchers.IO) {
@@ -275,6 +288,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     fun selectBackend(backend: AiBackend) {
+        if (useNlu) return
         val state = _uiState.value
         if (state.initState == AiEngineInitState.INITIALIZING || state.isGenerating || state.isRecordingAudio) {
             return
@@ -283,6 +297,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     fun setAllowCpuFallback(enabled: Boolean) {
+        if (useNlu) return
         val state = _uiState.value
         if (state.initState == AiEngineInitState.INITIALIZING || state.isGenerating || state.isRecordingAudio) {
             return
@@ -306,6 +321,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
      * Manual full initialization / backend reload from diagnostic [MotoAiTestScreen].
      */
     fun initializeModel() {
+        if (useNlu) { refreshModelAvailability(); return }
         if (_uiState.value.initState == AiEngineInitState.INITIALIZING) return
 
         cancelAudioRecording()
@@ -361,7 +377,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     fun resetSession() {
-        if (!aiEngine.isInitialized()) return
+        if (!useNlu && !aiEngine.isInitialized()) return
 
         cancelAudioRecording()
         voiceFlowJob?.cancel()
@@ -372,7 +388,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
         viewModelScope.launch {
             try {
-                aiEngine.resetConversation()
+                if (!useNlu) aiEngine.resetConversation()
                 _uiState.update {
                     it.copy(
                         voicePhase = AiVoicePhase.IDLE,
@@ -417,7 +433,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     fun sendPrompt() {
         val state = _uiState.value
-        if (!aiEngine.isInitialized() || state.isGenerating || state.isRecordingAudio) {
+        if ((!useNlu && !aiEngine.isInitialized()) || state.isGenerating || state.isRecordingAudio) {
             return
         }
         val prompt = state.promptText.trim()
@@ -429,6 +445,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         dnaPreviewJob?.cancel()
         generationJob?.cancel()
         generationJob = viewModelScope.launch {
+            if (useNlu) { executeNlu(prompt, false); return@launch }
             executeRouteStream(isAudio = false, explicitPrompt = prompt) {
                 aiEngine.generateRouteJson(prompt)
             }
@@ -529,7 +546,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 return@launch
             }
 
-            if (stateNow !is AiModelState.Ready || forceRetryInit) {
+            if (!useNlu && (stateNow !is AiModelState.Ready || forceRetryInit)) {
                 val preferred = _uiState.value.selectedBackend
                 val fallback = _uiState.value.allowCpuFallback
                 warmUpJob = viewModelScope.launch(Dispatchers.IO) {
@@ -602,7 +619,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             stopVoiceRecordingAndProcess()
             return
         }
-        if (!aiEngine.isInitialized() || state.isGenerating) {
+        if ((!useNlu && !aiEngine.isInitialized()) || state.isGenerating) {
             return
         }
         if (!audioRecorder.hasRecordPermission()) {
@@ -749,6 +766,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     )
                 }
                 if (!currentCoroutineContextActive()) return
+                if (useNlu) { executeNlu(primaryHypothesis, true); return }
                 if (!ensureEngineInitializedForVoice()) return
 
                 executeRouteStream(
@@ -762,6 +780,12 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 return
             }
 
+            if (useNlu) {
+                _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isRecordingAudio=false,recordingSeconds=0,
+                    errorMessage="Dettatura Android non disponibile. Usa il comando testuale nella schermata diagnostica.",
+                    statusMessage="Nessuna trascrizione STT",livePartialTranscript="") }
+                return
+            }
             val wavBytes = audioRecorder.recordWavUntilStopped { elapsedSec ->
                 _uiState.update {
                     it.copy(
@@ -915,7 +939,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 )
 
                 val complete = depReading != null && midReading != null && arrReading != null
-                val briefing = if (complete && aiEngine.isInitialized() && !_uiState.value.isGenerating) {
+                val briefing = if (complete && !useNlu && aiEngine.isInitialized() && !_uiState.value.isGenerating) {
                     runCatching { aiEngine.generateWeatherBriefing(compact) }.getOrNull()
                         ?.takeIf { it.isNotBlank() }
                 } else {
@@ -1004,7 +1028,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
 
         val copilotEngine = aiEngine.takeIf {
-            needsDna && MotoAiRouteMapper.isExploratoryRequest(intent) && it.isInitialized()
+            !useNlu && needsDna && MotoAiRouteMapper.isExploratoryRequest(intent) && it.isInitialized()
         }
         _uiState.update { state ->
             if (state.parsedIntent == intent) {
@@ -1147,6 +1171,35 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             } else {
                 state
             }
+        }
+    }
+
+    private suspend fun executeNlu(text: String, isAudio: Boolean) {
+        _uiState.update { it.copy(voicePhase=AiVoicePhase.PLANNING,isGenerating=true,lastInputWasAudio=isAudio,
+            recognizedText=text,rawSttTranscript=if(isAudio)text else null,parsedIntent=null,placeValidation=AiPlaceValidation.Pending,
+            dnaSelection=null,poiSelection=null,routeComparison=null,nluReview=emptyList(),streamedOutput="",
+            jsonValid=null,parseError=null,errorMessage=null,weatherBriefing=null,weatherCompactSummary=null,weatherError=null,
+            statusMessage="BERTino interpreta la richiesta...") }
+        val started=System.nanoTime()
+        try {
+            val mapped=withContext(Dispatchers.IO) { nlu.infer(text) }
+            val intent=mapped.intent.copy(rawSttTranscript=if(isAudio)text else null)
+            if(intent.noAction) {
+                _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isGenerating=false,jsonValid=true,
+                    errorMessage="Nessun comando di navigazione riconosciuto.",statusMessage="Nessuna azione") }
+                return
+            }
+            val elapsed=(System.nanoTime()-started)/1_000_000L
+            _uiState.update { it.copy(voicePhase=AiVoicePhase.DNA_SEARCHING,isGenerating=false,jsonValid=true,
+                parsedIntent=intent,inferenceDurationMs=elapsed,nluReview=mapped.review,
+                streamedOutput=buildReadableIntentFallback(intent),statusMessage="BERTino · $elapsed ms · verifica anteprima") }
+            refreshPreviewEnrichmentAsync(intent)
+        } catch(e: CancellationException) {
+            _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.IDLE,parsedIntent=null) }
+            throw e
+        } catch(t: Throwable) {
+            _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.ERROR,parsedIntent=null,jsonValid=false,
+                errorMessage=t.message ?: "Errore motore BERTino",statusMessage="Errore NLU: nessun percorso avviato") }
         }
     }
 
@@ -1349,6 +1402,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     fun releaseForModelDeletion() {
+        if (useNlu) return // NLU bundle is an immutable debug APK asset; deletion refers to Gemma only.
         cancelAudioRecording()
         voiceFlowJob?.cancel()
         weatherCheckJob?.cancel()

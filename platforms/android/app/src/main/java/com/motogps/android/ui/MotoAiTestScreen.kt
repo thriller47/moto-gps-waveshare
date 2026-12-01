@@ -245,7 +245,7 @@ fun MotoAiTestScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "GEMMA 4 E2B (LITERT-LM)",
+                                if (state.nluPilot) "BERTINO V7.2 (ONNX INT8)" else "GEMMA 4 E2B (LITERT-LM)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MotoChatColors.Green
                             )
@@ -314,7 +314,7 @@ fun MotoAiTestScreen(
                                 val selected = state.selectedBackend == backend
                                 FilterChip(
                                     selected = selected,
-                                    enabled = !isBusy,
+                                    enabled = !isBusy && !state.nluPilot,
                                     onClick = { onSelectBackend(backend) },
                                     modifier = Modifier
                                         .weight(1f)
@@ -896,7 +896,7 @@ fun MotoAiTestScreen(
                     SelectionContainer {
                         Text(state.recognizedText.orEmpty().ifBlank { "Non disponibile" })
                     }
-                    Text("Risposta originale di Gemma", style = MaterialTheme.typography.labelMedium,
+                    Text(if (state.nluPilot) "Interpretazione BERTino" else "Risposta originale di Gemma", style = MaterialTheme.typography.labelMedium,
                         color = MotoChatColors.Green)
                     SelectionContainer {
                         Text(formattedJson.ifBlank { "Nessun output" },

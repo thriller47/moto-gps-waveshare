@@ -1,5 +1,16 @@
 # Moto Chat GPS — stato operativo del progetto
 
+## Pilot Android MotoNLU V7.2 — 01/12/2026
+Scelta provvisoria V7.2 originale (SHA 37cdd1b9d6d46f3cf67a28454f5cf05a8751d3747c665e7404d226ccaf920f73). Esame 60 comandi motociclistici normalizzati: V7.2 46/60 raw, 48/60 con regole simulate; refine 46/60 raw, 47/60 con regole; V7.3 43/60 raw, 46/60 con regole; V6.1 46/60. Torture test molto ambiguo, non criterio unico. Nessun ulteriore training.
+Pilot locale debug: `bash scripts/offline_nlu/run_android_v72_export.sh` esporta ONNX FP32/INT8, gate parità storico >=99% FP32/95% INT8; gate aggiuntivo STT/novel normalizzati >=95% parità INT8 e max -2pp full exact. Genera bundle ignorato da git in platforms/android/app/src/debug/assets/motonlu, con SHA modello/vocab/fixture, tokenizer WordPiece e fixture Python. Nessun modello nel repository. Runtime ONNX CPU, controlli parità tokenizer/decoder sul primo comando, offset UTF-16 conservati, mapper diretto AiRouteIntent; STT e pipeline Photon/Valhalla invariate. Regole strutturali prudenti, default asfalto, vincoli autostradali espliciti, turismo non negato. Interpretazioni corrette deterministiche mostrano review in anteprima. Con asset presente niente Gemma per inferenza, WAV, Copilot e briefing meteo; senza asset resta percorso precedente. Gemma/download/storage e dipendenza LiteRT-LM ancora presenti, rimozione solo dopo collaudo. Runtime usa sessione ONNX per richiesta (misurare costo di apertura); verifica fixture una volta per istanza. Non è stato eseguito export, build Android, test JVM o test dispositivo dall'assistente. Verificare anche audit ELF 16KiB per nuove librerie ONNX, nessun merge/CI.
+```bash
+cd ~/MotoGPS/moto-gps-waveshare
+git pull --ff-only origin test/offline-nlu
+bash scripts/offline_nlu/run_android_v72_export.sh
+```
+Per disabilitare pilot spostare la cartella asset motonlu fuori dal progetto e ricostruire debug. L'export non riaddestra.
+
+
 ## V7.3 — confronto da base e rifinitura V7.2
 V7.2 utente: storico 95,25% raw/95,75% post, STT 96%, novel originale/normalizzato 87,33%, blind 26/30, regressioni 4/5. V7.3 sostituisce 300 righe (100 preference, 80 service POI, 60 turismo, 60 route), preserva le 1120 righe V7.1/V7.2 e 20 user train, 8000 totali, 4800 STT/3200 naturali, quote familiari e split invariati. Nuovi contrasti di negazione, servizi accettati/rifiutati, parchi/giardini, toponimi composti e ordine tappe. Non copia frasi dei benchmark, ormai diagnostici. Le 80 frasi riservate restano fuori.
 Due esperimenti separati, stesso corpus e suite verificati byte per byte: `refine` parte esclusivamente da V7.2 best.pt, verifica SHA sorgente e schema, usa l'intero corpus V7.3 (replay), 1 epoca, encoder LR 5e-6, heads 2.5e-5, nuovo optimizer/scheduler, stessi freeze/batch/accumulation. Salva epoch-0.pt e baseline validation; best.pt selezionato solo su validation tra baseline e nuova epoca; valuta anche epoch-1 se differente. `train` parte da BERTino base, 5 epoche, encoder LR 2e-5, heads 1e-4. `both` genera e confronta i corpus, esegue in sequenza refine e train con benchmark completi (incluso novel normalizzato). Output v73-refine e v73 separati, V7.2 intatta. 

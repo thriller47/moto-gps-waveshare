@@ -1,0 +1,107 @@
+package com.motogps.android.ai
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import android.content.Context
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal class MotoNluEngine(context: Context) {
+    private val app=context.applicationContext
+    companion object {
+        private const val DIR="motonlu"
+        private const val CHECKPOINT="37cdd1b9d6d46f3cf67a28454f5cf05a8751d3747c665e7404d226ccaf920f73"
+        fun available(context:Context)=runCatching { "manifest.json" in (context.assets.list(DIR) ?: emptyArray()) }.getOrDefault(false)
+        fun bytes(context:Context)=runCatching { JSONObject(context.assets.open("$DIR/manifest.json").bufferedReader().use { it.readText() }).getLong("model_bytes") }.getOrDefault(0L)
+    }
+    private var verified=false
+    private fun sha(input:InputStream):String {
+        val md=MessageDigest.getInstance("SHA-256")
+        input.use { stream ->
+            val buf=ByteArray(65536)
+            while(true) { val n=stream.read(buf);if(n<0)break;md.update(buf,0,n) }
+        }
+        return md.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+    }
+    private fun readAsset(name:String,expected:String?=null):String {
+        val bytes=app.assets.open("$DIR/$name").use { it.readBytes() }
+        if(expected!=null) require(sha(bytes.inputStream())==expected) { "Pacchetto NLU non integro: $name" }
+        return bytes.toString(Charsets.UTF_8)
+    }
+    private fun strings(a:JSONArray)=List(a.length()) { a.getString(it) }
+    private fun spanArray(a:JSONArray)=List(a.length()) {
+        val s=a.getJSONObject(it);NluSpan(s.getString("role"),s.getInt("start"),s.getInt("end"),s.getString("text"))
+    }
+    private fun model(manifest:JSONObject):File {
+        val hash=manifest.getString("model_sha256")
+        require(hash.matches(Regex("[0-9a-f]{64}")))
+        val target=File(app.cacheDir,"motonlu-$hash.onnx")
+        if(!target.isFile || sha(target.inputStream())!=hash) {
+            val tmp=File.createTempFile("motonlu-", ".tmp",app.cacheDir)
+            try {
+                app.assets.open("$DIR/model.onnx").use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                require(sha(tmp.inputStream())==hash) { "Modello ONNX non integro" }
+                require(tmp.renameTo(target)) { "Impossibile installare modello NLU nella cache" }
+            } finally { tmp.delete() }
+        }
+        return target
+    }
+    private fun run(env:OrtEnvironment,session:OrtSession,text:String,tokens:NluTokens):NluPrediction {
+        OnnxTensor.createTensor(env,arrayOf(tokens.ids)).use { ids ->
+            OnnxTensor.createTensor(env,arrayOf(LongArray(tokens.ids.size){1L})).use { mask ->
+                session.run(mapOf("input_ids" to ids,"attention_mask" to mask)).use { result ->
+                    @Suppress("UNCHECKED_CAST")
+                    val token=(result.get("token_logits").get().value as Array<Array<FloatArray>>)[0]
+                    @Suppress("UNCHECKED_CAST")
+                    val tag=(result.get("tag_logits").get().value as Array<FloatArray>)[0]
+                    @Suppress("UNCHECKED_CAST")
+                    val role=(result.get("role_logits").get().value as Array<Array<FloatArray>>)[0]
+                    return NluDecoder.decode(text,tokens.offsets,token,tag,role)
+                }
+            }
+        }
+    }
+    @Synchronized fun infer(original:String):NluMapped {
+        val manifest=JSONObject(readAsset("manifest.json"))
+        require(manifest.getInt("version")==1 && manifest.getString("checkpoint_sha256")==CHECKPOINT &&
+            strings(manifest.getJSONArray("bio"))==NluDecoder.bio &&
+            strings(manifest.getJSONArray("tags"))==NluDecoder.tags &&
+            strings(manifest.getJSONArray("roles"))==NluDecoder.roles) { "Pacchetto NLU incompatibile" }
+        val vocabJson=JSONObject(readAsset("vocab.json",manifest.getString("vocab_sha256")))
+        val vocab=vocabJson.keys().asSequence().associateWith { vocabJson.getLong(it) }
+        val tokenizer=NluWordPiece(vocab,manifest)
+        val normalized=NluText.normalize(original)
+        require(normalized.text.isNotBlank()) { "Richiesta vuota" }
+        val env=OrtEnvironment.getEnvironment()
+        OrtSession.SessionOptions().use { opts ->
+            opts.setIntraOpNumThreads(2)
+            opts.setInterOpNumThreads(1)
+            env.createSession(model(manifest).absolutePath,opts).use { session ->
+                if(!verified) {
+                    val fixtures=JSONArray(readAsset("fixtures.json",manifest.getString("fixtures_sha256")))
+                    require(fixtures.length()==manifest.getInt("fixture_count") && fixtures.length()>0)
+                    for(i in 0 until fixtures.length()) {
+                        val f=fixtures.getJSONObject(i)
+                        val text=NluText.normalize(f.getString("original")).text
+                        val tokens=tokenizer.encode(text)
+                        val ids=f.getJSONArray("ids")
+                        val offsets=f.getJSONArray("offsets")
+                        require(text==f.getString("text") && ids.length()==tokens.ids.size && offsets.length()==tokens.offsets.size &&
+                            tokens.ids.indices.all { j -> ids.getLong(j)==tokens.ids[j] &&
+                                offsets.getJSONArray(j).getInt(0)==tokens.offsets[j].first &&
+                                offsets.getJSONArray(j).getInt(1)==tokens.offsets[j].second }) { "Parità tokenizer NLU fallita (caso $i)" }
+                        val p=run(env,session,text,tokens)
+                        val spans=(spanArray(f.getJSONArray("entities"))+spanArray(f.getJSONArray("rejected"))).sortedBy { it.start }
+                        require(p.tags==strings(f.getJSONArray("tags")).toSet() && p.spans==spans) { "Parità decoder/ONNX NLU fallita (caso $i)" }
+                    }
+                    verified=true
+                }
+                return NluIntentMapper.map(original,run(env,session,normalized.text,tokenizer.encode(normalized.text)),normalized)
+            }
+        }
+    }
+}

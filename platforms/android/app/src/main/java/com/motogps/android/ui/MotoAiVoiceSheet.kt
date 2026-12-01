@@ -950,7 +950,7 @@ fun MotoAiVoiceSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "COPILOTA VOCALE · GEMMA 4 E2B",
+                    if (state.nluPilot) "COMANDI VOCALI · BERTINO V7.2" else "COPILOTA VOCALE · GEMMA 4 E2B",
                     style = MaterialTheme.typography.labelSmall,
                     color = MotoChatColors.Green
                 )
@@ -978,6 +978,10 @@ fun MotoAiVoiceSheet(
             }
 
             val parsedIntent = state.parsedIntent
+            if (state.nluPilot && parsedIntent != null && state.nluReview.isNotEmpty()) {
+                Text("Verifica preferenze: " + state.nluReview.joinToString(" · "),
+                    color = MotoChatColors.Warning, style = MaterialTheme.typography.bodySmall)
+            }
             val modelError = (state.modelState as? AiModelState.Error)?.message
 
             when {
@@ -1163,9 +1167,9 @@ fun MotoAiVoiceSheet(
                     state.voicePhase == AiVoicePhase.PLANNING ||
                     state.isGenerating -> {
                     val progressLabel = if (state.voicePhase == AiVoicePhase.WAITING_FOR_MODEL) {
-                        "Avvio Gemma in corso..."
+                        if (state.nluPilot) "Avvio BERTino..." else "Avvio Gemma in corso..."
                     } else {
-                        "Gemma sta pianificando il giro..."
+                        if (state.nluPilot) "BERTino interpreta il comando..." else "Gemma sta pianificando il giro..."
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),

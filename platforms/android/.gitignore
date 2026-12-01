@@ -3,3 +3,6 @@
 
 # Ignore Gradle build output directory
 build
+
+# Local model bundle; never commit weights or generated tokenizer fixtures.
+/app/src/debug/assets/motonlu/

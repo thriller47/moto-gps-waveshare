@@ -35,3 +35,14 @@ Preparati generatore 500 esempi (400 train, 95 validation, 5 regression), modell
 ## V2 dopo il primo training
 
 Pilot v1 validato dall'utente, risultati sopra documentati in PROJECT_STATE. Corpus v2 già generato e controllato: 2400/595/5, 195/33 STOP_LOCATION. Nuove famiglie sintattiche, toponimi composti, destinazione dopo tappe, servizi negati, condizioni meteo, conversazioni senza azione. Decoder Viterbi BIO con aggregazione di wordpiece entro confini lessicali, nessuna generazione di parole. Il vincolo non risolve ambiguità semantiche; destinazioni/routing richiedono ancora validazione. V2 riparte da BERTino originale; il checkpoint v1 è conservato per benchmark. Non considerare la nuova validation un test indipendente dal processo di tuning. Nessun training v2, export o Android test svolto.
+
+
+## Pilot Android MotoNLU V7.2 — 01/12/2026
+Scelta provvisoria V7.2 originale (SHA 37cdd1b9d6d46f3cf67a28454f5cf05a8751d3747c665e7404d226ccaf920f73). Esame 60 comandi motociclistici normalizzati: V7.2 46/60 raw, 48/60 con regole simulate; refine 46/60 raw, 47/60 con regole; V7.3 43/60 raw, 46/60 con regole; V6.1 46/60. Torture test molto ambiguo, non criterio unico. Nessun ulteriore training.
+Pilot locale debug: `bash scripts/offline_nlu/run_android_v72_export.sh` esporta ONNX FP32/INT8, gate parità storico >=99% FP32/95% INT8; gate aggiuntivo STT/novel normalizzati >=95% parità INT8 e max -2pp full exact. Genera bundle ignorato da git in platforms/android/app/src/debug/assets/motonlu, con SHA modello/vocab/fixture, tokenizer WordPiece e fixture Python. Nessun modello nel repository. Runtime ONNX CPU, controlli parità tokenizer/decoder sul primo comando, offset UTF-16 conservati, mapper diretto AiRouteIntent; STT e pipeline Photon/Valhalla invariate. Regole strutturali prudenti, default asfalto, vincoli autostradali espliciti, turismo non negato. Interpretazioni corrette deterministiche mostrano review in anteprima. Con asset presente niente Gemma per inferenza, WAV, Copilot e briefing meteo; senza asset resta percorso precedente. Gemma/download/storage e dipendenza LiteRT-LM ancora presenti, rimozione solo dopo collaudo. Runtime usa sessione ONNX per richiesta (misurare costo di apertura); verifica fixture una volta per istanza. Non è stato eseguito export, build Android, test JVM o test dispositivo dall'assistente. Verificare anche audit ELF 16KiB per nuove librerie ONNX, nessun merge/CI.
+```bash
+cd ~/MotoGPS/moto-gps-waveshare
+git pull --ff-only origin test/offline-nlu
+bash scripts/offline_nlu/run_android_v72_export.sh
+```
+Per disabilitare pilot spostare la cartella asset motonlu fuori dal progetto e ricostruire debug. L'export non riaddestra.

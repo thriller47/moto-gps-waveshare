@@ -12,3 +12,6 @@
 
 # MotoGPS JNI and BLE protocol models passed across native boundaries.
 -keep class com.motogps.android.jni.** { *; }
+
+# ONNX Runtime JNI-facing types
+-keep class ai.onnxruntime.** { *; }
