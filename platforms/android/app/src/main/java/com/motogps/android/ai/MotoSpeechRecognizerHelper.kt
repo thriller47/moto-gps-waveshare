@@ -347,9 +347,6 @@ class MotoSpeechRecognizerHelper(context: Context) {
             maxCount: Int = MAX_FORWARDED_HYPOTHESES
         ): List<String> = MotoSttSegmentAccumulator.extractTopUniqueHypotheses(matches, maxCount)
 
-        fun formatSttPromptForGemma(hypotheses: List<String>): String =
-            MotoSttSegmentAccumulator.formatSttPromptForGemma(hypotheses)
-
         private fun mapError(error: Int): Pair<String, Boolean> = when (error) {
             SpeechRecognizer.ERROR_AUDIO ->
                 "Errore audio microfono durante la dettatura." to false

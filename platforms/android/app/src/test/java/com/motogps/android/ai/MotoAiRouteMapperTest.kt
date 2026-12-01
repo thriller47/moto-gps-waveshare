@@ -705,7 +705,7 @@ class MotoAiRouteMapperTest {
             radiusKm = 35,
             filteredRoads = listOf(road1),
             filteredTourists = listOf(poi1),
-            askCopilot = { throw AiInferenceTimeoutException("Timeout chiamata ausiliaria AI (12s).") }
+            askCopilot = { throw IllegalStateException("Errore chiamata ausiliaria AI") }
         )
         assertFalse(aiTimeoutResult.copilotUsed)
         assertEquals(road1, aiTimeoutResult.curvySegment)

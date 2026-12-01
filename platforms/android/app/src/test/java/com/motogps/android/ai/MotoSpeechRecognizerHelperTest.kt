@@ -45,21 +45,6 @@ class MotoSpeechRecognizerHelperTest {
     }
 
     @Test
-    fun `formatSttPromptForGemma formats multiple single and empty hypotheses compactly`() {
-        assertEquals(
-            "Trascrizione: \"domo ossola\" | Alternative: \"Domodossola\", \"Domo d'Ossola\"",
-            MotoSpeechRecognizerHelper.formatSttPromptForGemma(
-                listOf("domo ossola", "Domodossola", "Domo d'Ossola")
-            )
-        )
-        assertEquals(
-            "un ristorante a Torino",
-            MotoSpeechRecognizerHelper.formatSttPromptForGemma(listOf("un ristorante a Torino"))
-        )
-        assertEquals("", MotoSpeechRecognizerHelper.formatSttPromptForGemma(emptyList()))
-    }
-
-    @Test
     fun `concatenates paused segments after grace cancellation and finalizes on grace expiration`() {
         val acc = MotoSttSegmentAccumulator(sessionStartMs = 0L)
 

@@ -242,9 +242,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Cancel any persisted download from an APK installed before the NLU-only migration.
-        androidx.work.WorkManager.getInstance(applicationContext)
-            .cancelUniqueWork("moto_ai_gemma4_model_download")
+        // One-way upgrade: retire the previous model without touching any navigation data.
+        lifecycleScope.launch(Dispatchers.IO) {
+            com.motogps.android.ai.LegacyModelCleanup.run(applicationContext)
+        }
 
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
 

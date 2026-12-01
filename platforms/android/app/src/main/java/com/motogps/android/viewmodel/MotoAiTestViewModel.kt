@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.motogps.android.ai.AiBackend
 import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiModelState
 import com.motogps.android.ai.AiPoiSelection
@@ -14,7 +13,6 @@ import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.MotoNluEngine
 import com.motogps.android.ai.MotoAiRouteMapper
 import com.motogps.android.ai.MotoAiRouteParser
-import com.motogps.android.ai.MotoAudioRecorder
 import com.motogps.android.ai.MotoSpeechRecognizerHelper
 import com.motogps.android.ai.MotoSttSegmentAccumulator
 import org.json.JSONObject
@@ -57,13 +55,7 @@ data class MotoAiTestUiState(
     val voicePhase: AiVoicePhase = AiVoicePhase.IDLE,
     val modelInstalled: Boolean = false,
     val modelSizeMb: Long = 0L,
-    val selectedBackend: AiBackend = AiBackend.CPU,
-    val allowCpuFallback: Boolean = false,
-    val activeBackend: AiBackend? = null,
-    val usedCpuFallback: Boolean = false,
-    val fallbackReason: String? = null,
     val initState: AiEngineInitState = AiEngineInitState.UNINITIALIZED,
-    val initDurationMs: Long? = null,
     val promptText: String = "",
     val rawSttTranscript: String? = null,
     val recognizedText: String? = null,
@@ -71,7 +63,7 @@ data class MotoAiTestUiState(
     val sttHypotheses: List<String> = emptyList(),
     val isRecordingAudio: Boolean = false,
     val recordingSeconds: Int = 0,
-    val voiceMaxDurationSeconds: Int = MotoAudioRecorder.MAX_DURATION_SECONDS,
+    val voiceMaxDurationSeconds: Int = MotoSttSegmentAccumulator.MAX_SESSION_DURATION_SECONDS,
     val lastInputWasAudio: Boolean = false,
     val isGenerating: Boolean = false,
     val streamedOutput: String = "",
@@ -92,7 +84,6 @@ data class MotoAiTestUiState(
     val parseError: String? = null,
     val statusMessage: String = "Modello non inizializzato",
     val errorMessage: String? = null,
-    val nluPilot: Boolean = true,
     val nluReview: List<String> = emptyList()
 ) {
     val routePlacesResolved: Boolean
@@ -108,7 +99,6 @@ data class MotoAiTestUiState(
 
 class MotoAiTestViewModel(context: Context) : ViewModel() {
     private val appContext = context.applicationContext
-    private val audioRecorder = MotoAudioRecorder(appContext)
     private val speechRecognizer = MotoSpeechRecognizerHelper(appContext)
     private val nlu = MotoNluEngine(appContext)
 
@@ -123,8 +113,6 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     @Volatile
     private var currentCenterLocation: Pair<Double, Double>? = null
-
-    private class SttFallbackToAudioException(message: String) : Exception(message)
 
     private val _uiState = MutableStateFlow(MotoAiTestUiState())
     val uiState: StateFlow<MotoAiTestUiState> = _uiState.asStateFlow()
@@ -188,7 +176,6 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             modelState=availability,
             initState=if(present) AiEngineInitState.READY else AiEngineInitState.UNINITIALIZED,
             modelInstalled=present, modelSizeMb=bytes/1048576L,
-            selectedBackend=AiBackend.CPU, activeBackend=if(present) AiBackend.CPU else null,
             statusMessage=if(present) "BERTino V7.2 · verifica al primo comando" else "Bundle BERTino assente dall'APK"
         ) }
         return availability
@@ -295,7 +282,6 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         previousVoiceJob?.cancel()
         activeSpeechStt = false
         speechRecognizer.cancel()
-        audioRecorder.requestStop()
         return previousAudioJob to previousVoiceJob
     }
 
@@ -363,7 +349,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 return@launch
             }
 
-            if (!audioRecorder.hasRecordPermission()) {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(appContext, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 onAudioPermissionDenied()
                 _uiState.update { it.copy(voicePhase = AiVoicePhase.ERROR) }
                 return@launch
@@ -425,7 +411,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         if (!state.modelInstalled || state.isGenerating) {
             return
         }
-        if (!audioRecorder.hasRecordPermission()) {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(appContext, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             onAudioPermissionDenied()
             return
         }
@@ -491,27 +477,23 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         cont.resume(hypotheses)
                     }
                 },
-                onError = { _, message, shouldFallbackToAudio ->
+                onError = { _, message, _ ->
                     activeSpeechStt = false
                     if (cont.isActive) {
-                        val ex = if (shouldFallbackToAudio) {
-                            SttFallbackToAudioException(message)
-                        } else {
-                            IllegalStateException(message)
-                        }
-                        cont.resumeWith(Result.failure(ex))
+                        cont.resumeWith(Result.failure(IllegalStateException(message)))
                     }
                 }
             )
         }
 
     private suspend fun recordAndProcessVoiceInternal() {
-        val useSpeechStt = speechRecognizer.isAvailable()
-        val initialMaxSeconds = if (useSpeechStt) {
-            MotoSttSegmentAccumulator.MAX_SESSION_DURATION_SECONDS
-        } else {
-            MotoAudioRecorder.MAX_DURATION_SECONDS
+        if (!speechRecognizer.isAvailable()) {
+            _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isRecordingAudio=false,recordingSeconds=0,
+                errorMessage="Dettatura Android non disponibile. Usa il comando testuale nella schermata diagnostica.",
+                statusMessage="Nessuna trascrizione STT",livePartialTranscript="") }
+            return
         }
+        val initialMaxSeconds = MotoSttSegmentAccumulator.MAX_SESSION_DURATION_SECONDS
         _uiState.update {
             it.copy(
                 voicePhase = AiVoicePhase.LISTENING,
@@ -520,61 +502,36 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 voiceMaxDurationSeconds = initialMaxSeconds,
                 livePartialTranscript = "",
                 sttHypotheses = emptyList(),
-                statusMessage = if (useSpeechStt) {
-                    "In ascolto (puoi fare brevi pause · max $initialMaxSeconds s)..."
-                } else {
-                    "In ascolto (max $initialMaxSeconds s)..."
-                }
+                statusMessage = "In ascolto (puoi fare brevi pause · max $initialMaxSeconds s)..."
             )
         }
         try {
-            var sttHypotheses: List<String>? = null
-            if (useSpeechStt) {
-                val elapsedTimerJob = viewModelScope.launch {
-                    for (sec in 1..initialMaxSeconds) {
-                        delay(1_000L)
-                        if (!_uiState.value.isRecordingAudio || !activeSpeechStt) break
-                        _uiState.update { it.copy(recordingSeconds = sec) }
-                    }
-                }
-                sttHypotheses = try {
-                    captureSttHypothesesAsync()
-                } catch (_: SttFallbackToAudioException) {
-                    _uiState.update {
-                        it.copy(
-                            recordingSeconds = 0,
-                            voiceMaxDurationSeconds = MotoAudioRecorder.MAX_DURATION_SECONDS,
-                            livePartialTranscript = "",
-                            statusMessage = "Dettatura Android non disponibile"
-                        )
-                    }
-                    null
-                } finally {
-                    activeSpeechStt = false
-                    elapsedTimerJob.cancel()
+            val elapsedTimerJob = viewModelScope.launch {
+                for (sec in 1..initialMaxSeconds) {
+                    delay(1_000L)
+                    if (!_uiState.value.isRecordingAudio || !activeSpeechStt) break
+                    _uiState.update { it.copy(recordingSeconds = sec) }
                 }
             }
-
-            if (sttHypotheses != null && sttHypotheses.isNotEmpty()) {
-                val primaryHypothesis = sttHypotheses.first()
-                _uiState.update {
-                    it.copy(
-                        isRecordingAudio = false,
-                        recordingSeconds = 0,
-                        livePartialTranscript = "",
-                        sttHypotheses = sttHypotheses,
-                        rawSttTranscript = primaryHypothesis,
-                        recognizedText = primaryHypothesis
-                    )
-                }
-                if (!currentCoroutineContextActive()) return
-                executeNlu(primaryHypothesis, true)
+            val sttHypotheses = try {
+                captureSttHypothesesAsync()
+            } finally {
+                activeSpeechStt = false
+                elapsedTimerJob.cancel()
+            }
+            if (sttHypotheses.isEmpty()) {
+                _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isRecordingAudio=false,recordingSeconds=0,
+                    errorMessage="Nessuna trascrizione STT: ripeti il comando.",
+                    statusMessage="Nessuna trascrizione STT",livePartialTranscript="") }
                 return
             }
-
-            _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isRecordingAudio=false,recordingSeconds=0,
-                errorMessage="Dettatura Android non disponibile. Usa il comando testuale nella schermata diagnostica.",
-                statusMessage="Nessuna trascrizione STT",livePartialTranscript="") }
+            val primaryHypothesis = sttHypotheses.first()
+            _uiState.update {
+                it.copy(isRecordingAudio=false,recordingSeconds=0,livePartialTranscript="",
+                    sttHypotheses=sttHypotheses,rawSttTranscript=primaryHypothesis,recognizedText=primaryHypothesis)
+            }
+            if (!currentCoroutineContextActive()) return
+            executeNlu(primaryHypothesis, true)
         } catch (e: CancellationException) {
             activeSpeechStt = false
             _uiState.update {
@@ -608,7 +565,6 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     fun cancelAudioRecording() {
         activeSpeechStt = false
         speechRecognizer.cancel()
-        audioRecorder.requestStop()
         audioRecordingJob?.cancel()
         audioRecordingJob = null
         _uiState.update {

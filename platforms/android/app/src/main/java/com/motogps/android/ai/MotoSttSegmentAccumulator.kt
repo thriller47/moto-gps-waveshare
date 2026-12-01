@@ -325,17 +325,5 @@ class MotoSttSegmentAccumulator(
             return unique
         }
 
-        /**
-         * Formats one or more STT hypotheses compactly for Gemma 4 E2B, e.g.:
-         * `Trascrizione: "domo ossola" | Alternative: "domodossola"` when alternatives exist.
-         */
-        fun formatSttPromptForGemma(hypotheses: List<String>): String {
-            val cleaned = extractTopUniqueHypotheses(hypotheses, maxCount = MAX_FORWARDED_HYPOTHESES)
-            if (cleaned.isEmpty()) return ""
-            val primary = cleaned.first()
-            if (cleaned.size == 1) return primary
-            val alternatives = cleaned.drop(1).joinToString(", ") { "\"$it\"" }
-            return "Trascrizione: \"$primary\" | Alternative: $alternatives"
-        }
     }
 }

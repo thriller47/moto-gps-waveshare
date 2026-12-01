@@ -183,7 +183,7 @@ fun MotoAiTestScreen(
                             val (pillLabel, pillColor) = when {
                                 state.isRecordingAudio -> "VOCE" to MotoChatColors.Error
                                 state.initState == AiEngineInitState.READY ->
-                                    (state.activeBackend?.label ?: "READY") to MotoChatColors.Green
+                                    "CPU" to MotoChatColors.Green
                                 state.initState == AiEngineInitState.INITIALIZING -> "INIT" to MotoChatColors.Warning
                                 state.initState == AiEngineInitState.ERROR -> "ERRORE" to MotoChatColors.Error
                                 else -> "OFF" to MotoChatColors.TextMuted
