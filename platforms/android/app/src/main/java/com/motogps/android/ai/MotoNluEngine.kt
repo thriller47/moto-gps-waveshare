@@ -100,7 +100,8 @@ internal class MotoNluEngine(context: Context) {
                     }
                     verified=true
                 }
-                return NluIntentMapper.map(original,run(env,session,normalized.text,tokenizer.encode(normalized.text)),normalized)
+                val prediction=run(env,session,normalized.text,tokenizer.encode(normalized.text))
+                return NluIntentMapper.map(original,prediction,normalized).copy(raw=prediction)
             }
         }
     }

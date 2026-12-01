@@ -138,7 +138,7 @@ internal object NluDecoder {
     val groups = listOf(listOf("POINT_TO_POINT","ROUND_TRIP","NEARBY_SERVICE","NO_ACTION"),
         listOf("CURVY_LOW","CURVY_MEDIUM","CURVY_HIGH"),
         listOf("POI_RESTAURANT","POI_BAR","POI_CAFE","POI_HOTEL","POI_FUEL"))
-    private val word = Regex("(?U)[\\p{L}\\p{N}]+(?:['’\\-][\\p{L}\\p{N}]+)*|[^\\s]")
+    private val word = Regex("[\\p{L}\\p{N}]+(?:['’\\-][\\p{L}\\p{N}]+)*|[^\\s]")
     private data class Group(val start: Int,var end: Int,val pieces: MutableList<Int>)
     fun decode(text: String, offsets: List<Pair<Int,Int>>, token: Array<FloatArray>,
                tag: FloatArray, role: Array<FloatArray>): NluPrediction {

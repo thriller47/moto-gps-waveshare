@@ -3,7 +3,7 @@ package com.motogps.android.ai
 import java.util.Locale
 
 /** Conservative Kotlin policy: no invented place, no silent conflicting anchors. */
-internal data class NluMapped(val intent: AiRouteIntent, val review: List<String>)
+internal data class NluMapped(val intent: AiRouteIntent, val review: List<String>, val raw: NluPrediction? = null)
 internal object NluIntentMapper {
     private val numbers=mapOf("un" to 1,"uno" to 1,"una" to 1,"due" to 2,"tre" to 3,"quattro" to 4,
         "cinque" to 5,"sei" to 6,"sette" to 7,"otto" to 8,"nove" to 9,"dieci" to 10,
@@ -61,7 +61,8 @@ internal object NluIntentMapper {
         val surfaceDeny=Regex("\\b(?:evita|escludi|niente|non accetto|non voglio|senza) (?:i |le |lo |la )?(?:tratti sterrati|sterrato|strade bianche|ghiaia)\\b").containsMatchIn(s) &&
             !Regex("\\bnon voglio evitare\\b").containsMatchIn(s)
         require(!(surfaceAllow && surfaceDeny)) { "Vincolo sullo sterrato ambiguo: conferma con un nuovo comando." }
-        val asphalt=!surfaceAllow || surfaceDeny
+        val ambiguousSurface=Regex("\\b(?:forse|se|non so|non sono sicuro|non accetto|non va bene|non puoi|non usare)\\b").containsMatchIn(s)
+        val asphalt=!surfaceAllow || surfaceDeny || ambiguousSurface
         if (asphalt != ("ASPHALT_ONLY" in tags)) review.add(if(asphalt) "Asfalto mantenuto per prudenza" else "Sterrato esplicitamente autorizzato")
         val hwAllow=Regex("\\b(?:usa pure|prendi pure|non evitare|non escludere) (?:l |la |le )?autostrad[ae]\\b").containsMatchIn(s)
         val hwDeny=Regex("\\b(?:non voglio|niente|evita|escludi|senza) (?:l |la |le )?autostrad[ae]\\b").containsMatchIn(s.replace(Regex("\\bnon (?:evitare|escludere)\\b"),"consenti"))
@@ -85,6 +86,13 @@ internal object NluIntentMapper {
                 if (matched.size==1 && (inferred.isEmpty() || inferred.all { it in matched })) {
                     add("TOURIST_"+matched.single().uppercase(Locale.ROOT),"Categoria turistica esplicita")
                 }
+            }
+        }
+        // The current route comparison uses a maximum trip duration, not a minimum saving.
+        if ("HIGHWAY_THRESHOLD" in tags) {
+            require(!Regex("\\b(?:risparmi\\w*|guadagn\\w*)\\b").containsMatchIn(s) &&
+                Regex("\\b(?:più di|oltre|supera|superiamo|massimo|entro|impieg\\w*)\\b").containsMatchIn(s)) {
+                "Specifica la durata massima del viaggio: la soglia di risparmio non è supportata dal pilot."
             }
         }
         val duration=dur.singleOrNull()?.let { duration(name(it)) ?: error("Durata non riconosciuta: usa ore o minuti.") }

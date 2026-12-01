@@ -22,6 +22,8 @@ import com.motogps.android.ai.MotoAiRouteParser
 import com.motogps.android.ai.MotoAudioRecorder
 import com.motogps.android.ai.MotoSpeechRecognizerHelper
 import com.motogps.android.ai.MotoSttSegmentAccumulator
+import org.json.JSONObject
+import org.json.JSONArray
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -58,8 +60,6 @@ enum class AiVoicePhase {
 }
 
 data class MotoAiTestUiState(
-    val nluPilot: Boolean = false,
-    val nluReview: List<String> = emptyList(),
     val modelState: AiModelState = AiModelState.Idle,
     val voicePhase: AiVoicePhase = AiVoicePhase.IDLE,
     val modelInstalled: Boolean = false,
@@ -98,7 +98,9 @@ data class MotoAiTestUiState(
     val weatherError: String? = null,
     val parseError: String? = null,
     val statusMessage: String = "Modello non inizializzato",
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val nluPilot: Boolean = false,
+    val nluReview: List<String> = emptyList()
 ) {
     val routePlacesResolved: Boolean
         get() = placeValidation is AiPlaceValidation.Resolved
@@ -742,7 +744,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                             recordingSeconds = 0,
                             voiceMaxDurationSeconds = MotoAudioRecorder.MAX_DURATION_SECONDS,
                             livePartialTranscript = "",
-                            statusMessage = "Dettatura di sistema non raggiungibile, registro audio locale..."
+                            statusMessage = if (useNlu) "Dettatura Android non disponibile" else "Dettatura di sistema non raggiungibile, registro audio locale..."
                         )
                     }
                     null
@@ -1190,9 +1192,34 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 return
             }
             val elapsed=(System.nanoTime()-started)/1_000_000L
+            val debug=JSONObject().apply {
+                put("engine","BERTino V7.2")
+                put("transcript",text)
+                put("destination",intent.destination ?: JSONObject.NULL)
+                put("waypoints",JSONArray(intent.waypoints))
+                put("is_round_trip",intent.isRoundTrip)
+                put("max_duration_min",intent.maxDurationMin ?: JSONObject.NULL)
+                put("curvy_level",intent.curvyLevel.name)
+                put("avoid_highways",intent.avoidHighways)
+                put("asphalt_only",intent.asphaltOnly)
+                put("prefer_hairpins",intent.preferHairpins)
+                put("avoid_bad_weather",intent.avoidBadWeather)
+                put("tourist_categories",JSONArray(intent.touristCategories))
+                put("poi_category",intent.poiCategory ?: JSONObject.NULL)
+                put("poi_stop_location",intent.poiStopLocation ?: JSONObject.NULL)
+                put("service_along_route",intent.serviceAlongRoute)
+                put("review",JSONArray(mapped.review))
+                mapped.raw?.let { raw ->
+                    put("raw_tags",JSONArray(raw.tags.sorted()))
+                    put("mode_confidence",raw.modeConfidence)
+                    put("raw_normalized_spans",JSONArray(raw.spans.map { s -> JSONObject().apply {
+                        put("role",s.role);put("start_utf16",s.start);put("end_utf16",s.end);put("text",s.text)
+                    } }))
+                }
+            }.toString(2)
             _uiState.update { it.copy(voicePhase=AiVoicePhase.DNA_SEARCHING,isGenerating=false,jsonValid=true,
                 parsedIntent=intent,inferenceDurationMs=elapsed,nluReview=mapped.review,
-                streamedOutput=buildReadableIntentFallback(intent),statusMessage="BERTino · $elapsed ms · verifica anteprima") }
+                streamedOutput=debug,statusMessage="BERTino · $elapsed ms · verifica anteprima") }
             refreshPreviewEnrichmentAsync(intent)
         } catch(e: CancellationException) {
             _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.IDLE,parsedIntent=null) }

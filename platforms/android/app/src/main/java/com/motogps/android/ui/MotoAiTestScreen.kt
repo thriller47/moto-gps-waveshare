@@ -123,7 +123,7 @@ fun MotoAiTestScreen(
     val copyJson: () -> Unit = {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         if (clipboard != null && state.streamedOutput.isNotBlank()) {
-            clipboard.setPrimaryClip(ClipData.newPlainText("JSON Gemma", state.streamedOutput))
+            clipboard.setPrimaryClip(ClipData.newPlainText(if(state.nluPilot) "JSON BERTino" else "JSON Gemma", state.streamedOutput))
             // Android 13+ displays its own clipboard confirmation.
             if (android.os.Build.VERSION.SDK_INT < 33) {
                 Toast.makeText(context, "JSON copiato", Toast.LENGTH_SHORT).show()
@@ -872,7 +872,7 @@ fun MotoAiTestScreen(
                 contentColor = MotoChatColors.Text,
                 topBar = {
                     TopAppBar(
-                        title = { Text("JSON Gemma") },
+                        title = { Text(if(state.nluPilot) "JSON BERTino" else "JSON Gemma") },
                         navigationIcon = {
                             IconButton(onClick = { showJson = false }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Chiudi JSON")

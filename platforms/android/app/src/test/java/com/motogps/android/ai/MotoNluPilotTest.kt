@@ -27,6 +27,7 @@ class MotoNluPilotTest {
         assertTrue(map("Vai a Alba",setOf("POINT_TO_POINT","CURVY_LOW")).asphaltOnly)
         assertFalse(map("Vai a Alba, accetto anche tratti sterrati",setOf("POINT_TO_POINT","ASPHALT_ONLY")).asphaltOnly)
         assertTrue(map("Vai a Alba, non voglio autostrada",setOf("POINT_TO_POINT")).avoidHighways)
+        assertTrue(map("Vai a Alba, non accetto anche tratti sterrati",setOf("POINT_TO_POINT")).asphaltOnly)
     }
     @Test fun wrongDestinationCountIsBlocked() {
         val n=NluText.normalize("vai a alba")
