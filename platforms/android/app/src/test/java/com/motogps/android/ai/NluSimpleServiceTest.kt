@@ -73,7 +73,7 @@ class NluSimpleServiceTest {
     }
 
     @Test fun simpleImplicitServicesNearby() {
-        for ((text,category) in listOf("Ho fame" to "restaurant","Vorrei un caffè" to "cafe","Mi serve un hotel" to "hotel")) {
+        for ((text,category) in listOf("Ho fame" to "restaurant","Vorrei un caffè" to "cafe","Mi serve un hotel" to "hotel","Posto dove dormire" to "hotel","Un posto dove dormire" to "hotel","Devo trovare un posto dove dormire" to "hotel")) {
             val n=NluText.normalize(text)
             val raw=NluPrediction(setOf("NO_ACTION"),emptyList(),.40)
             val intent=NluIntentMapper.map(text,raw,n).intent
@@ -100,6 +100,8 @@ class NluSimpleServiceTest {
         assertNull(NluSimpleService.categoryAtDestination(denied,raw.copy(spans=listOf(d.copy(start=d.start+4,end=d.end+4)))))
         assertNull(NluSimpleService.match("non voglio mangiare"))
         assertNull(NluSimpleService.match("ho fame ma non voglio fermarmi"))
+        assertNull(NluSimpleService.match("non devo trovare un posto dove dormire"))
+        assertNull(NluSimpleService.match("posto dove dormire e poi alba"))
     }
 
     @Test fun otherLowConfidenceCommandsStillBlocked() {

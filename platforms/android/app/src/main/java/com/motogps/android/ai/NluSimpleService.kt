@@ -21,7 +21,7 @@ internal object NluSimpleService {
     private val implicit = mapOf(
         "restaurant" to "(?:ho fame|(?:voglio|vorrei|devo) mangiare(?: qualcosa)?|(?:voglio|vorrei|devo) (?:pranzare|cenare)|(?:mi serve|mi occorre|vorrei) (?:un ristorante|qualcosa da mangiare))",
         "cafe" to "(?:(?:voglio|vorrei) (?:bere |prendere )?un caffè|(?:mi serve|mi occorre) un caffè)",
-        "hotel" to "(?:(?:voglio|vorrei|devo) dormire|(?:mi serve|mi occorre|vorrei) (?:un hotel|un albergo|un posto dove dormire))"
+        "hotel" to "(?:(?:voglio|vorrei|devo) dormire|(?:un )?posto dove dormire|(?:mi serve|mi occorre|vorrei) (?:un hotel|un albergo|un posto dove dormire)|(?:devo|voglio|vorrei) trovare (?:un hotel|un albergo|un posto dove dormire))"
     )
     private val nearby = implicit.mapValues { (_, body) ->
         Regex(courtesyPrefix + body + nearbySuffix + courtesySuffix)

@@ -1,5 +1,8 @@
 # Moto Chat GPS — stato operativo del progetto
 
+### Ulteriori prove servizi prima di aggiornare — 01/12/2026
+Utente su APK precedente alle correzioni dei servizi: Ho fame -> NO_ACTION, Vorrei un caffè -> richiesta incerta, Cerca un bar -> OK, Hotel -> OK, Posto dove dormire -> NO_ACTION, Caffè a Fossano -> OK, giro di 2 ore con sosta caffè a metà strada -> OK (come da sequenza di prove proposta). Le prime due richieste sono già coperte dal commit 05ae141; aggiunta grammatica completa hotel per "posto dove dormire", "un posto dove dormire" e "devo/voglio/vorrei trovare un posto dove dormire" (anche hotel/albergo). Test positivi e negativi aggiunti, non ancora eseguiti. Nessun cambio a bar, itinerari/anelli o modello. Prossimo passo: unica build locale con le correzioni accumulate e controprova delle frasi fallite, più regressioni dei comandi riusciti. Nessuna CI/merge.
+
 ### Servizi impliciti MotoNLU — 01/12/2026
 Utente: "cerca un ristorante a Mondovì" funziona, "voglio mangiare qualcosa a Mondovì" produce destinazione diretta senza servizio. Esteso NluSimpleService: comandi positivi completi impliciti per ristorante/caffè/hotel senza luogo -> ricerca vicina; con luogo -> aggiunta POI solo su modalità POINT_TO_POINT, confidenza >=0.70, singolo span DESTINATION esatto in coda, grammatica completa e nessun altro tag incompatibile. Luogo originale preservato, validazione Photon e ricerca POI esistenti, nessuna sosta intermedia aggiunta. Negazioni/condizioni/tappe fuori regola; no fuzzy o nuovi luoghi. Test positivi e negativi aggiunti, non ancora compilati/eseguiti. Pesi e asset invariati; nessuna CI/merge. Non confermato il raw output della frase fallita, né il nuovo comportamento sul dispositivo.
 
