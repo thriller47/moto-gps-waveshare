@@ -380,7 +380,7 @@ internal fun AiDnaStopsAndCopilotBlock(
 
     if (isCopilotSelecting) {
         Text(
-            "Ricerca tratti DNA e copilota Gemma...",
+            "Ricerca tratti RoadDNA...",
             style = MaterialTheme.typography.bodySmall,
             color = MotoChatColors.Green
         )
@@ -479,7 +479,7 @@ internal fun AiDnaStopsAndCopilotBlock(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    "COPILOTA GEMMA",
+                    "NOTA ITINERARIO",
                     style = MaterialTheme.typography.labelSmall,
                     color = MotoChatColors.Green
                 )
@@ -797,7 +797,7 @@ internal fun AiPoiSelectionSection(
 }
 
 /**
- * Shared secondary on-demand "Controlla meteo" CTA + 1-line Gemma Open-Meteo briefing card.
+ * Shared secondary on-demand "Controlla meteo" CTA + deterministic Open-Meteo summary card.
  */
 @Composable
 internal fun AiWeatherCheckSection(
@@ -950,7 +950,7 @@ fun MotoAiVoiceSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    if (state.nluPilot) "COMANDI VOCALI · BERTINO V7.2" else "COPILOTA VOCALE · GEMMA 4 E2B",
+                    "COMANDI VOCALI · BERTINO V7.2",
                     style = MaterialTheme.typography.labelSmall,
                     color = MotoChatColors.Green
                 )
@@ -978,7 +978,7 @@ fun MotoAiVoiceSheet(
             }
 
             val parsedIntent = state.parsedIntent
-            if (state.nluPilot && parsedIntent != null && state.nluReview.isNotEmpty()) {
+            if (parsedIntent != null && state.nluReview.isNotEmpty()) {
                 Text("Verifica preferenze: " + state.nluReview.joinToString(" · "),
                     color = MotoChatColors.Warning, style = MaterialTheme.typography.bodySmall)
             }
@@ -1040,7 +1040,7 @@ fun MotoAiVoiceSheet(
                                 color = MotoChatColors.Warning
                             )
                             Text(
-                                "Per usare i comandi vocali offline scarica Gemma 4 E2B dalla sezione Mappe offline (richiesti ~3 GB liberi).",
+                                "Bundle BERTino assente. Installa un APK compilato con gli asset motonlu.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MotoChatColors.TextMuted
                             )
@@ -1055,7 +1055,7 @@ fun MotoAiVoiceSheet(
                                     contentColor = MotoChatColors.OnGreen
                                 )
                             ) {
-                                Text("Scarica modello AI", style = MaterialTheme.typography.labelLarge)
+                                Text("Mappe offline", style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -1167,9 +1167,9 @@ fun MotoAiVoiceSheet(
                     state.voicePhase == AiVoicePhase.PLANNING ||
                     state.isGenerating -> {
                     val progressLabel = if (state.voicePhase == AiVoicePhase.WAITING_FOR_MODEL) {
-                        if (state.nluPilot) "Avvio BERTino..." else "Avvio Gemma in corso..."
+                        "Avvio BERTino..."
                     } else {
-                        if (state.nluPilot) "BERTino interpreta il comando..." else "Gemma sta pianificando il giro..."
+                        "BERTino interpreta il comando..."
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),

@@ -6,17 +6,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.motogps.android.ai.AiBackend
 import com.motogps.android.ai.AiDnaSelection
-import com.motogps.android.ai.AiInferenceTimeoutException
-import com.motogps.android.ai.AiInitResult
 import com.motogps.android.ai.AiModelState
 import com.motogps.android.ai.AiPoiSelection
 import com.motogps.android.ai.AiPlaceValidation
 import com.motogps.android.ai.AiRouteComparison
 import com.motogps.android.ai.AiRouteIntent
-import com.motogps.android.ai.AiStreamEvent
 import com.motogps.android.ai.MotoNluEngine
-import com.motogps.android.ai.MotoAiEngine
-import com.motogps.android.ai.MotoAiModelStorage
 import com.motogps.android.ai.MotoAiRouteMapper
 import com.motogps.android.ai.MotoAiRouteParser
 import com.motogps.android.ai.MotoAudioRecorder
@@ -31,11 +26,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -64,8 +57,8 @@ data class MotoAiTestUiState(
     val voicePhase: AiVoicePhase = AiVoicePhase.IDLE,
     val modelInstalled: Boolean = false,
     val modelSizeMb: Long = 0L,
-    val selectedBackend: AiBackend = AiBackend.GPU,
-    val allowCpuFallback: Boolean = true,
+    val selectedBackend: AiBackend = AiBackend.CPU,
+    val allowCpuFallback: Boolean = false,
     val activeBackend: AiBackend? = null,
     val usedCpuFallback: Boolean = false,
     val fallbackReason: String? = null,
@@ -99,7 +92,7 @@ data class MotoAiTestUiState(
     val parseError: String? = null,
     val statusMessage: String = "Modello non inizializzato",
     val errorMessage: String? = null,
-    val nluPilot: Boolean = false,
+    val nluPilot: Boolean = true,
     val nluReview: List<String> = emptyList()
 ) {
     val routePlacesResolved: Boolean
@@ -117,12 +110,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     private val appContext = context.applicationContext
     private val audioRecorder = MotoAudioRecorder(appContext)
     private val speechRecognizer = MotoSpeechRecognizerHelper(appContext)
-    private val aiEngine: MotoAiEngine = MotoAiEngine.shared(appContext)
-    private val useNlu = MotoNluEngine.available(appContext)
     private val nlu = MotoNluEngine(appContext)
 
-    private var initJob: Job? = null
-    private var warmUpJob: Job? = null
     private var generationJob: Job? = null
     private var audioRecordingJob: Job? = null
     private var voiceFlowJob: Job? = null
@@ -137,65 +126,11 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     private class SttFallbackToAudioException(message: String) : Exception(message)
 
-    private val _uiState = MutableStateFlow(MotoAiTestUiState(nluPilot=useNlu))
+    private val _uiState = MutableStateFlow(MotoAiTestUiState())
     val uiState: StateFlow<MotoAiTestUiState> = _uiState.asStateFlow()
 
     init {
-        if (!useNlu) viewModelScope.launch {
-            combine(aiEngine.modelState, aiEngine.lastInitResult) { modelState, initResult ->
-                modelState to initResult
-            }.collect { (modelState, initResult) ->
-                syncEngineState(modelState, initResult)
-            }
-        }
         refreshModelAvailability()
-    }
-
-    private fun syncEngineState(
-        modelState: AiModelState,
-        initResult: AiInitResult?
-    ) {
-        val mappedInitState = when (modelState) {
-            AiModelState.NotDownloaded, AiModelState.Idle -> AiEngineInitState.UNINITIALIZED
-            AiModelState.Initializing -> AiEngineInitState.INITIALIZING
-            AiModelState.Ready -> AiEngineInitState.READY
-            is AiModelState.Error -> AiEngineInitState.ERROR
-        }
-        _uiState.update { state ->
-            val updatedStatus = when {
-                state.isRecordingAudio -> state.statusMessage
-                state.voicePhase == AiVoicePhase.WAITING_FOR_MODEL &&
-                    modelState == AiModelState.Initializing -> state.statusMessage
-                state.isGenerating -> state.statusMessage
-                modelState == AiModelState.NotDownloaded -> "Modello non installato"
-                modelState == AiModelState.Idle -> "Modello pronto per l'avvio"
-                modelState == AiModelState.Initializing ->
-                    "Inizializzazione ${state.selectedBackend.label} + Audio CPU in corso..."
-                modelState == AiModelState.Ready -> if (initResult?.usedCpuFallback == true) {
-                    "Pronto su CPU (fallback da GPU) in ${initResult.initDurationMs} ms"
-                } else {
-                    "Pronto su ${(initResult?.activeBackend ?: state.selectedBackend).label} (audio CPU) in ${initResult?.initDurationMs ?: 0L} ms"
-                }
-                modelState is AiModelState.Error -> "Errore inizializzazione"
-                else -> state.statusMessage
-            }
-            state.copy(
-                modelState = modelState,
-                initState = mappedInitState,
-                modelInstalled = if (modelState == AiModelState.NotDownloaded) false else state.modelInstalled,
-                modelSizeMb = if (modelState == AiModelState.NotDownloaded) 0L else state.modelSizeMb,
-                selectedBackend = initResult?.activeBackend ?: state.selectedBackend,
-                activeBackend = if (modelState == AiModelState.Ready) {
-                    initResult?.activeBackend ?: aiEngine.currentBackend()
-                } else {
-                    null
-                },
-                usedCpuFallback = initResult?.usedCpuFallback ?: false,
-                fallbackReason = initResult?.fallbackReason,
-                initDurationMs = initResult?.initDurationMs,
-                statusMessage = updatedStatus
-            )
-        }
     }
 
     fun updateCurrentLocation(latitude: Double, longitude: Double) {
@@ -244,67 +179,25 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     private suspend fun refreshModelAvailabilityAsync(): AiModelState {
-        if (useNlu) {
-            val bytes = withContext(Dispatchers.IO) { MotoNluEngine.bytes(appContext) }
-            _uiState.update { it.copy(modelState=AiModelState.Ready, initState=AiEngineInitState.READY,
-                modelInstalled=true, modelSizeMb=MotoAiModelStorage.bytesToMb(bytes), selectedBackend=AiBackend.CPU,
-                activeBackend=AiBackend.CPU, statusMessage="BERTino V7.2 sperimentale · verifica al primo comando") }
-            return AiModelState.Ready
+        val bytes = withContext(Dispatchers.IO) {
+            if (MotoNluEngine.available(appContext)) MotoNluEngine.bytes(appContext) else 0L
         }
-        val installedBytes = withContext(Dispatchers.IO) {
-            MotoAiModelStorage.installedModelSizeBytes(appContext)
-        }
-        val installed = installedBytes > 0L
-        val sizeMb = MotoAiModelStorage.bytesToMb(installedBytes)
-        val engineState = aiEngine.refreshModelAvailability()
-        _uiState.update { state ->
-            state.copy(
-                modelInstalled = installed,
-                modelSizeMb = sizeMb,
-                modelState = engineState
-            )
-        }
-        return engineState
+        val present = bytes > 0L
+        val availability = if (present) AiModelState.Ready else AiModelState.NotDownloaded
+        _uiState.update { it.copy(
+            modelState=availability,
+            initState=if(present) AiEngineInitState.READY else AiEngineInitState.UNINITIALIZED,
+            modelInstalled=present, modelSizeMb=bytes/1048576L,
+            selectedBackend=AiBackend.CPU, activeBackend=if(present) AiBackend.CPU else null,
+            statusMessage=if(present) "BERTino V7.2 · verifica al primo comando" else "Bundle BERTino assente dall'APK"
+        ) }
+        return availability
     }
 
     fun refreshModelAvailability() {
         viewModelScope.launch {
             refreshModelAvailabilityAsync()
         }
-    }
-
-    /**
-     * Triggered once (~1500 ms after main screen composition) in a background coroutine.
-     * Idempotent and single-flight: safe across recompositions, rotations, or concurrent mic taps.
-     */
-    fun warmUp() {
-        if (useNlu) return
-        if (warmUpJob?.isActive == true) return
-        val state = _uiState.value
-        warmUpJob = viewModelScope.launch(Dispatchers.IO) {
-            aiEngine.warmUp(
-                preferredBackend = state.selectedBackend,
-                allowCpuFallback = state.allowCpuFallback
-            )
-        }
-    }
-
-    fun selectBackend(backend: AiBackend) {
-        if (useNlu) return
-        val state = _uiState.value
-        if (state.initState == AiEngineInitState.INITIALIZING || state.isGenerating || state.isRecordingAudio) {
-            return
-        }
-        _uiState.update { it.copy(selectedBackend = backend, errorMessage = null) }
-    }
-
-    fun setAllowCpuFallback(enabled: Boolean) {
-        if (useNlu) return
-        val state = _uiState.value
-        if (state.initState == AiEngineInitState.INITIALIZING || state.isGenerating || state.isRecordingAudio) {
-            return
-        }
-        _uiState.update { it.copy(allowCpuFallback = enabled) }
     }
 
     fun updatePrompt(prompt: String) {
@@ -319,78 +212,17 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
-    /**
-     * Manual full initialization / backend reload from diagnostic [MotoAiTestScreen].
-     */
-    fun initializeModel() {
-        if (useNlu) { refreshModelAvailability(); return }
-        if (_uiState.value.initState == AiEngineInitState.INITIALIZING) return
-
-        cancelAudioRecording()
-        voiceFlowJob?.cancel()
-        weatherCheckJob?.cancel()
-        dnaPreviewJob?.cancel()
-        generationJob?.cancel()
-        aiEngine.cancelGeneration()
-        initJob?.cancel()
-
-        val preferred = _uiState.value.selectedBackend
-        val fallback = _uiState.value.allowCpuFallback
-
-        initJob = viewModelScope.launch {
-            val availability = refreshModelAvailabilityAsync()
-            if (availability is AiModelState.NotDownloaded) {
-                _uiState.update {
-                    it.copy(
-                        initState = AiEngineInitState.ERROR,
-                        errorMessage = "Scarica prima il modello Gemma 4 E2B da Mappe offline."
-                    )
-                }
-                return@launch
-            }
-
-            _uiState.update {
-                it.copy(
-                    isGenerating = false,
-                    isCopilotSelecting = false,
-                    isSearchingPoi = false,
-                    isComparingRoutes = false,
-                    isCheckingWeather = false,
-                    errorMessage = null,
-                    statusMessage = "Inizializzazione ${preferred.label} + Audio CPU in corso..."
-                )
-            }
-            try {
-                aiEngine.initialize(
-                    preferredBackend = preferred,
-                    allowCpuFallback = fallback
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                _uiState.update {
-                    it.copy(
-                        errorMessage = t.message ?: t::class.java.simpleName,
-                        statusMessage = "Errore inizializzazione"
-                    )
-                }
-            }
-        }
-    }
+    fun initializeModel() = refreshModelAvailability()
 
     fun resetSession() {
-        if (!useNlu && !aiEngine.isInitialized()) return
-
         cancelAudioRecording()
         voiceFlowJob?.cancel()
         weatherCheckJob?.cancel()
         dnaPreviewJob?.cancel()
         generationJob?.cancel()
-        aiEngine.cancelGeneration()
 
         viewModelScope.launch {
             try {
-                if (!useNlu) aiEngine.resetConversation()
                 _uiState.update {
                     it.copy(
                         voicePhase = AiVoicePhase.IDLE,
@@ -435,7 +267,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
     fun sendPrompt() {
         val state = _uiState.value
-        if ((!useNlu && !aiEngine.isInitialized()) || state.isGenerating || state.isRecordingAudio) {
+        if (!state.modelInstalled || state.isGenerating || state.isRecordingAudio) {
             return
         }
         val prompt = state.promptText.trim()
@@ -447,10 +279,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         dnaPreviewJob?.cancel()
         generationJob?.cancel()
         generationJob = viewModelScope.launch {
-            if (useNlu) { executeNlu(prompt, false); return@launch }
-            executeRouteStream(isAudio = false, explicitPrompt = prompt) {
-                aiEngine.generateRouteJson(prompt)
-            }
+            executeNlu(prompt, false)
         }
     }
 
@@ -464,7 +293,6 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         generationJob?.cancel()
         previousAudioJob?.cancel()
         previousVoiceJob?.cancel()
-        aiEngine.cancelGeneration()
         activeSpeechStt = false
         speechRecognizer.cancel()
         audioRecorder.requestStop()
@@ -476,14 +304,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         previousJobs.second?.join()
     }
 
-    /**
-     * Entry point for [MotoAiVoiceSheet] opened directly from [NavigationScreen]:
-     * - If model is [AiModelState.NotDownloaded] or [AiModelState.Error] (unless retrying), keeps the
-     *   sheet open in that informative state without touching the microphone.
-     * - If the model file is present ([AiModelState.Idle], [AiModelState.Initializing], or
-     *   [AiModelState.Ready]), immediately starts STT / audio recording while letting warm-up finish
-     *   in parallel; if Gemma is still loading after recording ends, awaits `initializeIfNeeded()`.
-     */
+    /** Start Android speech recognition only when the bundled NLU is available. */
     fun startVoiceSheetFlow(forceRetryInit: Boolean = false) {
         val previousVoiceJobs = cancelActiveWorkForNewRecording()
 
@@ -548,20 +369,6 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 return@launch
             }
 
-            if (!useNlu && (stateNow !is AiModelState.Ready || forceRetryInit)) {
-                val preferred = _uiState.value.selectedBackend
-                val fallback = _uiState.value.allowCpuFallback
-                warmUpJob = viewModelScope.launch(Dispatchers.IO) {
-                    if (forceRetryInit) {
-                        runCatching {
-                            aiEngine.initialize(preferredBackend = preferred, allowCpuFallback = fallback)
-                        }
-                    } else {
-                        aiEngine.warmUp(preferredBackend = preferred, allowCpuFallback = fallback)
-                    }
-                }
-            }
-
             recordAndProcessVoiceInternal()
         }
     }
@@ -572,11 +379,6 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             speechRecognizer.stopListening()
             _uiState.update {
                 it.copy(statusMessage = "Finalizzazione trascrizione vocale...")
-            }
-        } else {
-            audioRecorder.requestStop()
-            _uiState.update {
-                it.copy(statusMessage = "Finalizzazione audio e invio al modello...")
             }
         }
     }
@@ -591,7 +393,6 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         dnaPreviewJob = null
         weatherCheckJob?.cancel()
         weatherCheckJob = null
-        aiEngine.cancelGeneration()
         _uiState.update {
             val resetPhase = if (it.voicePhase == AiVoicePhase.LISTENING ||
                 it.voicePhase == AiVoicePhase.WAITING_FOR_MODEL ||
@@ -621,7 +422,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             stopVoiceRecordingAndProcess()
             return
         }
-        if ((!useNlu && !aiEngine.isInitialized()) || state.isGenerating) {
+        if (!state.modelInstalled || state.isGenerating) {
             return
         }
         if (!audioRecorder.hasRecordPermission()) {
@@ -744,7 +545,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                             recordingSeconds = 0,
                             voiceMaxDurationSeconds = MotoAudioRecorder.MAX_DURATION_SECONDS,
                             livePartialTranscript = "",
-                            statusMessage = if (useNlu) "Dettatura Android non disponibile" else "Dettatura di sistema non raggiungibile, registro audio locale..."
+                            statusMessage = "Dettatura Android non disponibile"
                         )
                     }
                     null
@@ -756,7 +557,6 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
 
             if (sttHypotheses != null && sttHypotheses.isNotEmpty()) {
                 val primaryHypothesis = sttHypotheses.first()
-                val compactPrompt = MotoSpeechRecognizerHelper.formatSttPromptForGemma(sttHypotheses)
                 _uiState.update {
                     it.copy(
                         isRecordingAudio = false,
@@ -768,43 +568,13 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     )
                 }
                 if (!currentCoroutineContextActive()) return
-                if (useNlu) { executeNlu(primaryHypothesis, true); return }
-                if (!ensureEngineInitializedForVoice()) return
-
-                executeRouteStream(
-                    isAudio = true,
-                    explicitPrompt = primaryHypothesis,
-                    sttHypotheses = sttHypotheses,
-                    rawSttTranscript = primaryHypothesis
-                ) {
-                    aiEngine.generateRouteJson(compactPrompt)
-                }
+                executeNlu(primaryHypothesis, true)
                 return
             }
 
-            if (useNlu) {
-                _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isRecordingAudio=false,recordingSeconds=0,
-                    errorMessage="Dettatura Android non disponibile. Usa il comando testuale nella schermata diagnostica.",
-                    statusMessage="Nessuna trascrizione STT",livePartialTranscript="") }
-                return
-            }
-            val wavBytes = audioRecorder.recordWavUntilStopped { elapsedSec ->
-                _uiState.update {
-                    it.copy(
-                        recordingSeconds = elapsedSec,
-                        voiceMaxDurationSeconds = MotoAudioRecorder.MAX_DURATION_SECONDS
-                    )
-                }
-            }
-            _uiState.update {
-                it.copy(isRecordingAudio = false, recordingSeconds = 0, livePartialTranscript = "")
-            }
-            if (!currentCoroutineContextActive()) return
-            if (!ensureEngineInitializedForVoice()) return
-
-            executeRouteStream(isAudio = true, explicitPrompt = null) {
-                aiEngine.generateRouteJsonFromAudio(wavBytes)
-            }
+            _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isRecordingAudio=false,recordingSeconds=0,
+                errorMessage="Dettatura Android non disponibile. Usa il comando testuale nella schermata diagnostica.",
+                statusMessage="Nessuna trascrizione STT",livePartialTranscript="") }
         } catch (e: CancellationException) {
             activeSpeechStt = false
             _uiState.update {
@@ -830,30 +600,6 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 )
             }
         }
-    }
-
-    private suspend fun ensureEngineInitializedForVoice(): Boolean {
-        if (aiEngine.isInitialized()) return true
-        _uiState.update {
-            it.copy(
-                voicePhase = AiVoicePhase.WAITING_FOR_MODEL,
-                statusMessage = "Avvio Gemma in corso..."
-            )
-        }
-        val initResult = aiEngine.initializeIfNeeded(
-            preferredBackend = _uiState.value.selectedBackend,
-            allowCpuFallback = _uiState.value.allowCpuFallback
-        )
-        if (initResult == null) {
-            _uiState.update {
-                it.copy(
-                    voicePhase = AiVoicePhase.IDLE,
-                    statusMessage = "Modello non installato"
-                )
-            }
-            return false
-        }
-        return true
     }
 
     private suspend fun currentCoroutineContextActive(): Boolean =
@@ -883,7 +629,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     /**
      * Triggered strictly by the manual "Controlla meteo" button.
      * Queries Open-Meteo on the proposed route points (3s timeout) including min temperature,
-     * max gusts, snow and fog indicators, and summarizes into one Gemma 4 E2B briefing sentence.
+     * max gusts, snow and fog indicators, with the deterministic compact summary.
      */
     fun checkRouteWeatherManual() {
         val state = _uiState.value
@@ -941,19 +687,12 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 )
 
                 val complete = depReading != null && midReading != null && arrReading != null
-                val briefing = if (complete && !useNlu && aiEngine.isInitialized() && !_uiState.value.isGenerating) {
-                    runCatching { aiEngine.generateWeatherBriefing(compact) }.getOrNull()
-                        ?.takeIf { it.isNotBlank() }
-                } else {
-                    null
-                }
-
                 _uiState.update { current ->
                     if (current.parsedIntent == intent) {
                         current.copy(
                             isCheckingWeather = false,
                             weatherCompactSummary = compact,
-                            weatherBriefing = if (complete) briefing ?: compact else null,
+                            weatherBriefing = if (complete) compact else null,
                             weatherError = if (complete) null else "Previsioni parziali o mancanti: nessuna valutazione affidabile del rischio."
                         )
                     } else {
@@ -1029,9 +768,6 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             return
         }
 
-        val copilotEngine = aiEngine.takeIf {
-            !useNlu && needsDna && MotoAiRouteMapper.isExploratoryRequest(intent) && it.isInitialized()
-        }
         _uiState.update { state ->
             if (state.parsedIntent == intent) {
                 state.copy(
@@ -1055,9 +791,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                             intent = intent,
                             centerLat = dnaCenter.first,
                             centerLon = dnaCenter.second,
-                            askCopilot = copilotEngine?.let { activeEngine ->
-                                { prompt -> activeEngine.generateCopilotSelection(prompt) }
-                            }
+                            askCopilot = null
                         )
                     } catch (e: CancellationException) {
                         throw e
@@ -1230,191 +964,10 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
-    private suspend fun executeRouteStream(
-        isAudio: Boolean,
-        explicitPrompt: String?,
-        sttHypotheses: List<String> = emptyList(),
-        rawSttTranscript: String? = null,
-        streamFactory: () -> Flow<AiStreamEvent>
-    ) {
-        val state = _uiState.value
-        val buffer = StringBuilder()
-        val immutableStt = rawSttTranscript?.trim()?.takeIf { it.isNotEmpty() }
-
-        _uiState.update {
-            it.copy(
-                voicePhase = AiVoicePhase.PLANNING,
-                isGenerating = true,
-                lastInputWasAudio = isAudio,
-                streamedOutput = "",
-                inferenceDurationMs = 0L,
-                jsonValid = null,
-                parsedIntent = null,
-                placeValidation = AiPlaceValidation.Pending,
-                dnaSelection = null,
-                poiSelection = null,
-                routeComparison = null,
-                rawSttTranscript = immutableStt,
-                recognizedText = immutableStt ?: explicitPrompt,
-                livePartialTranscript = "",
-                sttHypotheses = sttHypotheses,
-                isCopilotSelecting = false,
-                isSearchingPoi = false,
-                isComparingRoutes = false,
-                isCheckingWeather = false,
-                weatherCompactSummary = null,
-                weatherBriefing = null,
-                weatherError = null,
-                parseError = null,
-                errorMessage = null,
-                statusMessage = if (isAudio) {
-                    "Gemma sta pianificando il giro (${state.activeBackend?.label ?: state.selectedBackend.label})..."
-                } else {
-                    "Generazione in streaming (${state.activeBackend?.label ?: state.selectedBackend.label})..."
-                }
-            )
-        }
-        try {
-            streamFactory().collect { event ->
-                when (event) {
-                    is AiStreamEvent.Chunk -> {
-                        buffer.append(event.textChunk)
-                        val partial = buffer.toString()
-                        _uiState.update {
-                            it.copy(
-                                streamedOutput = partial,
-                                inferenceDurationMs = event.elapsedMs
-                            )
-                        }
-                    }
-                    is AiStreamEvent.Completed -> {
-                        val finalOutput = buffer.toString()
-                        val parsed = MotoAiRouteParser.parse(
-                            rawOutput = finalOutput,
-                            rawSttTranscript = immutableStt
-                        )
-                        val intent = parsed.getOrNull()?.let {
-                            MotoAiRouteParser.repairExplicitService(
-                                it,
-                                immutableStt ?: explicitPrompt ?: it.transcript
-                            )
-                        } ?: MotoAiRouteParser.fallbackFromRawRequest(immutableStt ?: explicitPrompt)
-                        val displayTranscript = when {
-                            immutableStt != null -> immutableStt
-                            intent == null -> explicitPrompt
-                            !explicitPrompt.isNullOrBlank() -> explicitPrompt
-                            !intent.transcript.isNullOrBlank() -> intent.transcript
-                            else -> buildReadableIntentFallback(intent)
-                        }
-                        _uiState.update {
-                            it.copy(
-                                voicePhase = if (intent != null) AiVoicePhase.DNA_SEARCHING else AiVoicePhase.ERROR,
-                                isGenerating = false,
-                                streamedOutput = finalOutput,
-                                inferenceDurationMs = event.elapsedMs,
-                                jsonValid = intent != null,
-                                parsedIntent = intent,
-                                placeValidation = AiPlaceValidation.Pending,
-                                dnaSelection = null,
-                                poiSelection = null,
-                                routeComparison = null,
-                                rawSttTranscript = immutableStt ?: it.rawSttTranscript,
-                                recognizedText = displayTranscript,
-                                parseError = if (intent == null) parsed.exceptionOrNull()?.message else null,
-                                errorMessage = if (intent == null) {
-                                    parsed.exceptionOrNull()?.message ?: "Risposta JSON non valida"
-                                } else {
-                                    null
-                                },
-                                statusMessage = "Completato in ${event.elapsedMs} ms"
-                            )
-                        }
-                        if (intent != null) {
-                            refreshPreviewEnrichmentAsync(intent)
-                        }
-                    }
-                }
-            }
-        } catch (e: CancellationException) {
-            _uiState.update {
-                it.copy(
-                    voicePhase = AiVoicePhase.IDLE,
-                    isGenerating = false,
-                    statusMessage = "Generazione annullata"
-                )
-            }
-            throw e
-        } catch (t: AiInferenceTimeoutException) {
-            _uiState.update {
-                it.copy(
-                    voicePhase = AiVoicePhase.ERROR,
-                    isGenerating = false,
-                    errorMessage = t.message ?: "Tempo scaduto (25 s) durante l'elaborazione AI. Riprova.",
-                    statusMessage = "Timeout AI (25 s)"
-                )
-            }
-        } catch (t: Throwable) {
-            _uiState.update {
-                it.copy(
-                    voicePhase = AiVoicePhase.ERROR,
-                    isGenerating = false,
-                    errorMessage = t.message ?: t::class.java.simpleName,
-                    statusMessage = "Errore durante l'inferenza"
-                )
-            }
-        }
-    }
-
-    private fun buildReadableIntentFallback(intent: AiRouteIntent): String {
-        val base = when {
-            !intent.hasRouteTarget -> "Nessuna richiesta di navigazione riconosciuta"
-            intent.isRoundTrip -> buildString {
-                append("Giro ad anello")
-                intent.maxDurationMin?.let { append(" di $it min") }
-                if (intent.poiCategory != null) {
-                    val catLabel = MotoAiRouteParser.poiCategoryDisplayLabel(intent.poiCategory).lowercase()
-                    val stopLabel = MotoAiRouteMapper.effectivePoiStopLocation(intent)
-                    if (stopLabel.equals("MIDPOINT", ignoreCase = true) || stopLabel.isNullOrBlank()) {
-                        append(" con sosta $catLabel a metà giro")
-                    } else {
-                        append(" con sosta $catLabel a $stopLabel")
-                    }
-                }
-            }
-            intent.poiCategory != null && intent.isIntermediatePoiStop && intent.destination != null -> {
-                val stopLabel = MotoAiRouteMapper.effectivePoiStopLocation(intent)
-                val catLabel = MotoAiRouteParser.poiCategoryDisplayLabel(intent.poiCategory).lowercase()
-                if (stopLabel.equals("MIDPOINT", ignoreCase = true)) {
-                    "${intent.destination} · sosta $catLabel a metà strada"
-                } else {
-                    "${intent.destination} · sosta $catLabel a ${stopLabel ?: ""}".trim()
-                }
-            }
-            intent.poiCategory != null && intent.destination == null ->
-                "${MotoAiRouteParser.poiCategoryDisplayLabel(intent.poiCategory)} nelle vicinanze"
-            intent.poiCategory != null && intent.destination != null ->
-                "${MotoAiRouteParser.poiCategoryDisplayLabel(intent.poiCategory)} vicino a ${intent.destination}"
-            else -> intent.destination?.let { "Percorso verso $it" } ?: "Percorso personalizzato"
-        }
-        val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(intent)
-        val filteredWaypoints = if ((intent.isIntermediatePoiStop || intent.isRoundTripPoiStop) && stopQuery != null) {
-            intent.waypoints.filterNot { MotoAiRouteMapper.matchesStopLocationQuery(it, stopQuery) }
-        } else {
-            intent.waypoints
-        }
-        val via = if (filteredWaypoints.isNotEmpty()) {
-            " passando da ${filteredWaypoints.joinToString(" → ")}"
-        } else {
-            ""
-        }
-        return "$base$via"
-    }
-
     fun cancelInference() {
         voiceFlowJob?.cancel()
         generationJob?.cancel()
         dnaPreviewJob?.cancel()
-        aiEngine.cancelGeneration()
         _uiState.update {
             it.copy(
                 voicePhase = AiVoicePhase.IDLE,
@@ -1428,64 +981,12 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
-    fun releaseForModelDeletion() {
-        if (useNlu) return // NLU bundle is an immutable debug APK asset; deletion refers to Gemma only.
-        cancelAudioRecording()
-        voiceFlowJob?.cancel()
-        weatherCheckJob?.cancel()
-        dnaPreviewJob?.cancel()
-        initJob?.cancel()
-        warmUpJob?.cancel()
-        generationJob?.cancel()
-        aiEngine.cancelGeneration()
-        viewModelScope.launch {
-            aiEngine.unloadForDeletion()
-            refreshModelAvailabilityAsync()
-        }
-        _uiState.update {
-            it.copy(
-                modelInstalled = false,
-                modelSizeMb = 0L,
-                modelState = AiModelState.NotDownloaded,
-                voicePhase = AiVoicePhase.IDLE,
-                initState = AiEngineInitState.UNINITIALIZED,
-                activeBackend = null,
-                usedCpuFallback = false,
-                fallbackReason = null,
-                initDurationMs = null,
-                isGenerating = false,
-                isCopilotSelecting = false,
-                isSearchingPoi = false,
-                isComparingRoutes = false,
-                isCheckingWeather = false,
-                parsedIntent = null,
-                placeValidation = AiPlaceValidation.Pending,
-                dnaSelection = null,
-                poiSelection = null,
-                routeComparison = null,
-                rawSttTranscript = null,
-                recognizedText = null,
-                livePartialTranscript = "",
-                sttHypotheses = emptyList(),
-                weatherCompactSummary = null,
-                weatherBriefing = null,
-                weatherError = null,
-                parseError = null,
-                jsonValid = null,
-                statusMessage = "Modello eliminato"
-            )
-        }
-    }
-
     override fun onCleared() {
         cancelAudioRecording()
         voiceFlowJob?.cancel()
         weatherCheckJob?.cancel()
         dnaPreviewJob?.cancel()
-        initJob?.cancel()
-        warmUpJob?.cancel()
         generationJob?.cancel()
-        aiEngine.cancelGeneration()
         speechRecognizer.cancel()
         super.onCleared()
     }

@@ -242,6 +242,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Cancel any persisted download from an APK installed before the NLU-only migration.
+        androidx.work.WorkManager.getInstance(applicationContext)
+            .cancelUniqueWork("moto_ai_gemma4_model_download")
 
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
 
@@ -414,22 +417,18 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     diagnosticMode = diagnosticMode,
                     onUnifiedDiagnosticModeChange = { mode -> setCompleteDiagnosticMode(mode) },
                     aiTestUiState = aiTestUiState,
-                    onAiWarmUp = { aiTestViewModel.warmUp() },
                     onAiStartVoiceSheet = { aiTestViewModel.startVoiceSheetFlow() },
                     onAiStopVoiceRecording = { aiTestViewModel.stopVoiceRecordingAndProcess() },
                     onAiDismissVoiceSheet = { aiTestViewModel.dismissVoiceSheet() },
                     onAiRetryVoiceModelInit = { aiTestViewModel.startVoiceSheetFlow(forceRetryInit = true) },
                     onAiSelectPoiCandidate = { index -> aiTestViewModel.selectServicePoi(index) },
                     onAiSelectRouteComparison = { index -> aiTestViewModel.selectRouteComparisonOption(index) },
-                    onAiSelectBackend = { backend -> aiTestViewModel.selectBackend(backend) },
-                    onAiAllowCpuFallbackChange = { enabled -> aiTestViewModel.setAllowCpuFallback(enabled) },
                     onAiInitialize = { aiTestViewModel.initializeModel() },
                     onAiResetSession = { aiTestViewModel.resetSession() },
                     onAiPromptChange = { prompt -> aiTestViewModel.updatePrompt(prompt) },
                     onAiSendPrompt = { aiTestViewModel.sendPrompt() },
                     onAiCancelInference = { aiTestViewModel.cancelInference() },
                     onAiRefreshModel = { aiTestViewModel.refreshModelAvailability() },
-                    onAiBeforeDeleteModel = { aiTestViewModel.releaseForModelDeletion() },
                     onAiToggleVoice = { aiTestViewModel.toggleVoiceRecording() },
                     onAiCancelVoice = { aiTestViewModel.cancelAudioRecording() },
                     onAiAudioPermissionDenied = { aiTestViewModel.onAudioPermissionDenied() },

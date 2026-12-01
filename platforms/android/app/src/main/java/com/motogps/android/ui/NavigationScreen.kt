@@ -59,7 +59,6 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import com.motogps.android.R
 import androidx.core.content.ContextCompat
-import com.motogps.android.ai.AiBackend
 import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.RouteComparisonOption
@@ -665,8 +664,6 @@ fun OfflineMapsDialog(
     downloadProgress: Float = 0f,
     isDownloadingMap: Boolean = false,
     onCancelDownload: () -> Unit = {},
-    onBeforeDeleteAiModel: () -> Unit = {},
-    onAiModelStateChanged: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     var showAdvancedImports by remember { mutableStateOf(false) }
@@ -778,10 +775,7 @@ fun OfflineMapsDialog(
                     }
                 }
 
-                ModelDownloadCard(
-                    onBeforeDeleteModel = onBeforeDeleteAiModel,
-                    onModelStateChanged = onAiModelStateChanged
-                )
+                MotoNluBundleCard()
 
                 OutlinedButton(
                     onClick = { showAdvancedImports = !showAdvancedImports },
@@ -1029,22 +1023,18 @@ fun NavigationScreen(
     diagnosticMode: Int = 0,
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
     aiTestUiState: MotoAiTestUiState = MotoAiTestUiState(),
-    onAiWarmUp: () -> Unit = {},
     onAiStartVoiceSheet: () -> Unit = {},
     onAiStopVoiceRecording: () -> Unit = {},
     onAiDismissVoiceSheet: () -> Unit = {},
     onAiRetryVoiceModelInit: () -> Unit = {},
     onAiSelectPoiCandidate: (Int) -> Unit = {},
     onAiSelectRouteComparison: (Int) -> Unit = {},
-    onAiSelectBackend: (AiBackend) -> Unit = {},
-    onAiAllowCpuFallbackChange: (Boolean) -> Unit = {},
     onAiInitialize: () -> Unit = {},
     onAiResetSession: () -> Unit = {},
     onAiPromptChange: (String) -> Unit = {},
     onAiSendPrompt: () -> Unit = {},
     onAiCancelInference: () -> Unit = {},
     onAiRefreshModel: () -> Unit = {},
-    onAiBeforeDeleteModel: () -> Unit = {},
     onAiToggleVoice: () -> Unit = {},
     onAiCancelVoice: () -> Unit = {},
     onAiAudioPermissionDenied: () -> Unit = {},
@@ -2897,11 +2887,6 @@ fun NavigationScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        delay(1_500L)
-        onAiWarmUp()
-    }
-
     LaunchedEffect(isNavigating) {
         if (isNavigating && showAiVoiceSheet) {
             showAiVoiceSheet = false
@@ -3154,8 +3139,6 @@ fun NavigationScreen(
             downloadProgress = downloadProgress,
             isDownloadingMap = isDownloadingMap,
             onCancelDownload = onCancelDownload,
-            onBeforeDeleteAiModel = onAiBeforeDeleteModel,
-            onAiModelStateChanged = onAiRefreshModel,
             onDismiss = { showOfflineDialog = false }
         )
     }
@@ -3164,8 +3147,6 @@ fun NavigationScreen(
         MotoAiTestScreen(
             state = aiTestUiState,
             isNavigating = isNavigating,
-            onSelectBackend = onAiSelectBackend,
-            onAllowCpuFallbackChange = onAiAllowCpuFallbackChange,
             onInitialize = onAiInitialize,
             onResetSession = onAiResetSession,
             onPromptChange = onAiPromptChange,

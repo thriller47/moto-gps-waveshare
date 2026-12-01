@@ -71,7 +71,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
-import com.motogps.android.ai.AiBackend
 import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiRouteIntent
 import com.motogps.android.ai.RouteComparisonOption
@@ -86,16 +85,13 @@ private val PRESET_PROMPTS = listOf(
 )
 
 /**
- * Full-screen Dark Touring diagnostic console for local Gemma 4 E2B inference (text + native voice),
- * manual backend selection/reload, Level 2 Mini-RAG Copilot DNA inspection, and raw JSON output.
+ * Diagnostic console for BERTino text and Android STT commands, deterministic RoadDNA and JSON.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MotoAiTestScreen(
     state: MotoAiTestUiState,
     isNavigating: Boolean = false,
-    onSelectBackend: (AiBackend) -> Unit,
-    onAllowCpuFallbackChange: (Boolean) -> Unit,
     onInitialize: () -> Unit,
     onResetSession: () -> Unit,
     onPromptChange: (String) -> Unit,
@@ -123,7 +119,7 @@ fun MotoAiTestScreen(
     val copyJson: () -> Unit = {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         if (clipboard != null && state.streamedOutput.isNotBlank()) {
-            clipboard.setPrimaryClip(ClipData.newPlainText(if(state.nluPilot) "JSON BERTino" else "JSON Gemma", state.streamedOutput))
+            clipboard.setPrimaryClip(ClipData.newPlainText("JSON BERTino", state.streamedOutput))
             // Android 13+ displays its own clipboard confirmation.
             if (android.os.Build.VERSION.SDK_INT < 33) {
                 Toast.makeText(context, "JSON copiato", Toast.LENGTH_SHORT).show()
@@ -245,7 +241,7 @@ fun MotoAiTestScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                if (state.nluPilot) "BERTINO V7.2 (ONNX INT8)" else "GEMMA 4 E2B (LITERT-LM)",
+                                "BERTINO V7.2 (ONNX INT8)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MotoChatColors.Green
                             )
@@ -258,7 +254,7 @@ fun MotoAiTestScreen(
                         }
                         if (!state.modelInstalled) {
                             Text(
-                                "Modello non installato. Scaricalo prima dalla sezione Mappe offline.",
+                                "Bundle BERTino assente. Installa un APK compilato con gli asset motonlu.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MotoChatColors.TextMuted
                             )
@@ -302,77 +298,10 @@ fun MotoAiTestScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            "BACKEND E SESSIONE",
+                            "CPU · SESSIONE",
                             style = MaterialTheme.typography.labelSmall,
                             color = MotoChatColors.TextMuted
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AiBackend.entries.forEach { backend ->
-                                val selected = state.selectedBackend == backend
-                                FilterChip(
-                                    selected = selected,
-                                    enabled = !isBusy && !state.nluPilot,
-                                    onClick = { onSelectBackend(backend) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    leadingIcon = if (selected) {
-                                        {
-                                            Icon(
-                                                Icons.Default.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    } else null,
-                                    label = {
-                                        Text(
-                                            backend.label,
-                                            style = MaterialTheme.typography.labelLarge
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = MotoChatColors.Surface,
-                                        labelColor = MotoChatColors.TextMuted,
-                                        selectedContainerColor = MotoChatColors.GreenSoft,
-                                        selectedLabelColor = MotoChatColors.Green,
-                                        selectedLeadingIconColor = MotoChatColors.Green
-                                    )
-                                )
-                            }
-                        }
-
-                        if (state.selectedBackend == AiBackend.GPU) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(
-                                    checked = state.allowCpuFallback,
-                                    enabled = !isBusy,
-                                    onCheckedChange = onAllowCpuFallbackChange
-                                )
-                                Text(
-                                    "Fallback automatico su CPU se GPU non supportata",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MotoChatColors.TextMuted
-                                )
-                            }
-                        }
-
-                        if (state.usedCpuFallback) {
-                            Text(
-                                "Fallback su CPU attivato" +
-                                    (state.fallbackReason?.let { ": $it" } ?: ""),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MotoChatColors.Warning
-                            )
-                        }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -398,7 +327,7 @@ fun MotoAiTestScreen(
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 Text(
-                                    if (isReady) "Reinizializza" else "Inizializza",
+                                    "Verifica bundle",
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1
                                 )
@@ -872,7 +801,7 @@ fun MotoAiTestScreen(
                 contentColor = MotoChatColors.Text,
                 topBar = {
                     TopAppBar(
-                        title = { Text(if(state.nluPilot) "JSON BERTino" else "JSON Gemma") },
+                        title = { Text("JSON BERTino") },
                         navigationIcon = {
                             IconButton(onClick = { showJson = false }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Chiudi JSON")
@@ -896,7 +825,7 @@ fun MotoAiTestScreen(
                     SelectionContainer {
                         Text(state.recognizedText.orEmpty().ifBlank { "Non disponibile" })
                     }
-                    Text(if (state.nluPilot) "Interpretazione BERTino" else "Risposta originale di Gemma", style = MaterialTheme.typography.labelMedium,
+                    Text("Interpretazione BERTino", style = MaterialTheme.typography.labelMedium,
                         color = MotoChatColors.Green)
                     SelectionContainer {
                         Text(formattedJson.ifBlank { "Nessun output" },

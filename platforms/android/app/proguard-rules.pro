@@ -7,9 +7,6 @@
 # its native library. Other dependencies retain their own consumer rules.
 -keep class com.valhalla.valhalla.** { *; }
 
-# LiteRT-LM JNI configs, native bridge classes, and MessageCallback invoked from C++.
--keep class com.google.ai.edge.litertlm.** { *; }
-
 # MotoGPS JNI and BLE protocol models passed across native boundaries.
 -keep class com.motogps.android.jni.** { *; }
 

@@ -118,9 +118,7 @@ dependencies {
     implementation("com.github.luben:zstd-jni:1.5.7-13@aar")
     testImplementation("com.github.luben:zstd-jni:1.5.7-13")
 
-    // On-device LLM inference (Gemma 4 E2B via LiteRT-LM) and resumable background download.
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")
-    // Experimental local BERTino pilot; model assets are supplied only in local debug builds.
+    // BERTino is the only NLU runtime; local debug model assets are not in Git.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
