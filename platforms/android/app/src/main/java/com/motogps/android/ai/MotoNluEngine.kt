@@ -50,7 +50,9 @@ internal class MotoNluEngine(context: Context) {
         }
         return target
     }
-    private fun run(env:OrtEnvironment,session:OrtSession,text:String,tokens:NluTokens):NluPrediction {
+    private data class NluOutputs(val token:Array<FloatArray>,val tag:FloatArray,val role:Array<FloatArray>)
+    private fun run(env:OrtEnvironment,session:OrtSession,text:String,tokens:NluTokens,
+                    capture: ((NluOutputs) -> Unit)? = null):NluPrediction {
         OnnxTensor.createTensor(env,arrayOf(tokens.ids)).use { ids ->
             OnnxTensor.createTensor(env,arrayOf(LongArray(tokens.ids.size){1L})).use { mask ->
                 session.run(mapOf("input_ids" to ids,"attention_mask" to mask)).use { result ->
@@ -60,6 +62,7 @@ internal class MotoNluEngine(context: Context) {
                     val tag=(result.get("tag_logits").get().value as Array<FloatArray>)[0]
                     @Suppress("UNCHECKED_CAST")
                     val role=(result.get("role_logits").get().value as Array<Array<FloatArray>>)[0]
+                    capture?.invoke(NluOutputs(token,tag,role))
                     return NluDecoder.decode(text,tokens.offsets,token,tag,role)
                 }
             }
@@ -94,10 +97,36 @@ internal class MotoNluEngine(context: Context) {
                             tokens.ids.indices.all { j -> ids.getLong(j)==tokens.ids[j] &&
                                 offsets.getJSONArray(j).getInt(0)==tokens.offsets[j].first &&
                                 offsets.getJSONArray(j).getInt(1)==tokens.offsets[j].second }) { "Parità tokenizer NLU fallita (caso $i)" }
-                        val p=run(env,session,text,tokens)
+                        var output:NluOutputs?=null
+                        val p=run(env,session,text,tokens) { output=it }
                         val spans=(spanArray(f.getJSONArray("entities"))+spanArray(f.getJSONArray("rejected"))).sortedBy { it.start }
-                        require(p.tags==strings(f.getJSONArray("tags")).toSet() && p.spans==spans) { "Parità decoder/ONNX NLU fallita (caso $i)" }
+                        if(p.tags!=strings(f.getJSONArray("tags")).toSet() || p.spans!=spans) {
+                            val tensors=requireNotNull(output)
+                            val report=JSONObject().apply {
+                                put("fixture_index",i)
+                                put("model_sha256",manifest.getString("model_sha256"))
+                                put("ort_version",env.version)
+                                put("abi",JSONArray(android.os.Build.SUPPORTED_ABIS.toList()))
+                                put("expected",f)
+                                put("actual_tags",JSONArray(p.tags.sorted()))
+                                put("actual_spans",JSONArray(p.spans.map { span -> JSONObject().apply {
+                                    put("role",span.role);put("start",span.start);put("end",span.end);put("text",span.text)
+                                } }))
+                                fun matrix(rows:Array<FloatArray>)=JSONArray(rows.map { row -> JSONArray(row.map { it.toDouble() }) })
+                                put("token_logits",matrix(tensors.token))
+                                put("tag_logits",JSONArray(tensors.tag.map { it.toDouble() }))
+                                put("role_logits",matrix(tensors.role))
+                            }
+                            // Only a bundled synthetic fixture, never the user's live utterance.
+                            val saved=runCatching {
+                                File(app.filesDir,"motonlu-parity-failure.json").writeText(report.toString(2))
+                            }.isSuccess
+                            android.util.Log.e("MotoNLU","Fixture $i: expected tags=${f.getJSONArray("tags")}, spans=$spans; actual tags=${p.tags}, spans=${p.spans}; report saved=$saved")
+                            error("Parità decoder/ONNX NLU fallita (caso $i). " +
+                                if(saved) "Report diagnostico salvato." else "Report non salvato; controlla logcat.")
+                        }
                     }
+                    File(app.filesDir,"motonlu-parity-failure.json").delete()
                     verified=true
                 }
                 val prediction=run(env,session,normalized.text,tokenizer.encode(normalized.text))

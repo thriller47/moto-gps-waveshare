@@ -1,5 +1,8 @@
 # Moto Chat GPS — stato operativo del progetto
 
+### Collaudo Android MotoNLU — 01/12/2026
+Utente: export V7.2 verificato, FP32 parità 100%, INT8 97,75%, STT 98,5%, Novel 95,11%; full exact INT8 95,75% storico, 95% STT, 86% Novel. Modello 67.995.625 byte, SHA 0f0b39d99a751ffeebaa9a96891ea051fdf5cf5b660549c519e3bd55115e7435. Build locale Android riuscita, APK installato; primo comando bloccato da parità decoder/ONNX al caso 18 (indice zero). Aggiunto report diagnostico del fixture sintetico con logits e confronto Python sul medesimo tensore; nessun gate rimosso. Causa ancora da verificare. Nessuna nuova build/CI eseguita dall'assistente.
+
 ### Guardie pilot
 Il mapper distingue durata massima (contratto confronto autostrada esistente) da risparmio minimo: se la condizione è espressa come risparmio o non chiara, richiede una nuova formulazione. Non autorizza sterrato su permessi condizionali/incerti. Il diagnostico esporta JSON dell'intent e tag/span raw (offset UTF-16 del testo normalizzato). Test non ancora eseguiti.
 
