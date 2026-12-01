@@ -28,7 +28,7 @@ internal object NluIntentMapper {
                 AiRouteIntent(destination=null,avoidHighways=false,curvyLevel=CurvyLevel.LOW,
                     isRoundTrip=false,maxDurationMin=null,asphaltOnly=true,transcript=original,
                     rawSttTranscript=original,poiCategory=category,serviceAlongRoute=false),
-                listOf("Rifornimento: ricerca nelle vicinanze riconosciuta dal comando"),pred
+                listOf("Servizio $category: ricerca nelle vicinanze riconosciuta dal comando"),pred
             )
         }
         require(pred.modeConfidence>=.70) { "Richiesta incerta: ripeti il comando." }
@@ -52,6 +52,9 @@ internal object NluIntentMapper {
         require(d.size==(if(point)1 else 0) && w.size<=8 && stop.size<=1 && dur.size<=1) { "Destinazione, tappe o sosta ambigue: ripeti la richiesta." }
         require(active.none { a -> rejected.any { b -> NluText.normalize(name(a)).text==NluText.normalize(name(b)).text } }) {
             "Una località è sia richiesta sia rifiutata. Ripeti il comando."
+        }
+        NluSimpleService.categoryAtDestination(normalized.text,pred)?.let { category ->
+            add("POI_"+category.uppercase(Locale.ROOT),"Servizio $category richiesto nella località indicata")
         }
         val poi=tags.singleOrNull { it.startsWith("POI_") }?.removePrefix("POI_")?.lowercase(Locale.ROOT)
         if (near && poi!=null && active.isEmpty()) clear("SERVICE_ALONG_ROUTE","Ricerca nelle vicinanze")

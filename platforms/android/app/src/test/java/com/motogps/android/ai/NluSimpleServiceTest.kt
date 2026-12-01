@@ -50,6 +50,58 @@ class NluSimpleServiceTest {
         assertTrue(intent.serviceAlongRoute)
     }
 
+    @Test fun implicitServiceAtNamedDestination() {
+        val examples=listOf(
+            "Voglio mangiare qualcosa a Mondovì" to "restaurant",
+            "Vorrei pranzare a Mondovì" to "restaurant",
+            "Vorrei prendere un caffè a Mondovì" to "cafe",
+            "Devo dormire a Mondovì" to "hotel"
+        )
+        for ((text,category) in examples) {
+            val n=NluText.normalize(text)
+            val a=n.text.indexOf("mondovì")
+            val raw=NluPrediction(setOf("POINT_TO_POINT","CURVY_LOW","ASPHALT_ONLY"),
+                listOf(NluSpan("DESTINATION",a,a+7,"mondovì")),.95)
+            val mapped=NluIntentMapper.map(text,raw,n)
+            assertEquals(text,category,mapped.intent.poiCategory)
+            assertEquals("Mondovì",mapped.intent.destination)
+            assertFalse(mapped.intent.serviceAlongRoute)
+            assertFalse(mapped.intent.isIntermediatePoiStop)
+            assertNull(mapped.intent.poiStopLocation)
+            assertTrue(mapped.review.isNotEmpty())
+        }
+    }
+
+    @Test fun simpleImplicitServicesNearby() {
+        for ((text,category) in listOf("Ho fame" to "restaurant","Vorrei un caffè" to "cafe","Mi serve un hotel" to "hotel")) {
+            val n=NluText.normalize(text)
+            val raw=NluPrediction(setOf("NO_ACTION"),emptyList(),.40)
+            val intent=NluIntentMapper.map(text,raw,n).intent
+            assertEquals(category,intent.poiCategory)
+            assertNull(intent.destination)
+            assertFalse(intent.serviceAlongRoute)
+        }
+    }
+
+    @Test fun anchoredRuleRequiresExactSingleDestinationAndSimpleIntent() {
+        val text="Voglio mangiare qualcosa a Mondovì"
+        val n=NluText.normalize(text)
+        val a=n.text.indexOf("mondovì")
+        val d=NluSpan("DESTINATION",a,a+7,"mondovì")
+        val raw=NluPrediction(setOf("POINT_TO_POINT","CURVY_LOW","ASPHALT_ONLY"),listOf(d),.95)
+        assertEquals("restaurant",NluSimpleService.categoryAtDestination(n.text,raw))
+        assertNull(NluSimpleService.categoryAtDestination(n.text,raw.copy(modeConfidence=.40)))
+        assertNull(NluSimpleService.categoryAtDestination(n.text,raw.copy(tags=raw.tags+"SERVICE_ALONG_ROUTE")))
+        assertNull(NluSimpleService.categoryAtDestination(n.text,raw.copy(tags=raw.tags+"POI_HOTEL")))
+        assertNull(NluSimpleService.categoryAtDestination(n.text,raw.copy(spans=listOf(d.copy(role="WAYPOINT")))))
+        assertNull(NluSimpleService.categoryAtDestination(n.text,raw.copy(spans=emptyList())))
+        assertNull(NluSimpleService.categoryAtDestination(n.text+" e poi alba",raw))
+        val denied="non "+n.text
+        assertNull(NluSimpleService.categoryAtDestination(denied,raw.copy(spans=listOf(d.copy(start=d.start+4,end=d.end+4)))))
+        assertNull(NluSimpleService.match("non voglio mangiare"))
+        assertNull(NluSimpleService.match("ho fame ma non voglio fermarmi"))
+    }
+
     @Test fun otherLowConfidenceCommandsStillBlocked() {
         val text="Portami ad Alba"
         assertThrows(IllegalArgumentException::class.java) {
