@@ -1,5 +1,13 @@
 # Moto Chat GPS — stato operativo del progetto
 
+### Fine sessione — 01/12/2026
+**Ramo di lavoro: test/offline-nlu.** GitHub Actions [run 46752639140](https://github.com/thriller47/moto-gps-waveshare/actions/runs/46752639140), commit `72b8870489e66d5c4dfec76be83fd2965e12f9ca`: Android, Native ed ESP32 tutti SUCCESS (verificato via GitHub; detect-changes saltato). I risultati si riferiscono al codice prima del presente aggiornamento esclusivamente documentale.
+- BERTino V7.2 INT8 congelato (67.995.625 byte); collaudo del pilot con asset sul Samsung positivo anche offline, tempi percepiti brevissimi, indirizzi/tappe/anelli e servizi migliorati. Limite residuo accettato: alcune richieste implicite come «vorrei mangiare qualcosa»; usare una richiesta esplicita di ristorante. L'errore STT «cerca Nutella» al posto di «cerca un hotel» non giustifica una regola NLU.
+- Migrazione definitiva a BERTino unico motore implementata e CI verde; eliminati Gemma/LiteRT-LM, downloader, fallback audio e generazione Copilot. Pulizia automatica dei soli due file Gemma legacy prevista al primo avvio, senza toccare dati di navigazione. Nessuna modifica ESP32 o merge in valhalla.
+- **Ripresa domani:** dal PC Windows eseguire `moto-android test/offline-nlu`, mantenendo il bundle locale già esportato in `platforms/android/app/src/debug/assets/motonlu/` (manifest.json, model.onnx, vocab.json, fixtures.json). Nessun nuovo training/export necessario. Installare l'APK con aggiornamento in-place, non cancellare i dati dell'app. Verificare avvio, parità, comandi testuali/vocali anche in modalità aereo, ricerca POI diretta e soste vere, spazio effettivamente recuperato e conservazione mappe/impostazioni. L'APK CI non contiene il bundle locale: il collaudo del nuovo APK NLU-only sul Samsung è ancora da effettuare. Nessun merge prima di conferma utente.
+- Nessuna nuova build/CI avviata per questo aggiornamento documentale.
+
+
 ### Chiusura pulizia NLU — 01/12/2026
 Aggiornati manuale, README e design alla migrazione definitiva autorizzata; controllo presenza dei quattro asset obbligatori (manifest/model/vocab/fixtures) prima di dichiarare disponibilità. Verifica SHA e parità inferenza invariate. Niente pesi nel repo: mantenere asset debug locali. Sorgente revisionato in modo mirato; compilazione e test del nuovo APK, audit ELF e recupero effettivo spazio da verificare sul dispositivo. Nessun CI, merge o modifica ai rami stabili.
 
