@@ -21,6 +21,16 @@ internal object NluIntentMapper {
         return (n.toLong()*(if(hour)60 else 1)+rest).takeIf { it in 1..1440 }?.toInt()
     }
     fun map(original: String, pred: NluPrediction, normalized: NluInput): NluMapped {
+        // A whole-command match is stronger evidence than an uncalibrated
+        // mode score or spurious model spans for these simple requests.
+        NluSimpleService.match(normalized.text)?.let { category ->
+            return NluMapped(
+                AiRouteIntent(destination=null,avoidHighways=false,curvyLevel=CurvyLevel.LOW,
+                    isRoundTrip=false,maxDurationMin=null,asphaltOnly=true,transcript=original,
+                    rawSttTranscript=original,poiCategory=category,serviceAlongRoute=false),
+                listOf("Rifornimento: ricerca nelle vicinanze riconosciuta dal comando"),pred
+            )
+        }
         require(pred.modeConfidence>=.70) { "Richiesta incerta: ripeti il comando." }
         val tags=pred.tags.toMutableSet()
         val review=mutableListOf<String>()
