@@ -67,6 +67,17 @@ def train(args):
               dataset_sha256=digest(args.dataset),decoder=args.decoder,roles=ROLES,experiment=getattr(args,"experiment","v6.1"),
               epochs=args.epochs,accumulation=args.accumulation,warmup_ratio=args.warmup_ratio,
               scheduler="cosine",head_lr_multiplier=5)
+    init_from=getattr(args,"init_from",None)
+    if init_from is not None:
+        init_from=init_from.resolve()
+        if init_from==out.resolve(): raise ValueError("Warm start must use a separate output directory")
+        source_meta=json.loads((init_from/"metadata.json").read_text(encoding="utf-8"))
+        if source_meta.get("experiment")!="v7.2" or source_meta["dataset_sha256"]!=digest(init_from/"dataset.jsonl"):
+            raise ValueError("Expected an intact V7.2 source run")
+        if any(source_meta.get(k)!=meta[k] for k in ("base","revision","bio","tags","roles","length","decoder","freeze")):
+            raise ValueError("Warm-start checkpoint settings differ")
+        meta["init_checkpoint_sha256"]=digest(init_from/"best.pt")
+        meta["init_dataset_sha256"]=source_meta["dataset_sha256"]
     checkpoint=out/"last.pt"
     if args.resume:
         if not checkpoint.is_file():
@@ -83,8 +94,11 @@ def train(args):
     if args.resume:
         model,tokenizer,_=load_model(out)
     else:
-        tokenizer=AutoTokenizer.from_pretrained(BASE,revision=REVISION,use_fast=True)
-        model=MotoNLU(AutoModel.from_pretrained(BASE,revision=REVISION,attn_implementation="eager"))
+        if init_from is not None:
+            model,tokenizer,_=load_model(init_from)
+        else:
+            tokenizer=AutoTokenizer.from_pretrained(BASE,revision=REVISION,use_fast=True)
+            model=MotoNLU(AutoModel.from_pretrained(BASE,revision=REVISION,attn_implementation="eager"))
         tokenizer.save_pretrained(out/"tokenizer")
         model.encoder.config.save_pretrained(out/"encoder_config")
         write_json(out/"metadata.json",meta)
@@ -140,6 +154,14 @@ def train(args):
         if updates!=(first-1)*updates_per_epoch or scheduler.last_epoch!=updates:
             raise ValueError("Inconsistent optimizer/scheduler checkpoint")
         best=tuple(state["best"])
+    if init_from is not None and not args.resume:
+        score=metrics(val_rows,predict(val_rows,tokenizer,args.length,torch_runner(model),args.decoder))
+        best=(score["full_exact"],(score["span_f1"]+score["tag_f1"]+(score["rejected_f1"] or 0))/3)
+        atomic_save(model.state_dict(),out/"best.pt")
+        atomic_save(model.state_dict(),out/"epoch-0.pt")
+        write_json(out/"best_validation.json",score)
+        write_json(out/"baseline_validation.json",score)
+        print(json.dumps({"epoch":0,"validation":score,"best":best,"init_checkpoint_sha256":meta["init_checkpoint_sha256"]}),flush=True)
     print(f"Train={len(train_rows)} validation={len(val_rows)}; trainable={sum(p.numel() for p in model.parameters() if p.requires_grad):,}",flush=True)
     for epoch in range(first,args.epochs+1):
         seed(args.seed+epoch)

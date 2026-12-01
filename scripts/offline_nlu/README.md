@@ -178,3 +178,15 @@ bash scripts/offline_nlu/run_motonlu_v72.sh post
 bash scripts/offline_nlu/run_motonlu_v72.sh post --suite novel --normalize-input
 ```
 Default ~/motogps-build/MotoNLU/v72; source MOTONLU_V71_WORK (default ~/motogps-build/MotoNLU/v71). Train auto-genera se necessario; --resume con checkpoint esistente.
+
+
+## V7.3 — confronto da base e rifinitura V7.2
+V7.2 utente: storico 95,25% raw/95,75% post, STT 96%, novel originale/normalizzato 87,33%, blind 26/30, regressioni 4/5. V7.3 sostituisce 300 righe (100 preference, 80 service POI, 60 turismo, 60 route), preserva le 1120 righe V7.1/V7.2 e 20 user train, 8000 totali, 4800 STT/3200 naturali, quote familiari e split invariati. Nuovi contrasti di negazione, servizi accettati/rifiutati, parchi/giardini, toponimi composti e ordine tappe. Non copia frasi dei benchmark, ormai diagnostici. Le 80 frasi riservate restano fuori.
+Due esperimenti separati, stesso corpus e suite verificati byte per byte: `refine` parte esclusivamente da V7.2 best.pt, verifica SHA sorgente e schema, usa l'intero corpus V7.3 (replay), 1 epoca, encoder LR 5e-6, heads 2.5e-5, nuovo optimizer/scheduler, stessi freeze/batch/accumulation. Salva epoch-0.pt e baseline validation; best.pt selezionato solo su validation tra baseline e nuova epoca; valuta anche epoch-1 se differente. `train` parte da BERTino base, 5 epoche, encoder LR 2e-5, heads 1e-4. `both` genera e confronta i corpus, esegue in sequenza refine e train con benchmark completi (incluso novel normalizzato). Output v73-refine e v73 separati, V7.2 intatta. 
+Audit semantico separato dai benchmark: candidate rules nearby senza route, anchor esplicita, meteo senza categoria, conservano review; retrospettivo, non modifica predizioni né decoder. Verifica sui report V7.2: novel normalizzato 393->416/450, 23 riparate, 0 regressioni osservate, 24 modificate. Novel originale 393->411; storico post 383->394; STT 384->394. Non è verifica indipendente o garanzia di sicurezza.
+```bash
+cd ~/MotoGPS/moto-gps-waveshare
+git pull --ff-only origin test/offline-nlu
+bash scripts/offline_nlu/run_motonlu_v73.sh both
+```
+Default ~/motogps-build/MotoNLU/{v73,v73-refine}; sorgente MOTONLU_V72_WORK (default v72). Nessun training/build eseguito dall'assistente; test preflight sul PC. Su interruzione usare train/refine --resume nella rispettiva cartella, poi post; per refine post impostare MOTONLU_WORK=~/motogps-build/MotoNLU/v73-refine. `both` rifiuta output con checkpoint esistenti.
