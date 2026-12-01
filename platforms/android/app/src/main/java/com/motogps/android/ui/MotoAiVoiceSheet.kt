@@ -204,14 +204,14 @@ internal fun AiIntentSummaryRow(
 }
 
 /**
- * Shared Dark Touring route intent + Road/Tourist DNA + Level 2 Copilot + residual weather warning
+ * Shared Dark Touring route intent + Road/Tourist DNA + residual weather warning
  * summary rendered by both [MotoAiVoiceSheet] and diagnostic [MotoAiTestScreen].
  */
 @Composable
-internal fun AiDnaStopsAndCopilotBlock(
+internal fun AiDnaStopsBlock(
     parsedIntent: AiRouteIntent,
     dnaSelection: AiDnaSelection?,
-    isCopilotSelecting: Boolean,
+    isSelectingDna: Boolean,
     selectedServicePoi: PlaceSearchResult? = null,
     poiSelection: AiPoiSelection? = null,
     overrideAvoidHighways: Boolean? = null
@@ -378,7 +378,7 @@ internal fun AiDnaStopsAndCopilotBlock(
         )
     }
 
-    if (isCopilotSelecting) {
+    if (isSelectingDna) {
         Text(
             "Ricerca tratti RoadDNA...",
             style = MaterialTheme.typography.bodySmall,
@@ -427,25 +427,7 @@ internal fun AiDnaStopsAndCopilotBlock(
         }
     }
 
-    if (dnaSelection != null && dnaSelection.customStops.isNotEmpty()) {
-        dnaSelection.customStops.forEachIndexed { idx, stop ->
-            val roleLabel = when (stop.displayArea) {
-                "DNA stradale" -> "Tratto DNA ${idx + 1}"
-                "DNA turistico" -> "Sosta DNA ${idx + 1}"
-                else -> "Tappa DNA ${idx + 1}"
-            }
-            val detail = stop.address.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-            AiIntentSummaryRow(
-                label = roleLabel,
-                value = "${stop.name}$detail",
-                valueColor = if (stop.displayArea == "DNA stradale") {
-                    MotoChatColors.Green
-                } else {
-                    MotoChatColors.OnGreenSoft
-                }
-            )
-        }
-    } else {
+    run {
         dnaSelection?.curvySegment?.let { seg ->
             AiIntentSummaryRow(
                 label = "Tratto DNA",
@@ -466,31 +448,6 @@ internal fun AiDnaStopsAndCopilotBlock(
         }
     }
 
-    val copilotNote = dnaSelection?.copilotNote?.takeIf { it.isNotBlank() }
-    if (copilotNote != null) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-            color = MotoChatColors.GreenSoft,
-            border = BorderStroke(1.dp, MotoChatColors.Green.copy(alpha = 0.45f))
-        ) {
-            Column(
-                modifier = Modifier.padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    "NOTA ITINERARIO",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MotoChatColors.Green
-                )
-                Text(
-                    copilotNote,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MotoChatColors.Text
-                )
-            }
-        }
-    }
 }
 
 /**
@@ -1401,10 +1358,10 @@ fun MotoAiVoiceSheet(
                                     color = MotoChatColors.Green, trackColor = MotoChatColors.Surface)
                             }
 
-                            AiDnaStopsAndCopilotBlock(
+                            AiDnaStopsBlock(
                                 parsedIntent = parsedIntent,
                                 dnaSelection = state.dnaSelection,
-                                isCopilotSelecting = state.isCopilotSelecting,
+                                isSelectingDna = state.isSelectingDna,
                                 selectedServicePoi = selectedServicePoi,
                                 poiSelection = state.poiSelection,
                                 overrideAvoidHighways = selectedComparisonOption?.avoidHighways
@@ -1468,7 +1425,7 @@ fun MotoAiVoiceSheet(
                                     )
                                 },
                                 enabled = parsedIntent.hasRouteTarget && state.routePlacesResolved && !isNavigating &&
-                                    !state.isCopilotSelecting &&
+                                    !state.isSelectingDna &&
                                     !state.isSearchingPoi &&
                                     !state.isComparingRoutes &&
                                     !state.isCheckingWeather &&

@@ -1,5 +1,8 @@
 # Moto Chat GPS — stato operativo del progetto
 
+### Pulizia codice generativo — 01/12/2026
+Completata eliminazione della selezione generativa RoadDNA L2, prompt/candidati testuali e note Copilot; selezione deterministica preserva esattamente il precedente ramo senza modello (primo candidato strada/turismo dopo ranking e meteo). Rimossi parser JSON generativo e riparazioni legacy, mantenuti DTO AiRouteIntent, categorie/sinonimi e utility pure condivise. STT non propone più fallback WAV; diagnostica solo CPU, nessun cambio parametri STT o modello. Test obsoleti specifici di generazione sostituiti da test delle funzioni condivise e selezione deterministica; restano i test NLU, routing e geocoding. Controllo sorgente mirato, non compilato. Migrazione e nuovo APK ancora da verificare sul Samsung. WorkManager conservato per cancellare eventuali download persistenti; non viene più creato alcun download del modello. Cache generica non eliminata indiscriminatamente.
+
 ### Pulizia definitiva modello precedente — 01/12/2026
 Utente autorizza esplicitamente eliminazione definitiva senza rollback. Migrazione in avvio Android: annulla lavoro WorkManager persistente e cancella solo i file legacy gemma-4-E2B-it.litertlm e .tmp in externalFilesDir(models), marker di completamento solo dopo successo, riprova al prossimo avvio in caso di errore. Nessuna eliminazione ricorsiva, preserva mappe, impostazioni, asset BERTino e cache generica condivisa. Rimossi registrazione WAV e prompt Gemma, UI backend obsoleta, test di migrazione aggiunti e riferimento test al tipo eccezione eliminato corretto. STT Android invariato nei parametri e nelle ipotesi; comando testuale disponibile se STT fallisce. Nessuna build/CI, branch stabile invariato.
 

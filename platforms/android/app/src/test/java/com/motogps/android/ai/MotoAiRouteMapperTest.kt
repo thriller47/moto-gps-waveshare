@@ -6,10 +6,8 @@ import com.motogps.android.routing.RouteStyle
 import com.motogps.android.viewmodel.ExplorerProfile
 import com.motogps.android.viewmodel.OfflinePoiCategorySearch
 import com.motogps.android.viewmodel.PlaceSearchResult
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -646,14 +644,7 @@ class MotoAiRouteMapperTest {
         assertTrue(resolvedSlower.selectedAvoidHighways)
     }
 
-    @Test fun copilotLevel2TimeoutFallsBackSilentlyToLevel1() = runBlocking {
-        val intent = AiRouteIntent(
-            destination = null,
-            avoidHighways = true,
-            curvyLevel = CurvyLevel.HIGH,
-            isRoundTrip = true,
-            maxDurationMin = 120
-        )
+    @Test fun deterministicDnaSelectsRankedCandidatesAndPreservesWeatherWarnings() {
         val road1 = DnaCurvySegment(
             id = 1L,
             name = "Colle della Lombarda",
@@ -680,52 +671,18 @@ class MotoAiRouteMapperTest {
             distanceMeters = 5200.0
         )
 
-        val timeoutCoroutineResult = MotoAiRouteMapper.selectDnaWithCopilotOrFallback(
-            intent = intent,
-            centerLat = 44.39,
-            centerLon = 7.55,
-            radiusKm = 35,
-            filteredRoads = listOf(road1),
-            filteredTourists = listOf(poi1),
-            askCopilot = {
-                withTimeout(10L) {
-                    delay(5_000L)
-                    "{}"
-                }
-            }
+        val result = MotoAiRouteMapper.selectRankedDna(
+            filteredRoads = listOf(road1, road1.copy(id=2L)),
+            filteredTourists = listOf(poi1, poi1.copy(osmId=102L)),
+            weatherOfflineNotice = "Meteo parziale",
+            weatherResidualWarning = "Rischio vento"
         )
-        assertFalse(timeoutCoroutineResult.copilotUsed)
-        assertEquals(road1, timeoutCoroutineResult.curvySegment)
-        assertEquals(poi1, timeoutCoroutineResult.touristPoi)
-
-        val aiTimeoutResult = MotoAiRouteMapper.selectDnaWithCopilotOrFallback(
-            intent = intent,
-            centerLat = 44.39,
-            centerLon = 7.55,
-            radiusKm = 35,
-            filteredRoads = listOf(road1),
-            filteredTourists = listOf(poi1),
-            askCopilot = { throw IllegalStateException("Errore chiamata ausiliaria AI") }
-        )
-        assertFalse(aiTimeoutResult.copilotUsed)
-        assertEquals(road1, aiTimeoutResult.curvySegment)
-        assertEquals(poi1, aiTimeoutResult.touristPoi)
-
-        var cancelledPropagated = false
-        try {
-            MotoAiRouteMapper.selectDnaWithCopilotOrFallback(
-                intent = intent,
-                centerLat = 44.39,
-                centerLon = 7.55,
-                radiusKm = 35,
-                filteredRoads = listOf(road1),
-                filteredTourists = listOf(poi1),
-                askCopilot = { throw CancellationException("caller cancelled") }
-            )
-        } catch (_: CancellationException) {
-            cancelledPropagated = true
-        }
-        assertTrue(cancelledPropagated)
+        assertEquals(road1,result.curvySegment)
+        assertEquals(poi1,result.touristPoi)
+        assertEquals("Meteo parziale",result.weatherOfflineNotice)
+        assertEquals("Rischio vento",result.weatherResidualWarning)
+        assertEquals(2,result.toMandatoryPlaces().size)
+        assertFalse(MotoAiRouteMapper.selectRankedDna(emptyList(),emptyList()).hasAny)
     }
 
     @Test fun servicePositionUsesRouteProgress() {

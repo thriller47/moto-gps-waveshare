@@ -141,36 +141,21 @@ data class AiPoiSelection(
 data class AiDnaSelection(
     val curvySegment: DnaCurvySegment? = null,
     val touristPoi: DnaTouristPoi? = null,
-    val customStops: List<PlaceSearchResult> = emptyList(),
-    val copilotNote: String? = null,
-    val copilotUsed: Boolean = false,
     val weatherOfflineNotice: String? = null,
     val weatherResidualWarning: String? = null
 ) {
     val hasAny: Boolean
-        get() = customStops.isNotEmpty() || curvySegment != null || touristPoi != null
+        get() = curvySegment != null || touristPoi != null
 
-    fun toMandatoryPlaces(): List<PlaceSearchResult> =
-        if (customStops.isNotEmpty()) {
-            customStops
-        } else {
-            buildList {
-                curvySegment?.let { add(it.toPlaceSearchResult()) }
-                touristPoi?.let { add(it.toPlaceSearchResult()) }
-            }
-        }
-
-    fun summaryLabel(): String? {
-        val base = toMandatoryPlaces().take(2).map { it.name }
-            .takeIf { it.isNotEmpty() }?.joinToString(" · ")
-        val note = copilotNote?.trim()?.takeIf { it.isNotEmpty() }?.take(36)
-        return when {
-            base != null && note != null -> "$base · $note"
-            base != null -> base
-            note != null -> note
-            else -> null
-        }
+    fun toMandatoryPlaces(): List<PlaceSearchResult> = buildList {
+        curvySegment?.let { add(it.toPlaceSearchResult()) }
+        touristPoi?.let { add(it.toPlaceSearchResult()) }
     }
+
+    fun summaryLabel(): String? =
+        toMandatoryPlaces().take(2).map { it.name }
+            .takeIf { it.isNotEmpty() }?.joinToString(" · ")
+
 }
 
 /**
@@ -178,7 +163,7 @@ data class AiDnaSelection(
  * circular-tour / destination resolution inputs, sequential proximity-biased geocoding,
  * parallel highway vs. no-highway comparison when `maxDurationMin` is specified on a
  * point-to-point trip, offline Road DNA + Tourist DNA stop selection, direct/intermediate/
- * round-trip `poi_places` service lookup, Open-Meteo risk filtering, and Level 2 Copilot.
+ * round-trip `poi_places` service lookup and Open-Meteo risk filtering.
  */
 object MotoAiRouteMapper {
     private const val TAG = "MotoAiRouteMapper"
@@ -791,31 +776,6 @@ object MotoAiRouteMapper {
     fun isExploratoryRequest(intent: AiRouteIntent): Boolean =
         intent.isRoundTrip && intent.waypoints.isEmpty() && intent.destination.isNullOrBlank()
 
-    fun buildCopilotPrompt(
-        intent: AiRouteIntent,
-        radiusKm: Int,
-        candidates: List<DnaCandidate>
-    ): String = buildString {
-        append("Richiesta giro ad anello: ")
-        append("curve=").append(intent.curvyLevel.name)
-        append(", tornanti=").append(intent.preferHairpins)
-        append(", asfalto=").append(intent.asphaltOnly)
-        append(", noAutostrada=").append(intent.avoidHighways)
-        if (intent.maxDurationMin != null) {
-            append(", durataMaxMin=").append(intent.maxDurationMin)
-        }
-        if (intent.avoidBadWeather) {
-            append(", evitaMaltempo=true")
-        }
-        append(", raggioKm=").append(radiusKm)
-        append("\nCandidati DNA:\n")
-        for (candidate in candidates) {
-            append("- ").append(candidate.toCompactLine()).append('\n')
-        }
-        append("Scegli 1 o 2 ID (preferibilmente un tratto stradale R* e, se utile, un POI T*) ")
-        append("e scrivi copilotNote (max 15 parole in italiano). Rispondi SOLO con JSON.")
-    }
-
     /**
      * Resolves everyday service POIs (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`) directly
      * from `poi_places` inside `photon-italy.sqlite`, handling:
@@ -1109,78 +1069,18 @@ object MotoAiRouteMapper {
         )
     }
 
-    /**
-     * Pure Level 2 Copilot selection with silent Level 1 fallback when [askCopilot] times out
-     * ([TimeoutCancellationException] / [AiInferenceTimeoutException]), fails, or returns invalid JSON.
-     */
-    internal suspend fun selectDnaWithCopilotOrFallback(
-        intent: AiRouteIntent,
-        centerLat: Double,
-        centerLon: Double,
-        radiusKm: Int,
+    /** Select the highest-ranked eligible road and tourist candidate, with weather notices. */
+    internal fun selectRankedDna(
         filteredRoads: List<DnaCurvySegment>,
         filteredTourists: List<DnaTouristPoi>,
         weatherOfflineNotice: String? = null,
-        weatherResidualWarning: String? = null,
-        askCopilot: (suspend (String) -> String?)? = null
-    ): AiDnaSelection {
-        if (isExploratoryRequest(intent) && askCopilot != null) {
-            val candidates = MotoAiDnaRepository.buildExploratoryCandidates(
-                centerLat = centerLat,
-                centerLon = centerLon,
-                roadSegments = filteredRoads,
-                touristPois = filteredTourists,
-                maxTotal = 6
-            )
-            if (candidates.isNotEmpty()) {
-                val prompt = buildCopilotPrompt(intent, radiusKm, candidates)
-                val rawResponse = try {
-                    askCopilot(prompt)
-                } catch (_: TimeoutCancellationException) {
-                    warnLog("Copilot L2 timed out; falling back cleanly to Level 1")
-                    null
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    warnLog("Copilot L2 generation failed; using Level 1 fallback", e)
-                    null
-                }
-                if (!rawResponse.isNullOrBlank()) {
-                    val byId = candidates.associateBy { it.id }
-                    val parsedChoice = MotoAiRouteParser.parseCopilotSelection(rawResponse, byId.keys)
-                        .getOrNull()
-                    if (parsedChoice != null) {
-                        val chosenCandidates = parsedChoice.selectedDnaIds.mapNotNull { byId[it] }
-                        if (chosenCandidates.isNotEmpty()) {
-                            val chosenRoad = chosenCandidates
-                                .filterIsInstance<DnaCandidate.Road>()
-                                .firstOrNull()?.segment
-                            val chosenTourist = chosenCandidates
-                                .filterIsInstance<DnaCandidate.Tourist>()
-                                .firstOrNull()?.poi
-                            return AiDnaSelection(
-                                curvySegment = chosenRoad,
-                                touristPoi = chosenTourist,
-                                customStops = chosenCandidates.map { it.toPlaceSearchResult() },
-                                copilotNote = parsedChoice.copilotNote,
-                                copilotUsed = true,
-                                weatherOfflineNotice = weatherOfflineNotice,
-                                weatherResidualWarning = weatherResidualWarning
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Level 1 safe fallback
-        return AiDnaSelection(
-            curvySegment = filteredRoads.firstOrNull(),
-            touristPoi = filteredTourists.firstOrNull(),
-            weatherOfflineNotice = weatherOfflineNotice,
-            weatherResidualWarning = weatherResidualWarning
-        )
-    }
+        weatherResidualWarning: String? = null
+    ): AiDnaSelection = AiDnaSelection(
+        curvySegment = filteredRoads.firstOrNull(),
+        touristPoi = filteredTourists.firstOrNull(),
+        weatherOfflineNotice = weatherOfflineNotice,
+        weatherResidualWarning = weatherResidualWarning
+    )
 
     /**
      * Full DNA selection supporting:
@@ -1188,16 +1088,13 @@ object MotoAiRouteMapper {
      *    diverse DNA candidates over the next 2–3 hours, ranking by motorcycle risk score
      *    (snow/ice, rain/storm, strong wind, fog), picking zero-risk candidates first or the
      *    least critical candidate with an explicit residual warning.
-     * 2) Level 2 exploratory Copilot (Mini-RAG): builds 5–6 real candidates and lets Gemma 4 E2B
-     *    choose `selectedDnaIds` + `copilotNote`, with silent fallback to Level 1 on invalid JSON,
-     *    unknown IDs, or timeout.
+     * 2) Deterministic selection of the highest-ranked eligible road and tourist candidate.
      */
     suspend fun selectDnaStopsAsync(
         context: Context,
         intent: AiRouteIntent,
         centerLat: Double,
-        centerLon: Double,
-        askCopilot: (suspend (String) -> String?)? = null
+        centerLon: Double
     ): AiDnaSelection {
         val exploratory = isExploratoryRequest(intent)
         val shouldQueryRoadDna = intent.preferHairpins ||
@@ -1312,16 +1209,11 @@ object MotoAiRouteMapper {
             }
         }
 
-        return selectDnaWithCopilotOrFallback(
-            intent = intent,
-            centerLat = centerLat,
-            centerLon = centerLon,
-            radiusKm = radiusKm,
+        return selectRankedDna(
             filteredRoads = filteredRoads,
             filteredTourists = filteredTourists,
             weatherOfflineNotice = weatherOfflineNotice,
-            weatherResidualWarning = weatherResidualWarning,
-            askCopilot = askCopilot
+            weatherResidualWarning = weatherResidualWarning
         )
     }
 

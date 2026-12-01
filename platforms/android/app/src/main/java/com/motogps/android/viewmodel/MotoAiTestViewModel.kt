@@ -74,7 +74,7 @@ data class MotoAiTestUiState(
     val dnaSelection: AiDnaSelection? = null,
     val poiSelection: AiPoiSelection? = null,
     val routeComparison: AiRouteComparison? = null,
-    val isCopilotSelecting: Boolean = false,
+    val isSelectingDna: Boolean = false,
     val isSearchingPoi: Boolean = false,
     val isComparingRoutes: Boolean = false,
     val isCheckingWeather: Boolean = false,
@@ -214,7 +214,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     it.copy(
                         voicePhase = AiVoicePhase.IDLE,
                         isGenerating = false,
-                        isCopilotSelecting = false,
+                        isSelectingDna = false,
                         isSearchingPoi = false,
                         isComparingRoutes = false,
                         isCheckingWeather = false,
@@ -303,7 +303,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     recordingSeconds = 0,
                     voiceMaxDurationSeconds = MotoSttSegmentAccumulator.MAX_SESSION_DURATION_SECONDS,
                     isGenerating = false,
-                    isCopilotSelecting = false,
+                    isSelectingDna = false,
                     isSearchingPoi = false,
                     isComparingRoutes = false,
                     isCheckingWeather = false,
@@ -394,7 +394,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 recordingSeconds = 0,
                 livePartialTranscript = "",
                 isGenerating = false,
-                isCopilotSelecting = false,
+                isSelectingDna = false,
                 isSearchingPoi = false,
                 isComparingRoutes = false,
                 isCheckingWeather = false
@@ -436,7 +436,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     recognizedText = null,
                     livePartialTranscript = "",
                     sttHypotheses = emptyList(),
-                    isCopilotSelecting = false,
+                    isSelectingDna = false,
                     isSearchingPoi = false,
                     isComparingRoutes = false,
                     isCheckingWeather = false,
@@ -477,7 +477,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         cont.resume(hypotheses)
                     }
                 },
-                onError = { _, message, _ ->
+                onError = { _, message ->
                     activeSpeechStt = false
                     if (cont.isActive) {
                         cont.resumeWith(Result.failure(IllegalStateException(message)))
@@ -689,7 +689,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     dnaSelection = null,
                     poiSelection = null,
                     routeComparison = null,
-                    isCopilotSelecting = false,
+                    isSelectingDna = false,
                     isSearchingPoi = false,
                     isComparingRoutes = false,
                     voicePhase = AiVoicePhase.ERROR
@@ -711,7 +711,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             _uiState.update { state ->
                 if (state.parsedIntent == intent) {
                     state.copy(
-                        isCopilotSelecting = false,
+                        isSelectingDna = false,
                         isSearchingPoi = false,
                         isComparingRoutes = false,
                         placeValidation = validation,
@@ -727,7 +727,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         _uiState.update { state ->
             if (state.parsedIntent == intent) {
                 state.copy(
-                    isCopilotSelecting = needsDna,
+                    isSelectingDna = needsDna,
                     isSearchingPoi = needsPoi,
                     isComparingRoutes = needsComparison,
                     voicePhase = AiVoicePhase.DNA_SEARCHING
@@ -746,8 +746,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                             context = appContext,
                             intent = intent,
                             centerLat = dnaCenter.first,
-                            centerLon = dnaCenter.second,
-                            askCopilot = null
+                            centerLon = dnaCenter.second
                         )
                     } catch (e: CancellationException) {
                         throw e
@@ -854,7 +853,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     },
                     poiSelection = poiSelection,
                     routeComparison = comparisonSelection,
-                    isCopilotSelecting = false,
+                    isSelectingDna = false,
                     isSearchingPoi = false,
                     isComparingRoutes = false,
                     placeValidation = validation,
@@ -928,7 +927,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             it.copy(
                 voicePhase = AiVoicePhase.IDLE,
                 isGenerating = false,
-                isCopilotSelecting = false,
+                isSelectingDna = false,
                 isSearchingPoi = false,
                 isComparingRoutes = false,
                 placeValidation = AiPlaceValidation.Pending,

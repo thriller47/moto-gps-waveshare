@@ -1725,7 +1725,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     /**
-     * Connects a parsed Gemma 4 E2B route intent directly to circular-tour generation
+     * Connects a validated BERTino route intent directly to circular-tour generation
      * (supporting 0, 1, or more mandatory waypoints via [CircularTourPlanner] and mid-loop
      * `poi_places` service stops), direct or intermediate-stop `poi_places` service POI routing,
      * or ordered sequential waypoint + destination resolution + Valhalla preview routing and

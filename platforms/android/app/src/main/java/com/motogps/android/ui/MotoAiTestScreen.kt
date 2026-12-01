@@ -327,7 +327,7 @@ fun MotoAiTestScreen(
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 Text(
-                                    "Verifica bundle",
+                                    "Aggiorna stato",
                                     style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1
                                 )
@@ -608,10 +608,10 @@ fun MotoAiTestScreen(
                                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Text)
                             }
 
-                            AiDnaStopsAndCopilotBlock(
+                            AiDnaStopsBlock(
                                 parsedIntent = parsedIntent,
                                 dnaSelection = dnaSelection,
-                                isCopilotSelecting = state.isCopilotSelecting,
+                                isSelectingDna = state.isSelectingDna,
                                 selectedServicePoi = selectedServicePoi,
                                 poiSelection = state.poiSelection,
                                 overrideAvoidHighways = selectedComparisonOption?.avoidHighways
@@ -678,7 +678,7 @@ fun MotoAiTestScreen(
                                     )
                                 },
                                 enabled = parsedIntent.hasRouteTarget && state.routePlacesResolved && !isNavigating &&
-                                    !state.isCopilotSelecting && !state.isSearchingPoi &&
+                                    !state.isSelectingDna && !state.isSearchingPoi &&
                                     !state.isComparingRoutes && !state.isCheckingWeather && !missingPoiTarget,
                                 modifier = Modifier
                                     .fillMaxWidth()

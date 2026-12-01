@@ -32,7 +32,7 @@ class MotoSpeechRecognizerHelper(context: Context) {
     private var activeLanguageTag: String = "it-IT"
     private var activeOnPartialTranscript: ((String) -> Unit)? = null
     private var activeOnHypotheses: ((List<String>) -> Unit)? = null
-    private var activeOnError: ((Int, String, Boolean) -> Unit)? = null
+    private var activeOnError: ((Int, String) -> Unit)? = null
     private var graceRunnable: Runnable? = null
     private var sessionDeadlineRunnable: Runnable? = null
     private var restartSegmentRunnable: Runnable? = null
@@ -43,15 +43,14 @@ class MotoSpeechRecognizerHelper(context: Context) {
         languageTag: String = "it-IT",
         onPartialTranscript: (String) -> Unit,
         onHypotheses: (List<String>) -> Unit,
-        onError: (errorCode: Int, message: String, shouldFallbackToAudio: Boolean) -> Unit
+        onError: (errorCode: Int, message: String) -> Unit
     ) {
         runOnMain {
             resetSessionLocked()
             if (!isAvailable(appContext)) {
                 onError(
                     SpeechRecognizer.ERROR_CLIENT,
-                    "Riconoscimento vocale di sistema non disponibile.",
-                    true
+                    "Riconoscimento vocale di sistema non disponibile."
                 )
                 return@runOnMain
             }
@@ -237,9 +236,9 @@ class MotoSpeechRecognizerHelper(context: Context) {
             is SttSegmentDecision.FailNoSpeech -> {
                 val errorCallback = activeOnError
                 val resolvedErrorCode = decision.errorCode.takeIf { it != 0 } ?: rawErrorCode
-                val (msg, fallbackToAudio) = mapError(resolvedErrorCode)
+                val msg = mapError(resolvedErrorCode)
                 resetSessionLocked()
-                errorCallback?.invoke(resolvedErrorCode, msg, fallbackToAudio)
+                errorCallback?.invoke(resolvedErrorCode, msg)
             }
         }
     }
@@ -347,22 +346,22 @@ class MotoSpeechRecognizerHelper(context: Context) {
             maxCount: Int = MAX_FORWARDED_HYPOTHESES
         ): List<String> = MotoSttSegmentAccumulator.extractTopUniqueHypotheses(matches, maxCount)
 
-        private fun mapError(error: Int): Pair<String, Boolean> = when (error) {
+        private fun mapError(error: Int): String = when (error) {
             SpeechRecognizer.ERROR_AUDIO ->
-                "Errore audio microfono durante la dettatura." to false
+                "Errore audio microfono durante la dettatura."
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                "Permesso microfono negato. Abilita RECORD_AUDIO." to false
+                "Permesso microfono negato. Abilita RECORD_AUDIO."
             SpeechRecognizer.ERROR_NO_MATCH,
             SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
-                "Nessun comando vocale rilevato, riprova." to false
+                "Nessun comando vocale rilevato, riprova."
             SpeechRecognizer.ERROR_NETWORK,
             SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
             SpeechRecognizer.ERROR_SERVER,
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
             SpeechRecognizer.ERROR_CLIENT ->
-                "Dettatura di sistema non raggiungibile, passo all'audio locale." to true
+                "Dettatura di sistema non raggiungibile. Usa il comando testuale nella schermata diagnostica."
             else ->
-                "Errore riconoscimento vocale (codice $error)." to true
+                "Errore riconoscimento vocale (codice $error)."
         }
     }
 }
