@@ -91,7 +91,8 @@ class NluSimpleServiceTest {
         val raw=NluPrediction(setOf("POINT_TO_POINT","CURVY_LOW","ASPHALT_ONLY"),listOf(d),.95)
         assertEquals("restaurant",NluSimpleService.categoryAtDestination(n.text,raw))
         assertNull(NluSimpleService.categoryAtDestination(n.text,raw.copy(modeConfidence=.40)))
-        assertNull(NluSimpleService.categoryAtDestination(n.text,raw.copy(tags=raw.tags+"SERVICE_ALONG_ROUTE")))
+        assertEquals("restaurant",NluSimpleService.categoryAtDestination(n.text,raw.copy(tags=raw.tags+"SERVICE_ALONG_ROUTE")))
+        assertEquals("restaurant",NluSimpleService.categoryAtDestination(n.text,raw.copy(tags=raw.tags+setOf("SERVICE_ALONG_ROUTE","MIDPOINT"))))
         assertNull(NluSimpleService.categoryAtDestination(n.text,raw.copy(tags=raw.tags+"POI_HOTEL")))
         assertNull(NluSimpleService.categoryAtDestination(n.text,raw.copy(spans=listOf(d.copy(role="WAYPOINT")))))
         assertNull(NluSimpleService.categoryAtDestination(n.text,raw.copy(spans=emptyList())))
@@ -102,6 +103,63 @@ class NluSimpleServiceTest {
         assertNull(NluSimpleService.match("ho fame ma non voglio fermarmi"))
         assertNull(NluSimpleService.match("non devo trovare un posto dove dormire"))
         assertNull(NluSimpleService.match("posto dove dormire e poi alba"))
+    }
+
+    @Test fun directServiceSearchNeverBecomesMidpoint() {
+        val examples=listOf(
+            Triple("Cerca un ristorante a Torino","Torino","restaurant"),
+            Triple("Cerco un ristorante a Canicattì","Canicattì","restaurant"),
+            Triple("Cercami un ristorante a Reggio Calabria","Reggio Calabria","restaurant"),
+            Triple("Cerca un bar ad Alba","Alba","bar"),
+            Triple("Trovami un hotel a Sestriere","Sestriere","hotel"),
+            Triple("Cerca un benzinaio a Fossano","Fossano","fuel"),
+            Triple("Cerca un caffè a Mondovì","Mondovì","cafe")
+        )
+        for ((text,city,category) in examples) {
+            val n=NluText.normalize(text)
+            val lower=NluText.normalize(city).text
+            val start=n.text.indexOf(lower)
+            val span=NluSpan("DESTINATION",start,start+lower.length,lower)
+            for (extra in listOf(setOf("SERVICE_ALONG_ROUTE"),setOf("SERVICE_ALONG_ROUTE","MIDPOINT"),setOf("MIDPOINT"))) {
+                val raw=NluPrediction(setOf("POINT_TO_POINT","CURVY_LOW","ASPHALT_ONLY","POI_"+category.uppercase(java.util.Locale.ROOT))+extra,listOf(span),.95)
+                val mapped=NluIntentMapper.map(text,raw,n)
+                assertEquals(text,city,mapped.intent.destination)
+                assertEquals(text,category,mapped.intent.poiCategory)
+                assertFalse(text,mapped.intent.serviceAlongRoute)
+                assertNull(mapped.intent.poiStopLocation)
+                assertFalse(text,mapped.intent.isIntermediatePoiStop)
+                assertNull(MotoAiRouteMapper.effectivePoiStopLocation(mapped.intent))
+                assertTrue(mapped.review.isNotEmpty())
+            }
+        }
+    }
+
+    @Test fun genuineMidpointStopIsPreserved() {
+        val text="Portami a Torino e cerca un ristorante a metà strada"
+        val n=NluText.normalize(text)
+        val a=n.text.indexOf("torino")
+        val raw=NluPrediction(setOf("POINT_TO_POINT","CURVY_LOW","ASPHALT_ONLY","POI_RESTAURANT","SERVICE_ALONG_ROUTE","MIDPOINT"),
+            listOf(NluSpan("DESTINATION",a,a+6,"torino")),.95)
+        assertNull(NluSimpleService.categoryAtDestination(n.text,raw))
+        val intent=NluIntentMapper.map(text,raw,n).intent
+        assertEquals("Torino",intent.destination)
+        assertEquals("restaurant",intent.poiCategory)
+        assertTrue(intent.isIntermediatePoiStop)
+        assertTrue(intent.serviceAlongRoute)
+        assertEquals("MIDPOINT",MotoAiRouteMapper.effectivePoiStopLocation(intent))
+    }
+
+    @Test fun directSearchWithExtraRouteClauseIsNotRewritten() {
+        val text="Cerca un ristorante a Torino passando da Alba"
+        val n=NluText.normalize(text)
+        val a=n.text.indexOf("torino")
+        val b=n.text.indexOf("alba")
+        val tags=setOf("POINT_TO_POINT","POI_RESTAURANT","SERVICE_ALONG_ROUTE")
+        val d=NluSpan("DESTINATION",a,a+6,"torino")
+        val w=NluSpan("WAYPOINT",b,b+4,"alba")
+        assertNull(NluSimpleService.categoryAtDestination(n.text,NluPrediction(tags,listOf(d,w),.95)))
+        assertNull(NluSimpleService.categoryAtDestination(n.text,NluPrediction(tags,listOf(d),.95)))
+        assertNull(NluSimpleService.categoryAtDestination(n.text,NluPrediction(tags,listOf(d.copy(end=n.text.length,text=n.text.substring(a))),.95)))
     }
 
     @Test fun otherLowConfidenceCommandsStillBlocked() {

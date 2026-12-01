@@ -26,7 +26,17 @@ internal object NluSimpleService {
     private val nearby = implicit.mapValues { (_, body) ->
         Regex(courtesyPrefix + body + nearbySuffix + courtesySuffix)
     }
-    private val anchored = implicit.mapValues { (_, body) ->
+    private val explicit = mapOf(
+        "restaurant" to "(?:(?:un |il )?ristorante|ristoranti|(?:una |la )?trattoria)",
+        "cafe" to "(?:(?:un |il )?caff[eèé]|(?:una |la )?caffetteria)",
+        "bar" to "(?:un |il )?bar",
+        "hotel" to "(?:un |l )?(?:hotel|albergo)",
+        "fuel" to "(?:(?:un |il )?benzinaio|(?:un |il )?distributore(?: di benzina| di carburante)?|(?:una |la )?stazione di servizio)"
+    )
+    private val searchVerb = "(?:cerca|cerco|cercami|trova|trovami|mostrami|voglio trovare|vorrei trovare|devo trovare)"
+    private val anchored = explicit.mapValues { (category, noun) ->
+        val direct = "$searchVerb $noun"
+        val body = implicit[category]?.let { "(?:$it|$direct)" } ?: direct
         Regex(courtesyPrefix + body + " (?:a|ad|in) ")
     }
 
@@ -47,7 +57,10 @@ internal object NluSimpleService {
         if (Regex("\\b(?:non|ma|poi|oppure|anzi|passando|evitando|senza|se|prima|dopo|lungo|grazie)\\b").containsMatchIn(dest.text)) return null
         val prefix = normalized.substring(0,dest.start)
         val category = anchored.entries.singleOrNull { it.value.matches(prefix) }?.key ?: return null
-        val allowed = setOf("POINT_TO_POINT","CURVY_LOW","ASPHALT_ONLY","POI_"+category.uppercase(java.util.Locale.ROOT))
+        // The entire command explicitly identifies the search town, not a
+        // journey with a stop. Only these two spurious stop tags may be repaired.
+        val allowed = setOf("POINT_TO_POINT","CURVY_LOW","ASPHALT_ONLY",
+            "SERVICE_ALONG_ROUTE","MIDPOINT","POI_"+category.uppercase(java.util.Locale.ROOT))
         if (pred.tags.any { it !in allowed }) return null
         return category
     }

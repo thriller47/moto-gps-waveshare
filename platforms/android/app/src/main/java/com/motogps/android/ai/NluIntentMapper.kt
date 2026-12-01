@@ -55,6 +55,8 @@ internal object NluIntentMapper {
         }
         NluSimpleService.categoryAtDestination(normalized.text,pred)?.let { category ->
             add("POI_"+category.uppercase(Locale.ROOT),"Servizio $category richiesto nella località indicata")
+            clear("SERVICE_ALONG_ROUTE","Ricerca diretta nella località indicata, non sosta lungo il percorso")
+            clear("MIDPOINT","La ricerca diretta non prevede una sosta a metà strada")
         }
         val poi=tags.singleOrNull { it.startsWith("POI_") }?.removePrefix("POI_")?.lowercase(Locale.ROOT)
         if (near && poi!=null && active.isEmpty()) clear("SERVICE_ALONG_ROUTE","Ricerca nelle vicinanze")
