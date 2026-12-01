@@ -166,3 +166,15 @@ bash scripts/offline_nlu/run_motonlu_v71.sh post
 bash scripts/offline_nlu/run_motonlu_v71.sh post --suite novel --normalize-input
 ```
 Default ~/motogps-build/MotoNLU/v71; sorgente MOTONLU_V7_WORK (default ~/motogps-build/MotoNLU/v7). train genera automaticamente se necessario; generate separato opzionale, train --resume solo con checkpoint.
+
+
+## V7.2 — contrasto semantico mirato
+V7.1 utente: storico 94,50% raw/95% post, STT 94,75%, novel 79,33%, novel normalizzato 83,11% (374/450), blind 24/30, regressioni 4/5. Novel normalizzato: DESTINATION e STOP_LOCATION F1 100%, 10 tappe mancanti, rejected F1 88,07% (11 FP, 2 FN), tag F1 97,39%. V7.2 conserva 7360 righe V7.1, incluse tutte le 480 role-contrast e 20 user train, sostituisce 160 preference +200 service +80 route +80 reject +80 address +40 noaction. Priorità a scheletri ripetuti; categorie turistiche rare e soglie autostrada non rimosse; quote e 4800 STT/3200 naturali esatte. Nuove formulazioni contrastive su sterrato/meteo, negazioni dei servizi, soste nominate vs midpoint, turismo, tappe vs luoghi rifiutati, indirizzi e non-comandi. Nessun esempio benchmark copiato; benchmark identici e 80 frasi riservate non utilizzate. Esperimento da base BERTino, stessi iperparametri e post-processing. Audit sostituzioni, protezione v71, conteggi ruoli/tag, dedup e SHA sorgente. Novel/blind già osservati: non indipendenti. Nessun training/build eseguito dall'assistente.
+```bash
+git pull --ff-only origin test/offline-nlu
+bash scripts/offline_nlu/run_motonlu_v72.sh generate
+bash scripts/offline_nlu/run_motonlu_v72.sh train
+bash scripts/offline_nlu/run_motonlu_v72.sh post
+bash scripts/offline_nlu/run_motonlu_v72.sh post --suite novel --normalize-input
+```
+Default ~/motogps-build/MotoNLU/v72; source MOTONLU_V71_WORK (default ~/motogps-build/MotoNLU/v71). Train auto-genera se necessario; --resume con checkpoint esistente.
