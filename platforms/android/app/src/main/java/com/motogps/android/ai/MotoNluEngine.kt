@@ -15,7 +15,10 @@ internal class MotoNluEngine(context: Context) {
     companion object {
         private const val DIR="motonlu"
         private const val CHECKPOINT="37cdd1b9d6d46f3cf67a28454f5cf05a8751d3747c665e7404d226ccaf920f73"
-        fun available(context:Context)=runCatching { "manifest.json" in (context.assets.list(DIR) ?: emptyArray()) }.getOrDefault(false)
+        private val requiredAssets = setOf("manifest.json","model.onnx","vocab.json","fixtures.json")
+        fun available(context:Context)=runCatching {
+            (context.assets.list(DIR) ?: emptyArray()).toSet().containsAll(requiredAssets)
+        }.getOrDefault(false)
         fun bytes(context:Context)=runCatching { JSONObject(context.assets.open("$DIR/manifest.json").bufferedReader().use { it.readText() }).getLong("model_bytes") }.getOrDefault(0L)
     }
     private var verified=false

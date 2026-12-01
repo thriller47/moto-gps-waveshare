@@ -1,5 +1,8 @@
 # Moto Chat GPS — stato operativo del progetto
 
+### Chiusura pulizia NLU — 01/12/2026
+Aggiornati manuale, README e design alla migrazione definitiva autorizzata; controllo presenza dei quattro asset obbligatori (manifest/model/vocab/fixtures) prima di dichiarare disponibilità. Verifica SHA e parità inferenza invariate. Niente pesi nel repo: mantenere asset debug locali. Sorgente revisionato in modo mirato; compilazione e test del nuovo APK, audit ELF e recupero effettivo spazio da verificare sul dispositivo. Nessun CI, merge o modifica ai rami stabili.
+
 ### Pulizia codice generativo — 01/12/2026
 Completata eliminazione della selezione generativa RoadDNA L2, prompt/candidati testuali e note Copilot; selezione deterministica preserva esattamente il precedente ramo senza modello (primo candidato strada/turismo dopo ranking e meteo). Rimossi parser JSON generativo e riparazioni legacy, mantenuti DTO AiRouteIntent, categorie/sinonimi e utility pure condivise. STT non propone più fallback WAV; diagnostica solo CPU, nessun cambio parametri STT o modello. Test obsoleti specifici di generazione sostituiti da test delle funzioni condivise e selezione deterministica; restano i test NLU, routing e geocoding. Controllo sorgente mirato, non compilato. Migrazione e nuovo APK ancora da verificare sul Samsung. WorkManager conservato per cancellare eventuali download persistenti; non viene più creato alcun download del modello. Cache generica non eliminata indiscriminatamente.
 

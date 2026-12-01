@@ -1,10 +1,21 @@
 # Moto Chat GPS — Manuale operativo
 
-**Aggiornato:** 28 novembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla · **Branch sperimentale mantenuto:** NewUI.
+**Aggiornato:** 1 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla · **Branch sperimentale mantenuto:** NewUI.
+
+## Collaudo BERTino — branch `test/offline-nlu`
+
+BERTino V7.2 INT8 è l'unico motore NLU su questo ramo; gli altri rami restano invariati. Conservare il bundle locale `C:\MotoGPS\moto-gps-waveshare\platforms\android\app\src\debug\assets\motonlu\` (manifest.json, model.onnx, vocab.json, fixtures.json). Se è già presente e verificato, non serve esportarlo nuovamente.
+
+Da PowerShell:
+```powershell
+moto-android test/offline-nlu
+```
+
+Installare l'APK debug come normale aggiornamento, senza disinstallare o cancellare i dati dell'app. Al primo avvio la migrazione elimina soltanto i due file del modello precedente (completo e temporaneo); mappe, percorsi e impostazioni vengono conservati. La schermata Mappe offline mostra il bundle incluso nell'APK, senza download del modello. Se il bundle manca, ricompilare con gli asset: nessun fallback. Al primo comando avviene il controllo di integrità e parità. Ripetere le prove in modalità aereo: indirizzi, tappe, servizi vicini/in città, anello e sosta. Verificare anche l'audit ELF a 16 KiB. Per riprodurre l'export solo se necessario, vedere [README MotoNLU](../scripts/offline_nlu/README.md).
 
 ## Prima di cominciare — i quattro comandi quotidiani
 
-**Collaudo AI (offline-ai):** eseguire `moto-android offline-ai`. Provare «non voglio andare da nessuna parte» (pulsante disabilitato), «fammi un giro in montagna dove non nevica», «giro di due ore con una sosta a pranzo» (servizio cercato durante il calcolo su rotta di riferimento), «andiamo ad Alba e fermiamoci a mangiare», «hotel ad Asti» (ricerca ad Asti e meta hotel), «ho un languorino». Per tour con servizio la prima geometria Valhalla viene ricalcolata inserendo la sosta tra tappe, senza confronto Explorer; posizione indicativa, non garanzia di deviazione breve o orario. Se Valhalla stima una durata superiore alla richiesta AI, compare un avviso nella scheda della rotta; non è un vincolo rigido e non include le soste. Verificare anche senza rete: meteo incompleto/non disponibile non significa assenza rischio. Il briefing preliminare non è il meteo dell'intera rotta definitiva: usare Dettagli meteo nella preview.
+**Nota storica — collaudo del ramo precedente (offline-ai):** eseguire `moto-android offline-ai`. Provare «non voglio andare da nessuna parte» (pulsante disabilitato), «fammi un giro in montagna dove non nevica», «giro di due ore con una sosta a pranzo» (servizio cercato durante il calcolo su rotta di riferimento), «andiamo ad Alba e fermiamoci a mangiare», «hotel ad Asti» (ricerca ad Asti e meta hotel), «ho un languorino». Per tour con servizio la prima geometria Valhalla viene ricalcolata inserendo la sosta tra tappe, senza confronto Explorer; posizione indicativa, non garanzia di deviazione breve o orario. Se Valhalla stima una durata superiore alla richiesta AI, compare un avviso nella scheda della rotta; non è un vincolo rigido e non include le soste. Verificare anche senza rete: meteo incompleto/non disponibile non significa assenza rischio. Il briefing preliminare non è il meteo dell'intera rotta definitiva: usare Dettagli meteo nella preview.
 
 **Nota per il branch sperimentale `offline-ai`:** le conferme dell'assistente Gemma restano su Android; non vengono inviate notifiche AI dedicate all'ESP32. La navigazione ordinaria via BLE resta invariata.
 

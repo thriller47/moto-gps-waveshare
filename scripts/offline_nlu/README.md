@@ -1,6 +1,6 @@
 # MotoNLU — pilot BERTino (WSL)
 
-Esperimento **solo** su test/offline-nlu. Nessuna integrazione Android. Nessuna modifica alle mappe, alla venv Valhalla o alla venv GLiNER.
+Esperimento **solo** su test/offline-nlu. Dal 01/12/2026 BERTino V7.2 è l'unico motore NLU Android su questo ramo. I paragrafi di addestramento e pilot sottostanti sono cronologia e istruzioni riproducibili. Nessuna modifica alle mappe, alla venv Valhalla o alla venv GLiNER.
 
 ## Installazione (PC casa, WSL Ubuntu 24.04, CPU)
 
@@ -200,8 +200,8 @@ cd ~/MotoGPS/moto-gps-waveshare
 git pull --ff-only origin test/offline-nlu
 bash scripts/offline_nlu/run_android_v72_export.sh
 ```
-Per disabilitare pilot spostare la cartella asset motonlu fuori dal progetto e ricostruire debug. L'export non riaddestra.
+Nota storica: durante il pilot era possibile disabilitare BERTino spostando la cartella asset. Dal passaggio a BERTino unico, un APK privo del bundle non offre comandi NLU; non esiste fallback. L'export non riaddestra.
 
 
 ## Android solo BERTino — 01/12/2026
-Dopo collaudo utente positivo online e offline, `test/offline-nlu` usa esclusivamente BERTino V7.2 + Kotlin. Il limite segnalato di alcune formulazioni implicite (es. «vorrei mangiare qualcosa») è accettato; nessun ulteriore training. Rimosso fallback Gemma, inferenza LiteRT-LM, downloader e controlli backend GPU. RoadDNA deterministico, meteo compatto, STT Android, geocoding e routing restano invariati. Bundle assente: AI non disponibile, mai fallback. Conservare il bundle locale `platforms/android/app/src/debug/assets/motonlu` e compilare `moto-android test/offline-nlu`; non occorre riesportarlo. Il bundle è ancora solo debug e non è in Git: APK senza asset (incluso release ordinario) non ha NLU. Il download precedente viene annullato all'avvio, i vecchi file Gemma già scaricati non vengono eliminati automaticamente per permettere rollback. Su richiesta dell'utente eliminare soltanto `gemma-4-E2B-it.litertlm` e `gemma-4-E2B-it.litertlm.tmp` da `Android/data/com.motogps.android/files/models/`. Non cancellare i dati dell'app. Il branch stabile non viene modificato. Build e audit ELF da verificare sul PC.
+Dopo collaudo utente positivo online e offline, `test/offline-nlu` usa esclusivamente BERTino V7.2 + Kotlin. Il limite segnalato di alcune formulazioni implicite (es. «vorrei mangiare qualcosa») è accettato; nessun ulteriore training. Rimosso fallback Gemma, inferenza LiteRT-LM, downloader e controlli backend GPU. RoadDNA deterministico, meteo compatto, STT Android, geocoding e routing restano invariati. Bundle assente: AI non disponibile, mai fallback. Conservare il bundle locale `platforms/android/app/src/debug/assets/motonlu` e compilare `moto-android test/offline-nlu`; non occorre riesportarlo. Il bundle è ancora solo debug e non è in Git: APK senza asset (incluso release ordinario) non ha NLU. Al primo avvio, la migrazione annulla eventuali download legacy persistenti e rimuove automaticamente soltanto `gemma-4-E2B-it.litertlm` e `gemma-4-E2B-it.litertlm.tmp` da `Android/data/com.motogps.android/files/models/`, come autorizzato dall'utente. Se la rimozione non riesce, ritenta all'avvio successivo. Non cancella mappe, impostazioni, percorsi salvati, asset BERTino o cache condivise. Il codice di registrazione WAV, parser JSON generativo, Copilot L2 e prompt legacy è stato rimosso; restano i tipi condivisi di navigazione e le categorie POI. Non cancellare i dati dell'app. Il branch stabile non viene modificato. Build e audit ELF da verificare sul PC.
