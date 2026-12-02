@@ -2,6 +2,7 @@
 #include "road_simplification.hpp"
 #include "road_segment_clip.hpp"
 #include "lifecycle_animation_pacing.hpp"
+#include "map_dirty_tile_policy.hpp"
 #include "moto_nav_route_sampling.hpp"
 
 #include <algorithm>
@@ -540,18 +541,14 @@ bool apply_road_geometry_frame(bool rebind_lines = true) {
 
 #if defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT) && !defined(__EMSCRIPTEN__)
 // ESP32-only A/B experiment. Track the swept *old and new* line strokes in
-// a bounded 4x4 grid. Invalidating the complete map for every small heading
+// a bounded 4x4 reference or 8x8 diagnostic grid. Invalidating the complete map for every small heading
 // delta makes LVGL rasterize many unchanged streets and flush the full map.
 // Tiles are deliberately conservative: they include cap/AA padding, and large
 // motion falls back to the original whole-map invalidation.
+bool fine_dirty_tiles = false;
 struct MapMotionDirtyTiles {
-    static constexpr int kColumns = 4;
-    static constexpr int kRows = 4;
-    // Keep partial refresh for moderately spread motion; merge adjacent
-    // dirty tiles into rectangles to avoid excess LVGL invalidation entries.
-    // A nearly full map still falls back to one invalidation.
-    static constexpr int kFullMapThreshold = 12;
-    std::uint16_t bits = 0;
+    const int grid = fine_dirty_tiles ? 8 : 4;
+    std::uint64_t bits = 0;
 
     void mark_segment(const lv_point_precise_t &old_a,
                       const lv_point_precise_t &old_b,
@@ -575,18 +572,7 @@ struct MapMotionDirtyTiles {
         const int y1 = std::max(0, static_cast<int>(std::floor(top)) - stroke_padding);
         const int x2 = std::min(width - 1, static_cast<int>(std::ceil(right)) + stroke_padding);
         const int y2 = std::min(height - 1, static_cast<int>(std::ceil(bottom)) + stroke_padding);
-        // Tile boundaries are at floor(n * dimension / 4), not rounded.
-        // ((pixel + 1) * 4 - 1) / dimension maps boundary pixels correctly.
-        const int col1 = ((x1 + 1) * kColumns - 1) / width;
-        const int col2 = ((x2 + 1) * kColumns - 1) / width;
-        const int row1 = ((y1 + 1) * kRows - 1) / height;
-        const int row2 = ((y2 + 1) * kRows - 1) / height;
-        for(int row = row1; row <= row2; ++row) {
-            for(int col = col1; col <= col2; ++col) {
-                bits |= static_cast<std::uint16_t>(
-                    1U << (row * kColumns + col));
-            }
-        }
+        bits |= moto_dirty_tiles::mark_box(grid, width, height, x1, y1, x2, y2);
     }
 
     void mark_polyline(const lv_point_precise_t *old_points,
@@ -603,60 +589,25 @@ struct MapMotionDirtyTiles {
     void invalidate(lv_obj_t *map) const {
         if(bits == 0) return;  // Motion wholly outside the clipped viewport.
         UI_PERF(++ui_perf.dirty_updates);
-        int tiles = 0;
-        for(int bit = 0; bit < kColumns * kRows; ++bit)
-            if(bits & (1U << bit)) ++tiles;
-        UI_PERF(ui_perf.dirty_tiles += static_cast<std::uint32_t>(tiles));
-        if(tiles >= kFullMapThreshold) {
-            UI_PERF(++ui_perf.dirty_full);
-            UI_PERF(ui_perf.dirty_area_px += static_cast<std::uint32_t>(
-                lv_obj_get_width(map) * lv_obj_get_height(map)));
-            lv_obj_invalidate(map);
-            return;
-        }
         lv_area_t map_area{};
         lv_obj_get_coords(map, &map_area);
         const int width = lv_obj_get_width(map);
         const int height = lv_obj_get_height(map);
-        // Merge horizontal runs and identical runs on consecutive rows.
-        // Each submitted rectangle still covers the complete old+new swept
-        // tiles; no pixel is dropped at the boundary between two tiles.
-        struct TileRect { int c1, c2, r1, r2; };
-        TileRect rects[kColumns * kRows]{};
-        int rect_count = 0;
-        for(int row = 0; row < kRows; ++row) {
-            int col = 0;
-            while(col < kColumns) {
-                if(!(bits & (1U << (row * kColumns + col)))) {
-                    ++col;
-                    continue;
-                }
-                const int first = col;
-                while(col < kColumns &&
-                      (bits & (1U << (row * kColumns + col)))) ++col;
-                const int last = col - 1;
-                int match = -1;
-                for(int i = 0; i < rect_count; ++i) {
-                    if(rects[i].r2 == row - 1 &&
-                       rects[i].c1 == first && rects[i].c2 == last) {
-                        match = i;
-                        break;
-                    }
-                }
-                if(match >= 0) {
-                    rects[match].r2 = row;
-                } else {
-                    rects[rect_count++] = {first, last, row, row};
-                }
-            }
+        const auto plan = moto_dirty_tiles::plan(bits, grid, width, height);
+        UI_PERF(ui_perf.dirty_tiles += static_cast<std::uint32_t>(plan.tiles));
+        if(plan.full) {
+            UI_PERF(++ui_perf.dirty_full);
+            UI_PERF(ui_perf.dirty_area_px += static_cast<std::uint32_t>(width * height));
+            lv_obj_invalidate(map);
+            return;
         }
-        for(int i = 0; i < rect_count; ++i) {
-            const TileRect &r = rects[i];
+        for(int i = 0; i < plan.count; ++i) {
+            const auto &r = plan.rects[i];
             const lv_area_t area{
-                map_area.x1 + r.c1 * width / kColumns,
-                map_area.y1 + r.r1 * height / kRows,
-                map_area.x1 + (r.c2 + 1) * width / kColumns - 1,
-                map_area.y1 + (r.r2 + 1) * height / kRows - 1
+                map_area.x1 + r.c1 * width / grid,
+                map_area.y1 + r.r1 * height / grid,
+                map_area.x1 + (r.c2 + 1) * width / grid - 1,
+                map_area.y1 + (r.r2 + 1) * height / grid - 1
             };
             // LVGL uses absolute coordinates. Invalidating the swept old and
             // new region clears road/route residues during smooth rotation.
@@ -2033,6 +1984,15 @@ extern "C" void moto_nav_ui_set_battery(int percentage, uint8_t charging) {
     lv_obj_set_style_text_color(ui.nav_battery,
         percentage <= 20 && !charging ? kAmber : kQuiet, 0);
     lv_obj_remove_flag(ui.nav_battery, LV_OBJ_FLAG_HIDDEN);
+}
+
+extern "C" void moto_nav_ui_set_fine_dirty_tiles(uint8_t enabled) {
+#if defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT) && !defined(__EMSCRIPTEN__)
+    // Set at boot before LVGL starts; native tests call on the UI thread.
+    fine_dirty_tiles = enabled != 0;
+#else
+    (void)enabled;
+#endif
 }
 
 extern "C" void moto_nav_ui_set_reduce_motion(uint8_t reduce_motion) {

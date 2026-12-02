@@ -9,6 +9,7 @@
 #include "../../shared/nav_ui/src/road_simplification.hpp"
 #include "../../shared/nav_ui/src/road_segment_clip.hpp"
 #include "../../shared/nav_ui/src/lifecycle_animation_pacing.hpp"
+#include "../../shared/nav_ui/src/map_dirty_tile_policy.hpp"
 
 #include <lvgl.h>
 
@@ -129,6 +130,40 @@ void test_lifecycle_animation_pacing() {
     CHECK(degrees(phase) == (connecting ? 225U : 125U));
   }
   CHECK(degrees(advance_phase(359U * 40U, 40, false)) == 4U);
+}
+
+void test_dirty_tile_policy() {
+  using namespace moto_dirty_tiles;
+  CHECK(mark_box(8, 466, 301, 465, 300, 465, 300) == (std::uint64_t{1} << 63));
+  CHECK(mark_box(8, 466, 301, 57, 36, 58, 37) ==
+        ((std::uint64_t{1} << 0) | (std::uint64_t{1} << 1) |
+         (std::uint64_t{1} << 8) | (std::uint64_t{1} << 9)));
+  auto fine = plan(mark_box(8, 466, 301, 50, 30, 200, 80), 8, 466, 301);
+  CHECK(!fine.full && fine.count == 1 && fine.tiles > 0);
+  CHECK(plan(0x0fffU, 4, 466, 301).full);
+  CHECK(!plan(0x07ffU, 4, 466, 301).full);
+  CHECK(plan(~std::uint64_t{0}, 8, 466, 301).full);
+  CHECK(plan(0x55aa55aa55aa55aaULL, 8, 466, 301).full);
+  CHECK(!plan(0, 8, 466, 301).full);
+  // Every non-fallback plan must cover precisely every dirty tile, no holes.
+  std::uint64_t random = 0x9e3779b97f4a7c15ULL;
+  for (int grid : {4, 8}) {
+    for (int n = 0; n < 1000; ++n) {
+      random ^= random << 13; random ^= random >> 7; random ^= random << 17;
+      const auto bits = (random & (random >> 1)) & (grid == 4 ? 0xffffULL : ~0ULL);
+      const auto p = plan(bits, grid, 466, 301);
+      CHECK(p.count <= kMaxRects);
+      if (p.full) continue;
+      std::uint64_t covered = 0;
+      for (int j = 0; j < p.count; ++j) {
+        const auto &r = p.rects[j];
+        for (int row = r.r1; row <= r.r2; ++row)
+          for (int col = r.c1; col <= r.c2; ++col)
+            covered |= std::uint64_t{1} << (row * grid + col);
+      }
+      CHECK(covered == bits);
+    }
+  }
 }
 
 void test_motion_render_pacing_policy() {
@@ -1067,6 +1102,7 @@ int main(int argc, char **argv) {
   test_route_start_visual_trim();
   test_gray_road_simplification_preserves_junctions();
   test_segment_clip_conserves_endpoints_and_caps();
+  test_dirty_tile_policy();
   test_motion_render_pacing_policy();
   test_lifecycle_animation_pacing();
   test_frames_are_deterministic();
@@ -1088,6 +1124,10 @@ int main(int argc, char **argv) {
 #ifdef MOTO_UI_DIRTY_TILE_TEST
   test_small_motion_invalidates_only_swept_tiles();
   test_multi_road_motion_dirty_rectangles_leave_no_trails();
+  moto_nav_ui_set_fine_dirty_tiles(1);
+  test_small_motion_invalidates_only_swept_tiles();
+  test_multi_road_motion_dirty_rectangles_leave_no_trails();
+  moto_nav_ui_set_fine_dirty_tiles(0);
 #endif
   test_diagonal_map_pixels_are_independent_of_partial_buffer_height();
   test_single_road_renderer_scene_boundaries_and_class_changes();

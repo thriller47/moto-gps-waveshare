@@ -1024,10 +1024,11 @@ fun NavigationScreen(
     displayIsolationSupported: Boolean = false,
     stationaryBenchSupported: Boolean = false,
     dualCoreSupported: Boolean = false,
+    fineDirtyTilesSupported: Boolean = false,
     displayProfileStatus: String = "Profilo non verificato",
     displayProfileMetrics: String = "",
     onDisplayProfileQuery: () -> Unit = {},
-    onDisplayProfileApply: (Int, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
+    onDisplayProfileApply: (Int, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _, _ -> },
     replayRecording: Boolean = false,
     diagnosticMode: Int = 0,
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
@@ -3007,6 +3008,7 @@ fun NavigationScreen(
         var pacedDisplay by remember { mutableStateOf(false) }
         var core1Display by remember { mutableStateOf(false) }
         var dualCore by remember { mutableStateOf(false) }
+        var fineDirtyTiles by remember { mutableStateOf(false) }
         var teOffDisplay by remember { mutableStateOf(false) }
         var stationaryBench by remember { mutableStateOf(false) }
         var confirmDisplayRestart by remember { mutableStateOf(false) }
@@ -3109,6 +3111,13 @@ fun NavigationScreen(
                         }
                         if (teOffDisplay) Text("Solo test al banco: possibili artefatti/tearing. Il probe resta attivo, ma non aspetta il TE.",
                             style = MaterialTheme.typography.bodySmall)
+                        Text("Dirty tiles mappa", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = !fineDirtyTiles, onClick = { fineDirtyTiles = false },
+                                label = { Text("4×4") })
+                            FilterChip(selected = fineDirtyTiles, onClick = { fineDirtyTiles = true },
+                                enabled = fineDirtyTilesSupported, label = { Text("8×8 adattiva") })
+                        }
                         Text("Rotazione mappa da fermo", style = MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChip(selected = !stationaryBench, onClick = { stationaryBench = false },
@@ -3127,7 +3136,8 @@ fun NavigationScreen(
                             enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported) &&
                                 (!(core1Display || teOffDisplay) || displayIsolationSupported) &&
                                 (!stationaryBench || stationaryBenchSupported) &&
-                                (!dualCore || dualCoreSupported),
+                                (!dualCore || dualCoreSupported) &&
+                                (!fineDirtyTiles || fineDirtyTilesSupported),
                             modifier = Modifier.fillMaxWidth()) { Text("Applica e riavvia ESP32") }
                         TextButton(onClick = onDisplayProfileQuery, enabled = displayProfileSupported) {
                             Text("Leggi profilo attivo")
@@ -3206,15 +3216,17 @@ fun NavigationScreen(
                     (if (pacedDisplay) ", cadenza 2 TE" else ", cadenza originale") +
                     (if (dualCore) ", Dual Core (LVGL1 / NAV0)" else if (core1Display) ", CPU1" else ", CPU auto") +
                     (if (stationaryBench) ", TEST DA FERMO (non guidare)" else "") +
+                    (if (fineDirtyTiles) ", dirty 8×8" else ", dirty 4×4") +
                     ". La navigazione Android resta attiva; il display si disconnette temporaneamente.") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmDisplayRestart = false
-                        onDisplayProfileApply(displayMHz, earlyTE, pacedDisplay, core1Display, teOffDisplay, stationaryBench, dualCore)
+                        onDisplayProfileApply(displayMHz, earlyTE, pacedDisplay, core1Display, teOffDisplay, stationaryBench, dualCore, fineDirtyTiles)
                     }, enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported) &&
                                 (!(core1Display || teOffDisplay) || displayIsolationSupported) &&
                                 (!stationaryBench || stationaryBenchSupported) &&
-                                (!dualCore || dualCoreSupported)) { Text("Riavvia") }
+                                (!dualCore || dualCoreSupported) &&
+                                (!fineDirtyTiles || fineDirtyTilesSupported)) { Text("Riavvia") }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmDisplayRestart = false }) { Text("Annulla") }

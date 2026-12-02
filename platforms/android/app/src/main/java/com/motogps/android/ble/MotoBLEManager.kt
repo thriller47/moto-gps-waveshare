@@ -205,17 +205,21 @@ class MotoBLEManager(private val context: Context) {
     fun supportsDualCore(): Boolean = supportsDisplayIsolation() &&
         (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_DUAL_CORE) != 0L
 
-    fun requestDisplayProfile(mhz: Int? = null, earlyTe: Boolean = false, paced: Boolean = false, core1: Boolean = false, teOff: Boolean = false, stationaryBench: Boolean = false, dualCore: Boolean = false): Boolean {
+    fun supportsFineDirtyTiles(): Boolean = supportsDisplayProfile() &&
+        (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_FINE_DIRTY_TILES) != 0L
+
+    fun requestDisplayProfile(mhz: Int? = null, earlyTe: Boolean = false, paced: Boolean = false, core1: Boolean = false, teOff: Boolean = false, stationaryBench: Boolean = false, dualCore: Boolean = false, fineDirtyTiles: Boolean = false): Boolean {
         if (!supportsDisplayProfile() || codecPtr == 0L || gracefulClosing || closed) return false
         if (paced && !supportsDisplayPacing()) return false
         if ((core1 || teOff) && !supportsDisplayIsolation()) return false
         if (stationaryBench && !supportsStationaryBench()) return false
         if (dualCore && !supportsDualCore()) return false
-        val frames = bleCodec.nativeEncodeDisplayProfile(codecPtr, mhz, earlyTe, paced, core1, teOff, stationaryBench, dualCore)
+        if (fineDirtyTiles && !supportsFineDirtyTiles()) return false
+        val frames = bleCodec.nativeEncodeDisplayProfile(codecPtr, mhz, earlyTe, paced, core1, teOff, stationaryBench, dualCore, fineDirtyTiles)
         if (frames.isEmpty()) return false
         enqueueSendFramesTask(frames)
         DiagnosticLog.event("DISPLAY_PROFILE", if (mhz == null) "query"
-            else "requested_mhz=$mhz early_te=$earlyTe paced=$paced core1=$core1 te_off=$teOff stationary_bench=$stationaryBench dual_core=$dualCore")
+            else "requested_mhz=$mhz early_te=$earlyTe paced=$paced core1=$core1 te_off=$teOff stationary_bench=$stationaryBench dual_core=$dualCore fine_dirty_tiles=$fineDirtyTiles")
         return true
     }
 

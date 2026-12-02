@@ -701,7 +701,11 @@ bool BleNavTransport::send_connection_status(
                         moto::ble::CapabilityDisplayPacing |
                         moto::ble::CapabilityDisplayIsolation |
                         moto::ble::CapabilityStationaryBench |
-                        moto::ble::CapabilityDualCore;
+                        moto::ble::CapabilityDualCore
+#if defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT)
+                        | moto::ble::CapabilityFineDirtyTiles
+#endif
+                        ;
   status.session_id = session_id;
   status.max_frame_size =
       static_cast<std::uint16_t>(negotiated_frame_size());
