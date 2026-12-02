@@ -29,6 +29,19 @@ int main() {
       boot_profile(true, kMagic, 101, ~101U) != kReference) return 14;
   if (te_edge(true, false) != 0 || te_edge(true, true) != 1 ||
       te_edge(false, false) != 1 || te_edge(false, true) != 0) return 15;
+  const auto paced_token = pack(30, true, true);
+  if (paced_token != 317U || clock(paced_token) != 30 || !paced(paced_token) ||
+      pack(40, false, true) != 0) return 16;
+  if (boot_profile(true, kMagic, paced_token, ~paced_token) != paced_token ||
+      boot_profile(false, kMagic, paced_token, ~paced_token) != kReference) return 17;
+  // 60.18 Hz: last flush edge=100ms, ready=103ms, prep=6ms -> next
+  // start at ~124ms, next intended flush at 133.232ms.
+  if (next_refresh_ms(103000, 100000, 16616, 6000, 25) != 21) return 18;
+  if (next_refresh_ms(135000, 100000, 16616, 6000, 25) != 1) return 19;
+  if (next_refresh_ms(103000, 100000, 25000, 6000, 25) != 25) return 20;
+  if (earliest_edge(125000, 100000, 16616) != 124924 ||
+      earliest_edge(101000, 100000, 16616) != 0 ||
+      earliest_edge(140000, 100000, 16616) != 0) return 21;
   std::puts("moto perf interval math and display profile policy passed");
   return 0;
 }

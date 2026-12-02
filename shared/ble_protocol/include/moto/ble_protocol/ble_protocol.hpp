@@ -295,6 +295,7 @@ enum Capability : std::uint32_t {
   CapabilityDiagnosticsRam = 1U << 8U,
   CapabilitySpeedAlert = 1U << 9U,
   CapabilityDisplayProfile = 1U << 10U,
+  CapabilityDisplayPacing = 1U << 11U,
 };
 
 struct ConnectionStatus {
@@ -588,9 +589,9 @@ enum class DeviceCommandKind : std::uint8_t {
   MusicLike = 19,
   StartOta = 20,
   SkipNextWaypoint = 21,
-  DisplayProfileApply = 22, // phone -> device: x=requested MHz, y=0 end/1 start VBlank
+  DisplayProfileApply = 22, // phone -> device: x=requested MHz, y bit0=early TE, bit1=2-TE pacing
   DisplayProfileQuery = 23, // phone -> device: x=y=0
-  DisplayProfileStatus = 24, // device -> phone: x=requested MHz, y=0 end/1 start VBlank
+  DisplayProfileStatus = 24, // device -> phone: x=requested MHz, y bit0=early TE, bit1=2-TE pacing
 };
 
 constexpr std::uint16_t kUnknownTouchCoordinate = 0xFFFFU;
