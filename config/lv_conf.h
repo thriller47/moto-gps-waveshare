@@ -7,6 +7,13 @@
 #define LV_COLOR_FORMAT_DEFAULT LV_COLOR_FORMAT_RGB565
 /* Compatibility for adapter 0.6.4 and existing clipping code. */
 #define LV_USE_PRIVATE_API 1
+/* Older sdkconfig files set CONFIG_LV_ASSERT_HANDLER_INCLUDE="assert.h".
+ * The 9.6 Kconfig bridge runs before this header and maps that to the
+ * deprecated macro. No custom assert handler was installed: retain LVGL's
+ * default handler, not the legacy include (even on incremental builds). */
+#ifdef LV_ASSERT_HANDLER_INCLUDE
+#undef LV_ASSERT_HANDLER_INCLUDE
+#endif
 /* This definition overrides CONFIG_LV_DEF_REFR_PERIOD on ESP32 as well.
  * Match the shared map-motion timer; do not silently cap a 40 Hz UI at 30 Hz. */
 #define LV_DEF_REFR_PERIOD 25

@@ -56,11 +56,22 @@ set(PROJECT_VER "0.2.1")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(moto_gps_esp32)
 
+# Keep the known upstream warning about the legacy expansion budget visible
+# but nonfatal ONLY in TLSF. 9.6 still uses the macro to size its bins for
+# our 64 KiB internal + 2 MiB PSRAM pools. All other translation units keep
+# ESP-IDF's warning-as-error policy; no change to vendor sources or allocator.
+idf_component_get_property(moto_lvgl_target lvgl COMPONENT_LIB)
+set(moto_lvgl_tlsf "${MOTO_LVGL_COMPONENT_DIR}/src/stdlib/builtin/lv_tlsf.c")
+if(NOT EXISTS "${moto_lvgl_tlsf}")
+    message(FATAL_ERROR "Pinned LVGL TLSF source missing")
+endif()
+set_property(SOURCE "${moto_lvgl_tlsf}" TARGET_DIRECTORY ${moto_lvgl_target}
+    APPEND PROPERTY COMPILE_OPTIONS "-Wno-error=cpp")
+
 if(MOTO_ESP_PARALLEL_DRAW)
     # Scope the PSRAM-stack shim ONLY to the pinned LVGL FreeRTOS OSAL TU.
     # Includes task.h before remapping xTaskCreate; other components and
     # LVGL's actual dispatcher/rasterizer remain unmodified.
-    idf_component_get_property(moto_lvgl_target lvgl COMPONENT_LIB)
     set(moto_lvgl_osal "${MOTO_LVGL_COMPONENT_DIR}/src/osal/lv_freertos.c")
     if(NOT EXISTS "${moto_lvgl_osal}")
         message(FATAL_ERROR "Pinned LVGL FreeRTOS OSAL missing")
