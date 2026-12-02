@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "model": "v7.2",
+  "checkpoint_sha256": "37cdd1b9d6d46f3cf67a28454f5cf05a8751d3747c665e7404d226ccaf920f73",
+  "model_bytes": 67995625,
+  "model_sha256": "0f0b39d99a751ffeebaa9a96891ea051fdf5cf5b660549c519e3bd55115e7435",
+  "vocab_sha256": "84f8bfb7313d20587fa80fe7309d482aa9efda4d03bebfe95bedce6066fa732f",
+  "fixtures_sha256": "fe5c87834c3d43e5cb6dee715ba357637e8fa645894dd1ca16c15cba1ac996b4",
+  "length": 128,
+  "bio": [
+    "O",
+    "B-LOCATION",
+    "I-LOCATION",
+    "B-DURATION",
+    "I-DURATION"
+  ],
+  "tags": [
+    "POINT_TO_POINT",
+    "ROUND_TRIP",
+    "NEARBY_SERVICE",
+    "NO_ACTION",
+    "AVOID_HIGHWAYS",
+    "CURVY_LOW",
+    "CURVY_MEDIUM",
+    "CURVY_HIGH",
+    "PREFER_HAIRPINS",
+    "ASPHALT_ONLY",
+    "AVOID_BAD_WEATHER",
+    "SERVICE_ALONG_ROUTE",
+    "MIDPOINT",
+    "HIGHWAY_THRESHOLD",
+    "POI_RESTAURANT",
+    "POI_BAR",
+    "POI_CAFE",
+    "POI_HOTEL",
+    "POI_FUEL",
+    "TOURIST_BELVEDERE",
+    "TOURIST_VETTA",
+    "TOURIST_CASCATA",
+    "TOURIST_CASTELLO",
+    "TOURIST_LAGO",
+    "TOURIST_SPIAGGIA",
+    "TOURIST_TERME_NATURALI",
+    "TOURIST_ROVINE",
+    "TOURIST_ARCHEOLOGIA",
+    "TOURIST_MONUMENTO",
+    "TOURIST_MUSEO",
+    "TOURIST_PARCO",
+    "TOURIST_GIARDINO",
+    "TOURIST_RISERVA",
+    "TOURIST_ATTRAZIONE"
+  ],
+  "roles": [
+    "DESTINATION",
+    "WAYPOINT",
+    "STOP_LOCATION",
+    "REJECTED_LOCATION"
+  ],
+  "normalizer": {
+    "type": "BertNormalizer",
+    "clean_text": true,
+    "handle_chinese_chars": true,
+    "strip_accents": null,
+    "lowercase": true
+  },
+  "max_input_chars_per_word": 100,
+  "unk_id": 101,
+  "cls_id": 102,
+  "sep_id": 103,
+  "checks": {
+    "stt": {
+      "count": 400,
+      "parity": 0.985,
+      "pytorch_full_exact": 0.96,
+      "int8_full_exact": 0.95
+    },
+    "novel": {
+      "count": 450,
+      "parity": 0.9511111111111111,
+      "pytorch_full_exact": 0.8733333333333333,
+      "int8_full_exact": 0.86
+    }
+  },
+  "fixture_count": 32
+}
