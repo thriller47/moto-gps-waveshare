@@ -256,6 +256,9 @@ jobs:
             echo "MOTO_GPS_KEYSTORE_PATH=$RUNNER_TEMP/moto-gps-release.jks" >> "$GITHUB_ENV"
           fi
 
+      - name: Verify frozen BERTino assets
+        run: python3 scripts/offline_nlu/verify_android_bundle.py
+
       - name: Build Android app
         env:
           MOTO_GPS_VERSION_CODE: ${{ github.run_number }}
@@ -268,6 +271,7 @@ jobs:
         run: |
           set -euo pipefail
           apk="platforms/android/app/build/outputs/apk/debug/app-debug.apk"
+          python3 scripts/offline_nlu/verify_android_bundle.py --apk "$apk"
           python3 scripts/diagnostics/check_android_16k_elf.py "$apk"
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           zipalign=$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -name zipalign -type f | sort -V | tail -n 1)

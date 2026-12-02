@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage a local debug Android bundle only after fresh export/parity gates."""
+"""Stage an experimental Android bundle outside packaged assets after export/parity gates."""
 import argparse
 import json
 from pathlib import Path

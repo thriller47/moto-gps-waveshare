@@ -4,6 +4,8 @@
 
 ## Collaudo BERTino — branch `test/offline-nlu`
 
+**Aggiornamento 02/12/2026:** il collaudo della versione senza Gemma è positivo. Distribuzione degli asset in `src/main/assets/motonlu` in preparazione; seguire la procedura [distribuzione del modello congelato](../scripts/offline_nlu/README.md#distribuzione-del-modello-congelato--02122026). Dopo il push dei quattro asset verificati, gli APK debug e release includono BERTino e non richiedono un download separato; MotoPack resta necessario per le funzionalità cartografiche offline. Le istruzioni sottostanti per il bundle debug si riferiscono alla fase precedente alla migrazione.
+
 BERTino V7.2 INT8 è l'unico motore NLU su questo ramo; gli altri rami restano invariati. Conservare il bundle locale `C:\MotoGPS\moto-gps-waveshare\platforms\android\app\src\debug\assets\motonlu\` (manifest.json, model.onnx, vocab.json, fixtures.json). Se è già presente e verificato, non serve esportarlo nuovamente.
 
 Da PowerShell:

@@ -118,7 +118,7 @@ dependencies {
     implementation("com.github.luben:zstd-jni:1.5.7-13@aar")
     testImplementation("com.github.luben:zstd-jni:1.5.7-13")
 
-    // BERTino is the only NLU runtime; local debug model assets are not in Git.
+    // BERTino is the sole NLU runtime; frozen model assets belong to src/main/assets/motonlu.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

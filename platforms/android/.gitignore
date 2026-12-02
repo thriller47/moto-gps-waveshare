@@ -4,5 +4,5 @@
 # Ignore Gradle build output directory
 build
 
-# Local model bundle; never commit weights or generated tokenizer fixtures.
+# Old local pilot staging only; the distributed bundle lives under src/main/assets/motonlu.
 /app/src/debug/assets/motonlu/

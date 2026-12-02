@@ -50,3 +50,17 @@ Nota storica: durante il pilot era possibile disabilitare BERTino spostando la c
 
 ## Android solo BERTino — 01/12/2026
 Dopo collaudo utente positivo online e offline, `test/offline-nlu` usa esclusivamente BERTino V7.2 + Kotlin. Il limite segnalato di alcune formulazioni implicite (es. «vorrei mangiare qualcosa») è accettato; nessun ulteriore training. Rimosso fallback Gemma, inferenza LiteRT-LM, downloader e controlli backend GPU. RoadDNA deterministico, meteo compatto, STT Android, geocoding e routing restano invariati. Bundle assente: AI non disponibile, mai fallback. Conservare il bundle locale `platforms/android/app/src/debug/assets/motonlu` e compilare `moto-android test/offline-nlu`; non occorre riesportarlo. Il bundle è ancora solo debug e non è in Git: APK senza asset (incluso release ordinario) non ha NLU. Al primo avvio, la migrazione annulla eventuali download legacy persistenti e rimuove automaticamente soltanto `gemma-4-E2B-it.litertlm` e `gemma-4-E2B-it.litertlm.tmp` da `Android/data/com.motogps.android/files/models/`, come autorizzato dall'utente. Se la rimozione non riesce, ritenta all'avvio successivo. Non cancella mappe, impostazioni, percorsi salvati, asset BERTino o cache condivise. Il codice di registrazione WAV, parser JSON generativo, Copilot L2 e prompt legacy è stato rimosso; restano i tipi condivisi di navigazione e le categorie POI. Non cancellare i dati dell'app. Il branch stabile non viene modificato. Build e audit ELF da verificare sul PC.
+
+## Distribuzione del modello congelato — 02/12/2026
+
+Il collaudo utente dell'APK senza Gemma è positivo: voce, anelli con meteo, POI finali e intermedi. Preferire «Corso Francia Cuneo» a «Corso Francia a Cuneo»; il secondo caso può fallire in geocoding. Non cambiare modello o normalizzazione per ora. La revisione upstream BERTino `90742427dedadb84c393de607c0d66785b59ef51` dichiara MIT. Il modello INT8 collaudato (67.995.625 byte) è sotto 100 MiB. La licenza e l'attribuzione sono predisposte in `src/main/assets/motonlu/LICENSE.txt`.
+
+Il bundle definitivo deve essere versionato in `platforms/android/app/src/main/assets/motonlu/`, incluso in debug e release. Migrazione una tantum da PowerShell nel clone Windows aggiornato, sul ramo test/offline-nlu:
+```powershell
+git pull --ff-only origin test/offline-nlu
+& .\scripts\offline_nlu\stage_frozen_android_bundle.ps1
+git status --short
+git commit -m "Bundle tested MotoNLU V7.2 INT8 for Android"
+git push origin test/offline-nlu
+```
+Lo script verifica le SHA del bundle locale già collaudato, copia i quattro asset in main, elimina soltanto i duplicati debug dopo verifica e li mette in staging. Controllare che siano i soli file staged prima del commit. Non riesportare. Il commit di preparazione contiene solo la licenza, script e controlli, NON ancora i quattro file binari/JSON: il push dal PC è indispensabile. CI verifica hash e manifest prima della build e gli asset nel debug APK dopo; fino a pubblicazione completa fallirà intenzionalmente. Su altri cloni, rimuovere soltanto eventuali copie debug obsolete dopo verifica del bundle main. In futuro export sperimentali in `$MOTONLU_V72_WORK/android-bundle/motonlu` (default `~/motogps-build/MotoNLU/v72/android-bundle/motonlu`), non sovrascrivere gli asset congelati. Nessun checkpoint PyTorch, corpus o altri pesi in Git. Merge solo dopo APK completo verificato e autorizzazione.
