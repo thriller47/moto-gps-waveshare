@@ -51,6 +51,13 @@ if (Test-Path -LiteralPath (Join-Path $src 'manifest.json')) {
 foreach ($name in $names) {
     git add -- "platforms/android/app/src/main/assets/motonlu/$name"
     if ($LASTEXITCODE -ne 0) { throw "git add failed: $name" }
+    $path = "platforms/android/app/src/main/assets/motonlu/$name"
+    $rawBlob = git hash-object --no-filters -- $path
+    if ($LASTEXITCODE -ne 0) { throw "git hash-object failed: $name" }
+    $stagedBlob = git rev-parse --verify (":" + $path)
+    if ($LASTEXITCODE -ne 0 -or $rawBlob -ne $stagedBlob) {
+        throw "Staged bytes differ from the verified file: $name"
+    }
 }
 git diff --cached --stat
 if ($LASTEXITCODE -ne 0) { throw 'git diff failed.' }
