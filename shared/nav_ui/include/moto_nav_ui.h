@@ -171,6 +171,8 @@ void moto_nav_ui_take_perf_stats(moto_nav_ui_perf_stats_t *out);
 /* Native regression only: compare cache with the reference renderer. ESP32
  * selects it at build time; this function is a no-op on production targets. */
 void moto_nav_ui_set_road_cache_enabled(uint8_t enabled);
+/* Native regression A/B only; ESP selects the policy at build time. */
+void moto_nav_ui_set_adaptive_road_bands(uint8_t enabled);
 
 void moto_nav_ui_create(void);
 /** Draw the monochrome power-on wordmark before the full UI is created. */

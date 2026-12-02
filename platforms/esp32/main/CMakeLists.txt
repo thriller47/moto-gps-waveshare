@@ -134,6 +134,14 @@ if(NOT MOTO_ESP_ROAD_CACHE_RETEST)
         MOTO_ESP_ROAD_CACHE_DISABLED=1)
 endif()
 
+# Isolate adaptive gray-road band sizing from the other experiments.
+option(MOTO_ESP_ADAPTIVE_ROAD_BANDS
+    "Choose 32/64/96px diagonal gray-road bands using a cost heuristic" ON)
+if(MOTO_ESP_ADAPTIVE_ROAD_BANDS)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        MOTO_ESP_ADAPTIVE_ROAD_BANDS=1)
+endif()
+
 # Independent of the map's dirty tile policy and the QSPI buffer height.
 # LVGL defaults to one internal tile per software draw worker. Test a
 # single tile to avoid duplicating road callbacks across horizontal bands.

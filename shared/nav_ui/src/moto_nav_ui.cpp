@@ -2,6 +2,7 @@
 #include "road_simplification.hpp"
 #include "road_segment_clip.hpp"
 #include "road_segment_cache.hpp"
+#include "road_band_policy.hpp"
 #include "lifecycle_animation_pacing.hpp"
 #include "map_dirty_tile_policy.hpp"
 #include "moto_nav_route_sampling.hpp"
@@ -208,6 +209,20 @@ constexpr bool road_cache_enabled = true;
 bool road_cache_enabled = true;
 #endif
 
+#if defined(ESP_PLATFORM)
+constexpr bool adaptive_road_bands =
+#if defined(MOTO_ESP_ADAPTIVE_ROAD_BANDS)
+    true;
+#else
+    false;
+#endif
+#elif defined(__EMSCRIPTEN__)
+constexpr bool adaptive_road_bands = false;
+#else
+// Host A/B tests use the exact same draw path as the ESP experiment.
+bool adaptive_road_bands = false;
+#endif
+
 constexpr int road_stroke_width(std::uint8_t road_class) {
     return px(road_class <= 2U ? 4 : (road_class >= 4U ? 2 : 3));
 }
@@ -300,12 +315,13 @@ void draw_map_line(lv_layer_t *layer, const lv_draw_line_dsc_t &line,
         std::min(original_clip.x2, bounds.x2), std::min(original_clip.y2, bounds.y2),
     };
     if(visible.x1 > visible.x2 || visible.y1 > visible.y2) return;
-    constexpr int32_t band_height = moto_road_cache::kBandHeight;
+    constexpr int32_t reference_band_height = moto_road_cache::kBandHeight;
+    static_assert(reference_band_height == moto_road_band::kReference);
     const float dx = prepared ? 0.0F : static_cast<float>(line.p2.x - line.p1.x);
     const float dy = prepared ? 0.0F : static_cast<float>(line.p2.y - line.p1.y);
     const bool simple = prepared ? !prepared->band_candidate :
-        (std::abs(dy) <= band_height || std::abs(dx) <= moto_road_cache::kBandMinDx);
-    if(simple || visible.y2 - visible.y1 < band_height) {
+        (std::abs(dy) <= reference_band_height || std::abs(dx) <= moto_road_cache::kBandMinDx);
+    if(simple || visible.y2 - visible.y1 < reference_band_height) {
         UI_PERF(if(road) ++ui_perf.road_line_calls);
         lv_draw_line(layer, &line);
         return;
@@ -317,6 +333,12 @@ void draw_map_line(lv_layer_t *layer, const lv_draw_line_dsc_t &line,
     // round caps remain identical, including where adjacent bands meet.
     const float slope = prepared ? prepared->slope : dx / dy;
     const float padding = static_cast<float>(line.width) + 2.0F;
+    // Only gray-road tasks change in this experiment. Keep the selected
+    // route and its shadow on the proven 32px path for an isolated A/B.
+    const int32_t band_height = road && adaptive_road_bands
+        ? moto_road_band::choose(visible.y2 - visible.y1 + 1,
+                                 visible.x2 - visible.x1 + 1, slope, padding)
+        : reference_band_height;
     const float minimum_y = static_cast<float>(std::min(line.p1.y, line.p2.y));
     const float maximum_y = static_cast<float>(std::max(line.p1.y, line.p2.y));
     for(int32_t y = visible.y1; y <= visible.y2; y += band_height) {
@@ -2075,6 +2097,15 @@ extern "C" void moto_nav_ui_set_road_cache_enabled(uint8_t enabled) {
         if(road_cache_enabled && !road_cache.valid) apply_road_geometry_frame(true);
         lv_obj_invalidate(ui.nav_roads_layer);
     }
+#else
+    (void)enabled;
+#endif
+}
+
+extern "C" void moto_nav_ui_set_adaptive_road_bands(uint8_t enabled) {
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+    adaptive_road_bands = enabled != 0;
+    if(ui.nav_roads_layer != nullptr) lv_obj_invalidate(ui.nav_roads_layer);
 #else
     (void)enabled;
 #endif

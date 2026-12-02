@@ -9,6 +9,7 @@
 #include "../../shared/nav_ui/src/road_simplification.hpp"
 #include "../../shared/nav_ui/src/road_segment_clip.hpp"
 #include "../../shared/nav_ui/src/road_segment_cache.hpp"
+#include "../../shared/nav_ui/src/road_band_policy.hpp"
 #include "../../shared/nav_ui/src/lifecycle_animation_pacing.hpp"
 #include "../../shared/nav_ui/src/map_dirty_tile_policy.hpp"
 
@@ -1031,6 +1032,25 @@ void test_nonuniform_route_vertices_align_by_real_arc_fraction() {
   CHECK(aligned_x[8] == old_x[2] && aligned_y[8] == old_y[2]);
 }
 
+void test_adaptive_road_band_policy() {
+  using namespace moto_road_band;
+  CHECK(choose(32, 400, 0.5F, 6.0F) == 32);
+  CHECK(choose(120, 400, 8.0F, 6.0F) == 32);
+  CHECK(choose(120, 400, 0.4F, 6.0F) > 32);
+  CHECK(choose(120, 400, 1.0F, 6.0F) == choose(120, 400, -1.0F, 6.0F));
+  for(int rows = 33; rows <= 466; rows += 7) {
+    for(int cols : {16, 64, 128, 320, 466}) {
+      for(float slope : {0.05F, 0.3F, 0.75F, 1.0F, 2.0F, 4.0F, 8.0F}) {
+        const int chosen = choose(rows, cols, slope, 6.0F);
+        CHECK(chosen == 32 || chosen == 64 || chosen == 96);
+        CHECK(estimated_cost(rows, cols, slope, 6.0F, chosen) <=
+              estimated_cost(rows, cols, slope, 6.0F, 32));
+        CHECK((rows + chosen - 1) / chosen <= (rows + 31) / 32);
+      }
+    }
+  }
+}
+
 void test_diagonal_map_pixels_are_independent_of_partial_buffer_height() {
   moto_nav_ui_set_reduce_motion(1);
   moto_nav_ui_set_phone_connection(MOTO_UI_PHONE_ONLINE);
@@ -1072,8 +1092,18 @@ void test_diagonal_map_pixels_are_independent_of_partial_buffer_height() {
   moto_nav_ui_set_road_cache_enabled(0);
   CHECK(draw_with_buffer(short_buffer) == short_frame);
   CHECK(draw_with_buffer(tall_buffer) == tall_frame);
+  // Compare adaptive bands against fixed bands at the actual ESP buffer
+  // height, plus short and tall strips. Frame equality includes all
+  // intersecting roads, both caps, the selected route and AA fringes.
+  static std::vector<std::uint8_t> esp_buffer(kWidth * 120 * 2);
+  CHECK(draw_with_buffer(esp_buffer) == short_frame);
+  moto_nav_ui_set_adaptive_road_bands(1);
+  CHECK(draw_with_buffer(short_buffer) == short_frame);
+  CHECK(draw_with_buffer(esp_buffer) == short_frame);
+  CHECK(draw_with_buffer(tall_buffer) == tall_frame);
   moto_nav_ui_set_road_cache_enabled(1);
   CHECK(draw_with_buffer(short_buffer) == short_frame);
+  moto_nav_ui_set_adaptive_road_bands(0);
   // Geometry update after rebuilding the cache: verify both paths again.
   for(int j = 0; j < state.road_point_count; ++j) {
     state.road_points[j].x += 7;
@@ -1083,8 +1113,13 @@ void test_diagonal_map_pixels_are_independent_of_partial_buffer_height() {
   const auto moved = draw_with_buffer(short_buffer);
   moto_nav_ui_set_road_cache_enabled(0);
   CHECK(draw_with_buffer(short_buffer) == moved);
+  moto_nav_ui_set_adaptive_road_bands(1);
+  CHECK(draw_with_buffer(short_buffer) == moved);
+  CHECK(draw_with_buffer(esp_buffer) == moved);
+  CHECK(draw_with_buffer(tall_buffer) == moved);
   moto_nav_ui_set_road_cache_enabled(1);
   CHECK(draw_with_buffer(short_buffer) == moved);
+  moto_nav_ui_set_adaptive_road_bands(0);
 }
 
 // The single renderer must preserve disconnected streets, class colors and
@@ -1222,6 +1257,7 @@ int main(int argc, char **argv) {
   test_multi_road_motion_dirty_rectangles_leave_no_trails();
   moto_nav_ui_set_fine_dirty_tiles(0);
 #endif
+  test_adaptive_road_band_policy();
   test_diagonal_map_pixels_are_independent_of_partial_buffer_height();
   test_single_road_renderer_scene_boundaries_and_class_changes();
   test_offscreen_road_culling_preserves_visible_pixels();
