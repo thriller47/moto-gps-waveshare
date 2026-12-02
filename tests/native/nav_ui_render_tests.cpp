@@ -288,6 +288,28 @@ void test_frames_are_deterministic() {
   }
 }
 
+void test_progress_percent_does_not_change_navigation_frame() {
+  // The HUD shows the actual distance to arrival, not a progress arc.
+  // Keep the field in the protocol, but changing it (or the old arc's
+  // traffic color) must not change any pixel of the navigation display.
+  moto_nav_ui_set_reduce_motion(1);
+  moto_ui_state_t state = base_state();
+  fill_route(state, 12);
+  fill_streets(state);
+  moto_nav_ui_set_state(&state);
+  pump(260);
+  const Frame first = capture();
+  for (auto percent : {0, 25, 75, 100}) {
+    state.route_progress_percent = static_cast<std::uint8_t>(percent);
+    state.traffic = MOTO_TRAFFIC_CONGESTED;
+    moto_nav_ui_set_state(&state);
+    CHECK(capture().bytes == first.bytes);
+  }
+  state.remaining_distance_m = 2'500;
+  moto_nav_ui_set_state(&state);
+  CHECK(capture().hash != first.hash);
+}
+
 void test_clearing_geometry_leaves_no_residue() {
   moto_ui_state_t with_route = base_state();
   fill_route(with_route, 18);
@@ -1027,6 +1049,7 @@ int main(int argc, char **argv) {
   test_segment_clip_conserves_endpoints_and_caps();
   test_motion_render_pacing_policy();
   test_frames_are_deterministic();
+  test_progress_percent_does_not_change_navigation_frame();
   test_clearing_geometry_leaves_no_residue();
   test_turn_arrows_and_turn_distance_do_not_move_arrival_distance();
   test_turn_distance_starts_at_200m_without_direction_arrows();
