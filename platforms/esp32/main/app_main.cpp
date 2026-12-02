@@ -89,6 +89,7 @@ void motion_tick_task(void* context) {
   while (true) {
     const auto now_ms = static_cast<std::uint64_t>(esp_timer_get_time()) /
                         1'000U;
+    board_port_service_display_profile();
     if (s_coffee_paused.load(std::memory_order_relaxed)) {
       vTaskDelay(pdMS_TO_TICKS(250));
       last_wake_time = xTaskGetTickCount();
@@ -364,6 +365,11 @@ extern "C" void app_main(void) {
            static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
            static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
   if (init_result != ESP_OK) {
+    if (board_port_display_profile_mhz() != 30 ||
+        board_port_display_profile_early_te()) {
+      ESP_LOGE(kTag, "DISPLAY_PROFILE initialization failed; rebooting reference profile");
+      esp_restart();
+    }
     ESP_LOGE(kTag, "board initialization stopped before shared UI startup: %s",
              esp_err_to_name(init_result));
     vTaskDelete(nullptr);

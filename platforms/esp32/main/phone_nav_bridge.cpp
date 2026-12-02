@@ -270,6 +270,30 @@ void PhoneNavBridge::update_motion_tick() {
 }
 
 void PhoneNavBridge::service_diagnostics(std::uint64_t now_ms) {
+#ifdef ESP_PLATFORM
+  if (display_profile_query_pending_.exchange(false)) {
+    SendCallback sender = nullptr;
+    void* context = nullptr;
+    moto::ble::DeviceCommand status;
+    {
+      const std::lock_guard<std::mutex> lock(state_mutex_);
+      if (link_active_ && phone_session_id_ != 0) {
+        sender = sender_;
+        context = sender_context_;
+        status.command_id = next_command_id_++;
+        if (next_command_id_ == 0) next_command_id_ = 1;
+      }
+    }
+    if (sender != nullptr) {
+      status.kind = moto::ble::DeviceCommandKind::DisplayProfileStatus;
+      status.x = board_port_display_profile_mhz();
+      status.y = board_port_display_profile_early_te() ? 1 : 0;
+      status.event_time_ms = static_cast<uint32_t>(now_ms);
+      if (!sender(moto::ble::Message{status}, 0, context))
+        display_profile_query_pending_.store(true);
+    }
+  }
+#endif
   // Called only by the low-priority 25 ms motion clock; no work from BLE RX or
   // from the 40 Hz display renderer. No send or allocation when OFF.
   // OFF/disconnection also discards an unsent previous-session batch.
@@ -419,6 +443,22 @@ moto::ble::AckStatus PhoneNavBridge::on_message(
                    value.acknowledged_sequence, value.command_id,
                    static_cast<unsigned>(value.status));
         } else if constexpr (std::is_same_v<T, moto::ble::DeviceCommand>) {
+#ifdef ESP_PLATFORM
+          {
+            const std::lock_guard<std::mutex> lock(state_mutex_);
+            if (!link_active_ || phone_session_id_ == 0 ||
+                !power_connected_.load(std::memory_order_acquire))
+              return moto::ble::AckStatus::InvalidState;
+          }
+          if (value.kind == moto::ble::DeviceCommandKind::DisplayProfileQuery) {
+            display_profile_query_pending_.store(true);
+            return moto::ble::AckStatus::Ok;
+          }
+          if (value.kind == moto::ble::DeviceCommandKind::DisplayProfileApply) {
+            return board_port_request_display_profile(value.x, value.y != 0)
+                ? moto::ble::AckStatus::Ok : moto::ble::AckStatus::InvalidState;
+          }
+#endif
           return moto::ble::AckStatus::Unsupported;
         }
         return moto::ble::AckStatus::Ok;

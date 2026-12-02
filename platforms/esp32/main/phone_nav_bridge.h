@@ -122,6 +122,7 @@ class PhoneNavBridge {
   std::uint32_t phone_session_id_ = 0;
   std::uint64_t speed_alert_received_ms_ = 0;
   std::uint16_t next_command_id_ = 1;
+  std::atomic<bool> display_profile_query_pending_{false};
   bool link_active_ = false;
   std::atomic<bool> power_ever_connected_{false};
   std::atomic<bool> power_connected_{false};

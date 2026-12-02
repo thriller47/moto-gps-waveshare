@@ -60,7 +60,9 @@ void moto_diag_event(MotoDiagEvent event, std::int32_t a,
   // BASE is intentionally sparse; DEBUG collects all existing numeric events.
   if (mode.load(std::memory_order_relaxed) == 1 &&
       event != MotoDiagEvent::Boot && event != MotoDiagEvent::Link &&
-      event != MotoDiagEvent::RenderLockTimeout) return;
+      event != MotoDiagEvent::RenderLockTimeout &&
+      event != MotoDiagEvent::DisplayPerf && event != MotoDiagEvent::DisplayWait &&
+      event != MotoDiagEvent::DisplayCadence) return;
   moto::ble::DiagnosticRecord record;
   record.uptime_ms = static_cast<std::uint32_t>(esp_timer_get_time() / 1000);
   record.event = static_cast<std::uint16_t>(event);

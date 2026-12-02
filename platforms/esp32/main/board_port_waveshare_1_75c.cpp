@@ -1,6 +1,7 @@
 #include "board_port.h"
 #include "moto_nav_ui.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -21,12 +22,39 @@
 #include "esp_log.h"
 #include "esp_lv_adapter.h"
 #include "esp_timer.h"
+#include "esp_system.h"
+#include "moto_diagnostics.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "sdkconfig.h"
 
 namespace {
 constexpr char kTag[] = "board_waveshare";
+// One-shot RTC token consumed before panel init. No persistent flash writes.
+constexpr uint32_t kDisplayProfileMagic = 0x44504631U;
+RTC_NOINIT_ATTR uint32_t display_profile_magic;
+RTC_NOINIT_ATTR uint32_t display_profile_token;
+RTC_NOINIT_ATTR uint32_t display_profile_inverse;
+uint16_t display_profile_mhz = 30;
+bool display_profile_early_te = false;
+std::atomic<uint32_t> pending_display_profile{0};
+bool valid_display_clock(uint32_t mhz) {
+  return mhz == 30 || mhz == 40 || mhz == 60 || mhz == 80;
+}
+void consume_display_profile() {
+  const uint32_t token = display_profile_token;
+  const bool valid = esp_reset_reason() == ESP_RST_SW &&
+      display_profile_magic == kDisplayProfileMagic &&
+      display_profile_inverse == ~token && valid_display_clock(token >> 1);
+  display_profile_magic = 0;
+  display_profile_token = 0;
+  display_profile_inverse = 0;
+  display_profile_mhz = valid ? static_cast<uint16_t>(token >> 1) : 30;
+  display_profile_early_te = valid && (token & 1U) != 0;
+  ESP_LOGI(kTag, "DISPLAY_PROFILE requested_mhz=%u te=%s one_shot=%d",
+      static_cast<unsigned>(display_profile_mhz),
+      display_profile_early_te ? "leading" : "trailing", valid);
+}
 // Keep internal SRAM available for BLE and heading task stacks. Two 120-row
 // PSRAM buffers reduce single DMA transfer length to ~111 KiB per strip, preventing
 // GDMA TX underflows while still overlapping CPU drawing with QSPI DMA.
@@ -109,7 +137,12 @@ struct DisplayTiming {
   std::uint32_t frames = 0;
   std::uint32_t flushes = 0;
   std::uint32_t over_budget_frames = 0;
+  std::uint64_t interval_total_us = 0;
+  std::uint32_t interval_count = 0;
+  std::uint32_t interval_max_us = 0;
+  std::uint32_t interval_over_34ms = 0;
 } display_timing;
+std::int64_t last_display_ready_us = 0;
 
 void display_timing_event(lv_event_t* event) {
   const lv_event_code_t code = lv_event_get_code(event);
@@ -139,6 +172,14 @@ void display_timing_event(lv_event_t* event) {
     const auto duration = static_cast<std::uint32_t>(
         now_us - timing.render_start_us);
     timing.render_total_us += duration;
+    if (last_display_ready_us != 0) {
+      const auto interval = static_cast<std::uint32_t>(now_us - last_display_ready_us);
+      timing.interval_total_us += interval;
+      ++timing.interval_count;
+      if (interval > timing.interval_max_us) timing.interval_max_us = interval;
+      if (interval > 34'000U) ++timing.interval_over_34ms;
+    }
+    last_display_ready_us = now_us;
     if (duration > timing.render_max_us) timing.render_max_us = duration;
     if (duration > LV_DEF_REFR_PERIOD * 1'000U) ++timing.over_budget_frames;
     ++timing.frames;
@@ -188,6 +229,29 @@ void display_timing_event(lv_event_t* event) {
                    MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U),
                static_cast<unsigned long>(heap_caps_get_minimum_free_size(
                    MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U));
+      const int profile = display_profile_mhz * 2 + (display_profile_early_te ? 1 : 0);
+      bool gate_enabled = false;
+      portENTER_CRITICAL(&te_sync_lock);
+      gate_enabled = te_sync_state.gate_enabled;
+      portEXIT_CRITICAL(&te_sync_lock);
+      if (moto_diag_mode() != 0) {
+        moto_diag_event(MotoDiagEvent::DisplayPerf, profile,
+            static_cast<int32_t>(timing.frames * 1'000'000'000ULL / window_us),
+            static_cast<int32_t>(timing.render_total_us / timing.frames),
+            static_cast<int32_t>(timing.render_max_us),
+            static_cast<int32_t>(timing.frames));
+        moto_diag_event(MotoDiagEvent::DisplayWait, profile,
+            static_cast<int32_t>(timing.te_wait_total_us / timing.frames),
+            static_cast<int32_t>(timing.dma_wait_total_us / timing.frames),
+            static_cast<int32_t>(timing.flush_callback_total_us / timing.frames),
+            static_cast<int32_t>(heap_caps_get_minimum_free_size(
+                MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
+        moto_diag_event(MotoDiagEvent::DisplayCadence, profile,
+            timing.interval_count ? static_cast<int32_t>(
+                timing.interval_total_us / timing.interval_count) : 0,
+            static_cast<int32_t>(timing.interval_max_us),
+            static_cast<int32_t>(timing.interval_over_34ms), gate_enabled ? 1 : 0);
+      }
       timing = {};
       timing.window_start_us = now_us;
     }
@@ -255,7 +319,7 @@ esp_err_t initialize_hidden_panel(std::size_t maximum_transfer_size,
   io_config.cs_gpio_num = static_cast<gpio_num_t>(BSP_LCD_CS);
   io_config.dc_gpio_num = GPIO_NUM_NC;
   io_config.spi_mode = 0;
-  io_config.pclk_hz = 30 * 1'000 * 1'000;
+  io_config.pclk_hz = static_cast<int>(display_profile_mhz) * 1'000'000;
   io_config.trans_queue_depth = CONFIG_BSP_LCD_TRANS_QUEUE_DEPTH;
   io_config.lcd_cmd_bits = 32;
   io_config.lcd_param_bits = 8;
@@ -443,11 +507,10 @@ void IRAM_ATTR lcd_te_gpio_isr(void*) {
     return;
   }
 
-  // The edge that ends the short VBlank pulse and returns to the long idle
-  // level is the start of active scan.  If high is short this is falling;
-  // if low is short this is rising.
-  const std::int8_t candidate_active_level =
-      state.high_duration_us < state.low_duration_us ? 0 : 1;
+  // Select either edge of the same automatically detected VBlank pulse.
+  const bool high_is_short = state.high_duration_us < state.low_duration_us;
+  const std::int8_t candidate_active_level = display_profile_early_te
+      ? (high_is_short ? 1 : 0) : (high_is_short ? 0 : 1);
   if (current_level != candidate_active_level) {
     portEXIT_CRITICAL_ISR(&te_sync_lock);
     return;
@@ -606,10 +669,11 @@ void display_te_event(lv_event_t* event) {
     if (report_lock) {
       ESP_LOGI(kTag,
                "CO5300 TE locked: GPIO%d period=%lu us pulse=%lu us, "
-               "active-scan %s edge; first-flush gate %s",
+               "%s VBlank %s edge; first-flush gate %s",
                static_cast<int>(kLcdTeGpio),
                static_cast<unsigned long>(period_us),
                static_cast<unsigned long>(pulse_us),
+               display_profile_early_te ? "start" : "end",
                active_level != 0 ? "rising" : "falling",
                gate_enabled_for_lock ? "enabled" : "not enabled");
       if (!gate_enabled_for_lock) {
@@ -829,10 +893,38 @@ esp_err_t initialize_power_control() {
 }
 }  // namespace
 
+extern "C" bool board_port_request_display_profile(uint16_t mhz, bool early_te) {
+  if (!valid_display_clock(mhz)) return false;
+  uint32_t expected = 0;
+  return pending_display_profile.compare_exchange_strong(expected,
+      (static_cast<uint32_t>(mhz) << 1) | (early_te ? 1U : 0U));
+}
+extern "C" void board_port_service_display_profile(void) {
+  // Grace period for the GATT write. Reboot outside the BLE callback.
+  static int64_t restart_at_us = 0;
+  const uint32_t token = pending_display_profile.load();
+  if (token == 0) return;
+  const int64_t now = esp_timer_get_time();
+  if (restart_at_us == 0) {
+    restart_at_us = now + 500'000;
+    return;
+  }
+  if (now < restart_at_us) return;
+  display_profile_token = token;
+  display_profile_inverse = ~token;
+  display_profile_magic = kDisplayProfileMagic;
+  ESP_LOGI(kTag, "DISPLAY_PROFILE restart requested_mhz=%lu te=%lu",
+      static_cast<unsigned long>(token >> 1), static_cast<unsigned long>(token & 1U));
+  esp_restart();
+}
+extern "C" uint16_t board_port_display_profile_mhz(void) { return display_profile_mhz; }
+extern "C" bool board_port_display_profile_early_te(void) { return display_profile_early_te; }
+
 extern "C" esp_err_t board_port_init(void) {
   if (display != nullptr) {
     return ESP_OK;
   }
+  consume_display_profile();
 
   static_assert(MOTO_DISPLAY_WIDTH == BSP_LCD_H_RES,
                 "Shared UI width must match the Waveshare panel");
