@@ -151,6 +151,14 @@ if(MOTO_ESP_ROAD_DEPENDENCY_CLIP AND MOTO_ESP_PARALLEL_DRAW AND NOT MOTO_ESP_RGB
         MOTO_ESP_ROAD_DEPENDENCY_CLIP=1)
 endif()
 
+# Memory-placement A/B step 3: only the adapter's LVGL dispatcher task.
+option(MOTO_ESP_LVGL_DISPATCHER_INTERNAL
+    "Place the LVGL adapter worker stack in internal SRAM" ON)
+if(MOTO_ESP_LVGL_DISPATCHER_INTERNAL)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        MOTO_ESP_LVGL_DISPATCHER_INTERNAL=1)
+endif()
+
 # Independent of the map's dirty tile policy and the QSPI buffer height.
 # LVGL defaults to one internal tile per software draw worker. Test a
 # single tile to avoid duplicating road callbacks across horizontal bands.

@@ -16,6 +16,7 @@
 #include "esp_check.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
 #include "esp_intr_alloc.h"
 #include "esp_lcd_co5300.h"
 #include "esp_lcd_panel_io.h"
@@ -27,6 +28,8 @@
 #include "moto_diagnostics.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "sdkconfig.h"
 #if defined(MOTO_ESP_RGB565_FAST_BLEND)
 extern "C" int moto_rgb565_fast_selftest(void);
@@ -1190,16 +1193,19 @@ extern "C" esp_err_t board_port_init(void) {
   // CO5300 command values. Panel creation itself uses the public esp_lcd APIs
   // so DISPON can be deferred. Explicit PSRAM draw buffers feed direct DMA
   // without allocating a bounce buffer for each transaction.
-  // The SIGNAL build adds Wi-Fi support to the existing BLE/display image.
-  // The ESP LVGL Adapter default task stack is 8 KiB; on hardware we observed
-  // an internal largest-free-block of 7680 bytes immediately before startup.
-  // Put ONLY the LVGL worker stack in PSRAM using the adapter's supported API.
-  // Do not shrink the proven navigation UI task stack or LCD DMA buffers.
+  // Step 3: move only the adapter's dispatcher stack, using its public
+  // placement option. Keep the 8 KiB depth, priorities and affinity, and
+  // leave the navigation producer and both LCD buffers unchanged.
   esp_lv_adapter_config_t adapter_config = ESP_LV_ADAPTER_DEFAULT_CONFIG();
+#if defined(MOTO_ESP_LVGL_DISPATCHER_INTERNAL)
+  adapter_config.stack_in_psram = false;
+#else
   adapter_config.stack_in_psram = true;
+#endif
   if (display_profile_core1) adapter_config.task_core_id = 1;
   ESP_LOGI(kTag, "LVGL worker requested core=%d", static_cast<int>(adapter_config.task_core_id));
-  ESP_LOGI(kTag, "LVGL worker stack requested in PSRAM (%u bytes)",
+  ESP_LOGI(kTag, "LVGL worker stack requested in %s (%u bytes)",
+           adapter_config.stack_in_psram ? "PSRAM" : "internal SRAM",
            static_cast<unsigned>(adapter_config.task_stack_size));
   static_assert(LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR == 6 &&
                 LVGL_VERSION_PATCH == 0, "experimental branch requires LVGL 9.6.0");
@@ -1364,8 +1370,48 @@ extern "C" esp_err_t board_port_init(void) {
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
            static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+  // A conservative preflight, not a guarantee of later BLE/radio memory.
+  // Keep a 32 KiB total internal margin and allow 1 KiB for stack alignment
+  // and task bookkeeping. The adapter still handles actual allocation.
+  const std::size_t dispatcher_bytes = adapter_config.task_stack_size;
+  const std::size_t dispatcher_internal_before = heap_caps_get_free_size(internal_caps);
+  const std::size_t dispatcher_largest_before = heap_caps_get_largest_free_block(internal_caps);
+  if (!adapter_config.stack_in_psram &&
+      (dispatcher_bytes == 0 ||
+       dispatcher_largest_before < dispatcher_bytes + 1024U ||
+       dispatcher_internal_before < dispatcher_bytes + 33U * 1024U)) {
+    ESP_LOGE(kTag, "LVGL_DISPATCHER_STACK insufficient internal heap: free=%u largest=%u stack=%u",
+             static_cast<unsigned>(dispatcher_internal_before),
+             static_cast<unsigned>(dispatcher_largest_before),
+             static_cast<unsigned>(dispatcher_bytes));
+    return ESP_ERR_NO_MEM;
+  }
   ESP_RETURN_ON_ERROR(esp_lv_adapter_start(), kTag,
                       "LVGL worker task could not start");
+  // Adapter 0.6.4 creates a task named "lvgl". IDF's public extension
+  // provides its stack base; confirm placement rather than assuming it.
+  TaskHandle_t dispatcher = xTaskGetHandle("lvgl");
+  const auto *dispatcher_stack = dispatcher ? pxTaskGetStackStart(dispatcher) : nullptr;
+  const bool dispatcher_in_dram = dispatcher_stack && dispatcher_bytes &&
+      esp_ptr_in_dram(dispatcher_stack) &&
+      esp_ptr_in_dram(dispatcher_stack + dispatcher_bytes - 1);
+  const bool dispatcher_in_psram = dispatcher_stack && dispatcher_bytes &&
+      esp_ptr_external_ram(dispatcher_stack) &&
+      esp_ptr_external_ram(dispatcher_stack + dispatcher_bytes - 1);
+  ESP_LOGI(kTag, "LVGL_DISPATCHER_STACK requested=%s actual=%s bytes=%u internal_before=%u internal_after=%u largest_after=%u dma_free=%u dma_largest=%u psram_free=%u",
+           adapter_config.stack_in_psram ? "PSRAM" : "SRAM",
+           dispatcher_in_dram ? "SRAM" : (dispatcher_in_psram ? "PSRAM" : "unknown"),
+           static_cast<unsigned>(dispatcher_bytes),
+           static_cast<unsigned>(dispatcher_internal_before),
+           static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+  if (!adapter_config.stack_in_psram && !dispatcher_in_dram) {
+    ESP_LOGE(kTag, "LVGL dispatcher stack placement verification failed");
+    return ESP_ERR_INVALID_STATE;
+  }
 
   if (lv_display_get_horizontal_resolution(display) != MOTO_DISPLAY_WIDTH ||
       lv_display_get_vertical_resolution(display) != MOTO_DISPLAY_HEIGHT ||
