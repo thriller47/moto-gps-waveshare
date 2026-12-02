@@ -701,7 +701,7 @@ bool BleNavTransport::send_connection_status(
                         moto::ble::CapabilityDisplayPacing |
                         moto::ble::CapabilityDisplayIsolation |
                         moto::ble::CapabilityStationaryBench |
-                        moto::ble::CapabilityDualCore
+                        moto::ble::CapabilityDualCore | moto::ble::CapabilityAutoBenchmark
 #if defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT)
                         | moto::ble::CapabilityFineDirtyTiles | moto::ble::CapabilityCompactDirtyTiles
 #endif

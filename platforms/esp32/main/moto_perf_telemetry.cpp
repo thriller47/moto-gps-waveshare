@@ -16,6 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "moto_perf_math.hpp"
+#include "board_port.h"
 
 namespace {
 constexpr char kTag[] = "CORE_PERF";
@@ -36,10 +37,12 @@ EXT_RAM_BSS_ATTR static TaskStatus_t snapshot[kMaxTasks];
 EXT_RAM_BSS_ATTR static Previous previous[kMaxTasks];
 UBaseType_t previous_count = 0;
 std::int64_t previous_wall_us = 0;
+int previous_bench_phase = -1;
 
 void save_baseline(UBaseType_t count, std::int64_t wall_us) {
   previous_count = count;
   previous_wall_us = wall_us;
+  previous_bench_phase = board_port_benchmark_active_phase();
   for(UBaseType_t i = 0; i < count; ++i) {
     previous[i] = {snapshot[i].xHandle, snapshot[i].xTaskNumber,
                    static_cast<std::uint64_t>(snapshot[i].ulRunTimeCounter)};
@@ -115,6 +118,8 @@ void sample_once() {
   }
   // Baseline is stored before logging; UART backpressure must never distort
   // the next period's delta.
+  const int sample_phase = board_port_benchmark_active_phase();
+  const bool same_phase = sample_phase >= 0 && sample_phase == previous_bench_phase;
   save_baseline(count, start);
   const int core0 = have_idle0 ? static_cast<int>(
       moto_perf::busy_from_idle(idle0_us, elapsed_us)) : -1;
@@ -127,6 +132,9 @@ void sample_once() {
            moto_perf::percentage(lvgl_us, elapsed_us),
            moto_perf::percentage(ble_us, elapsed_us),
            static_cast<long long>(cost_us), static_cast<unsigned>(count));
+  if (same_phase) ESP_LOGI(kTag, "BENCH_CORE phase=%d CPU0=%d CPU1=%d UI=%u LVGL=%u BLE=%u",
+      sample_phase, core0, core1, moto_perf::percentage(ui_us, elapsed_us),
+      moto_perf::percentage(lvgl_us, elapsed_us), moto_perf::percentage(ble_us, elapsed_us));
   ESP_LOGI(kTag,
            "TOP1=%s:%u%%:aff%d TOP2=%s:%u%%:aff%d TOP3=%s:%u%%:aff%d",
            top[0].name, top[0].pct, top[0].affinity,

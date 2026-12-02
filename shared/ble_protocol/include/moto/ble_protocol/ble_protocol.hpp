@@ -301,6 +301,7 @@ enum Capability : std::uint32_t {
   CapabilityDualCore = 1U << 14U,
   CapabilityFineDirtyTiles = 1U << 15U,
   CapabilityCompactDirtyTiles = 1U << 16U,
+  CapabilityAutoBenchmark = 1U << 17U,
 };
 
 struct ConnectionStatus {
@@ -594,9 +595,9 @@ enum class DeviceCommandKind : std::uint8_t {
   MusicLike = 19,
   StartOta = 20,
   SkipNextWaypoint = 21,
-  DisplayProfileApply = 22, // phone -> device: x=requested MHz, y bit0=early TE, bit1=2-TE, bit2=CPU1, bit3=TE off, bit4=stationary bench, bit5=dual core (requires bit2), bit6=8x8 dirty tiles, bit7=compact (requires bit6)
+  DisplayProfileApply = 22, // phone -> device: x=requested MHz, y bit0=early TE, bit1=2-TE, bit2=CPU1, bit3=TE off, bit4=stationary bench, bit5=dual core (requires bit2), bit6=8x8 dirty tiles, bit7=compact (requires bit6), bit8=automatic benchmark (excludes bit4)
   DisplayProfileQuery = 23, // phone -> device: x=y=0
-  DisplayProfileStatus = 24, // device -> phone: x=requested MHz, y bit0=early TE, bit1=2-TE, bit2=CPU1, bit3=TE off, bit4=stationary bench, bit5=dual core (requires bit2), bit6=8x8 dirty tiles, bit7=compact (requires bit6)
+  DisplayProfileStatus = 24, // device -> phone: x=requested MHz, y bit0=early TE, bit1=2-TE, bit2=CPU1, bit3=TE off, bit4=stationary bench, bit5=dual core (requires bit2), bit6=8x8 dirty tiles, bit7=compact (requires bit6), bit8=automatic benchmark (excludes bit4)
 };
 
 constexpr std::uint16_t kUnknownTouchCoordinate = 0xFFFFU;

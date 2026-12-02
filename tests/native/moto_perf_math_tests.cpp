@@ -72,6 +72,13 @@ int main() {
       pack(40, false, false, false, false, false, false, true, true) != 0 ||
       boot_profile(true, kMagic, compact_token, ~compact_token) != compact_token ||
       boot_profile(false, kMagic, compact_token, ~compact_token) != kReference) return 33;
+  const auto auto_token = pack(30, false, false, true, true, false, true, false, false, true);
+  if (auto_token != 38460U || !auto_bench(auto_token) || bench(auto_token) ||
+      clock(auto_token) != 30 || auto_bench(kReference) ||
+      pack(30, false, false, true, true, true, true, false, false, true) != 0 ||
+      pack(40, false, false, false, false, false, false, false, false, true) != 0 ||
+      boot_profile(true, kMagic, auto_token, ~auto_token) != auto_token ||
+      boot_profile(false, kMagic, auto_token, ~auto_token) != kReference) return 34;
   if (render_phase_us(106000, 100000, 16600) != 6000 ||
       render_phase_us(120000, 100000, 16600) != 3400 ||
       render_phase_us(140000, 100000, 16600) != -1) return 24;

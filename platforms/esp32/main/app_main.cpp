@@ -367,7 +367,8 @@ extern "C" void app_main(void) {
   if (init_result != ESP_OK) {
     if (board_port_display_profile_mhz() != 30 ||
         board_port_display_profile_early_te() || board_port_display_profile_paced() ||
-        board_port_display_profile_core1() || board_port_display_profile_te_off()) {
+        board_port_display_profile_core1() || board_port_display_profile_te_off() ||
+        board_port_display_profile_auto_bench()) {
       ESP_LOGE(kTag, "DISPLAY_PROFILE initialization failed; rebooting reference profile");
       esp_restart();
     }
@@ -448,6 +449,7 @@ extern "C" void app_main(void) {
 
   if (!phone_bridge.start_renderer()) {
     ESP_LOGE(kTag, "BOOT_DIAG stage=renderer_failed");
+    if (board_port_display_profile_auto_bench()) esp_restart();
     vTaskDelete(nullptr);
     return;
   }
@@ -463,7 +465,7 @@ extern "C" void app_main(void) {
   // become connectable until LVGL objects and moto_ui_render exist: a phone
   // already scanning during cold boot otherwise streams navigation/map frames
   // while the UI is still being constructed.
-  if (ble_result == ESP_OK) {
+  if (ble_result == ESP_OK && !board_port_display_profile_auto_bench()) {
     ESP_LOGI(kTag, "BOOT_DIAG stage=ble_advertising_start dma_free=%lu dma_largest=%lu",
              static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
              static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)));
@@ -471,11 +473,14 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "BOOT_DIAG stage=ble_advertising_requested");
   }
 
+  // The explicitly selected one-shot benchmark is the only synthetic route.
+  if (board_port_display_profile_auto_bench())
+    ESP_LOGW(kTag, "BENCH_AUTO synthetic route; BLE advertising disabled; DO NOT RIDE");
   // Maintain 40 Hz motion interpolation and low-rate BLE diagnostics.
-  // This is NOT a simulated demo route: all map geometry comes from Android.
   if (xTaskCreate(motion_tick_task, "moto_motion", 6'144, &phone_bridge, 2,
                   nullptr) != pdPASS) {
     ESP_LOGW(kTag, "navigation motion tick task could not start");
+    if (board_port_display_profile_auto_bench()) esp_restart();
   }
 
 #ifdef MOTO_SIGNAL_AUDIO_BOOT_TEST

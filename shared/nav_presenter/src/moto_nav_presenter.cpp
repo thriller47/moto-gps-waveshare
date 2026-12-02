@@ -718,6 +718,10 @@ void NavPresenter::update(const NavSnapshot& snapshot) {
   ui_state_.maneuver_map_zoom_active =
       allow_maneuver_zoom || curve_zoom > 1.01 ||
       local_zoom.factor > 1.01 || roundabout_retained > 1.01 ? 1U : 0U;
+  if (benchmark_zoom_ >= 1.0 && benchmark_zoom_ <= 4.0) {
+    applied_zoom_factor_ = benchmark_zoom_;
+    ui_state_.maneuver_map_zoom_active = benchmark_zoom_ > 1.0 ? 1U : 0U;
+  }
   const MapTransform transform = map_transform(snapshot, applied_zoom_factor_);
   project_route_view(snapshot, transform, ui_state_);
   project_waypoint_markers(snapshot, transform, ui_state_);

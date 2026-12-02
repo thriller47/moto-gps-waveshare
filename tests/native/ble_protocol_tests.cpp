@@ -778,7 +778,19 @@ void test_display_profile_commands() {
       CHECK(decoded.ok());
       if (decoded.ok()) CHECK(std::get<DeviceCommand>(decoded.value) == command);
     }
-    command.y = 256;
+    command.y = 300; // auto bench + dual + CPU1 + TE off
+    const auto auto_encoded = encode_message(Message{command});
+    CHECK(auto_encoded.ok());
+    if (auto_encoded.ok()) {
+      const auto decoded = decode_message(MessageType::DeviceCommand, ByteView(auto_encoded.value));
+      CHECK(decoded.ok());
+      if (decoded.ok()) CHECK(std::get<DeviceCommand>(decoded.value) == command);
+    }
+    command.y = 272;
+    CHECK(!encode_message(Message{command}).ok());
+    command.y = 512;
+    CHECK(!encode_message(Message{command}).ok());
+    command.x = 40; command.y = 256;
     CHECK(!encode_message(Message{command}).ok());
     command.x = 40; command.y = 192;
     CHECK(!encode_message(Message{command}).ok());

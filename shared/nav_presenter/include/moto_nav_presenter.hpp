@@ -20,6 +20,8 @@ class NavPresenter {
   NavPresenter& operator=(NavPresenter&&) = delete;
 
   void update(const NavSnapshot& snapshot);
+  // Diagnostic-only fixed scale; zero restores normal contextual zoom.
+  void set_benchmark_zoom(double factor) noexcept { benchmark_zoom_ = factor; }
   // Simulator-only A/B experiment; default OFF on every target (including ESP32).
   void set_experimental_curve_zoom_enabled(bool enabled) noexcept;
   void set_geometry_aware_zoom_enabled(bool enabled) noexcept {
@@ -39,6 +41,7 @@ class NavPresenter {
   bool experimental_curve_zoom_enabled_ = false;
   bool geometry_aware_zoom_enabled_ = false;
   double applied_zoom_factor_ = 1.0;
+  double benchmark_zoom_ = 0.0;
   // Simulator-only spatial hysteresis. Distance, not snapshot count, prevents
   // an irregular GPS cadence from releasing a hairpin in its middle.
   double curve_zoom_held_ = 1.0;

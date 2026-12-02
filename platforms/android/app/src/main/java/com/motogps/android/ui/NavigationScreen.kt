@@ -1026,10 +1026,11 @@ fun NavigationScreen(
     dualCoreSupported: Boolean = false,
     fineDirtyTilesSupported: Boolean = false,
     compactDirtyTilesSupported: Boolean = false,
+    autoBenchmarkSupported: Boolean = false,
     displayProfileStatus: String = "Profilo non verificato",
     displayProfileMetrics: String = "",
     onDisplayProfileQuery: () -> Unit = {},
-    onDisplayProfileApply: (Int, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onDisplayProfileApply: (Int, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
     replayRecording: Boolean = false,
     diagnosticMode: Int = 0,
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
@@ -3011,6 +3012,7 @@ fun NavigationScreen(
         var dualCore by remember { mutableStateOf(false) }
         var fineDirtyTiles by remember { mutableStateOf(false) }
         var compactDirtyTiles by remember { mutableStateOf(false) }
+        var autoBenchmark by remember { mutableStateOf(false) }
         var teOffDisplay by remember { mutableStateOf(false) }
         var stationaryBench by remember { mutableStateOf(false) }
         var confirmDisplayRestart by remember { mutableStateOf(false) }
@@ -3124,11 +3126,16 @@ fun NavigationScreen(
                             enabled = compactDirtyTilesSupported, label = { Text("8×8 compatta · max 3") })
                         Text("Rotazione mappa da fermo", style = MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = !stationaryBench, onClick = { stationaryBench = false },
+                            FilterChip(selected = !stationaryBench && !autoBenchmark, onClick = { stationaryBench = false; autoBenchmark = false },
                                 label = { Text("Normale") })
-                            FilterChip(selected = stationaryBench, onClick = { stationaryBench = true },
+                            FilterChip(selected = stationaryBench, onClick = { stationaryBench = true; autoBenchmark = false },
                                 enabled = stationaryBenchSupported, label = { Text("Test da fermo") })
                         }
+                        FilterChip(selected = autoBenchmark,
+                            onClick = { autoBenchmark = true; stationaryBench = false },
+                            enabled = autoBenchmarkSupported, label = { Text("Benchmark automatico") })
+                        if (autoBenchmark) Text("Solo banco: scena sintetica fissa, 6 fasi / 110 s, BLE non connesso durante il test. Leggi il monitor seriale. Riavvio automatico a fine test; non guidare.",
+                            style = MaterialTheme.typography.bodySmall)
                         if (stationaryBench) Text("Solo al banco, non guidare: sblocca il giroscopio da fermo e usa la cadenza motion elevata. Spegni e riaccendi prima di guidare.",
                             style = MaterialTheme.typography.bodySmall)
                         Text("Solo a moto ferma. 30 MHz / fine VBlank / originale / CPU auto / TE attivo è il riferimento. " +
@@ -3142,7 +3149,8 @@ fun NavigationScreen(
                                 (!stationaryBench || stationaryBenchSupported) &&
                                 (!dualCore || dualCoreSupported) &&
                                 (!fineDirtyTiles || fineDirtyTilesSupported) &&
-                                (!compactDirtyTiles || compactDirtyTilesSupported),
+                                (!compactDirtyTiles || compactDirtyTilesSupported) &&
+                                (!autoBenchmark || autoBenchmarkSupported),
                             modifier = Modifier.fillMaxWidth()) { Text("Applica e riavvia ESP32") }
                         TextButton(onClick = onDisplayProfileQuery, enabled = displayProfileSupported) {
                             Text("Leggi profilo attivo")
@@ -3220,19 +3228,20 @@ fun NavigationScreen(
                     (if (teOffDisplay) "TE OFF" else if (earlyTE) "inizio VBlank" else "fine VBlank") +
                     (if (pacedDisplay) ", cadenza 2 TE" else ", cadenza originale") +
                     (if (dualCore) ", Dual Core (LVGL1 / NAV0)" else if (core1Display) ", CPU1" else ", CPU auto") +
-                    (if (stationaryBench) ", TEST DA FERMO (non guidare)" else "") +
+                    (if (autoBenchmark) ", BENCHMARK AUTOMATICO (non guidare; BLE offline fino al termine)" else if (stationaryBench) ", TEST DA FERMO (non guidare)" else "") +
                     (if (compactDirtyTiles) ", dirty 8×8 compatta" else if (fineDirtyTiles) ", dirty 8×8" else ", dirty 4×4") +
                     ". La navigazione Android resta attiva; il display si disconnette temporaneamente.") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmDisplayRestart = false
-                        onDisplayProfileApply(displayMHz, earlyTE, pacedDisplay, core1Display, teOffDisplay, stationaryBench, dualCore, fineDirtyTiles, compactDirtyTiles)
+                        onDisplayProfileApply(displayMHz, earlyTE, pacedDisplay, core1Display, teOffDisplay, stationaryBench, dualCore, fineDirtyTiles, compactDirtyTiles, autoBenchmark)
                     }, enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported) &&
                                 (!(core1Display || teOffDisplay) || displayIsolationSupported) &&
                                 (!stationaryBench || stationaryBenchSupported) &&
                                 (!dualCore || dualCoreSupported) &&
                                 (!fineDirtyTiles || fineDirtyTilesSupported) &&
-                                (!compactDirtyTiles || compactDirtyTilesSupported)) { Text("Riavvia") }
+                                (!compactDirtyTiles || compactDirtyTilesSupported) &&
+                                (!autoBenchmark || autoBenchmarkSupported)) { Text("Riavvia") }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmDisplayRestart = false }) { Text("Annulla") }

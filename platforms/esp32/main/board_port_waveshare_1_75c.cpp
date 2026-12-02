@@ -44,6 +44,7 @@ bool display_profile_stationary_bench = false;
 bool display_profile_dual_core = false;
 bool display_profile_fine_dirty = false;
 bool display_profile_compact_dirty = false;
+bool display_profile_auto_bench = false;
 std::atomic<uint32_t> pending_display_profile{0};
 void consume_display_profile() {
   const uint32_t token = moto::display_profile::boot_profile(
@@ -60,8 +61,9 @@ void consume_display_profile() {
   display_profile_dual_core = moto::display_profile::dual_core(token);
   display_profile_fine_dirty = moto::display_profile::fine_dirty(token);
   display_profile_compact_dirty = moto::display_profile::compact_dirty(token);
+  display_profile_auto_bench = moto::display_profile::auto_bench(token);
   display_profile_early_te = (token & 1U) != 0;
-  ESP_LOGI(kTag, "DISPLAY_PROFILE requested_mhz=%u te=%s pacing=%s affinity=%s TE_wait=%s stationary_bench=%s dual_core=%s dirty_grid=%s experimental=%d",
+  ESP_LOGI(kTag, "DISPLAY_PROFILE requested_mhz=%u te=%s pacing=%s affinity=%s TE_wait=%s stationary_bench=%s dual_core=%s dirty_grid=%s auto_bench=%s experimental=%d",
       static_cast<unsigned>(display_profile_mhz),
       display_profile_early_te ? "leading" : "trailing",
       display_profile_paced ? "2TE" : "legacy",
@@ -69,6 +71,7 @@ void consume_display_profile() {
       display_profile_stationary_bench ? "on" : "off",
       display_profile_dual_core ? "on" : "off",
       display_profile_compact_dirty ? "8x8-compact" : (display_profile_fine_dirty ? "8x8" : "4x4"),
+      display_profile_auto_bench ? "on" : "off",
       token != moto::display_profile::kReference);
 }
 // Keep internal SRAM available for BLE and heading task stacks. Two 120-row
@@ -172,6 +175,28 @@ struct DisplayTiming {
   uint32_t refresh_rearms = 0;
 } display_timing;
 std::int64_t last_display_ready_us = 0;
+std::atomic<int> benchmark_phase{-1};
+std::int64_t benchmark_start_us = 0;
+DisplayTiming benchmark_display{};
+struct BenchmarkRoads {
+  uint32_t draw=0, spans=0, culled=0, seg=0, seg_skip=0, dirty=0, tiles=0, rects=0, full=0, scenes=0;
+  uint64_t area=0;
+} benchmark_roads;
+void accumulate_benchmark(const DisplayTiming& t, const moto_nav_ui_perf_stats_t& r) {
+  if (benchmark_phase.load(std::memory_order_relaxed) < 0) return;
+  auto &b = benchmark_display;
+  b.frames += t.frames; b.flushes += t.flushes;
+  b.render_total_us += t.render_total_us; b.te_wait_total_us += t.te_wait_total_us;
+  b.dma_wait_total_us += t.dma_wait_total_us; b.flush_callback_total_us += t.flush_callback_total_us;
+  if (t.render_max_us > b.render_max_us) b.render_max_us = t.render_max_us;
+  b.interval_over_34ms += t.interval_over_34ms; b.te_timeouts += t.te_timeouts;
+  benchmark_roads.draw += r.draw_calls; benchmark_roads.spans += r.spans_examined;
+  benchmark_roads.culled += r.spans_culled; benchmark_roads.seg += r.segments_submitted;
+  benchmark_roads.seg_skip += r.segments_culled; benchmark_roads.dirty += r.dirty_updates;
+  benchmark_roads.tiles += r.dirty_tiles; benchmark_roads.rects += r.dirty_rects;
+  benchmark_roads.full += r.dirty_full; benchmark_roads.area += r.dirty_area_px;
+  benchmark_roads.scenes += r.scene_invalidations;
+}
 
 void display_timing_event(lv_event_t* event) {
   const lv_event_code_t code = lv_event_get_code(event);
@@ -257,6 +282,7 @@ void display_timing_event(lv_event_t* event) {
       // Aggregated at the same LVGL-worker 5-second FPS/flush boundary.
        moto_nav_ui_perf_stats_t roads{};
        moto_nav_ui_take_perf_stats(&roads);
+       accumulate_benchmark(timing, roads);
        ESP_LOGI(kTag, "LVGL_ROADS draw=%lu spans=%lu culled=%lu seg=%lu seg_skip=%lu "
                       "dirty=%lu tiles=%lu rects=%lu full=%lu area_px=%lu scenes=%lu",
                 static_cast<unsigned long>(roads.draw_calls),
@@ -277,7 +303,7 @@ void display_timing_event(lv_event_t* event) {
                    MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U));
       const int profile = static_cast<int>(moto::display_profile::pack(
           display_profile_mhz, display_profile_early_te, display_profile_paced,
-          display_profile_core1, display_profile_te_off, display_profile_stationary_bench, display_profile_dual_core, display_profile_fine_dirty, display_profile_compact_dirty));
+          display_profile_core1, display_profile_te_off, display_profile_stationary_bench, display_profile_dual_core, display_profile_fine_dirty, display_profile_compact_dirty, display_profile_auto_bench));
       bool gate_enabled = false;
       portENTER_CRITICAL(&te_sync_lock);
       gate_enabled = te_sync_state.gate_enabled;
@@ -1035,11 +1061,11 @@ esp_err_t initialize_power_control() {
 }
 }  // namespace
 
-extern "C" bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced, bool core1, bool te_off, bool stationary_bench, bool dual_core, bool fine_dirty, bool compact_dirty) {
+extern "C" bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced, bool core1, bool te_off, bool stationary_bench, bool dual_core, bool fine_dirty, bool compact_dirty, bool automatic_bench) {
 #if !defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT)
   if (fine_dirty || compact_dirty) return false;
 #endif
-  const auto token = moto::display_profile::pack(mhz, early_te, paced, core1, te_off, stationary_bench, dual_core, fine_dirty, compact_dirty);
+  const auto token = moto::display_profile::pack(mhz, early_te, paced, core1, te_off, stationary_bench, dual_core, fine_dirty, compact_dirty, automatic_bench);
   if (token == 0) return false;
   uint32_t expected = 0;
   return pending_display_profile.compare_exchange_strong(expected, token);
@@ -1072,6 +1098,43 @@ extern "C" bool board_port_display_profile_stationary_bench(void) { return displ
 extern "C" bool board_port_display_profile_dual_core(void) { return display_profile_dual_core; }
 extern "C" bool board_port_display_profile_fine_dirty(void) { return display_profile_fine_dirty; }
 extern "C" bool board_port_display_profile_compact_dirty(void) { return display_profile_compact_dirty; }
+extern "C" bool board_port_display_profile_auto_bench(void) { return display_profile_auto_bench; }
+extern "C" int board_port_benchmark_active_phase(void) { return benchmark_phase.load(std::memory_order_relaxed); }
+
+extern "C" void board_port_benchmark_phase(int phase) {
+  // Caller owns LVGL lock, at a phase boundary, never from an ISR.
+  const auto now = esp_timer_get_time();
+  const int previous = benchmark_phase.load(std::memory_order_relaxed);
+  moto_nav_ui_perf_stats_t roads{};
+  moto_nav_ui_take_perf_stats(&roads);
+  if (previous >= 0) {
+    accumulate_benchmark(display_timing, roads);
+    const auto &b = benchmark_display;
+    const auto elapsed = now - benchmark_start_us;
+    const auto n = b.frames ? b.frames : 1U;
+    ESP_LOGI(kTag, "BENCH_DISPLAY phase=%d elapsed_ms=%lld frames=%lu fps=%.2f render_avg_us=%lu render_max_us=%lu te_avg_us=%lu dma_avg_us=%lu flush_per_frame=%.2f flush_avg_us=%lu over34=%lu te_timeouts=%lu",
+        previous, static_cast<long long>(elapsed / 1000),
+        static_cast<unsigned long>(b.frames), elapsed > 0 ? b.frames * 1000000.0 / elapsed : 0.0,
+        static_cast<unsigned long>(b.render_total_us / n), static_cast<unsigned long>(b.render_max_us),
+        static_cast<unsigned long>(b.te_wait_total_us / n), static_cast<unsigned long>(b.dma_wait_total_us / n),
+        static_cast<double>(b.flushes) / n, static_cast<unsigned long>(b.flush_callback_total_us / n),
+        static_cast<unsigned long>(b.interval_over_34ms), static_cast<unsigned long>(b.te_timeouts));
+    ESP_LOGI(kTag, "BENCH_ROADS phase=%d draw=%lu spans=%lu culled=%lu seg=%lu seg_skip=%lu dirty=%lu tiles=%lu rects=%lu full=%lu area_px=%llu scenes=%lu",
+        previous, static_cast<unsigned long>(benchmark_roads.draw),
+        static_cast<unsigned long>(benchmark_roads.spans), static_cast<unsigned long>(benchmark_roads.culled),
+        static_cast<unsigned long>(benchmark_roads.seg), static_cast<unsigned long>(benchmark_roads.seg_skip),
+        static_cast<unsigned long>(benchmark_roads.dirty), static_cast<unsigned long>(benchmark_roads.tiles),
+        static_cast<unsigned long>(benchmark_roads.rects), static_cast<unsigned long>(benchmark_roads.full),
+        static_cast<unsigned long long>(benchmark_roads.area), static_cast<unsigned long>(benchmark_roads.scenes));
+  }
+  benchmark_display = {};
+  benchmark_roads = {};
+  display_timing = {};
+  display_timing.window_start_us = esp_timer_get_time();
+  last_display_ready_us = 0;
+  benchmark_start_us = display_timing.window_start_us;
+  benchmark_phase.store(phase, std::memory_order_relaxed);
+}
 
 extern "C" esp_err_t board_port_init(void) {
   if (display != nullptr) {

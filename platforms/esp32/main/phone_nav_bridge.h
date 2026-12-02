@@ -147,6 +147,10 @@ class PhoneNavBridge {
   std::atomic<std::uint32_t> pending_render_flags_{0};
 #ifdef ESP_PLATFORM
   std::atomic<TaskHandle_t> render_task_handle_{nullptr};
+  // Motion clock owns phase time; state_mutex_ protects phase and snapshot.
+  int auto_bench_phase_ = -1;
+  std::uint64_t auto_bench_start_ms_ = 0;
+  void update_auto_benchmark();
 #endif
   MotionHeadingFusion heading_fusion_;
   float last_anchored_phone_heading_deg_ = -1.0F;
