@@ -1,5 +1,8 @@
 # Moto Chat GPS — stato operativo del progetto
 
+### Merge stabile completato e apertura sviluppo display — 02/12/2026
+Run 46933772117 sul commit 4c9519ce72c3a57eec39410a09b05e75b1f35a7f verificato via GitHub: Native, Android ed ESP32 tutti success (non skipped). PR #80 integrata in valhalla con merge commit 33c2d8a90352ada7641cd0d9469ee3954b443aa0. Branch display-performance creato dalla revisione stabile appena integrata. Prossimo obiettivo: 30 FPS stabili, benchmark QSPI/TE selezionabile da Android via BLE, riferimento 30 MHz e fronte TE originale, recupero sicuro in caso di anomalie. Nessun codice sperimentale ancora introdotto, nessuna build sperimentale avviata. CI sul merge commit distinta dalla verifica pre-merge.
+
 ### Verifica finale prima del merge — 02/12/2026
 Autorizzato merge dopo controllo CI finale. Confronto GitHub: test/offline-nlu avanti di 214 commit rispetto a valhalla (74db56fe6f92a66dc8df77a7e91cc9d69009aa50), nessuna divergenza prima del presente commit. CI PR verso valhalla: permesso pull-requests: read per rilevamento cambiamenti; profilo firmware TURN ASSIST ON e relativo controllo anche nelle PR verso il ramo stabile, per verificare la configurazione destinata al merge. Richiesti tutti e tre i job (Native, Android, ESP32) verdi sull'ultima revisione della PR prima di integrare. PR #80 aperta, mergeable=true. Il primo push CI (run 46933696751) ha saltato tutti i build per modifica solo workflow; corretto filtro per includere il workflow nei tre job e attivato TURN ASSIST anche sul push di test/offline-nlu. Build Android del bundle 4e17d161 confermata anche da API (run 46928632710, job android success). Nessun esperimento display introdotto in questa fase.
 
