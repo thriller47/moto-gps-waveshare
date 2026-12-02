@@ -69,6 +69,16 @@ set_property(SOURCE "${moto_lvgl_tlsf}" TARGET_DIRECTORY ${moto_lvgl_target}
     APPEND PROPERTY COMPILE_OPTIONS "-Wno-error=cpp")
 
 if(MOTO_ESP_PARALLEL_DRAW)
+    # A/B: share CPU0 fairly with moto_ui_render (priority 2). Keep
+    # CPU1 at LVGL's original priority. No changes to BLE, IMU, dispatcher,
+    # tick frequency, locks or renderer geometry.
+    option(MOTO_ESP_DRAW0_FAIR_PRIORITY
+        "Run CPU0 software draw worker at navigation task priority" ON)
+    if(MOTO_ESP_DRAW0_FAIR_PRIORITY)
+        set(moto_draw0_fair_priority 1)
+    else()
+        set(moto_draw0_fair_priority 0)
+    endif()
     # Scope the PSRAM-stack shim ONLY to the pinned LVGL FreeRTOS OSAL TU.
     # Includes task.h before remapping xTaskCreate; other components and
     # LVGL's actual dispatcher/rasterizer remain unmodified.
@@ -79,5 +89,8 @@ if(MOTO_ESP_PARALLEL_DRAW)
     set_property(SOURCE "${moto_lvgl_osal}" TARGET_DIRECTORY ${moto_lvgl_target}
         APPEND PROPERTY COMPILE_OPTIONS
         "-include" "${CMAKE_CURRENT_LIST_DIR}/lvgl_draw_task_shim.h")
-    message(STATUS "Moto LVGL: 2 software draw threads, static PSRAM stacks, core0/core1")
+    set_property(SOURCE "${moto_lvgl_osal}" TARGET_DIRECTORY ${moto_lvgl_target}
+        APPEND PROPERTY COMPILE_DEFINITIONS
+        "MOTO_ESP_DRAW0_FAIR_PRIORITY=${moto_draw0_fair_priority}")
+    message(STATUS "Moto LVGL: 2 software draw threads, static PSRAM stacks, core0/core1; CPU0 fair priority=${moto_draw0_fair_priority}")
 endif()
