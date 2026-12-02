@@ -1019,6 +1019,10 @@ fun NavigationScreen(
     onCancelDownload: () -> Unit = {},
     onRefreshMaps: () -> Unit = {},
     onExportDiagnostics: () -> Unit = {},
+    displayProfileSupported: Boolean = false,
+    displayProfileStatus: String = "Profilo non verificato",
+    onDisplayProfileQuery: () -> Unit = {},
+    onDisplayProfileApply: (Int, Boolean) -> Unit = { _, _ -> },
     replayRecording: Boolean = false,
     diagnosticMode: Int = 0,
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
@@ -2992,6 +2996,10 @@ fun NavigationScreen(
 
     if (showDiagnosticsDialog) {
         var selectedDiagnosticLevel by remember { mutableIntStateOf(1) }
+        var showDisplayProfile by remember { mutableStateOf(false) }
+        var displayMHz by remember { mutableIntStateOf(30) }
+        var earlyTE by remember { mutableStateOf(false) }
+        var confirmDisplayRestart by remember { mutableStateOf(false) }
         AlertDialog(
             modifier = Modifier.fillMaxWidth(0.94f),
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -3036,6 +3044,38 @@ fun NavigationScreen(
                                 color = if (replayRecording) MotoChatColors.Green
                                     else MotoChatColors.Warning
                             )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { showDisplayProfile = !showDisplayProfile },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Test rendering ESP32") }
+                    if (showDisplayProfile) {
+                        Text(displayProfileStatus, style = MaterialTheme.typography.bodyMedium)
+                        Text("QSPI richiesto (MHz)", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (mhz in listOf(30, 40, 60, 80)) {
+                                FilterChip(selected = displayMHz == mhz,
+                                    onClick = { displayMHz = mhz }, label = { Text("$mhz") })
+                            }
+                        }
+                        Text("Fronte TE", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = !earlyTE, onClick = { earlyTE = false },
+                                label = { Text("Fine VBlank") })
+                            FilterChip(selected = earlyTE, onClick = { earlyTE = true },
+                                label = { Text("Inizio VBlank") })
+                        }
+                        Text("Solo a moto ferma. 30 MHz / fine VBlank è il riferimento. " +
+                            "Prova 40 MHz prima di 60/80. La frequenza reale può essere arrotondata dal driver. " +
+                            "Ogni applicazione riavvia l'ESP32; il successivo reset ripristina il riferimento. " +
+                            "Se il display si blocca, spegni e riaccendi. Avvia la diagnostica BASE per registrare i dati.",
+                            style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = { confirmDisplayRestart = true },
+                            enabled = displayProfileSupported,
+                            modifier = Modifier.fillMaxWidth()) { Text("Applica e riavvia ESP32") }
+                        TextButton(onClick = onDisplayProfileQuery, enabled = displayProfileSupported) {
+                            Text("Leggi profilo attivo")
                         }
                     }
                     if (!replayRecording) {
@@ -3102,6 +3142,24 @@ fun NavigationScreen(
                 }
             }
         )
+        if (confirmDisplayRestart) {
+            AlertDialog(
+                onDismissRequest = { confirmDisplayRestart = false },
+                title = { Text("Riavvia ESP32?") },
+                text = { Text("Solo a moto ferma: $displayMHz MHz, " +
+                    (if (earlyTE) "inizio VBlank" else "fine VBlank") +
+                    ". La navigazione Android resta attiva; il display si disconnette temporaneamente.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDisplayRestart = false
+                        onDisplayProfileApply(displayMHz, earlyTE)
+                    }, enabled = displayProfileSupported) { Text("Riavvia") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmDisplayRestart = false }) { Text("Annulla") }
+                }
+            )
+        }
     }
 
     if (showOfflineDialog) {

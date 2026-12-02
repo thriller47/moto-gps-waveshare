@@ -64,6 +64,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val rotationMatrix = FloatArray(9)
     private val inclinationMatrix = FloatArray(9)
     private val orientationAngles = FloatArray(3)
+    private var displayProfileSupported by mutableStateOf(false)
+    private var displayProfileStatus by mutableStateOf("Profilo non verificato")
     private var diagnosticMode by mutableStateOf(0)
     private var replayRecording by mutableStateOf(ReplayTraceRecorder.isRecording())
     private val diagnosticTimeoutHandler = Handler(Looper.getMainLooper())
@@ -259,6 +261,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             onConnectionStateChange = { state ->
                 DiagnosticLog.event("BLE_LINK", state)
                 viewModel.setConnectionState(state)
+                displayProfileSupported = NavigationReconnectPolicy.isReady(state) &&
+                    bleManager.supportsDisplayProfile()
+                if (displayProfileSupported) {
+                    displayProfileStatus = "Verifica profilo in corso"
+                    bleManager.requestDisplayProfile()
+                } else {
+                    displayProfileStatus = "In attesa di ESP32 compatibile"
+                }
                 if (!NavigationReconnectPolicy.isReady(state)) {
                     diagnosticTimeoutHandler.removeCallbacks(diagnosticRefresh)
                     diagnosticMode = 0
@@ -268,7 +278,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 }
             }
             onDeviceCommandReceived = { command ->
-                viewModel.handleDeviceCommand(command)
+                if (command.kind == com.motogps.android.jni.MotoBLEProtocolCodec.COMMAND_DISPLAY_STATUS &&
+                    command.x in setOf(30, 40, 60, 80) && command.y in 0..1) {
+                    displayProfileStatus = "${command.x} MHz richiesti · TE " +
+                        (if (command.y == 1) "inizio VBlank" else "fine VBlank")
+                    DiagnosticLog.event("DISPLAY_PROFILE", "confirmed_mhz=${command.x} early_te=${command.y} uptime_ms=${command.eventTimeMs}")
+                } else {
+                    viewModel.handleDeviceCommand(command)
+                }
             }
             onDiagnosticBatchReceived = { records ->
                 DiagnosticLog.esp32Batch(records)
@@ -284,6 +301,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
 
         viewModel.loadRoutePreferences(this)
+        displayProfileSupported = bleManager.supportsDisplayProfile()
+        if (displayProfileSupported) bleManager.requestDisplayProfile()
         viewModel.loadSpeedPackDiagnostic(this)
         viewModel.loadSavedCircularTours(this)
         viewModel.loadTourSession(this)
@@ -414,6 +433,17 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             ) {
                 NavigationScreen(
                     onExportDiagnostics = { exportDiagnostics() },
+                    displayProfileSupported = displayProfileSupported,
+                    displayProfileStatus = displayProfileStatus,
+                    onDisplayProfileQuery = {
+                        if (bleManager.requestDisplayProfile())
+                            displayProfileStatus = "Verifica profilo in corso"
+                    },
+                    onDisplayProfileApply = { mhz, earlyTe ->
+                        if (bleManager.requestDisplayProfile(mhz, earlyTe))
+                            displayProfileStatus = "Richiesta inviata · attesa riavvio e riconnessione"
+                        else displayProfileStatus = "Richiesta non inviata"
+                    },
                     replayRecording = replayRecording,
                     diagnosticMode = diagnosticMode,
                     onUnifiedDiagnosticModeChange = { mode -> setCompleteDiagnosticMode(mode) },

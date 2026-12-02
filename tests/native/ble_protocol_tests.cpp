@@ -710,6 +710,36 @@ void test_speed_alert_optional_message() {
   CHECK(decode_message(MessageType::SpeedAlert,ByteView(truncated)).error == Error::TruncatedPayload);
 }
 
+void test_display_profile_commands() {
+  DeviceCommand command;
+  command.command_id = 1;
+  for (auto kind : {DeviceCommandKind::DisplayProfileApply,
+                    DeviceCommandKind::DisplayProfileStatus}) {
+    command.kind = kind;
+    for (uint16_t mhz : {30, 40, 60, 80}) {
+      for (uint16_t edge : {0, 1}) {
+        command.x = mhz; command.y = edge;
+        const auto encoded = encode_message(Message{command});
+        CHECK(encoded.ok());
+        if (encoded.ok()) {
+          const auto decoded = decode_message(MessageType::DeviceCommand, ByteView(encoded.value));
+          CHECK(decoded.ok());
+          if (decoded.ok()) CHECK(std::get<DeviceCommand>(decoded.value) == command);
+        }
+      }
+    }
+    command.x = 50; command.y = 0;
+    CHECK(!encode_message(Message{command}).ok());
+    command.x = 40; command.y = 2;
+    CHECK(!encode_message(Message{command}).ok());
+  }
+  command.kind = DeviceCommandKind::DisplayProfileQuery;
+  command.x = 0; command.y = 0;
+  CHECK(encode_message(Message{command}).ok());
+  command.y = 1;
+  CHECK(!encode_message(Message{command}).ok());
+}
+
 void test_skip_next_waypoint_device_command() {
   DeviceCommand command;
   command.kind = DeviceCommandKind::SkipNextWaypoint;
@@ -812,6 +842,7 @@ int main(int argc, char** argv) {
   test_arrival_marker_roundtrip();
   test_navigation_snapshot_pending_stops_flag();
   test_skip_next_waypoint_device_command();
+  test_display_profile_commands();
   test_golden_vectors();
   test_fragmentation_and_reassembly();
   test_full_map_scene_budget_and_reassembly();

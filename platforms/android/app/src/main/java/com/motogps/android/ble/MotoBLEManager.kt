@@ -189,7 +189,21 @@ class MotoBLEManager(private val context: Context) {
         !closed && (bluetoothGatt != null || isScanning || reconnectEnabled)
 
 
-    /** No command is sent at boot or reconnect: explicit user opt-in only. */
+    fun supportsDisplayProfile(): Boolean = bluetoothGatt != null &&
+        handshakeState == HandshakeState.COMPLETED &&
+        (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_DISPLAY_PROFILE) != 0L
+
+    fun requestDisplayProfile(mhz: Int? = null, earlyTe: Boolean = false): Boolean {
+        if (!supportsDisplayProfile() || codecPtr == 0L || gracefulClosing || closed) return false
+        val frames = bleCodec.nativeEncodeDisplayProfile(codecPtr, mhz, earlyTe)
+        if (frames.isEmpty()) return false
+        enqueueSendFramesTask(frames)
+        DiagnosticLog.event("DISPLAY_PROFILE", if (mhz == null) "query"
+            else "requested_mhz=$mhz early_te=$earlyTe")
+        return true
+    }
+
+    /** No diagnostic capture is sent at boot or reconnect: explicit user opt-in only. */
     fun setDiagnosticMode(mode: Int): Boolean {
         if (mode !in 0..2 || bluetoothGatt == null ||
             handshakeState != HandshakeState.COMPLETED || codecPtr == 0L) return false
