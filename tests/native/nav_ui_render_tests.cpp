@@ -8,6 +8,7 @@
 #include "../../platforms/esp32/main/motion_render_pacing.h"
 #include "../../shared/nav_ui/src/road_simplification.hpp"
 #include "../../shared/nav_ui/src/road_segment_clip.hpp"
+#include "../../shared/nav_ui/src/road_segment_cache.hpp"
 #include "../../shared/nav_ui/src/lifecycle_animation_pacing.hpp"
 #include "../../shared/nav_ui/src/map_dirty_tile_policy.hpp"
 
@@ -113,6 +114,55 @@ void test_segment_clip_conserves_endpoints_and_caps() {
   // exercised by the ESP32 build without narrowing list initialization.
   CHECK(intersects({95, 130}, {97, 132}, 0, 0, 4, dirty));
   // Disconnected spans are never joined by the clip test.
+}
+
+void test_prepared_road_cache() {
+  using namespace moto_road_cache;
+  std::uint32_t random = 0x7539ac21U;
+  const auto next = [&]() {
+    random ^= random << 13; random ^= random >> 17; random ^= random << 5;
+    return static_cast<int>(random % 2001U) - 1000;
+  };
+  for(int n = 0; n < 2000; ++n) {
+    const lv_point_precise_t a{static_cast<lv_value_precise_t>(next()), static_cast<lv_value_precise_t>(next())};
+    const lv_point_precise_t b{static_cast<lv_value_precise_t>(next()), static_cast<lv_value_precise_t>(next())};
+    const int x = next() / 4, y = next() / 4, width = 2 + n % 5;
+    const int clip_x = next() / 2, clip_y = next() / 2;
+    const lv_area_t clip{clip_x, clip_y, clip_x + 120, clip_y + 70};
+    const auto edge = prepare(a, b, x, y, width);
+    CHECK(edge.intersects(clip) == moto_road_segment_clip::intersects(a, b, x, y, width, clip));
+    CHECK(edge.p1.x == a.x + x && edge.p1.y == a.y + y);
+    CHECK(edge.p2.x == b.x + x && edge.p2.y == b.y + y);
+    CHECK(edge.draw_bounds.x1 == static_cast<int32_t>(std::min(edge.p1.x, edge.p2.x) - width));
+    CHECK(edge.draw_bounds.y2 == static_cast<int32_t>(std::max(edge.p1.y, edge.p2.y) + width));
+    const float dx = static_cast<float>(edge.p2.x - edge.p1.x);
+    const float dy = static_cast<float>(edge.p2.y - edge.p1.y);
+    CHECK(edge.band_candidate == (std::abs(dx) > 64.0F && std::abs(dy) > 32.0F));
+    if(edge.band_candidate) CHECK(edge.slope == dx / dy);
+  }
+  Cache cache{};
+  lv_point_precise_t points[MOTO_UI_ROAD_POINT_CAPACITY]{};
+  std::uint8_t keep[MOTO_UI_ROAD_POINT_CAPACITY]{};
+  for(unsigned j = 0; j < MOTO_UI_ROAD_POINT_CAPACITY; ++j) {
+    points[j].x = static_cast<lv_value_precise_t>(j * 3);
+    keep[j] = 1;
+  }
+  keep[1] = 0;
+  cache.begin(4, 9);
+  cache.append(0, points, keep, 0, 4, 4);
+  cache.append(1, points, keep, 4, 3, 2);
+  CHECK(cache.matches(4, 9) && !cache.matches(5, 9));
+  CHECK(cache.ranges[0].first == 0 && cache.ranges[0].count == 2);
+  CHECK(cache.ranges[1].first == 2 && cache.ranges[1].count == 2);
+  CHECK(cache.segments[0].p1.x == 4 && cache.segments[0].p2.x == 10);
+  CHECK(cache.segments[2].p1.x == 16);
+  cache.begin(0, 0);
+  cache.append(0, points, keep, 0, MOTO_UI_ROAD_POINT_CAPACITY, 4);
+  cache.append(1, points, keep, 0, MOTO_UI_ROAD_POINT_CAPACITY, 4);
+  CHECK(!cache.valid); // overlapping spans cannot truncate the reference
+  cache.begin(0, 0);
+  cache.append(0, points, keep, MOTO_UI_ROAD_POINT_CAPACITY, 2, 4);
+  CHECK(!cache.valid);
 }
 
 void test_lifecycle_animation_pacing() {
@@ -1017,6 +1067,24 @@ void test_diagonal_map_pixels_are_independent_of_partial_buffer_height() {
   const auto tall_frame = draw_with_buffer(tall_buffer);
   CHECK(tall_frame == short_frame);
   CHECK(draw_with_buffer(short_buffer) == tall_frame);
+  // Same actual LVGL pixels, both buffer heights, no cache. No changes to
+  // class, line order, round caps, diagonal band boundaries or AA permitted.
+  moto_nav_ui_set_road_cache_enabled(0);
+  CHECK(draw_with_buffer(short_buffer) == short_frame);
+  CHECK(draw_with_buffer(tall_buffer) == tall_frame);
+  moto_nav_ui_set_road_cache_enabled(1);
+  CHECK(draw_with_buffer(short_buffer) == short_frame);
+  // Geometry update after rebuilding the cache: verify both paths again.
+  for(int j = 0; j < state.road_point_count; ++j) {
+    state.road_points[j].x += 7;
+    state.road_points[j].y -= 11;
+  }
+  moto_nav_ui_set_state(&state);
+  const auto moved = draw_with_buffer(short_buffer);
+  moto_nav_ui_set_road_cache_enabled(0);
+  CHECK(draw_with_buffer(short_buffer) == moved);
+  moto_nav_ui_set_road_cache_enabled(1);
+  CHECK(draw_with_buffer(short_buffer) == moved);
 }
 
 // The single renderer must preserve disconnected streets, class colors and
@@ -1123,6 +1191,7 @@ int main(int argc, char **argv) {
   test_route_start_visual_trim();
   test_gray_road_simplification_preserves_junctions();
   test_segment_clip_conserves_endpoints_and_caps();
+  test_prepared_road_cache();
   test_dirty_tile_policy();
   test_motion_render_pacing_policy();
   test_lifecycle_animation_pacing();

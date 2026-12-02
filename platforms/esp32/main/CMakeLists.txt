@@ -123,6 +123,15 @@ if(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT)
         MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT=1)
 endif()
 
+# Reversible road geometry preparation experiment. Keep the same LVGL
+# rasterizer, RDP tolerance, clipping, banding, antialias and draw ordering.
+option(MOTO_ESP_ROAD_CACHE_EXPERIMENT
+    "Cache prepared gray-road segments between partial draws" ON)
+if(NOT MOTO_ESP_ROAD_CACHE_EXPERIMENT)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        MOTO_ESP_ROAD_CACHE_DISABLED=1)
+endif()
+
 # Keep 5s FreeRTOS runtime telemetry enabled for the upcoming LVGL tuning.
 # Requires sdkconfig.perf.defaults in addition to sdkconfig.defaults.
 option(MOTO_ESP_PERF_TELEMETRY_EXPERIMENT

@@ -163,8 +163,14 @@ typedef struct {
     uint32_t segments_culled;
     uint32_t dirty_updates, dirty_tiles, dirty_rects, dirty_full;
     uint32_t dirty_area_px, scene_invalidations;
+    uint32_t road_cache_draws, road_reference_draws, road_cache_builds, road_cache_overflows;
+    uint32_t road_geometry_updates, road_geometry_us, road_cache_us, road_callback_us;
+    uint32_t road_line_calls, road_band_calls;
 } moto_nav_ui_perf_stats_t;
 void moto_nav_ui_take_perf_stats(moto_nav_ui_perf_stats_t *out);
+/* Native regression only: compare cache with the reference renderer. ESP32
+ * selects it at build time; this function is a no-op on production targets. */
+void moto_nav_ui_set_road_cache_enabled(uint8_t enabled);
 
 void moto_nav_ui_create(void);
 /** Draw the monochrome power-on wordmark before the full UI is created. */

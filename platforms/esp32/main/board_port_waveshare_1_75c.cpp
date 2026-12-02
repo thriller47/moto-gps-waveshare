@@ -182,6 +182,11 @@ struct BenchmarkRoads {
   uint32_t draw=0, spans=0, culled=0, seg=0, seg_skip=0, dirty=0, tiles=0, rects=0, full=0, scenes=0;
   uint64_t area=0;
 } benchmark_roads;
+struct BenchmarkRoadWork {
+  uint32_t cache_draws=0, reference_draws=0, builds=0, overflows=0, geometry_updates=0;
+  uint32_t line_calls=0, band_calls=0;
+  uint64_t geometry_us=0, cache_us=0, callback_us=0;
+} benchmark_road_work;
 void accumulate_benchmark(const DisplayTiming& t, const moto_nav_ui_perf_stats_t& r) {
   if (benchmark_phase.load(std::memory_order_relaxed) < 0) return;
   auto &b = benchmark_display;
@@ -196,6 +201,12 @@ void accumulate_benchmark(const DisplayTiming& t, const moto_nav_ui_perf_stats_t
   benchmark_roads.tiles += r.dirty_tiles; benchmark_roads.rects += r.dirty_rects;
   benchmark_roads.full += r.dirty_full; benchmark_roads.area += r.dirty_area_px;
   benchmark_roads.scenes += r.scene_invalidations;
+  auto &w = benchmark_road_work;
+  w.cache_draws += r.road_cache_draws; w.reference_draws += r.road_reference_draws;
+  w.builds += r.road_cache_builds; w.overflows += r.road_cache_overflows;
+  w.geometry_updates += r.road_geometry_updates; w.geometry_us += r.road_geometry_us;
+  w.cache_us += r.road_cache_us; w.callback_us += r.road_callback_us;
+  w.line_calls += r.road_line_calls; w.band_calls += r.road_band_calls;
 }
 
 void display_timing_event(lv_event_t* event) {
@@ -296,6 +307,17 @@ void display_timing_event(lv_event_t* event) {
                 static_cast<unsigned long>(roads.dirty_full),
                 static_cast<unsigned long>(roads.dirty_area_px),
                 static_cast<unsigned long>(roads.scene_invalidations));
+       ESP_LOGI(kTag, "LVGL_ROAD_WORK cache_draw=%lu ref_draw=%lu builds=%lu overflows=%lu geometry=%lu geometry_us=%lu cache_us=%lu callback_us=%lu line_calls=%lu band_calls=%lu",
+                static_cast<unsigned long>(roads.road_cache_draws),
+                static_cast<unsigned long>(roads.road_reference_draws),
+                static_cast<unsigned long>(roads.road_cache_builds),
+                static_cast<unsigned long>(roads.road_cache_overflows),
+                static_cast<unsigned long>(roads.road_geometry_updates),
+                static_cast<unsigned long>(roads.road_geometry_us),
+                static_cast<unsigned long>(roads.road_cache_us),
+                static_cast<unsigned long>(roads.road_callback_us),
+                static_cast<unsigned long>(roads.road_line_calls),
+                static_cast<unsigned long>(roads.road_band_calls));
        ESP_LOGI(kTag, "internal heap: free %lu KiB, minimum %lu KiB",
                static_cast<unsigned long>(heap_caps_get_free_size(
                    MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U),
@@ -1126,9 +1148,17 @@ extern "C" void board_port_benchmark_phase(int phase) {
         static_cast<unsigned long>(benchmark_roads.dirty), static_cast<unsigned long>(benchmark_roads.tiles),
         static_cast<unsigned long>(benchmark_roads.rects), static_cast<unsigned long>(benchmark_roads.full),
         static_cast<unsigned long long>(benchmark_roads.area), static_cast<unsigned long>(benchmark_roads.scenes));
+    const auto &w = benchmark_road_work;
+    ESP_LOGI(kTag, "BENCH_ROAD_WORK phase=%d cache_draw=%lu ref_draw=%lu builds=%lu overflows=%lu geometry=%lu geometry_us=%llu cache_us=%llu callback_us=%llu line_calls=%lu band_calls=%lu",
+        previous, static_cast<unsigned long>(w.cache_draws), static_cast<unsigned long>(w.reference_draws),
+        static_cast<unsigned long>(w.builds), static_cast<unsigned long>(w.overflows),
+        static_cast<unsigned long>(w.geometry_updates), static_cast<unsigned long long>(w.geometry_us),
+        static_cast<unsigned long long>(w.cache_us), static_cast<unsigned long long>(w.callback_us),
+        static_cast<unsigned long>(w.line_calls), static_cast<unsigned long>(w.band_calls));
   }
   benchmark_display = {};
   benchmark_roads = {};
+  benchmark_road_work = {};
   display_timing = {};
   display_timing.window_start_us = esp_timer_get_time();
   last_display_ready_us = 0;

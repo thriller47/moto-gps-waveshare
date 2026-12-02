@@ -1,6 +1,7 @@
 #include "moto_nav_ui.h"
 #include "road_simplification.hpp"
 #include "road_segment_clip.hpp"
+#include "road_segment_cache.hpp"
 #include "lifecycle_animation_pacing.hpp"
 #include "map_dirty_tile_policy.hpp"
 #include "moto_nav_route_sampling.hpp"
@@ -14,6 +15,10 @@
 #include <type_traits>
 
 #include "lvgl.h"
+#if defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+#include "esp_attr.h"
+#include "esp_timer.h"
+#endif
 
 LV_FONT_DECLARE(moto_font_nav_16);
 
@@ -188,7 +193,27 @@ struct Ui {
 
 } ui;
 
+// Geometry is immutable during a refresh and rebuilt on the UI thread after
+// interpolation/RDP. Keep the bounded cache out of scarce internal DMA SRAM.
+#if defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+EXT_RAM_BSS_ATTR
+#endif
+static moto_road_cache::Cache road_cache{};
+#if defined(__EMSCRIPTEN__) || defined(MOTO_ESP_ROAD_CACHE_DISABLED)
+constexpr bool road_cache_enabled = false;
+#elif defined(ESP_PLATFORM)
+constexpr bool road_cache_enabled = true;
+#else
+// Native pixel regressions can switch between cache and reference renderer.
+bool road_cache_enabled = true;
+#endif
+
+constexpr int road_stroke_width(std::uint8_t road_class) {
+    return px(road_class <= 2U ? 4 : (road_class >= 4U ? 2 : 3));
+}
+
 void reset_ui_state() {
+    road_cache.invalidate();
     static_assert(std::is_trivially_copyable_v<Ui>,
                   "Ui must remain safe to reset without a stack temporary");
 
@@ -260,24 +285,28 @@ void draw_vehicle_marker(lv_event_t *event) {
     lv_draw_triangle(layer, &triangle);
 }
 
-void draw_map_line(lv_layer_t *layer, const lv_draw_line_dsc_t &line) {
+void draw_map_line(lv_layer_t *layer, const lv_draw_line_dsc_t &line,
+                   const moto_road_cache::PreparedSegment *prepared = nullptr,
+                   [[maybe_unused]] bool road = false) {
     const lv_area_t original_clip = layer->_clip_area;
+    const lv_area_t bounds = prepared ? prepared->draw_bounds : lv_area_t{
+        static_cast<int32_t>(std::min(line.p1.x, line.p2.x) - line.width),
+        static_cast<int32_t>(std::min(line.p1.y, line.p2.y) - line.width),
+        static_cast<int32_t>(std::max(line.p1.x, line.p2.x) + line.width),
+        static_cast<int32_t>(std::max(line.p1.y, line.p2.y) + line.width),
+    };
     lv_area_t visible{
-        std::max(original_clip.x1, static_cast<int32_t>(
-            std::min(line.p1.x, line.p2.x) - line.width)),
-        std::max(original_clip.y1, static_cast<int32_t>(
-            std::min(line.p1.y, line.p2.y) - line.width)),
-        std::min(original_clip.x2, static_cast<int32_t>(
-            std::max(line.p1.x, line.p2.x) + line.width)),
-        std::min(original_clip.y2, static_cast<int32_t>(
-            std::max(line.p1.y, line.p2.y) + line.width)),
+        std::max(original_clip.x1, bounds.x1), std::max(original_clip.y1, bounds.y1),
+        std::min(original_clip.x2, bounds.x2), std::min(original_clip.y2, bounds.y2),
     };
     if(visible.x1 > visible.x2 || visible.y1 > visible.y2) return;
-    const float dx = static_cast<float>(line.p2.x - line.p1.x);
-    const float dy = static_cast<float>(line.p2.y - line.p1.y);
-    constexpr int32_t band_height = 32;
-    if(std::abs(dy) <= band_height || std::abs(dx) <= 64.0F ||
-       visible.y2 - visible.y1 < band_height) {
+    constexpr int32_t band_height = moto_road_cache::kBandHeight;
+    const float dx = prepared ? 0.0F : static_cast<float>(line.p2.x - line.p1.x);
+    const float dy = prepared ? 0.0F : static_cast<float>(line.p2.y - line.p1.y);
+    const bool simple = prepared ? !prepared->band_candidate :
+        (std::abs(dy) <= band_height || std::abs(dx) <= moto_road_cache::kBandMinDx);
+    if(simple || visible.y2 - visible.y1 < band_height) {
+        UI_PERF(if(road) ++ui_perf.road_line_calls);
         lv_draw_line(layer, &line);
         return;
     }
@@ -286,7 +315,7 @@ void draw_map_line(lv_layer_t *layer, const lv_draw_line_dsc_t &line) {
     // the empty space beside a long thin street. Narrow that rectangle per
     // non-overlapping band. Keep the original endpoints so antialiasing and
     // round caps remain identical, including where adjacent bands meet.
-    const float slope = dx / dy;
+    const float slope = prepared ? prepared->slope : dx / dy;
     const float padding = static_cast<float>(line.width) + 2.0F;
     const float minimum_y = static_cast<float>(std::min(line.p1.y, line.p2.y));
     const float maximum_y = static_cast<float>(std::max(line.p1.y, line.p2.y));
@@ -307,6 +336,7 @@ void draw_map_line(lv_layer_t *layer, const lv_draw_line_dsc_t &line) {
         if(band.x1 > band.x2) continue;
         // lv_draw_line copies this clip into its task before dispatching.
         layer->_clip_area = band;
+        UI_PERF(if(road) { ++ui_perf.road_line_calls; ++ui_perf.road_band_calls; });
         lv_draw_line(layer, &line);
     }
     layer->_clip_area = original_clip;
@@ -380,6 +410,11 @@ void draw_road_scene(lv_event_t *event) {
     line.base.layer = layer;
     lv_obj_init_draw_line_dsc(object, LV_PART_MAIN, &line);
     UI_PERF(++ui_perf.draw_calls);
+#if defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+    const auto callback_start_us = esp_timer_get_time();
+#endif
+    const bool cached = road_cache_enabled && road_cache.matches(object_area.x1, object_area.y1);
+    UI_PERF(if(cached) ++ui_perf.road_cache_draws; else ++ui_perf.road_reference_draws);
     for(std::uint8_t index = 0; index < ui.nav_road_polyline_count; ++index) {
         const moto_ui_polyline_span_t span = ui.nav_road_spans[index];
         if(span.point_count < 2 ||
@@ -399,11 +434,28 @@ void draw_road_scene(lv_event_t *event) {
         }
         const bool major = span.road_class <= 2U;
         const bool service = span.road_class >= 4U;
-        line.width = px(major ? 4 : (service ? 2 : 3));
+        line.width = road_stroke_width(span.road_class);
         line.color = major ? kRoadMajor : (service ? kRoadMinor : kRoadGray);
         line.opa = LV_OPA_COVER;
         line.round_start = 1;
         line.round_end = 1;
+        if(cached) {
+            const auto range = road_cache.ranges[index];
+            for(unsigned j = range.first; j < static_cast<unsigned>(range.first) + range.count; ++j) {
+                const auto &edge = road_cache.segments[j];
+                if(!edge.intersects(clip)) {
+                    UI_PERF(++ui_perf.segments_culled);
+                    continue;
+                }
+                line.p1 = edge.p1;
+                line.p2 = edge.p2;
+                draw_map_line(layer, line, &edge, true);
+                UI_PERF(++ui_perf.segments_submitted);
+                // Preserve reference cap semantics, including skipped edges.
+                line.round_start = 0;
+            }
+            continue;
+        }
         const unsigned end = static_cast<unsigned>(span.first_point_index) +
                              span.point_count;
         unsigned previous = span.first_point_index;
@@ -427,11 +479,12 @@ void draw_road_scene(lv_event_t *event) {
             line.p2.x += object_area.x1;
             line.p1.y += object_area.y1;
             line.p2.y += object_area.y1;
-            draw_map_line(layer, line);
+            draw_map_line(layer, line, nullptr, true);
             UI_PERF(++ui_perf.segments_submitted);
             line.round_start = 0;
         }
     }
+    UI_PERF(ui_perf.road_callback_us += static_cast<std::uint32_t>(esp_timer_get_time() - callback_start_us));
 }
 
 lv_obj_t *create_map_polyline(lv_obj_t *parent, MapPolyline &polyline) {
@@ -498,6 +551,11 @@ bool apply_road_geometry_frame(bool rebind_lines = true) {
         ui.nav_road_points[i] = {x, y};
     }
     if(pixels_changed || rebind_lines) {
+#if defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+        const auto geometry_start_us = esp_timer_get_time();
+#endif
+        UI_PERF(++ui_perf.road_geometry_updates);
+        road_cache.invalidate();
         // Conservative stroke/antialias bounds in object-local coordinates:
         // include fractional vertices and the widest road caps (4px class).
         const float padding = static_cast<float>(px(4) + 3);
@@ -531,6 +589,26 @@ bool apply_road_geometry_frame(bool rebind_lines = true) {
                 static_cast<int32_t>(std::ceil(max_y + padding))
             };
         }
+        if(road_cache_enabled && ui.nav_roads_layer != nullptr) {
+#if defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+            const auto cache_start_us = esp_timer_get_time();
+#endif
+            lv_area_t object_area{};
+            lv_obj_get_coords(ui.nav_roads_layer, &object_area);
+            road_cache.begin(object_area.x1, object_area.y1);
+            // After all masks, including potentially overlapping spans.
+            for(unsigned index = 0; index < ui.nav_road_polyline_count; ++index) {
+                const auto span = ui.nav_road_spans[index];
+                if(span.point_count < 2 ||
+                   static_cast<unsigned>(span.first_point_index) + span.point_count >
+                       ui.nav_road_point_count) continue;
+                road_cache.append(index, ui.nav_road_points, ui.nav_road_keep,
+                    span.first_point_index, span.point_count, road_stroke_width(span.road_class));
+            }
+            UI_PERF(ui_perf.road_cache_us += static_cast<std::uint32_t>(esp_timer_get_time() - cache_start_us));
+            UI_PERF(if(road_cache.valid) ++ui_perf.road_cache_builds; else ++ui_perf.road_cache_overflows);
+        }
+        UI_PERF(ui_perf.road_geometry_us += static_cast<std::uint32_t>(esp_timer_get_time() - geometry_start_us));
     }
     if(rebind_lines) {
         UI_PERF(++ui_perf.scene_invalidations);
@@ -727,6 +805,7 @@ void update_road_geometry(const moto_ui_state_t *state) {
     const std::uint8_t polyline_count = std::min<std::uint8_t>(
         state->road_polyline_count, MOTO_UI_ROAD_LINE_WIDGET_LIMIT);
     if(point_count < 2 || polyline_count == 0) {
+        road_cache.invalidate();
         ui.nav_road_point_count = 0;
         ui.nav_road_polyline_count = 0;
         ui.nav_road_scene_revision = state->map_scene_revision;
@@ -1986,6 +2065,19 @@ extern "C" void moto_nav_ui_set_battery(int percentage, uint8_t charging) {
     lv_obj_set_style_text_color(ui.nav_battery,
         percentage <= 20 && !charging ? kAmber : kQuiet, 0);
     lv_obj_remove_flag(ui.nav_battery, LV_OBJ_FLAG_HIDDEN);
+}
+
+extern "C" void moto_nav_ui_set_road_cache_enabled(uint8_t enabled) {
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__) && !defined(MOTO_ESP_ROAD_CACHE_DISABLED)
+    road_cache_enabled = enabled != 0;
+    // Reference and cached draws may be compared without changing geometry.
+    if(ui.nav_roads_layer != nullptr) {
+        if(road_cache_enabled && !road_cache.valid) apply_road_geometry_frame(true);
+        lv_obj_invalidate(ui.nav_roads_layer);
+    }
+#else
+    (void)enabled;
+#endif
 }
 
 extern "C" void moto_nav_ui_set_fine_dirty_tiles(uint8_t mode) {
