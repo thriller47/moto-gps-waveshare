@@ -1102,8 +1102,14 @@ void test_diagonal_map_pixels_are_independent_of_partial_buffer_height() {
   CHECK(draw_with_buffer(short_buffer) == short_frame);
   CHECK(draw_with_buffer(esp_buffer) == short_frame);
   CHECK(draw_with_buffer(tall_buffer) == tall_frame);
+  moto_nav_ui_set_road_dependency_clip_enabled(1);
+  CHECK(draw_with_buffer(short_buffer) == short_frame);
+  CHECK(draw_with_buffer(esp_buffer) == short_frame);
+  CHECK(draw_with_buffer(tall_buffer) == tall_frame);
+  CHECK(moto_nav_ui_native_dependency_clip_count() > 0);
   moto_nav_ui_set_road_cache_enabled(1);
   CHECK(draw_with_buffer(short_buffer) == short_frame);
+  moto_nav_ui_set_road_dependency_clip_enabled(0);
   moto_nav_ui_set_adaptive_road_bands(0);
   // Geometry update after rebuilding the cache: verify both paths again.
   for(int j = 0; j < state.road_point_count; ++j) {
@@ -1118,8 +1124,14 @@ void test_diagonal_map_pixels_are_independent_of_partial_buffer_height() {
   CHECK(draw_with_buffer(short_buffer) == moved);
   CHECK(draw_with_buffer(esp_buffer) == moved);
   CHECK(draw_with_buffer(tall_buffer) == moved);
+  moto_nav_ui_set_road_dependency_clip_enabled(1);
+  CHECK(draw_with_buffer(short_buffer) == moved);
+  CHECK(draw_with_buffer(esp_buffer) == moved);
+  CHECK(draw_with_buffer(tall_buffer) == moved);
+  CHECK(moto_nav_ui_native_dependency_clip_count() > 0);
   moto_nav_ui_set_road_cache_enabled(1);
   CHECK(draw_with_buffer(short_buffer) == moved);
+  moto_nav_ui_set_road_dependency_clip_enabled(0);
   moto_nav_ui_set_adaptive_road_bands(0);
 }
 

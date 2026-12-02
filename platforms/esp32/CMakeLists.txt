@@ -41,8 +41,10 @@ if(MOTO_ESP_PARALLEL_DRAW)
     add_compile_definitions(MOTO_ESP_PARALLEL_DRAW=1)
 endif()
 
-option(MOTO_ESP_RGB565_FAST_BLEND "Experimental exact RGB565 masked/opaque fast paths" ON)
-if(MOTO_ESP_RGB565_FAST_BLEND)
+# New cache key deliberately ignores the former cached ON option.
+# Hardware A/B showed a small regression; retain sources for optional retest.
+option(MOTO_ESP_RGB565_FAST_BLEND_RETEST "Retest exact RGB565 masked/opaque fast paths" OFF)
+if(MOTO_ESP_RGB565_FAST_BLEND_RETEST)
     add_compile_definitions(MOTO_ESP_RGB565_FAST_BLEND=1)
 endif()
 
@@ -73,7 +75,7 @@ endif()
 set_property(SOURCE "${moto_lvgl_tlsf}" TARGET_DIRECTORY ${moto_lvgl_target}
     APPEND PROPERTY COMPILE_OPTIONS "-Wno-error=cpp")
 
-if(MOTO_ESP_RGB565_FAST_BLEND)
+if(MOTO_ESP_RGB565_FAST_BLEND_RETEST)
     if(NOT CONFIG_IDF_TARGET_ESP32S3)
         message(FATAL_ERROR "RGB565 PIE experiment requires ESP32-S3")
     endif()

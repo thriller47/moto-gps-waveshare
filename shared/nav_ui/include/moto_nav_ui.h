@@ -165,7 +165,7 @@ typedef struct {
     uint32_t dirty_area_px, scene_invalidations;
     uint32_t road_cache_draws, road_reference_draws, road_cache_builds, road_cache_overflows;
     uint32_t road_geometry_updates, road_geometry_us, road_cache_us, road_callback_us;
-    uint32_t road_line_calls, road_band_calls;
+    uint32_t road_line_calls, road_band_calls, road_dependency_clips;
 } moto_nav_ui_perf_stats_t;
 void moto_nav_ui_take_perf_stats(moto_nav_ui_perf_stats_t *out);
 /* Native regression only: compare cache with the reference renderer. ESP32
@@ -173,6 +173,9 @@ void moto_nav_ui_take_perf_stats(moto_nav_ui_perf_stats_t *out);
 void moto_nav_ui_set_road_cache_enabled(uint8_t enabled);
 /* Native regression A/B only; ESP selects the policy at build time. */
 void moto_nav_ui_set_adaptive_road_bands(uint8_t enabled);
+/* Native A/B only; counter proves the experimental task path was exercised. */
+void moto_nav_ui_set_road_dependency_clip_enabled(uint8_t enabled);
+uint32_t moto_nav_ui_native_dependency_clip_count(void);
 
 void moto_nav_ui_create(void);
 /** Draw the monochrome power-on wordmark before the full UI is created. */

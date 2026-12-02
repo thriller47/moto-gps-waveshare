@@ -142,6 +142,15 @@ if(MOTO_ESP_ADAPTIVE_ROAD_BANDS)
         MOTO_ESP_ADAPTIVE_ROAD_BANDS=1)
 endif()
 
+# Narrow ONLY the scheduling footprint of clipped gray-road band tasks.
+# Retain the original LVGL line descriptor and pixel clip.
+option(MOTO_ESP_ROAD_DEPENDENCY_CLIP
+    "Use the actual clip for gray-road band task dependencies" ON)
+if(MOTO_ESP_ROAD_DEPENDENCY_CLIP AND MOTO_ESP_PARALLEL_DRAW AND NOT MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        MOTO_ESP_ROAD_DEPENDENCY_CLIP=1)
+endif()
+
 # Independent of the map's dirty tile policy and the QSPI buffer height.
 # LVGL defaults to one internal tile per software draw worker. Test a
 # single tile to avoid duplicating road callbacks across horizontal bands.

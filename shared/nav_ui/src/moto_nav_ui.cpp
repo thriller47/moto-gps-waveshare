@@ -3,6 +3,7 @@
 #include "road_segment_clip.hpp"
 #include "road_segment_cache.hpp"
 #include "road_band_policy.hpp"
+#include "road_draw_dependency.hpp"
 #include "lifecycle_animation_pacing.hpp"
 #include "map_dirty_tile_policy.hpp"
 #include "moto_nav_route_sampling.hpp"
@@ -223,6 +224,19 @@ constexpr bool adaptive_road_bands = false;
 bool adaptive_road_bands = false;
 #endif
 
+#if defined(ESP_PLATFORM)
+#if defined(MOTO_ESP_ROAD_DEPENDENCY_CLIP)
+constexpr bool road_dependency_clip_enabled = true;
+#else
+constexpr bool road_dependency_clip_enabled = false;
+#endif
+#elif defined(__EMSCRIPTEN__)
+constexpr bool road_dependency_clip_enabled = false;
+#else
+bool road_dependency_clip_enabled = false;
+std::uint32_t native_dependency_clips = 0;
+#endif
+
 constexpr int road_stroke_width(std::uint8_t road_class) {
     return px(road_class <= 2U ? 4 : (road_class >= 4U ? 2 : 3));
 }
@@ -359,7 +373,15 @@ void draw_map_line(lv_layer_t *layer, const lv_draw_line_dsc_t &line,
         // lv_draw_line copies this clip into its task before dispatching.
         layer->_clip_area = band;
         UI_PERF(if(road) { ++ui_perf.road_line_calls; ++ui_perf.road_band_calls; });
-        lv_draw_line(layer, &line);
+        if(road && road_dependency_clip_enabled &&
+           moto_road_dependency::submit_band(layer, line)) {
+            UI_PERF(++ui_perf.road_dependency_clips);
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+            ++native_dependency_clips;
+#endif
+        } else {
+            lv_draw_line(layer, &line);
+        }
     }
     layer->_clip_area = original_clip;
 }
@@ -2108,6 +2130,24 @@ extern "C" void moto_nav_ui_set_adaptive_road_bands(uint8_t enabled) {
     if(ui.nav_roads_layer != nullptr) lv_obj_invalidate(ui.nav_roads_layer);
 #else
     (void)enabled;
+#endif
+}
+
+extern "C" void moto_nav_ui_set_road_dependency_clip_enabled(uint8_t enabled) {
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+    road_dependency_clip_enabled = enabled != 0;
+    native_dependency_clips = 0;
+    if(ui.nav_roads_layer != nullptr) lv_obj_invalidate(ui.nav_roads_layer);
+#else
+    (void)enabled;
+#endif
+}
+
+extern "C" uint32_t moto_nav_ui_native_dependency_clip_count(void) {
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+    return native_dependency_clips;
+#else
+    return 0;
 #endif
 }
 

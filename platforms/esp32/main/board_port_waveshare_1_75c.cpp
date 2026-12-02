@@ -187,7 +187,7 @@ struct BenchmarkRoads {
 } benchmark_roads;
 struct BenchmarkRoadWork {
   uint32_t cache_draws=0, reference_draws=0, builds=0, overflows=0, geometry_updates=0;
-  uint32_t line_calls=0, band_calls=0;
+  uint32_t line_calls=0, band_calls=0, dependency_clips=0;
   uint64_t geometry_us=0, cache_us=0, callback_us=0;
 } benchmark_road_work;
 void accumulate_benchmark(const DisplayTiming& t, const moto_nav_ui_perf_stats_t& r) {
@@ -210,6 +210,7 @@ void accumulate_benchmark(const DisplayTiming& t, const moto_nav_ui_perf_stats_t
   w.geometry_updates += r.road_geometry_updates; w.geometry_us += r.road_geometry_us;
   w.cache_us += r.road_cache_us; w.callback_us += r.road_callback_us;
   w.line_calls += r.road_line_calls; w.band_calls += r.road_band_calls;
+  w.dependency_clips += r.road_dependency_clips;
 }
 
 void display_timing_event(lv_event_t* event) {
@@ -310,7 +311,7 @@ void display_timing_event(lv_event_t* event) {
                 static_cast<unsigned long>(roads.dirty_full),
                 static_cast<unsigned long>(roads.dirty_area_px),
                 static_cast<unsigned long>(roads.scene_invalidations));
-       ESP_LOGI(kTag, "LVGL_ROAD_WORK cache_draw=%lu ref_draw=%lu builds=%lu overflows=%lu geometry=%lu geometry_us=%lu cache_us=%lu callback_us=%lu line_calls=%lu band_calls=%lu",
+       ESP_LOGI(kTag, "LVGL_ROAD_WORK cache_draw=%lu ref_draw=%lu builds=%lu overflows=%lu geometry=%lu geometry_us=%lu cache_us=%lu callback_us=%lu line_calls=%lu band_calls=%lu dependency_clips=%lu",
                 static_cast<unsigned long>(roads.road_cache_draws),
                 static_cast<unsigned long>(roads.road_reference_draws),
                 static_cast<unsigned long>(roads.road_cache_builds),
@@ -320,7 +321,8 @@ void display_timing_event(lv_event_t* event) {
                 static_cast<unsigned long>(roads.road_cache_us),
                 static_cast<unsigned long>(roads.road_callback_us),
                 static_cast<unsigned long>(roads.road_line_calls),
-                static_cast<unsigned long>(roads.road_band_calls));
+                static_cast<unsigned long>(roads.road_band_calls),
+                static_cast<unsigned long>(roads.road_dependency_clips));
        ESP_LOGI(kTag, "internal heap: free %lu KiB, minimum %lu KiB",
                static_cast<unsigned long>(heap_caps_get_free_size(
                    MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U),
@@ -1152,12 +1154,13 @@ extern "C" void board_port_benchmark_phase(int phase) {
         static_cast<unsigned long>(benchmark_roads.rects), static_cast<unsigned long>(benchmark_roads.full),
         static_cast<unsigned long long>(benchmark_roads.area), static_cast<unsigned long>(benchmark_roads.scenes));
     const auto &w = benchmark_road_work;
-    ESP_LOGI(kTag, "BENCH_ROAD_WORK phase=%d cache_draw=%lu ref_draw=%lu builds=%lu overflows=%lu geometry=%lu geometry_us=%llu cache_us=%llu callback_us=%llu line_calls=%lu band_calls=%lu",
+    ESP_LOGI(kTag, "BENCH_ROAD_WORK phase=%d cache_draw=%lu ref_draw=%lu builds=%lu overflows=%lu geometry=%lu geometry_us=%llu cache_us=%llu callback_us=%llu line_calls=%lu band_calls=%lu dependency_clips=%lu",
         previous, static_cast<unsigned long>(w.cache_draws), static_cast<unsigned long>(w.reference_draws),
         static_cast<unsigned long>(w.builds), static_cast<unsigned long>(w.overflows),
         static_cast<unsigned long>(w.geometry_updates), static_cast<unsigned long long>(w.geometry_us),
         static_cast<unsigned long long>(w.cache_us), static_cast<unsigned long long>(w.callback_us),
-        static_cast<unsigned long>(w.line_calls), static_cast<unsigned long>(w.band_calls));
+        static_cast<unsigned long>(w.line_calls), static_cast<unsigned long>(w.band_calls),
+        static_cast<unsigned long>(w.dependency_clips));
   }
   benchmark_display = {};
   benchmark_roads = {};
@@ -1209,6 +1212,11 @@ extern "C" esp_err_t board_port_init(void) {
   ESP_LOGI(kTag, "LVGL_ROAD_BANDS mode=adaptive heights=32,64,96 setup_px=4096");
 #else
   ESP_LOGI(kTag, "LVGL_ROAD_BANDS mode=fixed height=32");
+#endif
+#if defined(MOTO_ESP_ROAD_DEPENDENCY_CLIP)
+  ESP_LOGI(kTag, "LVGL_ROAD_DEPENDENCIES mode=band_clip");
+#else
+  ESP_LOGI(kTag, "LVGL_ROAD_DEPENDENCIES mode=reference");
 #endif
   ESP_RETURN_ON_ERROR(esp_lv_adapter_init(&adapter_config), kTag,
                       "LVGL adapter initialization failed");
