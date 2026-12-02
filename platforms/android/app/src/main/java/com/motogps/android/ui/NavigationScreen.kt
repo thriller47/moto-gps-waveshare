@@ -1020,10 +1020,11 @@ fun NavigationScreen(
     onRefreshMaps: () -> Unit = {},
     onExportDiagnostics: () -> Unit = {},
     displayProfileSupported: Boolean = false,
+    displayPacingSupported: Boolean = false,
     displayProfileStatus: String = "Profilo non verificato",
     displayProfileMetrics: String = "",
     onDisplayProfileQuery: () -> Unit = {},
-    onDisplayProfileApply: (Int, Boolean) -> Unit = { _, _ -> },
+    onDisplayProfileApply: (Int, Boolean, Boolean) -> Unit = { _, _, _ -> },
     replayRecording: Boolean = false,
     diagnosticMode: Int = 0,
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
@@ -3000,6 +3001,7 @@ fun NavigationScreen(
         var showDisplayProfile by remember { mutableStateOf(false) }
         var displayMHz by remember { mutableIntStateOf(30) }
         var earlyTE by remember { mutableStateOf(false) }
+        var pacedDisplay by remember { mutableStateOf(false) }
         var confirmDisplayRestart by remember { mutableStateOf(false) }
         AlertDialog(
             modifier = Modifier.fillMaxWidth(0.94f),
@@ -3060,7 +3062,8 @@ fun NavigationScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (mhz in listOf(30, 40, 60, 80)) {
                                 FilterChip(selected = displayMHz == mhz,
-                                    onClick = { displayMHz = mhz }, label = { Text("$mhz") })
+                                    onClick = { displayMHz = mhz; if (mhz != 30) pacedDisplay = false },
+                                    enabled = mhz == 30, label = { Text("$mhz") })
                             }
                         }
                         Text("Fronte TE", style = MaterialTheme.typography.labelLarge)
@@ -3070,13 +3073,21 @@ fun NavigationScreen(
                             FilterChip(selected = earlyTE, onClick = { earlyTE = true },
                                 label = { Text("Inizio VBlank") })
                         }
-                        Text("Solo a moto ferma. 30 MHz / fine VBlank è il riferimento. " +
-                            "Prova 40 MHz prima di 60/80. La frequenza reale può essere arrotondata dal driver. " +
+                        Text("Cadenza refresh", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = !pacedDisplay, onClick = { pacedDisplay = false },
+                                label = { Text("Originale") })
+                            FilterChip(selected = pacedDisplay, onClick = { pacedDisplay = true },
+                                enabled = displayPacingSupported && displayMHz == 30,
+                                label = { Text("2 TE · ~30 FPS") })
+                        }
+                        Text("Solo a moto ferma. 30 MHz / fine VBlank / originale è il riferimento. " +
+                            "40 e 60 MHz hanno causato errori DMA all'avvio; frequenze superiori sospese. " +
                             "Ogni applicazione riavvia l'ESP32; il successivo reset ripristina il riferimento. " +
                             "Se il display si blocca, spegni e riaccendi. Avvia la diagnostica BASE per registrare i dati.",
                             style = MaterialTheme.typography.bodySmall)
                         Button(onClick = { confirmDisplayRestart = true },
-                            enabled = displayProfileSupported,
+                            enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported),
                             modifier = Modifier.fillMaxWidth()) { Text("Applica e riavvia ESP32") }
                         TextButton(onClick = onDisplayProfileQuery, enabled = displayProfileSupported) {
                             Text("Leggi profilo attivo")
@@ -3152,12 +3163,13 @@ fun NavigationScreen(
                 title = { Text("Riavvia ESP32?") },
                 text = { Text("Solo a moto ferma: $displayMHz MHz, " +
                     (if (earlyTE) "inizio VBlank" else "fine VBlank") +
+                    (if (pacedDisplay) ", cadenza 2 TE" else ", cadenza originale") +
                     ". La navigazione Android resta attiva; il display si disconnette temporaneamente.") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmDisplayRestart = false
-                        onDisplayProfileApply(displayMHz, earlyTE)
-                    }, enabled = displayProfileSupported) { Text("Riavvia") }
+                        onDisplayProfileApply(displayMHz, earlyTE, pacedDisplay)
+                    }, enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported)) { Text("Riavvia") }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmDisplayRestart = false }) { Text("Annulla") }

@@ -80,6 +80,7 @@ class MotoBLEProtocolCodec {
         const val MSG_SPEED_ALERT: Byte = 0x15
         const val CAPABILITY_SPEED_ALERT: Long = 512L
         const val CAPABILITY_DISPLAY_PROFILE: Long = 1024L
+        const val CAPABILITY_DISPLAY_PACING: Long = 2048L
         const val COMMAND_DISPLAY_APPLY = 22
         const val COMMAND_DISPLAY_QUERY = 23
         const val COMMAND_DISPLAY_STATUS = 24
@@ -311,16 +312,17 @@ class MotoBLEProtocolCodec {
             writer.toByteArray(), ackRequested = false, urgent = true)
     }
 
-    fun nativeEncodeDisplayProfile(ptr: Long, mhz: Int? = null, earlyTe: Boolean = false): Array<ByteArray> {
+    fun nativeEncodeDisplayProfile(ptr: Long, mhz: Int? = null, earlyTe: Boolean = false, paced: Boolean = false): Array<ByteArray> {
         val storage = instances[ptr] ?: return emptyArray()
         if (mhz != null && mhz !in setOf(30, 40, 60, 80)) return emptyArray()
+        if (paced && mhz != 30) return emptyArray()
         val writer = Writer()
         writer.writeU8(PAYLOAD_REVISION.toInt())
         writer.writeU8(if (mhz == null) COMMAND_DISPLAY_QUERY else COMMAND_DISPLAY_APPLY)
         writer.writeU16(1) // application id; frame sequence identifies each request
         writer.writeU8(0) // Navigation
         writer.writeU16(mhz ?: 0)
-        writer.writeU16(if (mhz != null && earlyTe) 1 else 0)
+        writer.writeU16((if (mhz != null && earlyTe) 1 else 0) or (if (paced) 2 else 0))
         writer.writeU32(0L)
         return fragmentMessage(storage, MSG_DEVICE_COMMAND, writer.toByteArray(),
             ackRequested = false, urgent = true)

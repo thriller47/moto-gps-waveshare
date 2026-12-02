@@ -71,6 +71,7 @@ jobs:
               - 'CMakeLists.txt'
               # Host test also consumes the ESP-only pacing policy.
               - 'platforms/esp32/main/motion_render_pacing.h'
+              - 'platforms/esp32/main/display_profile_policy.hpp'
               - 'shared/**'
               - 'core/**'
               - 'common/**'

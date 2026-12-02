@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val inclinationMatrix = FloatArray(9)
     private val orientationAngles = FloatArray(3)
     private var displayProfileSupported by mutableStateOf(false)
+    private var displayPacingSupported by mutableStateOf(false)
     private var displayProfileStatus by mutableStateOf("Profilo non verificato")
     private var displayProfileMetrics by mutableStateOf("")
     private var displayProfileKey = -1
@@ -267,6 +268,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 displayProfileKey = -1
                 displayProfileSupported = NavigationReconnectPolicy.isReady(state) &&
                     bleManager.supportsDisplayProfile()
+                displayPacingSupported = displayProfileSupported && bleManager.supportsDisplayPacing()
                 if (displayProfileSupported) {
                     displayProfileStatus = "Verifica profilo in corso"
                     bleManager.requestDisplayProfile()
@@ -283,11 +285,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             }
             onDeviceCommandReceived = { command ->
                 if (command.kind == com.motogps.android.jni.MotoBLEProtocolCodec.COMMAND_DISPLAY_STATUS &&
-                    command.x in setOf(30, 40, 60, 80) && command.y in 0..1) {
-                    displayProfileKey = command.x * 2 + command.y
+                    command.x in setOf(30, 40, 60, 80) && command.y in 0..3 &&
+                    ((command.y and 2) == 0 || command.x == 30)) {
+                    val paced = (command.y and 2) != 0
+                    val early = (command.y and 1) != 0
+                    displayProfileKey = command.x * 2 + (command.y and 1) + (if (paced) 256 else 0)
                     displayProfileStatus = "${command.x} MHz richiesti · TE " +
-                        (if (command.y == 1) "inizio VBlank" else "fine VBlank")
-                    DiagnosticLog.event("DISPLAY_PROFILE", "confirmed_mhz=${command.x} early_te=${command.y} uptime_ms=${command.eventTimeMs}")
+                        (if (early) "inizio VBlank" else "fine VBlank") +
+                        (if (paced) " · 2 TE" else " · cadenza originale")
+                    DiagnosticLog.event("DISPLAY_PROFILE", "confirmed_mhz=${command.x} early_te=$early paced=$paced uptime_ms=${command.eventTimeMs}")
                 } else {
                     viewModel.handleDeviceCommand(command)
                 }
@@ -318,6 +324,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
         viewModel.loadRoutePreferences(this)
         displayProfileSupported = bleManager.supportsDisplayProfile()
+        displayPacingSupported = bleManager.supportsDisplayPacing()
         if (displayProfileSupported) bleManager.requestDisplayProfile()
         viewModel.loadSpeedPackDiagnostic(this)
         viewModel.loadSavedCircularTours(this)
@@ -450,14 +457,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 NavigationScreen(
                     onExportDiagnostics = { exportDiagnostics() },
                     displayProfileSupported = displayProfileSupported,
+                    displayPacingSupported = displayPacingSupported,
                     displayProfileStatus = displayProfileStatus,
                     displayProfileMetrics = displayProfileMetrics,
                     onDisplayProfileQuery = {
                         if (bleManager.requestDisplayProfile())
                             displayProfileStatus = "Verifica profilo in corso"
                     },
-                    onDisplayProfileApply = { mhz, earlyTe ->
-                        if (bleManager.requestDisplayProfile(mhz, earlyTe))
+                    onDisplayProfileApply = { mhz, earlyTe, paced ->
+                        if (bleManager.requestDisplayProfile(mhz, earlyTe, paced))
                             displayProfileStatus = "Richiesta inviata · attesa riavvio e riconnessione"
                         else displayProfileStatus = "Richiesta non inviata"
                     },
