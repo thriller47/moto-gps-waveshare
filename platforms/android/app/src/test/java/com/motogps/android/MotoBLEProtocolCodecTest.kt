@@ -22,6 +22,27 @@ class MotoBLEProtocolCodecTest {
     }
 
     @Test
+    fun displayProfileCommandRoundTripAndValidation() {
+        for (mhz in listOf(30, 40, 60, 80)) {
+            for (early in listOf(false, true)) {
+                val frame = codec.nativeEncodeDisplayProfile(handle, mhz, early).single()
+                assertEquals(MotoBLEProtocolCodec.MSG_DEVICE_COMMAND, frame[2])
+                val command = codec.nativePushDeviceFrame(handle, frame, 1000).command!!
+                assertEquals(MotoBLEProtocolCodec.COMMAND_DISPLAY_APPLY, command.kind)
+                assertEquals(0, command.page)
+                assertEquals(mhz, command.x)
+                assertEquals(if (early) 1 else 0, command.y)
+            }
+        }
+        val query = codec.nativePushDeviceFrame(handle,
+            codec.nativeEncodeDisplayProfile(handle).single(), 1000).command!!
+        assertEquals(MotoBLEProtocolCodec.COMMAND_DISPLAY_QUERY, query.kind)
+        assertEquals(0, query.x)
+        assertEquals(0, query.y)
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 50).isEmpty())
+    }
+
+    @Test
     fun coffeePowerPolicyUsesOptionalMessageWithoutModifyingHeartbeat() {
         for (minutes in listOf(1, 10, 30)) {
             val frames = codec.nativeEncodePowerPolicy(handle, minutes)

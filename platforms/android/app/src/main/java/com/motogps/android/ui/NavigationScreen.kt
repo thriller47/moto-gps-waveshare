@@ -1021,6 +1021,7 @@ fun NavigationScreen(
     onExportDiagnostics: () -> Unit = {},
     displayProfileSupported: Boolean = false,
     displayProfileStatus: String = "Profilo non verificato",
+    displayProfileMetrics: String = "",
     onDisplayProfileQuery: () -> Unit = {},
     onDisplayProfileApply: (Int, Boolean) -> Unit = { _, _ -> },
     replayRecording: Boolean = false,
@@ -3052,6 +3053,9 @@ fun NavigationScreen(
                     ) { Text("Test rendering ESP32") }
                     if (showDisplayProfile) {
                         Text(displayProfileStatus, style = MaterialTheme.typography.bodyMedium)
+                        if (displayProfileMetrics.isNotBlank()) {
+                            Text(displayProfileMetrics, style = MaterialTheme.typography.bodyMedium)
+                        }
                         Text("QSPI richiesto (MHz)", style = MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (mhz in listOf(30, 40, 60, 80)) {

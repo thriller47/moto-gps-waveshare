@@ -1,5 +1,6 @@
 #include "board_port.h"
 #include "moto_nav_ui.h"
+#include "display_profile_policy.hpp"
 
 #include <atomic>
 #include <cstddef>
@@ -31,29 +32,25 @@
 namespace {
 constexpr char kTag[] = "board_waveshare";
 // One-shot RTC token consumed before panel init. No persistent flash writes.
-constexpr uint32_t kDisplayProfileMagic = 0x44504631U;
 RTC_NOINIT_ATTR uint32_t display_profile_magic;
 RTC_NOINIT_ATTR uint32_t display_profile_token;
 RTC_NOINIT_ATTR uint32_t display_profile_inverse;
 uint16_t display_profile_mhz = 30;
 bool display_profile_early_te = false;
 std::atomic<uint32_t> pending_display_profile{0};
-bool valid_display_clock(uint32_t mhz) {
-  return mhz == 30 || mhz == 40 || mhz == 60 || mhz == 80;
-}
 void consume_display_profile() {
-  const uint32_t token = display_profile_token;
-  const bool valid = esp_reset_reason() == ESP_RST_SW &&
-      display_profile_magic == kDisplayProfileMagic &&
-      display_profile_inverse == ~token && valid_display_clock(token >> 1);
+  const uint32_t token = moto::display_profile::boot_profile(
+      esp_reset_reason() == ESP_RST_SW, display_profile_magic,
+      display_profile_token, display_profile_inverse);
   display_profile_magic = 0;
   display_profile_token = 0;
   display_profile_inverse = 0;
-  display_profile_mhz = valid ? static_cast<uint16_t>(token >> 1) : 30;
-  display_profile_early_te = valid && (token & 1U) != 0;
-  ESP_LOGI(kTag, "DISPLAY_PROFILE requested_mhz=%u te=%s one_shot=%d",
+  display_profile_mhz = static_cast<uint16_t>(token >> 1);
+  display_profile_early_te = (token & 1U) != 0;
+  ESP_LOGI(kTag, "DISPLAY_PROFILE requested_mhz=%u te=%s experimental=%d",
       static_cast<unsigned>(display_profile_mhz),
-      display_profile_early_te ? "leading" : "trailing", valid);
+      display_profile_early_te ? "leading" : "trailing",
+      token != moto::display_profile::kReference);
 }
 // Keep internal SRAM available for BLE and heading task stacks. Two 120-row
 // PSRAM buffers reduce single DMA transfer length to ~111 KiB per strip, preventing
@@ -509,8 +506,8 @@ void IRAM_ATTR lcd_te_gpio_isr(void*) {
 
   // Select either edge of the same automatically detected VBlank pulse.
   const bool high_is_short = state.high_duration_us < state.low_duration_us;
-  const std::int8_t candidate_active_level = display_profile_early_te
-      ? (high_is_short ? 1 : 0) : (high_is_short ? 0 : 1);
+  const std::int8_t candidate_active_level =
+      moto::display_profile::te_edge(high_is_short, display_profile_early_te);
   if (current_level != candidate_active_level) {
     portEXIT_CRITICAL_ISR(&te_sync_lock);
     return;
@@ -894,10 +891,10 @@ esp_err_t initialize_power_control() {
 }  // namespace
 
 extern "C" bool board_port_request_display_profile(uint16_t mhz, bool early_te) {
-  if (!valid_display_clock(mhz)) return false;
+  const auto token = moto::display_profile::pack(mhz, early_te);
+  if (token == 0) return false;
   uint32_t expected = 0;
-  return pending_display_profile.compare_exchange_strong(expected,
-      (static_cast<uint32_t>(mhz) << 1) | (early_te ? 1U : 0U));
+  return pending_display_profile.compare_exchange_strong(expected, token);
 }
 extern "C" void board_port_service_display_profile(void) {
   // Grace period for the GATT write. Reboot outside the BLE callback.
@@ -912,7 +909,7 @@ extern "C" void board_port_service_display_profile(void) {
   if (now < restart_at_us) return;
   display_profile_token = token;
   display_profile_inverse = ~token;
-  display_profile_magic = kDisplayProfileMagic;
+  display_profile_magic = moto::display_profile::kMagic;
   ESP_LOGI(kTag, "DISPLAY_PROFILE restart requested_mhz=%lu te=%lu",
       static_cast<unsigned long>(token >> 1), static_cast<unsigned long>(token & 1U));
   esp_restart();

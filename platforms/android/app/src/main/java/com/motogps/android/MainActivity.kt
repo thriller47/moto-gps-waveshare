@@ -66,6 +66,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val orientationAngles = FloatArray(3)
     private var displayProfileSupported by mutableStateOf(false)
     private var displayProfileStatus by mutableStateOf("Profilo non verificato")
+    private var displayProfileMetrics by mutableStateOf("")
+    private var displayProfileKey = -1
     private var diagnosticMode by mutableStateOf(0)
     private var replayRecording by mutableStateOf(ReplayTraceRecorder.isRecording())
     private val diagnosticTimeoutHandler = Handler(Looper.getMainLooper())
@@ -261,6 +263,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             onConnectionStateChange = { state ->
                 DiagnosticLog.event("BLE_LINK", state)
                 viewModel.setConnectionState(state)
+                displayProfileMetrics = ""
+                displayProfileKey = -1
                 displayProfileSupported = NavigationReconnectPolicy.isReady(state) &&
                     bleManager.supportsDisplayProfile()
                 if (displayProfileSupported) {
@@ -280,6 +284,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             onDeviceCommandReceived = { command ->
                 if (command.kind == com.motogps.android.jni.MotoBLEProtocolCodec.COMMAND_DISPLAY_STATUS &&
                     command.x in setOf(30, 40, 60, 80) && command.y in 0..1) {
+                    displayProfileKey = command.x * 2 + command.y
                     displayProfileStatus = "${command.x} MHz richiesti · TE " +
                         (if (command.y == 1) "inizio VBlank" else "fine VBlank")
                     DiagnosticLog.event("DISPLAY_PROFILE", "confirmed_mhz=${command.x} early_te=${command.y} uptime_ms=${command.eventTimeMs}")
@@ -289,6 +294,17 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             }
             onDiagnosticBatchReceived = { records ->
                 DiagnosticLog.esp32Batch(records)
+                val sample = records.lastOrNull { it.event == 8 && it.values.size == 5 }
+                if (sample != null) {
+                    runOnUiThread {
+                        if (sample.values[0] == displayProfileKey) {
+                            displayProfileMetrics = java.lang.String.format(java.util.Locale.ITALY,
+                                "%.1f FPS · render %.1f / %.1f ms medio/max",
+                                sample.values[1] / 1000.0, sample.values[2] / 1000.0,
+                                sample.values[3] / 1000.0)
+                        }
+                    }
+                }
             }
             onConnectionError = { errorMsg ->
                 DiagnosticLog.event("BLE_ERROR", errorMsg)
@@ -435,6 +451,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onExportDiagnostics = { exportDiagnostics() },
                     displayProfileSupported = displayProfileSupported,
                     displayProfileStatus = displayProfileStatus,
+                    displayProfileMetrics = displayProfileMetrics,
                     onDisplayProfileQuery = {
                         if (bleManager.requestDisplayProfile())
                             displayProfileStatus = "Verifica profilo in corso"
