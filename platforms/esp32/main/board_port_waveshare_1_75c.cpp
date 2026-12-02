@@ -41,6 +41,7 @@ bool display_profile_paced = false;
 bool display_profile_core1 = false;
 bool display_profile_te_off = false;
 bool display_profile_stationary_bench = false;
+bool display_profile_dual_core = false;
 std::atomic<uint32_t> pending_display_profile{0};
 void consume_display_profile() {
   const uint32_t token = moto::display_profile::boot_profile(
@@ -54,13 +55,15 @@ void consume_display_profile() {
   display_profile_core1 = moto::display_profile::core1(token);
   display_profile_te_off = moto::display_profile::te_off(token);
   display_profile_stationary_bench = moto::display_profile::bench(token);
+  display_profile_dual_core = moto::display_profile::dual_core(token);
   display_profile_early_te = (token & 1U) != 0;
-  ESP_LOGI(kTag, "DISPLAY_PROFILE requested_mhz=%u te=%s pacing=%s affinity=%s TE_wait=%s stationary_bench=%s experimental=%d",
+  ESP_LOGI(kTag, "DISPLAY_PROFILE requested_mhz=%u te=%s pacing=%s affinity=%s TE_wait=%s stationary_bench=%s dual_core=%s experimental=%d",
       static_cast<unsigned>(display_profile_mhz),
       display_profile_early_te ? "leading" : "trailing",
       display_profile_paced ? "2TE" : "legacy",
       display_profile_core1 ? "CPU1" : "auto", display_profile_te_off ? "off" : "on",
       display_profile_stationary_bench ? "on" : "off",
+      display_profile_dual_core ? "on" : "off",
       token != moto::display_profile::kReference);
 }
 // Keep internal SRAM available for BLE and heading task stacks. Two 120-row
@@ -269,7 +272,7 @@ void display_timing_event(lv_event_t* event) {
                    MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U));
       const int profile = static_cast<int>(moto::display_profile::pack(
           display_profile_mhz, display_profile_early_te, display_profile_paced,
-          display_profile_core1, display_profile_te_off, display_profile_stationary_bench));
+          display_profile_core1, display_profile_te_off, display_profile_stationary_bench, display_profile_dual_core));
       bool gate_enabled = false;
       portENTER_CRITICAL(&te_sync_lock);
       gate_enabled = te_sync_state.gate_enabled;
@@ -1027,8 +1030,8 @@ esp_err_t initialize_power_control() {
 }
 }  // namespace
 
-extern "C" bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced, bool core1, bool te_off, bool stationary_bench) {
-  const auto token = moto::display_profile::pack(mhz, early_te, paced, core1, te_off, stationary_bench);
+extern "C" bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced, bool core1, bool te_off, bool stationary_bench, bool dual_core) {
+  const auto token = moto::display_profile::pack(mhz, early_te, paced, core1, te_off, stationary_bench, dual_core);
   if (token == 0) return false;
   uint32_t expected = 0;
   return pending_display_profile.compare_exchange_strong(expected, token);
@@ -1058,6 +1061,7 @@ extern "C" bool board_port_display_profile_paced(void) { return display_profile_
 extern "C" bool board_port_display_profile_core1(void) { return display_profile_core1; }
 extern "C" bool board_port_display_profile_te_off(void) { return display_profile_te_off; }
 extern "C" bool board_port_display_profile_stationary_bench(void) { return display_profile_stationary_bench; }
+extern "C" bool board_port_display_profile_dual_core(void) { return display_profile_dual_core; }
 
 extern "C" esp_err_t board_port_init(void) {
   if (display != nullptr) {

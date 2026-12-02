@@ -52,6 +52,13 @@ int main() {
       bench(kReference) || pack(40, false, false, false, false, true) != 0 ||
       boot_profile(true, kMagic, bench_token, ~bench_token) != bench_token ||
       boot_profile(false, kMagic, bench_token, ~bench_token) != kReference) return 30;
+  const auto dual_token = pack(30, false, false, true, false, true, true);
+  if (dual_token != 6716U || !dual_core(dual_token) || !core1(dual_token) ||
+      !bench(dual_token) || clock(dual_token) != 30 || dual_core(kReference) ||
+      pack(30, false, false, false, false, true, true) != 0 ||
+      pack(40, false, false, true, false, false, true) != 0 ||
+      boot_profile(true, kMagic, dual_token, ~dual_token) != dual_token ||
+      boot_profile(false, kMagic, dual_token, ~dual_token) != kReference) return 31;
   if (render_phase_us(106000, 100000, 16600) != 6000 ||
       render_phase_us(120000, 100000, 16600) != 3400 ||
       render_phase_us(140000, 100000, 16600) != -1) return 24;

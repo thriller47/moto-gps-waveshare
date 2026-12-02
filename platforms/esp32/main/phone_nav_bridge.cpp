@@ -13,6 +13,7 @@
 #include "esp_timer.h"
 #ifdef ESP_PLATFORM
 #include "esp_heap_caps.h"
+#include "freertos/idf_additions.h"
 #include "sdkconfig.h"
 #endif
 #include "moto_nav_ui.h"
@@ -127,12 +128,14 @@ bool PhoneNavBridge::start_renderer() {
            static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
            static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
 #if CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
-  const BaseType_t created_ok = xTaskCreateWithCaps(
-      render_task, "moto_ui_render", 8'192, this, 2, &created,
+  const BaseType_t render_core = board_port_display_profile_dual_core() ? 0 : tskNO_AFFINITY;
+  const BaseType_t created_ok = xTaskCreatePinnedToCoreWithCaps(
+      render_task, "moto_ui_render", 8'192, this, 2, &created, render_core,
       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #else
-  const BaseType_t created_ok = xTaskCreate(
-      render_task, "moto_ui_render", 8'192, this, 2, &created);
+  const BaseType_t render_core = board_port_display_profile_dual_core() ? 0 : tskNO_AFFINITY;
+  const BaseType_t created_ok = xTaskCreatePinnedToCore(
+      render_task, "moto_ui_render", 8'192, this, 2, &created, render_core);
 #endif
   if (created_ok != pdPASS) {
     ESP_LOGE(kTag,
@@ -152,6 +155,8 @@ bool PhoneNavBridge::start_renderer() {
            "internal"
 #endif
   );
+  ESP_LOGI(kTag, "NAV_RENDER_AFFINITY requested_core=%d dual_core=%d",
+           static_cast<int>(render_core), board_port_display_profile_dual_core());
   render_task_handle_.store(created, std::memory_order_release);
   // Also covers a render request submitted between task creation and handle
   // publication.
@@ -296,7 +301,8 @@ void PhoneNavBridge::service_diagnostics(std::uint64_t now_ms) {
           (board_port_display_profile_paced() ? 2U : 0U) |
           (board_port_display_profile_core1() ? 4U : 0U) |
           (board_port_display_profile_te_off() ? 8U : 0U) |
-          (board_port_display_profile_stationary_bench() ? 16U : 0U);
+          (board_port_display_profile_stationary_bench() ? 16U : 0U) |
+          (board_port_display_profile_dual_core() ? 32U : 0U);
       status.event_time_ms = static_cast<uint32_t>(now_ms);
       if (!sender(moto::ble::Message{status}, 0, context))
         display_profile_query_pending_.store(true);
@@ -466,7 +472,7 @@ moto::ble::AckStatus PhoneNavBridge::on_message(
           if (value.kind == moto::ble::DeviceCommandKind::DisplayProfileApply) {
             return board_port_request_display_profile(value.x, (value.y & 1U) != 0,
                 (value.y & 2U) != 0, (value.y & 4U) != 0, (value.y & 8U) != 0,
-                (value.y & 16U) != 0)
+                (value.y & 16U) != 0, (value.y & 32U) != 0)
                 ? moto::ble::AckStatus::Ok : moto::ble::AckStatus::InvalidState;
           }
 #endif

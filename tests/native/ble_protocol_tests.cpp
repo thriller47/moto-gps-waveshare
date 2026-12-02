@@ -751,6 +751,18 @@ void test_display_profile_commands() {
       if (decoded.ok()) CHECK(std::get<DeviceCommand>(decoded.value) == command);
     }
     command.y = 32;
+    CHECK(!encode_message(Message{command}).ok()); // dual requires LVGL CPU1
+    command.y = 52;
+    const auto dual_encoded = encode_message(Message{command});
+    CHECK(dual_encoded.ok());
+    if (dual_encoded.ok()) {
+      const auto decoded = decode_message(MessageType::DeviceCommand, ByteView(dual_encoded.value));
+      CHECK(decoded.ok());
+      if (decoded.ok()) CHECK(std::get<DeviceCommand>(decoded.value) == command);
+    }
+    command.y = 64;
+    CHECK(!encode_message(Message{command}).ok());
+    command.x = 40; command.y = 36;
     CHECK(!encode_message(Message{command}).ok());
     command.x = 40; command.y = 16;
     CHECK(!encode_message(Message{command}).ok());

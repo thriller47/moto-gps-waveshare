@@ -61,6 +61,14 @@ class MotoBLEProtocolCodecTest {
         assertEquals(16, bench.y)
         assertTrue(codec.nativeEncodeDisplayProfile(handle, 40, stationaryBench = true).isEmpty())
         assertTrue(codec.nativeEncodeDisplayProfile(handle, stationaryBench = true).isEmpty())
+        val dual = codec.nativePushDeviceFrame(handle,
+            codec.nativeEncodeDisplayProfile(handle, 30, core1 = true, stationaryBench = true,
+                dualCore = true).single(), 1000).command!!
+        assertEquals(30, dual.x)
+        assertEquals(52, dual.y)
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 30, dualCore = true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 40, core1 = true, dualCore = true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, dualCore = true).isEmpty())
     }
 
     @Test

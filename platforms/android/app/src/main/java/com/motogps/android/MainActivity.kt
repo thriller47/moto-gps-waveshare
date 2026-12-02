@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var displayPacingSupported by mutableStateOf(false)
     private var displayIsolationSupported by mutableStateOf(false)
     private var stationaryBenchSupported by mutableStateOf(false)
+    private var dualCoreSupported by mutableStateOf(false)
     private var displayProfileStatus by mutableStateOf("Profilo non verificato")
     private var displayProfileMetrics by mutableStateOf("")
     private var displayProfileKey = -1
@@ -273,6 +274,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 displayPacingSupported = displayProfileSupported && bleManager.supportsDisplayPacing()
                 displayIsolationSupported = displayProfileSupported && bleManager.supportsDisplayIsolation()
                 stationaryBenchSupported = displayProfileSupported && bleManager.supportsStationaryBench()
+                dualCoreSupported = displayProfileSupported && bleManager.supportsDualCore()
                 if (displayProfileSupported) {
                     displayProfileStatus = "Verifica profilo in corso"
                     bleManager.requestDisplayProfile()
@@ -296,14 +298,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     val core1 = (command.y and 4) != 0
                     val teOff = (command.y and 8) != 0
                     val stationaryBench = (command.y and 16) != 0
+                    val dualCore = (command.y and 32) != 0
                     displayProfileKey = command.x * 2 + (command.y and 1) +
-                        (if (paced) 256 else 0) + (if (core1) 512 else 0) + (if (teOff) 1024 else 0) + (if (stationaryBench) 2048 else 0)
+                        (if (paced) 256 else 0) + (if (core1) 512 else 0) + (if (teOff) 1024 else 0) + (if (stationaryBench) 2048 else 0) + (if (dualCore) 4096 else 0)
                     displayProfileStatus = "${command.x} MHz richiesti · " +
                         (if (teOff) "TE OFF" else if (early) "TE inizio VBlank" else "TE fine VBlank") +
                         (if (paced) " · 2 TE" else " · cadenza originale") +
-                        (if (core1) " · CPU1" else " · CPU auto") +
+                        (if (dualCore) " · Dual Core (LVGL1 / NAV0)" else if (core1) " · CPU1" else " · CPU auto") +
                         (if (stationaryBench) " · TEST DA FERMO" else "")
-                    DiagnosticLog.event("DISPLAY_PROFILE", "confirmed_mhz=${command.x} early_te=$early paced=$paced core1=$core1 te_off=$teOff stationary_bench=$stationaryBench uptime_ms=${command.eventTimeMs}")
+                    DiagnosticLog.event("DISPLAY_PROFILE", "confirmed_mhz=${command.x} early_te=$early paced=$paced core1=$core1 te_off=$teOff stationary_bench=$stationaryBench dual_core=$dualCore uptime_ms=${command.eventTimeMs}")
                 } else {
                     viewModel.handleDeviceCommand(command)
                 }
@@ -337,6 +340,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         displayPacingSupported = bleManager.supportsDisplayPacing()
         displayIsolationSupported = bleManager.supportsDisplayIsolation()
         stationaryBenchSupported = bleManager.supportsStationaryBench()
+        dualCoreSupported = bleManager.supportsDualCore()
         if (displayProfileSupported) bleManager.requestDisplayProfile()
         viewModel.loadSpeedPackDiagnostic(this)
         viewModel.loadSavedCircularTours(this)
@@ -472,14 +476,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     displayPacingSupported = displayPacingSupported,
                     displayIsolationSupported = displayIsolationSupported,
                     stationaryBenchSupported = stationaryBenchSupported,
+                    dualCoreSupported = dualCoreSupported,
                     displayProfileStatus = displayProfileStatus,
                     displayProfileMetrics = displayProfileMetrics,
                     onDisplayProfileQuery = {
                         if (bleManager.requestDisplayProfile())
                             displayProfileStatus = "Verifica profilo in corso"
                     },
-                    onDisplayProfileApply = { mhz, earlyTe, paced, core1, teOff, stationaryBench ->
-                        if (bleManager.requestDisplayProfile(mhz, earlyTe, paced, core1, teOff, stationaryBench))
+                    onDisplayProfileApply = { mhz, earlyTe, paced, core1, teOff, stationaryBench, dualCore ->
+                        if (bleManager.requestDisplayProfile(mhz, earlyTe, paced, core1, teOff, stationaryBench, dualCore))
                             displayProfileStatus = "Richiesta inviata · attesa riavvio e riconnessione"
                         else displayProfileStatus = "Richiesta non inviata"
                     },

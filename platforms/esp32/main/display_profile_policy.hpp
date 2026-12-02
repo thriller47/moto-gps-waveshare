@@ -10,27 +10,30 @@ constexpr std::uint32_t kPacingBit = 0x100U;
 constexpr std::uint32_t kCore1Bit = 0x200U;
 constexpr std::uint32_t kTeOffBit = 0x400U;
 constexpr std::uint32_t kBenchBit = 0x800U;
+constexpr std::uint32_t kDualCoreBit = 0x1000U;
 constexpr std::uint32_t clock(std::uint32_t token) noexcept {
-  return (token & ~(kPacingBit | kCore1Bit | kTeOffBit | kBenchBit)) >> 1;
+  return (token & ~(kPacingBit | kCore1Bit | kTeOffBit | kBenchBit | kDualCoreBit)) >> 1;
 }
 constexpr bool paced(std::uint32_t token) noexcept { return (token & kPacingBit) != 0; }
 constexpr bool core1(std::uint32_t token) noexcept { return (token & kCore1Bit) != 0; }
 constexpr bool te_off(std::uint32_t token) noexcept { return (token & kTeOffBit) != 0; }
 constexpr bool bench(std::uint32_t token) noexcept { return (token & kBenchBit) != 0; }
+constexpr bool dual_core(std::uint32_t token) noexcept { return (token & kDualCoreBit) != 0; }
 constexpr std::uint32_t pack(std::uint32_t mhz, bool early, bool pace = false,
-    bool pin_core1 = false, bool disable_te = false, bool stationary_bench = false) noexcept {
-  return valid_clock(mhz) && (!(pace || pin_core1 || disable_te || stationary_bench) || mhz == 30)
-      && !(pace && disable_te)
+    bool pin_core1 = false, bool disable_te = false, bool stationary_bench = false, bool separate_cores = false) noexcept {
+  return valid_clock(mhz) && (!(pace || pin_core1 || disable_te || stationary_bench || separate_cores) || mhz == 30)
+      && !(pace && disable_te) && (!separate_cores || pin_core1)
       ? (mhz << 1) | (early ? 1U : 0U) | (pace ? kPacingBit : 0U) |
         (pin_core1 ? kCore1Bit : 0U) | (disable_te ? kTeOffBit : 0U) |
-        (stationary_bench ? kBenchBit : 0U) : 0;
+        (stationary_bench ? kBenchBit : 0U) |
+        (separate_cores ? kDualCoreBit : 0U) : 0;
 }
 constexpr std::uint32_t kReference = pack(30, false);
 constexpr std::uint32_t boot_profile(bool software_reset, std::uint32_t magic,
                                     std::uint32_t token,
                                     std::uint32_t inverse) noexcept {
   return software_reset && magic == kMagic && inverse == ~token &&
-      token != 0 && pack(clock(token), (token & 1U) != 0, paced(token), core1(token), te_off(token), bench(token)) == token
+      token != 0 && pack(clock(token), (token & 1U) != 0, paced(token), core1(token), te_off(token), bench(token), dual_core(token)) == token
       ? token : kReference;
 }
 // Pace the normal LVGL refresh timer relative to the last accepted TE edge.

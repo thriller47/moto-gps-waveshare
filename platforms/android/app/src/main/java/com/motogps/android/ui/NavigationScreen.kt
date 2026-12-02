@@ -1023,10 +1023,11 @@ fun NavigationScreen(
     displayPacingSupported: Boolean = false,
     displayIsolationSupported: Boolean = false,
     stationaryBenchSupported: Boolean = false,
+    dualCoreSupported: Boolean = false,
     displayProfileStatus: String = "Profilo non verificato",
     displayProfileMetrics: String = "",
     onDisplayProfileQuery: () -> Unit = {},
-    onDisplayProfileApply: (Int, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _ -> },
+    onDisplayProfileApply: (Int, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
     replayRecording: Boolean = false,
     diagnosticMode: Int = 0,
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
@@ -3005,6 +3006,7 @@ fun NavigationScreen(
         var earlyTE by remember { mutableStateOf(false) }
         var pacedDisplay by remember { mutableStateOf(false) }
         var core1Display by remember { mutableStateOf(false) }
+        var dualCore by remember { mutableStateOf(false) }
         var teOffDisplay by remember { mutableStateOf(false) }
         var stationaryBench by remember { mutableStateOf(false) }
         var confirmDisplayRestart by remember { mutableStateOf(false) }
@@ -3088,11 +3090,15 @@ fun NavigationScreen(
                         }
                         Text("Affinità LVGL", style = MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = !core1Display, onClick = { core1Display = false },
+                            FilterChip(selected = !core1Display, onClick = { core1Display = false; dualCore = false },
                                 label = { Text("Automatica") })
-                            FilterChip(selected = core1Display, onClick = { core1Display = true },
+                            FilterChip(selected = core1Display && !dualCore, onClick = { core1Display = true; dualCore = false },
                                 enabled = displayIsolationSupported, label = { Text("CPU1") })
+                            FilterChip(selected = dualCore, onClick = { core1Display = true; dualCore = true },
+                                enabled = dualCoreSupported, label = { Text("Dual Core") })
                         }
+                        if (dualCore) Text("LVGL su CPU1, renderer navigazione su CPU0. Solo per confronto diagnostico.",
+                            style = MaterialTheme.typography.bodySmall)
                         Text("Attesa sincronizzazione TE", style = MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChip(selected = !teOffDisplay, onClick = { teOffDisplay = false },
@@ -3120,7 +3126,8 @@ fun NavigationScreen(
                         Button(onClick = { confirmDisplayRestart = true },
                             enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported) &&
                                 (!(core1Display || teOffDisplay) || displayIsolationSupported) &&
-                                (!stationaryBench || stationaryBenchSupported),
+                                (!stationaryBench || stationaryBenchSupported) &&
+                                (!dualCore || dualCoreSupported),
                             modifier = Modifier.fillMaxWidth()) { Text("Applica e riavvia ESP32") }
                         TextButton(onClick = onDisplayProfileQuery, enabled = displayProfileSupported) {
                             Text("Leggi profilo attivo")
@@ -3197,16 +3204,17 @@ fun NavigationScreen(
                 text = { Text("Solo a moto ferma: $displayMHz MHz, " +
                     (if (teOffDisplay) "TE OFF" else if (earlyTE) "inizio VBlank" else "fine VBlank") +
                     (if (pacedDisplay) ", cadenza 2 TE" else ", cadenza originale") +
-                    (if (core1Display) ", CPU1" else ", CPU auto") +
+                    (if (dualCore) ", Dual Core (LVGL1 / NAV0)" else if (core1Display) ", CPU1" else ", CPU auto") +
                     (if (stationaryBench) ", TEST DA FERMO (non guidare)" else "") +
                     ". La navigazione Android resta attiva; il display si disconnette temporaneamente.") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmDisplayRestart = false
-                        onDisplayProfileApply(displayMHz, earlyTE, pacedDisplay, core1Display, teOffDisplay, stationaryBench)
+                        onDisplayProfileApply(displayMHz, earlyTE, pacedDisplay, core1Display, teOffDisplay, stationaryBench, dualCore)
                     }, enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported) &&
                                 (!(core1Display || teOffDisplay) || displayIsolationSupported) &&
-                                (!stationaryBench || stationaryBenchSupported)) { Text("Riavvia") }
+                                (!stationaryBench || stationaryBenchSupported) &&
+                                (!dualCore || dualCoreSupported)) { Text("Riavvia") }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmDisplayRestart = false }) { Text("Annulla") }
