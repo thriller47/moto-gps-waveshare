@@ -33,7 +33,7 @@ enum {
  */
 esp_err_t board_port_init(void);
 // Test profile survives one controlled software reboot only.
-bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced, bool core1, bool te_off, bool stationary_bench, bool dual_core, bool fine_dirty);
+bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced, bool core1, bool te_off, bool stationary_bench, bool dual_core, bool fine_dirty, bool compact_dirty);
 void board_port_service_display_profile(void);
 uint16_t board_port_display_profile_mhz(void);
 bool board_port_display_profile_early_te(void);
@@ -43,6 +43,7 @@ bool board_port_display_profile_te_off(void);
 bool board_port_display_profile_stationary_bench(void);
 bool board_port_display_profile_dual_core(void);
 bool board_port_display_profile_fine_dirty(void);
+bool board_port_display_profile_compact_dirty(void);
 
 /** Return the initialized LVGL display, or NULL before successful init. */
 lv_display_t *board_port_get_display(void);

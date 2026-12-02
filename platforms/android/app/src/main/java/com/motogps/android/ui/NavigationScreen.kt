@@ -1025,10 +1025,11 @@ fun NavigationScreen(
     stationaryBenchSupported: Boolean = false,
     dualCoreSupported: Boolean = false,
     fineDirtyTilesSupported: Boolean = false,
+    compactDirtyTilesSupported: Boolean = false,
     displayProfileStatus: String = "Profilo non verificato",
     displayProfileMetrics: String = "",
     onDisplayProfileQuery: () -> Unit = {},
-    onDisplayProfileApply: (Int, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onDisplayProfileApply: (Int, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     replayRecording: Boolean = false,
     diagnosticMode: Int = 0,
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
@@ -3009,6 +3010,7 @@ fun NavigationScreen(
         var core1Display by remember { mutableStateOf(false) }
         var dualCore by remember { mutableStateOf(false) }
         var fineDirtyTiles by remember { mutableStateOf(false) }
+        var compactDirtyTiles by remember { mutableStateOf(false) }
         var teOffDisplay by remember { mutableStateOf(false) }
         var stationaryBench by remember { mutableStateOf(false) }
         var confirmDisplayRestart by remember { mutableStateOf(false) }
@@ -3113,11 +3115,13 @@ fun NavigationScreen(
                             style = MaterialTheme.typography.bodySmall)
                         Text("Dirty tiles mappa", style = MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = !fineDirtyTiles, onClick = { fineDirtyTiles = false },
+                            FilterChip(selected = !fineDirtyTiles, onClick = { fineDirtyTiles = false; compactDirtyTiles = false },
                                 label = { Text("4×4") })
-                            FilterChip(selected = fineDirtyTiles, onClick = { fineDirtyTiles = true },
+                            FilterChip(selected = fineDirtyTiles && !compactDirtyTiles, onClick = { fineDirtyTiles = true; compactDirtyTiles = false },
                                 enabled = fineDirtyTilesSupported, label = { Text("8×8 adattiva") })
                         }
+                        FilterChip(selected = compactDirtyTiles, onClick = { fineDirtyTiles = true; compactDirtyTiles = true },
+                            enabled = compactDirtyTilesSupported, label = { Text("8×8 compatta · max 3") })
                         Text("Rotazione mappa da fermo", style = MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChip(selected = !stationaryBench, onClick = { stationaryBench = false },
@@ -3137,7 +3141,8 @@ fun NavigationScreen(
                                 (!(core1Display || teOffDisplay) || displayIsolationSupported) &&
                                 (!stationaryBench || stationaryBenchSupported) &&
                                 (!dualCore || dualCoreSupported) &&
-                                (!fineDirtyTiles || fineDirtyTilesSupported),
+                                (!fineDirtyTiles || fineDirtyTilesSupported) &&
+                                (!compactDirtyTiles || compactDirtyTilesSupported),
                             modifier = Modifier.fillMaxWidth()) { Text("Applica e riavvia ESP32") }
                         TextButton(onClick = onDisplayProfileQuery, enabled = displayProfileSupported) {
                             Text("Leggi profilo attivo")
@@ -3216,17 +3221,18 @@ fun NavigationScreen(
                     (if (pacedDisplay) ", cadenza 2 TE" else ", cadenza originale") +
                     (if (dualCore) ", Dual Core (LVGL1 / NAV0)" else if (core1Display) ", CPU1" else ", CPU auto") +
                     (if (stationaryBench) ", TEST DA FERMO (non guidare)" else "") +
-                    (if (fineDirtyTiles) ", dirty 8×8" else ", dirty 4×4") +
+                    (if (compactDirtyTiles) ", dirty 8×8 compatta" else if (fineDirtyTiles) ", dirty 8×8" else ", dirty 4×4") +
                     ". La navigazione Android resta attiva; il display si disconnette temporaneamente.") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmDisplayRestart = false
-                        onDisplayProfileApply(displayMHz, earlyTE, pacedDisplay, core1Display, teOffDisplay, stationaryBench, dualCore, fineDirtyTiles)
+                        onDisplayProfileApply(displayMHz, earlyTE, pacedDisplay, core1Display, teOffDisplay, stationaryBench, dualCore, fineDirtyTiles, compactDirtyTiles)
                     }, enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported) &&
                                 (!(core1Display || teOffDisplay) || displayIsolationSupported) &&
                                 (!stationaryBench || stationaryBenchSupported) &&
                                 (!dualCore || dualCoreSupported) &&
-                                (!fineDirtyTiles || fineDirtyTilesSupported)) { Text("Riavvia") }
+                                (!fineDirtyTiles || fineDirtyTilesSupported) &&
+                                (!compactDirtyTiles || compactDirtyTilesSupported)) { Text("Riavvia") }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmDisplayRestart = false }) { Text("Annulla") }

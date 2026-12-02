@@ -208,18 +208,22 @@ class MotoBLEManager(private val context: Context) {
     fun supportsFineDirtyTiles(): Boolean = supportsDisplayProfile() &&
         (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_FINE_DIRTY_TILES) != 0L
 
-    fun requestDisplayProfile(mhz: Int? = null, earlyTe: Boolean = false, paced: Boolean = false, core1: Boolean = false, teOff: Boolean = false, stationaryBench: Boolean = false, dualCore: Boolean = false, fineDirtyTiles: Boolean = false): Boolean {
+    fun supportsCompactDirtyTiles(): Boolean = supportsFineDirtyTiles() &&
+        (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_COMPACT_DIRTY_TILES) != 0L
+
+    fun requestDisplayProfile(mhz: Int? = null, earlyTe: Boolean = false, paced: Boolean = false, core1: Boolean = false, teOff: Boolean = false, stationaryBench: Boolean = false, dualCore: Boolean = false, fineDirtyTiles: Boolean = false, compactDirtyTiles: Boolean = false): Boolean {
         if (!supportsDisplayProfile() || codecPtr == 0L || gracefulClosing || closed) return false
         if (paced && !supportsDisplayPacing()) return false
         if ((core1 || teOff) && !supportsDisplayIsolation()) return false
         if (stationaryBench && !supportsStationaryBench()) return false
         if (dualCore && !supportsDualCore()) return false
         if (fineDirtyTiles && !supportsFineDirtyTiles()) return false
-        val frames = bleCodec.nativeEncodeDisplayProfile(codecPtr, mhz, earlyTe, paced, core1, teOff, stationaryBench, dualCore, fineDirtyTiles)
+        if (compactDirtyTiles && !supportsCompactDirtyTiles()) return false
+        val frames = bleCodec.nativeEncodeDisplayProfile(codecPtr, mhz, earlyTe, paced, core1, teOff, stationaryBench, dualCore, fineDirtyTiles, compactDirtyTiles)
         if (frames.isEmpty()) return false
         enqueueSendFramesTask(frames)
         DiagnosticLog.event("DISPLAY_PROFILE", if (mhz == null) "query"
-            else "requested_mhz=$mhz early_te=$earlyTe paced=$paced core1=$core1 te_off=$teOff stationary_bench=$stationaryBench dual_core=$dualCore fine_dirty_tiles=$fineDirtyTiles")
+            else "requested_mhz=$mhz early_te=$earlyTe paced=$paced core1=$core1 te_off=$teOff stationary_bench=$stationaryBench dual_core=$dualCore fine_dirty_tiles=$fineDirtyTiles compact_dirty_tiles=$compactDirtyTiles")
         return true
     }
 

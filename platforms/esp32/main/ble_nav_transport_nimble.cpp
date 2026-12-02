@@ -703,7 +703,7 @@ bool BleNavTransport::send_connection_status(
                         moto::ble::CapabilityStationaryBench |
                         moto::ble::CapabilityDualCore
 #if defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT)
-                        | moto::ble::CapabilityFineDirtyTiles
+                        | moto::ble::CapabilityFineDirtyTiles | moto::ble::CapabilityCompactDirtyTiles
 #endif
                         ;
   status.session_id = session_id;

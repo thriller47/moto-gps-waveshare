@@ -545,9 +545,10 @@ bool apply_road_geometry_frame(bool rebind_lines = true) {
 // delta makes LVGL rasterize many unchanged streets and flush the full map.
 // Tiles are deliberately conservative: they include cap/AA padding, and large
 // motion falls back to the original whole-map invalidation.
-bool fine_dirty_tiles = false;
+std::uint8_t dirty_tile_mode = 0; // 0=4x4, 1=8x8, 2=8x8 compact
 struct MapMotionDirtyTiles {
-    const int grid = fine_dirty_tiles ? 8 : 4;
+    const int grid = dirty_tile_mode != 0 ? 8 : 4;
+    const bool compact = dirty_tile_mode == 2;
     std::uint64_t bits = 0;
 
     void mark_segment(const lv_point_precise_t &old_a,
@@ -593,7 +594,8 @@ struct MapMotionDirtyTiles {
         lv_obj_get_coords(map, &map_area);
         const int width = lv_obj_get_width(map);
         const int height = lv_obj_get_height(map);
-        const auto plan = moto_dirty_tiles::plan(bits, grid, width, height);
+        const auto plan = compact ? moto_dirty_tiles::plan_compact(bits, width, height)
+                                  : moto_dirty_tiles::plan(bits, grid, width, height);
         UI_PERF(ui_perf.dirty_tiles += static_cast<std::uint32_t>(plan.tiles));
         if(plan.full) {
             UI_PERF(++ui_perf.dirty_full);
@@ -1986,12 +1988,12 @@ extern "C" void moto_nav_ui_set_battery(int percentage, uint8_t charging) {
     lv_obj_remove_flag(ui.nav_battery, LV_OBJ_FLAG_HIDDEN);
 }
 
-extern "C" void moto_nav_ui_set_fine_dirty_tiles(uint8_t enabled) {
+extern "C" void moto_nav_ui_set_fine_dirty_tiles(uint8_t mode) {
 #if defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT) && !defined(__EMSCRIPTEN__)
     // Set at boot before LVGL starts; native tests call on the UI thread.
-    fine_dirty_tiles = enabled != 0;
+    dirty_tile_mode = mode <= 2 ? mode : 0;
 #else
-    (void)enabled;
+    (void)mode;
 #endif
 }
 

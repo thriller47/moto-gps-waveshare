@@ -769,6 +769,18 @@ void test_display_profile_commands() {
       if (decoded.ok()) CHECK(std::get<DeviceCommand>(decoded.value) == command);
     }
     command.y = 128;
+    CHECK(!encode_message(Message{command}).ok()); // compact requires fine tiles
+    command.y = 244;
+    const auto compact_encoded = encode_message(Message{command});
+    CHECK(compact_encoded.ok());
+    if (compact_encoded.ok()) {
+      const auto decoded = decode_message(MessageType::DeviceCommand, ByteView(compact_encoded.value));
+      CHECK(decoded.ok());
+      if (decoded.ok()) CHECK(std::get<DeviceCommand>(decoded.value) == command);
+    }
+    command.y = 256;
+    CHECK(!encode_message(Message{command}).ok());
+    command.x = 40; command.y = 192;
     CHECK(!encode_message(Message{command}).ok());
     command.x = 40; command.y = 64;
     CHECK(!encode_message(Message{command}).ok());

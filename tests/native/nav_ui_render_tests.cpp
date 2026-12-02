@@ -145,6 +145,11 @@ void test_dirty_tile_policy() {
   CHECK(plan(~std::uint64_t{0}, 8, 466, 301).full);
   CHECK(plan(0x55aa55aa55aa55aaULL, 8, 466, 301).full);
   CHECK(!plan(0, 8, 466, 301).full);
+  const auto sparse = plan_compact(0x55U, 466, 301);
+  CHECK(!sparse.full && sparse.count <= 3 && sparse.tiles == 4);
+  CHECK(plan_compact(~std::uint64_t{0}, 466, 301).full);
+  CHECK(plan_compact(0, 466, 301).count == 0);
+  CHECK(plan_compact(std::uint64_t{1} << 63, 466, 301).count == 1);
   // Every non-fallback plan must cover precisely every dirty tile, no holes.
   std::uint64_t random = 0x9e3779b97f4a7c15ULL;
   for (int grid : {4, 8}) {
@@ -153,6 +158,22 @@ void test_dirty_tile_policy() {
       const auto bits = (random & (random >> 1)) & (grid == 4 ? 0xffffULL : ~0ULL);
       const auto p = plan(bits, grid, 466, 301);
       CHECK(p.count <= kMaxRects);
+      if (grid == 8) {
+        const auto compact = plan_compact(bits, 466, 301);
+        CHECK(compact.count <= 3 && compact.tiles == p.tiles);
+        if (!compact.full) {
+          std::uint64_t covered = 0;
+          for (int j = 0; j < compact.count; ++j) {
+            const auto &r = compact.rects[j];
+            CHECK(r.c1 >= 0 && r.c2 < 8 && r.r1 >= 0 && r.r2 < 8 &&
+                  r.c1 <= r.c2 && r.r1 <= r.r2);
+            for (int row = r.r1; row <= r.r2; ++row)
+              for (int col = r.c1; col <= r.c2; ++col)
+                covered |= std::uint64_t{1} << (row * 8 + col);
+          }
+          CHECK((covered & bits) == bits);
+        }
+      }
       if (p.full) continue;
       std::uint64_t covered = 0;
       for (int j = 0; j < p.count; ++j) {
@@ -1125,6 +1146,9 @@ int main(int argc, char **argv) {
   test_small_motion_invalidates_only_swept_tiles();
   test_multi_road_motion_dirty_rectangles_leave_no_trails();
   moto_nav_ui_set_fine_dirty_tiles(1);
+  test_small_motion_invalidates_only_swept_tiles();
+  test_multi_road_motion_dirty_rectangles_leave_no_trails();
+  moto_nav_ui_set_fine_dirty_tiles(2);
   test_small_motion_invalidates_only_swept_tiles();
   test_multi_road_motion_dirty_rectangles_leave_no_trails();
   moto_nav_ui_set_fine_dirty_tiles(0);

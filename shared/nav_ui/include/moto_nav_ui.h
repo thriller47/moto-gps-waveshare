@@ -186,7 +186,8 @@ void moto_nav_ui_set_phone_connection(
 /** Local ESP32 battery level, not phone battery; -1 means unavailable. */
 void moto_nav_ui_set_battery(int percentage, uint8_t charging);
 // Diagnostic startup setting; call before LVGL worker starts (or on its UI thread).
-void moto_nav_ui_set_fine_dirty_tiles(uint8_t enabled);
+// 0=4x4, 1=8x8 adaptive, 2=8x8 compact (at most three rectangles).
+void moto_nav_ui_set_fine_dirty_tiles(uint8_t mode);
 void moto_nav_ui_set_reduce_motion(uint8_t reduce_motion);
 /** Legacy page/media ABI: navigation is the only page; setters below are no-ops. */
 void moto_nav_ui_set_page(moto_ui_page_t page);

@@ -303,7 +303,8 @@ void PhoneNavBridge::service_diagnostics(std::uint64_t now_ms) {
           (board_port_display_profile_te_off() ? 8U : 0U) |
           (board_port_display_profile_stationary_bench() ? 16U : 0U) |
           (board_port_display_profile_dual_core() ? 32U : 0U) |
-          (board_port_display_profile_fine_dirty() ? 64U : 0U);
+          (board_port_display_profile_fine_dirty() ? 64U : 0U) |
+          (board_port_display_profile_compact_dirty() ? 128U : 0U);
       status.event_time_ms = static_cast<uint32_t>(now_ms);
       if (!sender(moto::ble::Message{status}, 0, context))
         display_profile_query_pending_.store(true);
@@ -473,7 +474,7 @@ moto::ble::AckStatus PhoneNavBridge::on_message(
           if (value.kind == moto::ble::DeviceCommandKind::DisplayProfileApply) {
             return board_port_request_display_profile(value.x, (value.y & 1U) != 0,
                 (value.y & 2U) != 0, (value.y & 4U) != 0, (value.y & 8U) != 0,
-                (value.y & 16U) != 0, (value.y & 32U) != 0, (value.y & 64U) != 0)
+                (value.y & 16U) != 0, (value.y & 32U) != 0, (value.y & 64U) != 0, (value.y & 128U) != 0)
                 ? moto::ble::AckStatus::Ok : moto::ble::AckStatus::InvalidState;
           }
 #endif

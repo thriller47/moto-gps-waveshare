@@ -43,6 +43,7 @@ bool display_profile_te_off = false;
 bool display_profile_stationary_bench = false;
 bool display_profile_dual_core = false;
 bool display_profile_fine_dirty = false;
+bool display_profile_compact_dirty = false;
 std::atomic<uint32_t> pending_display_profile{0};
 void consume_display_profile() {
   const uint32_t token = moto::display_profile::boot_profile(
@@ -58,6 +59,7 @@ void consume_display_profile() {
   display_profile_stationary_bench = moto::display_profile::bench(token);
   display_profile_dual_core = moto::display_profile::dual_core(token);
   display_profile_fine_dirty = moto::display_profile::fine_dirty(token);
+  display_profile_compact_dirty = moto::display_profile::compact_dirty(token);
   display_profile_early_te = (token & 1U) != 0;
   ESP_LOGI(kTag, "DISPLAY_PROFILE requested_mhz=%u te=%s pacing=%s affinity=%s TE_wait=%s stationary_bench=%s dual_core=%s dirty_grid=%s experimental=%d",
       static_cast<unsigned>(display_profile_mhz),
@@ -66,7 +68,7 @@ void consume_display_profile() {
       display_profile_core1 ? "CPU1" : "auto", display_profile_te_off ? "off" : "on",
       display_profile_stationary_bench ? "on" : "off",
       display_profile_dual_core ? "on" : "off",
-      display_profile_fine_dirty ? "8x8" : "4x4",
+      display_profile_compact_dirty ? "8x8-compact" : (display_profile_fine_dirty ? "8x8" : "4x4"),
       token != moto::display_profile::kReference);
 }
 // Keep internal SRAM available for BLE and heading task stacks. Two 120-row
@@ -275,7 +277,7 @@ void display_timing_event(lv_event_t* event) {
                    MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U));
       const int profile = static_cast<int>(moto::display_profile::pack(
           display_profile_mhz, display_profile_early_te, display_profile_paced,
-          display_profile_core1, display_profile_te_off, display_profile_stationary_bench, display_profile_dual_core, display_profile_fine_dirty));
+          display_profile_core1, display_profile_te_off, display_profile_stationary_bench, display_profile_dual_core, display_profile_fine_dirty, display_profile_compact_dirty));
       bool gate_enabled = false;
       portENTER_CRITICAL(&te_sync_lock);
       gate_enabled = te_sync_state.gate_enabled;
@@ -1033,8 +1035,11 @@ esp_err_t initialize_power_control() {
 }
 }  // namespace
 
-extern "C" bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced, bool core1, bool te_off, bool stationary_bench, bool dual_core, bool fine_dirty) {
-  const auto token = moto::display_profile::pack(mhz, early_te, paced, core1, te_off, stationary_bench, dual_core, fine_dirty);
+extern "C" bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced, bool core1, bool te_off, bool stationary_bench, bool dual_core, bool fine_dirty, bool compact_dirty) {
+#if !defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT)
+  if (fine_dirty || compact_dirty) return false;
+#endif
+  const auto token = moto::display_profile::pack(mhz, early_te, paced, core1, te_off, stationary_bench, dual_core, fine_dirty, compact_dirty);
   if (token == 0) return false;
   uint32_t expected = 0;
   return pending_display_profile.compare_exchange_strong(expected, token);
@@ -1066,13 +1071,14 @@ extern "C" bool board_port_display_profile_te_off(void) { return display_profile
 extern "C" bool board_port_display_profile_stationary_bench(void) { return display_profile_stationary_bench; }
 extern "C" bool board_port_display_profile_dual_core(void) { return display_profile_dual_core; }
 extern "C" bool board_port_display_profile_fine_dirty(void) { return display_profile_fine_dirty; }
+extern "C" bool board_port_display_profile_compact_dirty(void) { return display_profile_compact_dirty; }
 
 extern "C" esp_err_t board_port_init(void) {
   if (display != nullptr) {
     return ESP_OK;
   }
   consume_display_profile();
-  moto_nav_ui_set_fine_dirty_tiles(display_profile_fine_dirty ? 1 : 0);
+  moto_nav_ui_set_fine_dirty_tiles(display_profile_compact_dirty ? 2 : (display_profile_fine_dirty ? 1 : 0));
 
   static_assert(MOTO_DISPLAY_WIDTH == BSP_LCD_H_RES,
                 "Shared UI width must match the Waveshare panel");

@@ -86,4 +86,81 @@ inline Plan plan(std::uint64_t bits, int grid, int width, int height) {
     }
     return out;
 }
+
+// Fine-grained detection followed by conservative rectangle compaction.
+// Up to four disjoint runs per row, eight rows: 32 temporary rectangles.
+// No heap allocation, bounded work, and deterministic pair selection.
+// Pixel coordinates of the grid boundaries are precomputed once.
+inline Plan plan_compact(std::uint64_t bits, int width, int height) {
+    Plan out{};
+    if(width <= 0 || height <= 0) { out.full = bits != 0; return out; }
+    for(auto remaining = bits; remaining; remaining &= remaining - 1) ++out.tiles;
+    if(!bits) return out;
+    int x[9]{}, y[9]{};
+    for(int k = 0; k <= 8; ++k) { x[k] = k * width / 8; y[k] = k * height / 8; }
+    const auto area = [&](const Rect &r) -> std::int64_t {
+        return static_cast<std::int64_t>(x[r.c2 + 1] - x[r.c1]) *
+               (y[r.r2 + 1] - y[r.r1]);
+    };
+    const auto total = static_cast<std::int64_t>(width) * height;
+    Rect work[32]{};
+    int count = 0;
+    for(int row = 0; row < 8; ++row) {
+        int col = 0;
+        while(col < 8) {
+            if(!(bits & (std::uint64_t{1} << (row * 8 + col)))) { ++col; continue; }
+            const int first = col;
+            while(col < 8 && (bits & (std::uint64_t{1} << (row * 8 + col)))) ++col;
+            const int last = col - 1;
+            int match = -1;
+            for(int j = 0; j < count; ++j) {
+                if(work[j].r2 == row - 1 && work[j].c1 == first && work[j].c2 == last) {
+                    match = j;
+                    break;
+                }
+            }
+            if(match >= 0) work[match].r2 = row;
+            else work[count++] = {first, last, row, row};
+        }
+    }
+    std::int64_t pixels = 0;
+    for(int j = 0; j < count; ++j) pixels += area(work[j]);
+    // The dirty union alone is already too large; merging cannot remove it.
+    if(pixels * 200 >= total * 170) { out.full = true; return out; }
+    while(count > 1) {
+        int best_a = 0, best_b = 1;
+        Rect best{};
+        std::int64_t best_delta = total * 2;
+        for(int a = 0; a < count - 1; ++a) {
+            const auto &p = work[a];
+            const auto p_area = area(p);
+            for(int b = a + 1; b < count; ++b) {
+                const auto &q = work[b];
+                const Rect merged{p.c1 < q.c1 ? p.c1 : q.c1,
+                                  p.c2 > q.c2 ? p.c2 : q.c2,
+                                  p.r1 < q.r1 ? p.r1 : q.r1,
+                                  p.r2 > q.r2 ? p.r2 : q.r2};
+                // Estimate total submitted area, including possible overlap.
+                const auto delta = area(merged) - p_area - area(q);
+                if(delta < best_delta) {
+                    best_delta = delta; best_a = a; best_b = b; best = merged;
+                }
+            }
+        }
+        // Once within the cap, merge only when the estimated cost improves.
+        if(count <= 3 && best_delta * 200 > total * 3) break;
+        work[best_a] = best;
+        work[best_b] = work[--count];
+        pixels += best_delta;
+    }
+    // Same 85% cost heuristic as the 8x8 adaptive reference. Overlapping
+    // rectangles are charged twice, conservatively favouring full redraw.
+    if(pixels * 200 + total * 3 * (count - 1) >= total * 170) {
+        out.full = true;
+        return out;
+    }
+    out.count = count;
+    for(int j = 0; j < count; ++j) out.rects[j] = work[j];
+    return out;
+}
 } // namespace moto_dirty_tiles
