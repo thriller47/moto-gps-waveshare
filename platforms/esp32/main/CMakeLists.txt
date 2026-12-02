@@ -159,6 +159,26 @@ if(MOTO_ESP_LVGL_DISPATCHER_INTERNAL)
         MOTO_ESP_LVGL_DISPATCHER_INTERNAL=1)
 endif()
 
+# Memory-placement A/B step 4: same-size PSRAM control and original baseline.
+set(MOTO_ESP_DRAW_BUFFER_MODE "SRAM24" CACHE STRING "Draw buffer experiment (SRAM24, PSRAM24, PSRAM120)")
+set_property(CACHE MOTO_ESP_DRAW_BUFFER_MODE PROPERTY STRINGS SRAM24 PSRAM24 PSRAM120)
+if(MOTO_ESP_DRAW_BUFFER_MODE STREQUAL "SRAM24")
+    set(moto_draw_buffer_rows 24)
+    set(moto_draw_buffer_psram 0)
+elseif(MOTO_ESP_DRAW_BUFFER_MODE STREQUAL "PSRAM24")
+    set(moto_draw_buffer_rows 24)
+    set(moto_draw_buffer_psram 1)
+elseif(MOTO_ESP_DRAW_BUFFER_MODE STREQUAL "PSRAM120")
+    set(moto_draw_buffer_rows 120)
+    set(moto_draw_buffer_psram 1)
+else()
+    message(FATAL_ERROR "MOTO_ESP_DRAW_BUFFER_MODE must be SRAM24, PSRAM24 or PSRAM120")
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    MOTO_ESP_DRAW_BUFFER_ROWS=${moto_draw_buffer_rows}
+    MOTO_ESP_DRAW_BUFFER_PSRAM=${moto_draw_buffer_psram})
+message(STATUS "Moto LCD draw buffer mode: ${MOTO_ESP_DRAW_BUFFER_MODE}")
+
 # Independent of the map's dirty tile policy and the QSPI buffer height.
 # LVGL defaults to one internal tile per software draw worker. Test a
 # single tile to avoid duplicating road callbacks across horizontal bands.

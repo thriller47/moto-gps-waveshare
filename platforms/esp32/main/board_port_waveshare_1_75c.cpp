@@ -1,6 +1,8 @@
 #include "board_port.h"
 #include "moto_nav_ui.h"
 #include "display_profile_policy.hpp"
+// Pinned LVGL 9.6: inspect both registered draw buffers before refresh.
+#include "../../../third_party/lvgl/src/display/lv_display_private.h"
 
 #include <atomic>
 #include <cstddef>
@@ -80,11 +82,17 @@ void consume_display_profile() {
       display_profile_auto_bench ? "on" : "off",
       token != moto::display_profile::kReference);
 }
-// Keep internal SRAM available for BLE and heading task stacks. Two 120-row
-// PSRAM buffers reduce single DMA transfer length to ~111 KiB per strip, preventing
-// GDMA TX underflows while still overlapping CPU drawing with QSPI DMA.
-constexpr std::uint16_t kDrawBufferHeight = 120;
-constexpr bool kDrawBuffersUsePsram = true;
+// Step 4: compare 24-row internal buffers, 24-row PSRAM control, and
+// the previous 120-row PSRAM baseline. All modes keep double buffering.
+constexpr std::uint16_t kDrawBufferHeight = MOTO_ESP_DRAW_BUFFER_ROWS;
+constexpr bool kDrawBuffersUsePsram = MOTO_ESP_DRAW_BUFFER_PSRAM != 0;
+constexpr std::size_t kDrawBufferBytes =
+    MOTO_DISPLAY_WIDTH * kDrawBufferHeight * MOTO_DISPLAY_BITS_PER_PIXEL / 8U;
+static_assert(kDrawBufferHeight == 24 || kDrawBufferHeight == 120,
+              "Supported draw buffer heights");
+static_assert(kDrawBufferHeight % 2 == 0, "CO5300 requires even row counts");
+static_assert(kDrawBuffersUsePsram || kDrawBufferHeight == 24,
+              "Do not allocate 120-row buffers in internal SRAM");
 constexpr std::size_t kLvglExtraPoolBytes = 2U * 1024U * 1024U;
 static_assert(kLvglExtraPoolBytes <= LV_MEM_POOL_EXPAND_SIZE,
               "LVGL TLSF must support the board's extra PSRAM pool");
@@ -1191,8 +1199,8 @@ extern "C" esp_err_t board_port_init(void) {
 
   // Keep the official BSP's touch driver and pin map plus the supplier's
   // CO5300 command values. Panel creation itself uses the public esp_lcd APIs
-  // so DISPON can be deferred. Explicit PSRAM draw buffers feed direct DMA
-  // without allocating a bounce buffer for each transaction.
+  // so DISPON can be deferred. Both internal DMA buffers and the
+  // aligned PSRAM direct-DMA baseline use the same panel and queue.
   // Step 3: move only the adapter's dispatcher stack, using its public
   // placement option. Keep the 8 KiB depth, priorities and affinity, and
   // leave the navigation producer and both LCD buffers unchanged.
@@ -1300,9 +1308,7 @@ extern "C" esp_err_t board_port_init(void) {
 
   esp_lcd_panel_io_handle_t panel_io = nullptr;
   ESP_RETURN_ON_ERROR(
-      initialize_hidden_panel(MOTO_DISPLAY_WIDTH * kDrawBufferHeight *
-                                  MOTO_DISPLAY_BITS_PER_PIXEL / 8,
-                              &panel, &panel_io),
+      initialize_hidden_panel(kDrawBufferBytes, &panel, &panel_io),
       kTag, "hidden Waveshare CO5300 initialization failed");
 
   esp_lv_adapter_display_config_t display_config =
@@ -1312,12 +1318,62 @@ extern "C" esp_err_t board_port_init(void) {
   display_config.profile.buffer_height = kDrawBufferHeight;
   display_config.profile.use_psram = kDrawBuffersUsePsram;
   display_config.profile.require_double_buffer = true;
+  const std::size_t buffer_dma_before = heap_caps_get_free_size(dma_caps);
+  const std::size_t buffer_dma_largest = heap_caps_get_largest_free_block(dma_caps);
+  const std::size_t buffer_internal_before = heap_caps_get_free_size(internal_caps);
+  ESP_LOGI(kTag, "LVGL_DRAW_BUFFERS stage=before_register requested=%s rows=%u bytes_each=%u dma_free=%u dma_largest=%u internal_free=%u",
+           kDrawBuffersUsePsram ? "PSRAM" : "SRAM",
+           static_cast<unsigned>(kDrawBufferHeight),
+           static_cast<unsigned>(kDrawBufferBytes),
+           static_cast<unsigned>(buffer_dma_before),
+           static_cast<unsigned>(buffer_dma_largest),
+           static_cast<unsigned>(buffer_internal_before));
+  // Leave 32 KiB DMA headroom, plus the dispatcher stack if internal,
+  // and a 4 KiB allowance for alignment and remaining startup allocations.
+  // This is only a preflight: the allocator must still find two blocks.
+  const std::size_t buffer_reserve = 36U * 1024U +
+      (adapter_config.stack_in_psram ? 0U : adapter_config.task_stack_size);
+  if (!kDrawBuffersUsePsram &&
+      (buffer_dma_before < 2U * kDrawBufferBytes + buffer_reserve ||
+       buffer_dma_largest < kDrawBufferBytes + 64U)) {
+    ESP_LOGE(kTag, "LVGL_DRAW_BUFFERS insufficient DMA heap for two SRAM buffers");
+    return ESP_ERR_NO_MEM;
+  }
   display = esp_lv_adapter_register_display(&display_config);
   if (display == nullptr) {
     ESP_LOGE(kTag, "LVGL could not register the CO5300 display");
     return ESP_FAIL;
   }
-  // LVGL 9.5 defaults to as many internal horizontal draw tiles as
+  // Verify the actual allocated buffers, not just the requested profile.
+  // No refresh has started, so the two descriptors are stable here.
+  const auto *buf1 = display->buf_1;
+  const auto *buf2 = display->buf_2;
+  const auto buffer_location_ok = [](const lv_draw_buf_t *buf) {
+    if (!buf || !buf->data || buf->data_size != kDrawBufferBytes ||
+        buf->header.h != kDrawBufferHeight) return false;
+    const auto *last = buf->data + buf->data_size - 1U;
+    if (kDrawBuffersUsePsram) {
+      return esp_ptr_external_ram(buf->data) && esp_ptr_external_ram(last);
+    }
+    return esp_ptr_in_dram(buf->data) && esp_ptr_in_dram(last) &&
+           esp_ptr_dma_capable(buf->data) && esp_ptr_dma_capable(last) &&
+           (reinterpret_cast<std::uintptr_t>(buf->data) % 4U == 0);
+  };
+  if (!lv_display_is_double_buffered(display) || !buffer_location_ok(buf1) ||
+      !buffer_location_ok(buf2) || buf1->data == buf2->data) {
+    ESP_LOGE(kTag, "LVGL_DRAW_BUFFERS allocation/size/placement verification failed");
+    return ESP_ERR_INVALID_STATE;
+  }
+  ESP_LOGI(kTag, "LVGL_DRAW_BUFFERS stage=registered actual=%s count=2 rows=%u bytes_each=%u stride=%u dma_free=%u dma_largest=%u internal_free=%u psram_free=%u",
+           kDrawBuffersUsePsram ? "PSRAM" : "SRAM",
+           static_cast<unsigned>(buf1->header.h),
+           static_cast<unsigned>(buf1->data_size),
+           static_cast<unsigned>(buf1->header.stride),
+           static_cast<unsigned>(heap_caps_get_free_size(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+  // LVGL 9.6 defaults to as many internal horizontal draw tiles as
   // software workers. Keep both workers, but avoid duplicating the road
   // draw callback for each tile. Independent tasks may still run in parallel.
   // Set before the adapter starts the timer worker; no concurrent refresh.
