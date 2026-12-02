@@ -238,7 +238,12 @@ void PhoneNavBridge::on_imu_sample(float heading_rate_dps,
   bool should_present = false;
   {
     const std::lock_guard<std::mutex> lock(state_mutex_);
-    if (!heading_fusion_.integrate(heading_rate_dps, sample_ms)) {
+    bool stationary_bench = false;
+#ifdef ESP_PLATFORM
+    stationary_bench = board_port_display_profile_stationary_bench() &&
+        snapshot_.state == moto::nav::NavState::Navigating;
+#endif
+    if (!heading_fusion_.integrate(heading_rate_dps, sample_ms, stationary_bench)) {
       return;
     }
     snapshot_.heading_deg = heading_fusion_.heading_deg();
@@ -290,7 +295,8 @@ void PhoneNavBridge::service_diagnostics(std::uint64_t now_ms) {
       status.y = (board_port_display_profile_early_te() ? 1U : 0U) |
           (board_port_display_profile_paced() ? 2U : 0U) |
           (board_port_display_profile_core1() ? 4U : 0U) |
-          (board_port_display_profile_te_off() ? 8U : 0U);
+          (board_port_display_profile_te_off() ? 8U : 0U) |
+          (board_port_display_profile_stationary_bench() ? 16U : 0U);
       status.event_time_ms = static_cast<uint32_t>(now_ms);
       if (!sender(moto::ble::Message{status}, 0, context))
         display_profile_query_pending_.store(true);
@@ -459,7 +465,8 @@ moto::ble::AckStatus PhoneNavBridge::on_message(
           }
           if (value.kind == moto::ble::DeviceCommandKind::DisplayProfileApply) {
             return board_port_request_display_profile(value.x, (value.y & 1U) != 0,
-                (value.y & 2U) != 0, (value.y & 4U) != 0, (value.y & 8U) != 0)
+                (value.y & 2U) != 0, (value.y & 4U) != 0, (value.y & 8U) != 0,
+                (value.y & 16U) != 0)
                 ? moto::ble::AckStatus::Ok : moto::ble::AckStatus::InvalidState;
           }
 #endif
@@ -1150,8 +1157,9 @@ void PhoneNavBridge::run_renderer() {
           speed_mps = snapshot_.speed_mps;
           heading_deg = snapshot_.heading_deg;
         }
-        const std::uint32_t period = moto::nav::motion_render_period_ms(
-            speed_mps, last_heading_deg, heading_deg);
+        const std::uint32_t period = board_port_display_profile_stationary_bench()
+            ? moto::nav::kMovingMotionPeriodMs
+            : moto::nav::motion_render_period_ms(speed_mps, last_heading_deg, heading_deg);
         const std::uint32_t wait = moto::nav::remaining_motion_wait_ms(
             last_map_apply_ms, monotonic_ms(), period);
         if (wait > 0U) {

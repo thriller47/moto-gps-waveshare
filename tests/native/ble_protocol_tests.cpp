@@ -743,6 +743,16 @@ void test_display_profile_commands() {
     command.y = 10;
     CHECK(!encode_message(Message{command}).ok());
     command.y = 16;
+    CHECK(encode_message(Message{command}).ok());
+    const auto bench_encoded = encode_message(Message{command});
+    if (bench_encoded.ok()) {
+      const auto decoded = decode_message(MessageType::DeviceCommand, ByteView(bench_encoded.value));
+      CHECK(decoded.ok());
+      if (decoded.ok()) CHECK(std::get<DeviceCommand>(decoded.value) == command);
+    }
+    command.y = 32;
+    CHECK(!encode_message(Message{command}).ok());
+    command.x = 40; command.y = 16;
     CHECK(!encode_message(Message{command}).ok());
     command.x = 40; command.y = 8;
     CHECK(!encode_message(Message{command}).ok());

@@ -137,11 +137,12 @@ class MotionHeadingFusion {
 
   // yaw_rate_dps is positive for increasing compass heading (clockwise).
   // Returns true when a new display heading is available.
-  bool integrate(float yaw_rate_dps, std::uint64_t sample_ms) noexcept {
+  bool integrate(float yaw_rate_dps, std::uint64_t sample_ms,
+                 bool stationary_bench = false) noexcept {
     if (!std::isfinite(yaw_rate_dps)) {
       return false;
     }
-    if (stationary_) {
+    if (stationary_ && !stationary_bench) {
       // Learn zero-rate gyro bias only from small stationary readings. Keep
       // the timestamp fresh so resuming does not rely on a huge-gap guard.
       if (sample_ms > last_sample_ms_) {

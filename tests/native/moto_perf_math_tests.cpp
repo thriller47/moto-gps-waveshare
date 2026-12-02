@@ -47,6 +47,11 @@ int main() {
       pack(30, false, true, true, true) != 0 || pack(40, false, false, true, false) != 0) return 22;
   if (boot_profile(true, kMagic, isolated, ~isolated) != isolated ||
       boot_profile(false, kMagic, isolated, ~isolated) != kReference) return 23;
+  const auto bench_token = pack(30, false, false, false, false, true);
+  if (bench_token != 2108U || !bench(bench_token) || clock(bench_token) != 30 ||
+      bench(kReference) || pack(40, false, false, false, false, true) != 0 ||
+      boot_profile(true, kMagic, bench_token, ~bench_token) != bench_token ||
+      boot_profile(false, kMagic, bench_token, ~bench_token) != kReference) return 30;
   if (render_phase_us(106000, 100000, 16600) != 6000 ||
       render_phase_us(120000, 100000, 16600) != 3400 ||
       render_phase_us(140000, 100000, 16600) != -1) return 24;
