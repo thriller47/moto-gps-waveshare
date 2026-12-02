@@ -1,6 +1,7 @@
 #include "moto_nav_ui.h"
 #include "road_simplification.hpp"
 #include "road_segment_clip.hpp"
+#include "lifecycle_animation_pacing.hpp"
 #include "moto_nav_route_sampling.hpp"
 
 #include <algorithm>
@@ -176,7 +177,8 @@ struct Ui {
     moto_ui_phone_connection_t phone_connection = MOTO_UI_PHONE_OFFLINE;
     LifecycleVisual lifecycle_visual = LifecycleVisual::Hidden;
     LifecycleVisual lifecycle_target = LifecycleVisual::Hidden;
-    std::uint16_t lifecycle_phase_deg = 0;
+    std::uint16_t lifecycle_phase_units = 0;
+    std::uint32_t lifecycle_last_tick_ms = 0;
     bool lifecycle_success_active = false;
     bool navigation_has_guidance = false;
     bool navigation_route_request_in_flight = false;
@@ -1130,7 +1132,8 @@ void draw_connection_symbol(lv_event_t *event) {
     lv_layer_t *layer = lv_event_get_layer(event);
     const int center_x = area.x1 + px(75);
     const int center_y = area.y1 + px(73);
-    const double phase = ui.lifecycle_phase_deg * kPi / 180.0;
+    const auto phase_deg = moto_lifecycle_animation::degrees(ui.lifecycle_phase_units);
+    const double phase = phase_deg * kPi / 180.0;
 
     if(ui.lifecycle_visual == LifecycleVisual::Connected) {
         const int pulse = static_cast<int>(px(67) +
@@ -1194,7 +1197,7 @@ void draw_connection_symbol(lv_event_t *event) {
             // A single travelling bead communicates progress without a
             // processor-heavy full-screen animation.
             const double t =
-                static_cast<double>(ui.lifecycle_phase_deg % 120U) / 120.0;
+                static_cast<double>(phase_deg % 120U) / 120.0;
             const int segment = std::min(2, static_cast<int>(t * 3.0));
             const double local = t * 3.0 - segment;
             const int x = static_cast<int>(std::lround(
@@ -1227,7 +1230,7 @@ void draw_connection_symbol(lv_event_t *event) {
         scan.center = {center_x, center_y};
         scan.radius = px(66 - index * 7);
         const int start =
-            (static_cast<int>(ui.lifecycle_phase_deg) * speed + index * 112) %
+            (static_cast<int>(phase_deg) * speed + index * 112) %
             360;
         scan.start_angle = start;
         scan.end_angle = start + (connecting ? 54 : 34);
@@ -1247,6 +1250,7 @@ void set_layer_opacity(void *object, int32_t opacity) {
 
 void apply_lifecycle_content(LifecycleVisual visual) {
     ui.lifecycle_visual = visual;
+    ui.lifecycle_last_tick_ms = lv_tick_get();
     const char *kicker = "MOTO CHAT GPS / PHONE LINK";
     const char *title = "";
     const char *subtitle = "";
@@ -1381,14 +1385,16 @@ void refresh_lifecycle() {
 }
 
 void lifecycle_tick(lv_timer_t *) {
+    const std::uint32_t now = lv_tick_get();
+    const std::uint32_t elapsed = now - ui.lifecycle_last_tick_ms;
+    ui.lifecycle_last_tick_ms = now;
     if(ui.reduce_motion || ui.nav_lifecycle_symbol == nullptr ||
        ui.lifecycle_visual == LifecycleVisual::Hidden) {
         return;
     }
-    const std::uint16_t step =
-        ui.lifecycle_visual == LifecycleVisual::PhoneConnecting ? 9U : 5U;
-    ui.lifecycle_phase_deg =
-        static_cast<std::uint16_t>((ui.lifecycle_phase_deg + step) % 360U);
+    ui.lifecycle_phase_units = moto_lifecycle_animation::advance_phase(
+        ui.lifecycle_phase_units, elapsed,
+        ui.lifecycle_visual == LifecycleVisual::PhoneConnecting);
     lv_obj_invalidate(ui.nav_lifecycle_symbol);
 }
 
@@ -1745,7 +1751,9 @@ void create_navigation_page() {
                                 LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(ui.nav_lifecycle_subtitle, LV_ALIGN_TOP_MID, 0, px(278));
 
-    ui.nav_lifecycle_timer = lv_timer_create(lifecycle_tick, 40, nullptr);
+    ui.lifecycle_last_tick_ms = lv_tick_get();
+    ui.nav_lifecycle_timer = lv_timer_create(
+        lifecycle_tick, moto_lifecycle_animation::kFramePeriodMs, nullptr);
     ui.nav_success_timer = lv_timer_create(connection_success_timeout,
                                             kConnectionSuccessHoldMs,
                                             nullptr);
@@ -2028,11 +2036,13 @@ extern "C" void moto_nav_ui_set_battery(int percentage, uint8_t charging) {
 }
 
 extern "C" void moto_nav_ui_set_reduce_motion(uint8_t reduce_motion) {
+    const bool was_reduced = ui.reduce_motion;
     ui.reduce_motion = reduce_motion != 0;
     if(ui.nav_lifecycle_timer != nullptr) {
         if(ui.reduce_motion) {
             lv_timer_pause(ui.nav_lifecycle_timer);
         } else {
+            if(was_reduced) ui.lifecycle_last_tick_ms = lv_tick_get();
             lv_timer_resume(ui.nav_lifecycle_timer);
         }
     }

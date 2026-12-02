@@ -8,6 +8,7 @@
 #include "../../platforms/esp32/main/motion_render_pacing.h"
 #include "../../shared/nav_ui/src/road_simplification.hpp"
 #include "../../shared/nav_ui/src/road_segment_clip.hpp"
+#include "../../shared/nav_ui/src/lifecycle_animation_pacing.hpp"
 
 #include <lvgl.h>
 
@@ -113,17 +114,36 @@ void test_segment_clip_conserves_endpoints_and_caps() {
   // Disconnected spans are never joined by the clip test.
 }
 
+void test_lifecycle_animation_pacing() {
+  using namespace moto_lifecycle_animation;
+  CHECK(kFramePeriodMs == 33U);
+  CHECK(degrees(advance_phase(0, 40, false)) == 5U);
+  CHECK(degrees(advance_phase(0, 40, true)) == 9U);
+  for(bool connecting : {false, true}) {
+    std::uint16_t phase = 0;
+    for(int i = 0; i < 30; ++i) {
+      phase = advance_phase(phase, 33, connecting);
+    }
+    phase = advance_phase(phase, 10, connecting);
+    CHECK(phase == advance_phase(0, 1000, connecting));
+    CHECK(degrees(phase) == (connecting ? 225U : 125U));
+  }
+  CHECK(degrees(advance_phase(359U * 40U, 40, false)) == 4U);
+}
+
 void test_motion_render_pacing_policy() {
   using moto::nav::motion_render_period_ms;
   using moto::nav::remaining_motion_wait_ms;
   CHECK(motion_render_period_ms(0.0F, 90.0F, 90.5F) == 250U);
   CHECK(motion_render_period_ms(0.49F, 359.0F, 0.0F) == 250U);
-  CHECK(motion_render_period_ms(0.0F, 90.0F, 92.0F) == 50U);
-  CHECK(motion_render_period_ms(0.5F, 90.0F, 90.0F) == 50U);
-  CHECK(motion_render_period_ms(20.0F, 90.0F, 90.0F) == 50U);
+  CHECK(motion_render_period_ms(0.0F, 90.0F, 92.0F) == 25U);
+  CHECK(motion_render_period_ms(0.5F, 90.0F, 90.0F) == 25U);
+  CHECK(motion_render_period_ms(20.0F, 90.0F, 90.0F) == 25U);
   CHECK(remaining_motion_wait_ms(1000, 1100, 250) == 150U);
   CHECK(remaining_motion_wait_ms(1000, 1250, 250) == 0U);
-  CHECK(remaining_motion_wait_ms(1000, 1050, 50) == 0U);
+  CHECK(motion_render_period_ms(0.0F, 359.0F, 1.0F) == 25U);
+  CHECK(remaining_motion_wait_ms(1000, 1024, 25) == 1U);
+  CHECK(remaining_motion_wait_ms(1000, 1025, 25) == 0U);
   CHECK(remaining_motion_wait_ms(0, 1000, 250) == 0U);
 }
 
@@ -1048,6 +1068,7 @@ int main(int argc, char **argv) {
   test_gray_road_simplification_preserves_junctions();
   test_segment_clip_conserves_endpoints_and_caps();
   test_motion_render_pacing_policy();
+  test_lifecycle_animation_pacing();
   test_frames_are_deterministic();
   test_progress_percent_does_not_change_navigation_frame();
   test_clearing_geometry_leaves_no_residue();
