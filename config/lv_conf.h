@@ -12,7 +12,19 @@
 #define LV_USE_LOG 1
 #define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
 
+/* ESP32 branch experiment only; every ESP component sees the same LVGL
+ * ABI via the project-wide definition. Host and Web keep synchronous draw. */
+#if defined(ESP_PLATFORM) && defined(MOTO_ESP_PARALLEL_DRAW)
+#define LV_USE_OS LV_OS_FREERTOS
+#define LV_DRAW_SW_DRAW_UNIT_CNT 2
+#define LV_DRAW_THREAD_STACK_SIZE (8 * 1024)
+/* The Espressif adapter already owns task notification slot 0 for wakeups.
+ * LVGL draw synchronization must not consume those notifications. */
+#define LV_USE_FREERTOS_TASK_NOTIFY 0
+#else
 #define LV_USE_OS LV_OS_NONE
+#define LV_DRAW_SW_DRAW_UNIT_CNT 1
+#endif
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_BUILTIN
 /* Permit the board to attach a 2 MiB PSRAM pool without allocating that space
  * in internal BSS. LVGL's TLSF maximum block size includes this expansion

@@ -79,6 +79,8 @@ void sample_once() {
   bool have_idle0 = false, have_idle1 = false;
   std::uint64_t idle0_us = 0, idle1_us = 0;
   std::uint64_t ui_us = 0, lvgl_us = 0, ble_us = 0;
+  std::uint64_t draw0_us = 0, draw1_us = 0;
+  unsigned draw0_stack = 0, draw1_stack = 0;
   Top top[3]{};
   for(UBaseType_t i = 0; i < count; ++i) {
     const auto &task = snapshot[i];
@@ -103,6 +105,14 @@ void sample_once() {
     if(std::strcmp(name, "moto_ui_render") == 0) ui_us += spent;
     if(includes(name, "lvgl") || includes(name, "LVGL") ||
        includes(name, "lv_adapter")) lvgl_us += spent;
+    if(std::strcmp(name, "swdraw0") == 0) {
+      draw0_us += spent;
+      draw0_stack = static_cast<unsigned>(task.usStackHighWaterMark);
+    }
+    if(std::strcmp(name, "swdraw1") == 0) {
+      draw1_us += spent;
+      draw1_stack = static_cast<unsigned>(task.usStackHighWaterMark);
+    }
     if(includes(name, "ble") || includes(name, "BLE") ||
        includes(name, "nimble") || includes(name, "NimBLE")) ble_us += spent;
     const unsigned pc = moto_perf::percentage(spent, elapsed_us);
@@ -135,6 +145,16 @@ void sample_once() {
   if (same_phase) ESP_LOGI(kTag, "BENCH_CORE phase=%d CPU0=%d CPU1=%d UI=%u LVGL=%u BLE=%u",
       sample_phase, core0, core1, moto_perf::percentage(ui_us, elapsed_us),
       moto_perf::percentage(lvgl_us, elapsed_us), moto_perf::percentage(ble_us, elapsed_us));
+#if defined(MOTO_ESP_PARALLEL_DRAW)
+  // LVGL in the previous log counts only the dispatcher (same definition
+  // as before); draw worker percentages use one core as 100% each.
+  ESP_LOGI(kTag, "LVGL_DRAW_CORES phase=%d swdraw0=%u%% swdraw1=%u%% stack0_min_bytes=%u stack1_min_bytes=%u",
+      same_phase ? sample_phase : -1,
+      moto_perf::percentage(draw0_us, elapsed_us), moto_perf::percentage(draw1_us, elapsed_us),
+      draw0_stack, draw1_stack);
+#else
+  (void)draw0_stack; (void)draw1_stack;
+#endif
   ESP_LOGI(kTag,
            "TOP1=%s:%u%%:aff%d TOP2=%s:%u%%:aff%d TOP3=%s:%u%%:aff%d",
            top[0].name, top[0].pct, top[0].affinity,

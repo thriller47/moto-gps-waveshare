@@ -125,9 +125,11 @@ endif()
 
 # Reversible road geometry preparation experiment. Keep the same LVGL
 # rasterizer, RDP tolerance, clipping, banding, antialias and draw ordering.
-option(MOTO_ESP_ROAD_CACHE_EXPERIMENT
-    "Cache prepared gray-road segments between partial draws" ON)
-if(NOT MOTO_ESP_ROAD_CACHE_EXPERIMENT)
+# New option name intentionally ignores the old cached ON setting in local
+# build/CMakeCache.txt. Hardware A/B showed no benefit from the cache.
+option(MOTO_ESP_ROAD_CACHE_RETEST
+    "Retest prepared gray-road segment cache" OFF)
+if(NOT MOTO_ESP_ROAD_CACHE_RETEST)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE
         MOTO_ESP_ROAD_CACHE_DISABLED=1)
 endif()

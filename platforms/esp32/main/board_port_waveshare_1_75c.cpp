@@ -1195,8 +1195,19 @@ extern "C" esp_err_t board_port_init(void) {
   ESP_LOGI(kTag, "LVGL worker requested core=%d", static_cast<int>(adapter_config.task_core_id));
   ESP_LOGI(kTag, "LVGL worker stack requested in PSRAM (%u bytes)",
            static_cast<unsigned>(adapter_config.task_stack_size));
+  ESP_LOGI(kTag, "LVGL_DRAW_CONFIG os=%d software_workers=%d stack_bytes=%u",
+           static_cast<int>(LV_USE_OS), static_cast<int>(LV_DRAW_SW_DRAW_UNIT_CNT),
+           static_cast<unsigned>(LV_DRAW_THREAD_STACK_SIZE));
   ESP_RETURN_ON_ERROR(esp_lv_adapter_init(&adapter_config), kTag,
                       "LVGL adapter initialization failed");
+#if defined(MOTO_ESP_PARALLEL_DRAW)
+  // The shim creates the two named tasks during lv_init(). LVGL ignores
+  // lv_thread_init failure, so verify they actually exist before refreshing.
+  if (xTaskGetHandle("swdraw0") == nullptr || xTaskGetHandle("swdraw1") == nullptr) {
+    ESP_LOGE(kTag, "LVGL_DRAW_CONFIG missing software worker; do not start refresh");
+    return ESP_ERR_NO_MEM;
+  }
+#endif
 
   // The built-in 64 KiB LVGL heap is separate from the adapter's PSRAM draw
   // buffers. A map-sized strip lets the boot Logo's opacity/transform layer

@@ -33,6 +33,14 @@ endif()
 # one lv_conf.h.
 add_compile_definitions(LV_CONF_PATH="${MOTO_LV_CONF_PATH}")
 
+# Compile-time A/B: the shared config overrides generated LVGL Kconfig
+# values consistently for LVGL, BSP, adapter and main. Do not edit the
+# submodule or rely on changing a local cached sdkconfig.
+option(MOTO_ESP_PARALLEL_DRAW "Enable two LVGL software draw workers" ON)
+if(MOTO_ESP_PARALLEL_DRAW)
+    add_compile_definitions(MOTO_ESP_PARALLEL_DRAW=1)
+endif()
+
 if(NOT DEFINED IDF_TARGET)
     set(IDF_TARGET "esp32s3" CACHE STRING "ESP-IDF chip target")
 endif()
@@ -47,3 +55,18 @@ endif()
 set(PROJECT_VER "0.2.1")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(moto_gps_esp32)
+
+if(MOTO_ESP_PARALLEL_DRAW)
+    # Scope the PSRAM-stack shim ONLY to the pinned LVGL FreeRTOS OSAL TU.
+    # Includes task.h before remapping xTaskCreate; other components and
+    # LVGL's actual dispatcher/rasterizer remain unmodified.
+    idf_component_get_property(moto_lvgl_target lvgl COMPONENT_LIB)
+    set(moto_lvgl_osal "${MOTO_LVGL_COMPONENT_DIR}/src/osal/lv_freertos.c")
+    if(NOT EXISTS "${moto_lvgl_osal}")
+        message(FATAL_ERROR "Pinned LVGL FreeRTOS OSAL missing")
+    endif()
+    set_property(SOURCE "${moto_lvgl_osal}" TARGET_DIRECTORY ${moto_lvgl_target}
+        APPEND PROPERTY COMPILE_OPTIONS
+        "-include" "${CMAKE_CURRENT_LIST_DIR}/lvgl_draw_task_shim.h")
+    message(STATUS "Moto LVGL: 2 software draw threads, static PSRAM stacks, core0/core1")
+endif()
