@@ -3,6 +3,7 @@
 #include "display_profile_policy.hpp"
 // Pinned LVGL 9.6: inspect both registered draw buffers before refresh.
 #include "../../../third_party/lvgl/src/display/lv_display_private.h"
+#include "../../../third_party/lvgl/src/draw/sw/lv_draw_sw_mask.h"
 
 #include <atomic>
 #include <cstddef>
@@ -1219,6 +1220,27 @@ extern "C" esp_err_t board_port_init(void) {
                 LVGL_VERSION_PATCH == 0, "experimental branch requires LVGL 9.6.0");
   ESP_LOGI(kTag, "LVGL_VERSION %d.%d.%d", LVGL_VERSION_MAJOR,
            LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
+#if LV_DRAW_SW_COMPLEX
+  // Check the linked entry point, rather than merely the compile flag.
+  // This is a placement experiment, NOT a cache-disabled/ISR-safe path:
+  // other called routines and data can still live in flash or PSRAM.
+  const bool mask_in_iram =
+      esp_ptr_in_iram(reinterpret_cast<const void *>(&lv_draw_sw_mask_apply));
+#if defined(MOTO_ESP_IRAM_MASKS)
+  constexpr bool mask_iram_requested = true;
+#else
+  constexpr bool mask_iram_requested = false;
+#endif
+  ESP_LOGI(kTag, "LVGL_IRAM_MASKS requested=%s actual=%s",
+           mask_iram_requested ? "IRAM" : "reference",
+           mask_in_iram ? "IRAM" : "mapped");
+  if (mask_iram_requested != mask_in_iram) {
+    ESP_LOGE(kTag, "LVGL mask placement does not match A/B configuration");
+    return ESP_ERR_INVALID_STATE;
+  }
+#elif defined(MOTO_ESP_IRAM_MASKS)
+#error "IRAM mask experiment requires LV_DRAW_SW_COMPLEX"
+#endif
   ESP_LOGI(kTag, "LVGL_DRAW_CONFIG os=%d software_workers=%d stack_bytes=%u",
            static_cast<int>(LV_USE_OS), static_cast<int>(LV_DRAW_SW_DRAW_UNIT_CNT),
            static_cast<unsigned>(LV_DRAW_THREAD_STACK_SIZE));

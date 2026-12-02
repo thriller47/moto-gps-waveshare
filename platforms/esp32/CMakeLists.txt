@@ -58,6 +58,14 @@ endif()
 add_compile_definitions(MOTO_ESP_LVGL_POOL_KIB=${MOTO_ESP_LVGL_POOL_KIB})
 message(STATUS "Moto LVGL: initial internal pool ${MOTO_ESP_LVGL_POOL_KIB} KiB; extra PSRAM pool unchanged")
 
+# Step 5: use the upstream fast-memory annotation ONLY in the mask TU.
+# Do not enable the global LVGL IRAM Kconfig option: its footprint is much
+# larger and would prevent a meaningful isolated A/B comparison.
+option(MOTO_ESP_IRAM_MASKS "Place LVGL software mask hot functions in IRAM" ON)
+if(MOTO_ESP_IRAM_MASKS)
+    add_compile_definitions(MOTO_ESP_IRAM_MASKS=1)
+endif()
+
 if(NOT DEFINED IDF_TARGET)
     set(IDF_TARGET "esp32s3" CACHE STRING "ESP-IDF chip target")
 endif()
@@ -84,6 +92,21 @@ if(NOT EXISTS "${moto_lvgl_tlsf}")
 endif()
 set_property(SOURCE "${moto_lvgl_tlsf}" TARGET_DIRECTORY ${moto_lvgl_target}
     APPEND PROPERTY COMPILE_OPTIONS "-Wno-error=cpp")
+
+if(CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM)
+    message(FATAL_ERROR "Disable global CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM for isolated Moto IRAM A/B")
+endif()
+if(MOTO_ESP_IRAM_MASKS)
+    set(moto_mask_tu "${MOTO_LVGL_COMPONENT_DIR}/src/draw/sw/lv_draw_sw_mask.c")
+    if(NOT EXISTS "${moto_mask_tu}")
+        message(FATAL_ERROR "Pinned LVGL software mask source missing")
+    endif()
+    set_property(SOURCE "${moto_mask_tu}" TARGET_DIRECTORY ${moto_lvgl_target}
+        APPEND PROPERTY COMPILE_OPTIONS "-include" "esp_attr.h")
+    set_property(SOURCE "${moto_mask_tu}" TARGET_DIRECTORY ${moto_lvgl_target}
+        APPEND PROPERTY COMPILE_DEFINITIONS "LV_ATTRIBUTE_FAST_MEM=IRAM_ATTR")
+    message(STATUS "Moto LVGL: IRAM fast-memory annotations only in software mask TU")
+endif()
 
 if(MOTO_ESP_RGB565_FAST_BLEND_RETEST)
     if(NOT CONFIG_IDF_TARGET_ESP32S3)
