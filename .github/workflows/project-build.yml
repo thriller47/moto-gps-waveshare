@@ -35,6 +35,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: project-build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref_name }}
@@ -333,7 +334,7 @@ jobs:
             -DMOTO_ESP_SUBPIXEL_EXPERIMENT=ON
             -DMOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT=ON
             -DMOTO_ESP_PERF_TELEMETRY_EXPERIMENT=ON
-            -DMOTO_ESP_TURN_ASSIST_EXPERIMENT=${{ (github.ref == 'refs/heads/valhalla' || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119') && 'ON' || 'OFF' }} build
+            -DMOTO_ESP_TURN_ASSIST_EXPERIMENT=${{ (github.ref == 'refs/heads/valhalla' || github.base_ref == 'valhalla' || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119') && 'ON' || 'OFF' }} build
 
       - name: Rename output binary
         run: |
@@ -344,7 +345,7 @@ jobs:
 
       - name: Verify TURN ASSIST enabled in valhalla/test build
         if: >-
-          ${{ github.ref == 'refs/heads/valhalla' || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119' }}
+          ${{ github.ref == 'refs/heads/valhalla' || github.base_ref == 'valhalla' || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119' }}
         run: |
           grep -Fxq 'MOTO_ESP_TURN_ASSIST_EXPERIMENT:BOOL=ON' platforms/esp32/build/CMakeCache.txt
           test -s platforms/esp32/build/moto-gps-waveshare.bin
