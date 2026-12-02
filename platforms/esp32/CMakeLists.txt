@@ -113,7 +113,18 @@ if(MOTO_ESP_PARALLEL_DRAW)
     else()
         set(moto_draw0_fair_priority 0)
     endif()
-    # Scope the PSRAM-stack shim ONLY to the pinned LVGL FreeRTOS OSAL TU.
+    # SRAM placement A/B: same static tasks, core affinity, stack depth,
+    # and priority. Only the two raster worker stacks change location.
+    option(MOTO_ESP_DRAW_STACK_INTERNAL
+        "Place both 8 KiB LVGL software worker stacks in internal DRAM" ON)
+    if(MOTO_ESP_DRAW_STACK_INTERNAL)
+        set(moto_draw_stack_internal 1)
+        set(moto_draw_stack_location "internal SRAM")
+    else()
+        set(moto_draw_stack_internal 0)
+        set(moto_draw_stack_location "PSRAM")
+    endif()
+    # Scope the static-stack shim ONLY to the pinned LVGL FreeRTOS OSAL TU.
     # Includes task.h before remapping xTaskCreate; other components and
     # LVGL's actual dispatcher/rasterizer remain unmodified.
     set(moto_lvgl_osal "${MOTO_LVGL_COMPONENT_DIR}/src/osal/lv_freertos.c")
@@ -125,6 +136,7 @@ if(MOTO_ESP_PARALLEL_DRAW)
         "-include" "${CMAKE_CURRENT_LIST_DIR}/lvgl_draw_task_shim.h")
     set_property(SOURCE "${moto_lvgl_osal}" TARGET_DIRECTORY ${moto_lvgl_target}
         APPEND PROPERTY COMPILE_DEFINITIONS
-        "MOTO_ESP_DRAW0_FAIR_PRIORITY=${moto_draw0_fair_priority}")
-    message(STATUS "Moto LVGL: 2 software draw threads, static PSRAM stacks, core0/core1; CPU0 fair priority=${moto_draw0_fair_priority}")
+        "MOTO_ESP_DRAW0_FAIR_PRIORITY=${moto_draw0_fair_priority}"
+        "MOTO_ESP_DRAW_STACK_INTERNAL=${moto_draw_stack_internal}")
+    message(STATUS "Moto LVGL: 2 software draw threads, static ${moto_draw_stack_location} stacks, core0/core1; CPU0 fair priority=${moto_draw0_fair_priority}")
 endif()
