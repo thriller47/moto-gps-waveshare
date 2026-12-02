@@ -41,6 +41,11 @@ if(MOTO_ESP_PARALLEL_DRAW)
     add_compile_definitions(MOTO_ESP_PARALLEL_DRAW=1)
 endif()
 
+option(MOTO_ESP_RGB565_FAST_BLEND "Experimental exact RGB565 masked/opaque fast paths" ON)
+if(MOTO_ESP_RGB565_FAST_BLEND)
+    add_compile_definitions(MOTO_ESP_RGB565_FAST_BLEND=1)
+endif()
+
 if(NOT DEFINED IDF_TARGET)
     set(IDF_TARGET "esp32s3" CACHE STRING "ESP-IDF chip target")
 endif()
@@ -67,6 +72,23 @@ if(NOT EXISTS "${moto_lvgl_tlsf}")
 endif()
 set_property(SOURCE "${moto_lvgl_tlsf}" TARGET_DIRECTORY ${moto_lvgl_target}
     APPEND PROPERTY COMPILE_OPTIONS "-Wno-error=cpp")
+
+if(MOTO_ESP_RGB565_FAST_BLEND)
+    if(NOT CONFIG_IDF_TARGET_ESP32S3)
+        message(FATAL_ERROR "RGB565 PIE experiment requires ESP32-S3")
+    endif()
+    # Only the RGB565 TU sees the two override macros. All other formats,
+    # image blends, mask+opacity and vendor LVGL files are untouched.
+    set(moto_rgb565_tu "${MOTO_LVGL_COMPONENT_DIR}/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c")
+    if(NOT EXISTS "${moto_rgb565_tu}")
+        message(FATAL_ERROR "Pinned LVGL RGB565 blend source missing")
+    endif()
+    set_property(SOURCE "${moto_rgb565_tu}" TARGET_DIRECTORY ${moto_lvgl_target}
+        APPEND PROPERTY COMPILE_OPTIONS
+        "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_rgb565_fast_hooks.h")
+    target_sources(${moto_lvgl_target} PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/moto_rgb565_fast.c")
+endif()
 
 if(MOTO_ESP_PARALLEL_DRAW)
     # A/B: share CPU0 fairly with moto_ui_render (priority 2). Keep

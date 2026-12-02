@@ -28,6 +28,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "sdkconfig.h"
+#if defined(MOTO_ESP_RGB565_FAST_BLEND)
+extern "C" int moto_rgb565_fast_selftest(void);
+#endif
 
 namespace {
 constexpr char kTag[] = "board_waveshare";
@@ -1216,6 +1219,19 @@ extern "C" esp_err_t board_port_init(void) {
     ESP_LOGE(kTag, "LVGL_DRAW_CONFIG missing software worker; do not start refresh");
     return ESP_ERR_NO_MEM;
   }
+#endif
+
+#if defined(MOTO_ESP_RGB565_FAST_BLEND)
+  // Run while the draw workers are idle and before any display refresh.
+  // Failure leaves both override hooks disabled for the whole boot.
+  const int blend_cases = moto_rgb565_fast_selftest();
+  if (blend_cases > 0) {
+    ESP_LOGI(kTag, "LVGL_RGB565_FAST selftest=PASS cases=%d mode=mask16+pie_fill", blend_cases);
+  } else {
+    ESP_LOGW(kTag, "LVGL_RGB565_FAST selftest=FAIL case=%d mode=reference", -blend_cases);
+  }
+#else
+  ESP_LOGI(kTag, "LVGL_RGB565_FAST mode=reference");
 #endif
 
   // The built-in 64 KiB LVGL heap is separate from the adapter's PSRAM draw
