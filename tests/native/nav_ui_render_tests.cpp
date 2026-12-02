@@ -1035,7 +1035,8 @@ void test_nonuniform_route_vertices_align_by_real_arc_fraction() {
 void test_adaptive_road_band_policy() {
   using namespace moto_road_band;
   CHECK(choose(32, 400, 0.5F, 6.0F) == 32);
-  CHECK(choose(120, 400, 8.0F, 6.0F) == 32);
+  // A wide visible rectangle with a steep X/Y slope penalizes wider bands.
+  CHECK(choose(64, 466, 8.0F, 6.0F) == 32);
   CHECK(choose(120, 400, 0.4F, 6.0F) > 32);
   CHECK(choose(120, 400, 1.0F, 6.0F) == choose(120, 400, -1.0F, 6.0F));
   for(int rows = 33; rows <= 466; rows += 7) {
