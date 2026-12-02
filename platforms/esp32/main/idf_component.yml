@@ -6,11 +6,14 @@ dependencies:
   # motion course remains the long-term heading reference.
   waveshare/qmi8658:
     version: "^2.0.0"
-  # The official Waveshare 1.75C LVGL-9 example pins 9.5.0. Point the
-  # Component Manager at the repository submodule so Web and firmware compile
-  # the exact same checkout rather than resolving two independent copies.
+  # Keep the vendor adapter constant. BSP 3.0.0 requires ~0.6;
+  # adapter 0.7.1 has explicit 9.6 support but cannot simply be selected
+  # without changing the BSP dependency. Try 9.6 compatibility aliases first.
+  espressif/esp_lvgl_adapter:
+    version: "0.6.4"
+  # Both ESP and Web use the same pinned upstream v9.6.0 gitlink.
   lvgl/lvgl:
-    version: "9.5.0"
+    version: "9.6.0"
     public: true
     override_path: "../../../third_party/lvgl"
   # ESP-IDF 5.5-compatible Espressif streaming MP3 decoder (not Arduino/ADF).

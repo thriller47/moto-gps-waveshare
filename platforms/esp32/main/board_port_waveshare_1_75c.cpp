@@ -1195,6 +1195,10 @@ extern "C" esp_err_t board_port_init(void) {
   ESP_LOGI(kTag, "LVGL worker requested core=%d", static_cast<int>(adapter_config.task_core_id));
   ESP_LOGI(kTag, "LVGL worker stack requested in PSRAM (%u bytes)",
            static_cast<unsigned>(adapter_config.task_stack_size));
+  static_assert(LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR == 6 &&
+                LVGL_VERSION_PATCH == 0, "experimental branch requires LVGL 9.6.0");
+  ESP_LOGI(kTag, "LVGL_VERSION %d.%d.%d", LVGL_VERSION_MAJOR,
+           LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
   ESP_LOGI(kTag, "LVGL_DRAW_CONFIG os=%d software_workers=%d stack_bytes=%u",
            static_cast<int>(LV_USE_OS), static_cast<int>(LV_DRAW_SW_DRAW_UNIT_CNT),
            static_cast<unsigned>(LV_DRAW_THREAD_STACK_SIZE));

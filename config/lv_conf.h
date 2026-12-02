@@ -3,7 +3,10 @@
 
 /* Keep this file shared by WebAssembly and ESP32 builds. Platform-specific
  * drivers belong outside LVGL and outside the shared UI. */
-#define LV_COLOR_DEPTH 16
+/* LVGL 9.6: explicit native format; CO5300 byte swap stays in adapter. */
+#define LV_COLOR_FORMAT_DEFAULT LV_COLOR_FORMAT_RGB565
+/* Compatibility for adapter 0.6.4 and existing clipping code. */
+#define LV_USE_PRIVATE_API 1
 /* This definition overrides CONFIG_LV_DEF_REFR_PERIOD on ESP32 as well.
  * Match the shared map-motion timer; do not silently cap a 40 Hz UI at 30 Hz. */
 #define LV_DEF_REFR_PERIOD 25
@@ -26,9 +29,13 @@
 #define LV_DRAW_SW_DRAW_UNIT_CNT 1
 #endif
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_BUILTIN
-/* Permit the board to attach a 2 MiB PSRAM pool without allocating that space
- * in internal BSS. LVGL's TLSF maximum block size includes this expansion
- * budget; leaving it at zero silently rejects a large lv_mem_add_pool(). */
+/* Keep the 9.5 allocator layout for A/B: 64 KiB initial pool plus
+ * 2 MiB PSRAM added by board_port (and a test pool on native).
+ * 9.6 lv_tlsf.c still honors the deprecated expansion macro.
+ * LV_MEM_SIZE = 2112 KiB alone would move that much into internal BSS.
+ * Retain the compatibility macro until allocator migration is measured
+ * separately. An upstream deprecation warning is expected. */
+#define LV_MEM_SIZE (64U * 1024U)
 #define LV_MEM_POOL_EXPAND_SIZE (2U * 1024U * 1024U)
 #define LV_USE_STDLIB_STRING LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_SPRINTF LV_STDLIB_BUILTIN
@@ -47,10 +54,16 @@
 #define LV_USE_ANIMIMG 0
 #define LV_USE_CANVAS 0
 #define LV_USE_LOTTIE 0
+#define LV_USE_THORVG 0
+#define LV_USE_THORVG_INTERNAL 0
+#define LV_USE_LZ4 0
+#define LV_USE_LZ4_INTERNAL 0
 #define LV_USE_GIF 0
 
 #if defined(__EMSCRIPTEN__)
 #define LV_USE_SDL 1
+#define LV_SDL_AUTO_BACKEND 0
+#define LV_SDL_BACKEND LV_SDL_BACKEND_SW
 #define LV_SDL_INCLUDE_PATH <SDL2/SDL.h>
 #else
 #define LV_USE_SDL 0

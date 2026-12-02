@@ -10,7 +10,7 @@ set(MOTO_LV_CONF_PATH "${MOTO_REPOSITORY_ROOT}/config/lv_conf.h")
 # component during ESP-IDF's early requirements pass.  The component supports
 # LVGL_VERSION as its explicit, inherited override; keep it pinned to the same
 # checkout declared in main/idf_component.yml.
-set(ENV{LVGL_VERSION} "9.5.0")
+set(ENV{LVGL_VERSION} "9.6.0")
 
 if(NOT EXISTS "${MOTO_LVGL_COMPONENT_DIR}/CMakeLists.txt")
     message(FATAL_ERROR
