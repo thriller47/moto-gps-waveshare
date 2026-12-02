@@ -512,7 +512,8 @@ Error validate(const DeviceCommand& value) {
       value.kind == DeviceCommandKind::DisplayProfileStatus) {
     if (value.page != DisplayPage::Navigation ||
         (value.x != 30 && value.x != 40 && value.x != 60 && value.x != 80) ||
-        value.y > 3 || ((value.y & 2U) != 0 && value.x != 30)) return Error::OutOfRange;
+        value.y > 15 || ((value.y & 14U) != 0 && value.x != 30) ||
+        (value.y & 10U) == 10U) return Error::OutOfRange;
   }
   if (value.kind == DeviceCommandKind::DisplayProfileQuery &&
       (value.page != DisplayPage::Navigation || value.x != 0 || value.y != 0))

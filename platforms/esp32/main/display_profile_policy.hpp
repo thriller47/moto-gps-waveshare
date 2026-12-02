@@ -7,20 +7,27 @@ constexpr bool valid_clock(std::uint32_t mhz) noexcept {
   return mhz == 30 || mhz == 40 || mhz == 60 || mhz == 80;
 }
 constexpr std::uint32_t kPacingBit = 0x100U;
+constexpr std::uint32_t kCore1Bit = 0x200U;
+constexpr std::uint32_t kTeOffBit = 0x400U;
 constexpr std::uint32_t clock(std::uint32_t token) noexcept {
-  return (token & ~kPacingBit) >> 1;
+  return (token & ~(kPacingBit | kCore1Bit | kTeOffBit)) >> 1;
 }
 constexpr bool paced(std::uint32_t token) noexcept { return (token & kPacingBit) != 0; }
-constexpr std::uint32_t pack(std::uint32_t mhz, bool early, bool pace = false) noexcept {
-  return valid_clock(mhz) && (!pace || mhz == 30)
-      ? (mhz << 1) | (early ? 1U : 0U) | (pace ? kPacingBit : 0U) : 0;
+constexpr bool core1(std::uint32_t token) noexcept { return (token & kCore1Bit) != 0; }
+constexpr bool te_off(std::uint32_t token) noexcept { return (token & kTeOffBit) != 0; }
+constexpr std::uint32_t pack(std::uint32_t mhz, bool early, bool pace = false,
+    bool pin_core1 = false, bool disable_te = false) noexcept {
+  return valid_clock(mhz) && (!(pace || pin_core1 || disable_te) || mhz == 30)
+      && !(pace && disable_te)
+      ? (mhz << 1) | (early ? 1U : 0U) | (pace ? kPacingBit : 0U) |
+        (pin_core1 ? kCore1Bit : 0U) | (disable_te ? kTeOffBit : 0U) : 0;
 }
 constexpr std::uint32_t kReference = pack(30, false);
 constexpr std::uint32_t boot_profile(bool software_reset, std::uint32_t magic,
                                     std::uint32_t token,
                                     std::uint32_t inverse) noexcept {
   return software_reset && magic == kMagic && inverse == ~token &&
-      token != 0 && pack(clock(token), (token & 1U) != 0, paced(token)) == token
+      token != 0 && pack(clock(token), (token & 1U) != 0, paced(token), core1(token), te_off(token)) == token
       ? token : kReference;
 }
 // Pace the normal LVGL refresh timer relative to the last accepted TE edge.
@@ -48,6 +55,21 @@ constexpr std::int64_t earliest_edge(std::int64_t now, std::int64_t edge,
   const auto target = edge + static_cast<std::int64_t>(period_us) * 2;
   return target >= now && target - now <= 20'000
       ? target - static_cast<std::int64_t>(period_us) / 2 : 0;
+}
+// Phase of render start relative to a recent selected TE edge. No estimate
+// if the probe has gone stale. -1 denotes no usable observation.
+constexpr std::int64_t render_phase_us(std::int64_t start, std::int64_t edge,
+    std::uint32_t period) noexcept {
+  return usable_period(period) && edge > 0 && start >= edge &&
+      start - edge < static_cast<std::int64_t>(period) * 2
+      ? (start - edge) % period : -1;
+}
+// Nearest whole panel period between accepted flush gates. A long idle
+// interval is still an interval, not proof of a missed rendering deadline.
+constexpr std::uint32_t edge_cycles(std::int64_t previous, std::int64_t current,
+    std::uint32_t period) noexcept {
+  return previous > 0 && current > previous && usable_period(period)
+      ? static_cast<std::uint32_t>((current - previous + period / 2) / period) : 0;
 }
 // GPIO polarity is inferred from pulse durations, not hardcoded.
 __attribute__((always_inline)) inline constexpr int te_edge(bool high_is_short, bool early) noexcept {

@@ -698,7 +698,8 @@ bool BleNavTransport::send_connection_status(
                         moto::ble::CapabilityDiagnosticsRam |
                         moto::ble::CapabilitySpeedAlert |
                         moto::ble::CapabilityDisplayProfile |
-                        moto::ble::CapabilityDisplayPacing;
+                        moto::ble::CapabilityDisplayPacing |
+                        moto::ble::CapabilityDisplayIsolation;
   status.session_id = session_id;
   status.max_frame_size =
       static_cast<std::uint16_t>(negotiated_frame_size());

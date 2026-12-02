@@ -366,7 +366,8 @@ extern "C" void app_main(void) {
            static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
   if (init_result != ESP_OK) {
     if (board_port_display_profile_mhz() != 30 ||
-        board_port_display_profile_early_te() || board_port_display_profile_paced()) {
+        board_port_display_profile_early_te() || board_port_display_profile_paced() ||
+        board_port_display_profile_core1() || board_port_display_profile_te_off()) {
       ESP_LOGE(kTag, "DISPLAY_PROFILE initialization failed; rebooting reference profile");
       esp_restart();
     }

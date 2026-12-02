@@ -38,6 +38,8 @@ RTC_NOINIT_ATTR uint32_t display_profile_inverse;
 uint16_t display_profile_mhz = 30;
 bool display_profile_early_te = false;
 bool display_profile_paced = false;
+bool display_profile_core1 = false;
+bool display_profile_te_off = false;
 std::atomic<uint32_t> pending_display_profile{0};
 void consume_display_profile() {
   const uint32_t token = moto::display_profile::boot_profile(
@@ -48,11 +50,14 @@ void consume_display_profile() {
   display_profile_inverse = 0;
   display_profile_mhz = static_cast<uint16_t>(moto::display_profile::clock(token));
   display_profile_paced = moto::display_profile::paced(token);
+  display_profile_core1 = moto::display_profile::core1(token);
+  display_profile_te_off = moto::display_profile::te_off(token);
   display_profile_early_te = (token & 1U) != 0;
-  ESP_LOGI(kTag, "DISPLAY_PROFILE requested_mhz=%u te=%s pacing=%s experimental=%d",
+  ESP_LOGI(kTag, "DISPLAY_PROFILE requested_mhz=%u te=%s pacing=%s affinity=%s TE_wait=%s experimental=%d",
       static_cast<unsigned>(display_profile_mhz),
       display_profile_early_te ? "leading" : "trailing",
       display_profile_paced ? "2TE" : "legacy",
+      display_profile_core1 ? "CPU1" : "auto", display_profile_te_off ? "off" : "on",
       token != moto::display_profile::kReference);
 }
 // Keep internal SRAM available for BLE and heading task stacks. Two 120-row
@@ -126,6 +131,9 @@ int64_t pacing_last_edge_us = 0;
 int64_t pacing_frame_edge_us = 0;
 uint32_t pacing_period_us = 0;
 uint32_t pacing_prepare_us = 0;
+int64_t last_accepted_te_us = 0;
+bool first_flush_observed = false;
+uint32_t requested_refresh_ms = LV_DEF_REFR_PERIOD;
 
 // All timing counters are owned by the LVGL worker, never touched in the TE
 // ISR. These measure frames actually rendered, not the configured timer rate.
@@ -147,6 +155,10 @@ struct DisplayTiming {
   std::uint32_t interval_count = 0;
   std::uint32_t interval_max_us = 0;
   std::uint32_t interval_over_34ms = 0;
+  uint64_t phase_total_us = 0, prepare_total_us = 0, gap_total_us = 0;
+  uint32_t phase_count = 0, prepare_count = 0, gap_count = 0;
+  uint32_t te_one = 0, te_two = 0, te_three_plus = 0, te_timeouts = 0;
+  uint32_t refresh_rearms = 0;
 } display_timing;
 std::int64_t last_display_ready_us = 0;
 
@@ -157,6 +169,23 @@ void display_timing_event(lv_event_t* event) {
   if (timing.window_start_us == 0) timing.window_start_us = now_us;
   if (code == LV_EVENT_RENDER_START) {
     timing.render_start_us = now_us;
+    if (last_display_ready_us > 0 && now_us >= last_display_ready_us) {
+      timing.gap_total_us += now_us - last_display_ready_us;
+      ++timing.gap_count;
+    }
+    int64_t edge_us = 0;
+    uint32_t period_us = 0;
+    portENTER_CRITICAL(&te_sync_lock);
+    if (te_sync_state.probe_stable) {
+      edge_us = te_sync_state.last_active_edge_us;
+      period_us = te_sync_state.estimated_period_us;
+    }
+    portEXIT_CRITICAL(&te_sync_lock);
+    const auto phase = moto::display_profile::render_phase_us(now_us, edge_us, period_us);
+    if (phase >= 0) {
+      timing.phase_total_us += phase;
+      ++timing.phase_count;
+    }
   } else if (code == LV_EVENT_FLUSH_START) {
     ++timing.flushes;
     // This observer is registered after the TE gate, so this interval isolates
@@ -236,7 +265,8 @@ void display_timing_event(lv_event_t* event) {
                static_cast<unsigned long>(heap_caps_get_minimum_free_size(
                    MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U));
       const int profile = static_cast<int>(moto::display_profile::pack(
-          display_profile_mhz, display_profile_early_te, display_profile_paced));
+          display_profile_mhz, display_profile_early_te, display_profile_paced,
+          display_profile_core1, display_profile_te_off));
       bool gate_enabled = false;
       portENTER_CRITICAL(&te_sync_lock);
       gate_enabled = te_sync_state.gate_enabled;
@@ -247,7 +277,26 @@ void display_timing_event(lv_event_t* event) {
           timing.interval_max_us / 1000.0,
           static_cast<unsigned long>(timing.interval_over_34ms), gate_enabled,
           static_cast<unsigned long>(pacing_prepare_us));
+      const int32_t phase_avg = timing.phase_count ? static_cast<int32_t>(
+          timing.phase_total_us / timing.phase_count) : -1;
+      const int32_t prepare_avg = timing.prepare_count ? static_cast<int32_t>(
+          timing.prepare_total_us / timing.prepare_count) : -1;
+      const int32_t gap_avg = timing.gap_count ? static_cast<int32_t>(
+          timing.gap_total_us / timing.gap_count) : -1;
+      ESP_LOGI(kTag, "DISPLAY_PHASE profile=%d phase_us=%ld n=%lu prep_us=%ld gap_us=%ld refresh_ms=%lu rearms=%lu",
+          profile, static_cast<long>(phase_avg), static_cast<unsigned long>(timing.phase_count),
+          static_cast<long>(prepare_avg), static_cast<long>(gap_avg),
+          static_cast<unsigned long>(requested_refresh_ms),
+          static_cast<unsigned long>(timing.refresh_rearms));
+      ESP_LOGI(kTag, "DISPLAY_TE_CYCLES profile=%d one=%lu two=%lu three_plus=%lu timeouts=%lu",
+          profile, static_cast<unsigned long>(timing.te_one),
+          static_cast<unsigned long>(timing.te_two), static_cast<unsigned long>(timing.te_three_plus),
+          static_cast<unsigned long>(timing.te_timeouts));
       if (moto_diag_mode() != 0) {
+        moto_diag_event(MotoDiagEvent::DisplayPhase, profile, phase_avg, prepare_avg,
+            gap_avg, static_cast<int32_t>(timing.refresh_rearms));
+        moto_diag_event(MotoDiagEvent::DisplayTeCycles, profile, timing.te_one,
+            timing.te_two, timing.te_three_plus, timing.te_timeouts);
         moto_diag_event(MotoDiagEvent::DisplayPerf, profile,
             static_cast<int32_t>(timing.frames * 1'000'000'000ULL / window_us),
             static_cast<int32_t>(timing.render_total_us / timing.frames),
@@ -645,10 +694,12 @@ void display_te_event(lv_event_t* event) {
     if (pacing_frame_edge_us != 0) {
       auto* timer = lv_display_get_refr_timer(display);
       if (timer != nullptr) {
-        lv_timer_set_period(timer, moto::display_profile::next_refresh_ms(
+        requested_refresh_ms = moto::display_profile::next_refresh_ms(
             esp_timer_get_time(), pacing_frame_edge_us, pacing_period_us,
-            pacing_prepare_us, LV_DEF_REFR_PERIOD));
+            pacing_prepare_us, LV_DEF_REFR_PERIOD);
+        lv_timer_set_period(timer, requested_refresh_ms);
         lv_timer_reset(timer);
+        ++display_timing.refresh_rearms;
       }
       pacing_frame_edge_us = 0;
     }
@@ -656,6 +707,7 @@ void display_te_event(lv_event_t* event) {
   }
   if (code == LV_EVENT_RENDER_START) {
     pacing_frame_edge_us = 0;
+    first_flush_observed = false;
     while (xSemaphoreTake(te_active_edge_sem, 0) == pdTRUE) {
     }
 
@@ -680,7 +732,7 @@ void display_te_event(lv_event_t* event) {
       // own period is almost that long. Keep rendering unsynchronized rather
       // than introducing three guaranteed startup stalls in that case.
       state.gate_enabled =
-          !state.gate_permanently_disabled &&
+          !display_profile_te_off && !state.gate_permanently_disabled &&
           state.estimated_period_us + 1'000U < kTeWaitTimeoutUs;
       gate_enabled_for_lock = state.gate_enabled;
       report_lock = true;
@@ -706,7 +758,9 @@ void display_te_event(lv_event_t* event) {
                display_profile_early_te ? "start" : "end",
                active_level != 0 ? "rising" : "falling",
                gate_enabled_for_lock ? "enabled" : "not enabled");
-      if (!gate_enabled_for_lock) {
+      if (display_profile_te_off) {
+        ESP_LOGI(kTag, "TE wait disabled by diagnostic profile; probe remains active");
+      } else if (!gate_enabled_for_lock) {
         ESP_LOGW(kTag,
                  "TE period leaves insufficient margin for the 25 ms "
                  "fail-open timeout; keeping unsynchronized partial mode");
@@ -725,6 +779,16 @@ void display_te_event(lv_event_t* event) {
     return;
   }
 
+  // Measure preparation even when the synchronization gate is disabled.
+  if (!first_flush_observed) {
+    first_flush_observed = true;
+    const auto start_us = display_timing.render_start_us;
+    const auto now_us = esp_timer_get_time();
+    if (start_us > 0 && now_us >= start_us) {
+      display_timing.prepare_total_us += now_us - start_us;
+      ++display_timing.prepare_count;
+    }
+  }
   bool should_wait = false;
   uint32_t measured_period_us = 0;
   portENTER_CRITICAL(&te_sync_lock);
@@ -744,6 +808,17 @@ void display_te_event(lv_event_t* event) {
       wait_start_us, pacing_last_edge_us, measured_period_us) : 0;
   const bool synchronized = wait_for_fresh_te_active_edge(earliest_us, accepted_us);
   display_timing.te_wait_total_us += esp_timer_get_time() - wait_start_us;
+  if (synchronized) {
+    const auto cycles = moto::display_profile::edge_cycles(last_accepted_te_us,
+        accepted_us, measured_period_us);
+    if (cycles == 1) ++display_timing.te_one;
+    else if (cycles == 2) ++display_timing.te_two;
+    else if (cycles >= 3) ++display_timing.te_three_plus;
+    last_accepted_te_us = accepted_us;
+  } else {
+    ++display_timing.te_timeouts;
+    last_accepted_te_us = 0;
+  }
   if (pacing_active && synchronized) {
     const auto start_us = display_timing.render_start_us;
     if (start_us > 0 && wait_start_us >= start_us) {
@@ -758,7 +833,8 @@ void display_te_event(lv_event_t* event) {
   } else if (display_profile_paced) {
     pacing_last_edge_us = 0;
     auto* timer = lv_display_get_refr_timer(display);
-    if (timer != nullptr) lv_timer_set_period(timer, LV_DEF_REFR_PERIOD);
+    requested_refresh_ms = LV_DEF_REFR_PERIOD;
+    if (timer != nullptr) lv_timer_set_period(timer, requested_refresh_ms);
   }
   std::uint8_t timeout_count = 0;
   bool gate_disabled = false;
@@ -948,8 +1024,8 @@ esp_err_t initialize_power_control() {
 }
 }  // namespace
 
-extern "C" bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced) {
-  const auto token = moto::display_profile::pack(mhz, early_te, paced);
+extern "C" bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced, bool core1, bool te_off) {
+  const auto token = moto::display_profile::pack(mhz, early_te, paced, core1, te_off);
   if (token == 0) return false;
   uint32_t expected = 0;
   return pending_display_profile.compare_exchange_strong(expected, token);
@@ -976,6 +1052,8 @@ extern "C" void board_port_service_display_profile(void) {
 extern "C" uint16_t board_port_display_profile_mhz(void) { return display_profile_mhz; }
 extern "C" bool board_port_display_profile_early_te(void) { return display_profile_early_te; }
 extern "C" bool board_port_display_profile_paced(void) { return display_profile_paced; }
+extern "C" bool board_port_display_profile_core1(void) { return display_profile_core1; }
+extern "C" bool board_port_display_profile_te_off(void) { return display_profile_te_off; }
 
 extern "C" esp_err_t board_port_init(void) {
   if (display != nullptr) {
@@ -1001,6 +1079,8 @@ extern "C" esp_err_t board_port_init(void) {
   // Do not shrink the proven navigation UI task stack or LCD DMA buffers.
   esp_lv_adapter_config_t adapter_config = ESP_LV_ADAPTER_DEFAULT_CONFIG();
   adapter_config.stack_in_psram = true;
+  if (display_profile_core1) adapter_config.task_core_id = 1;
+  ESP_LOGI(kTag, "LVGL worker requested core=%d", static_cast<int>(adapter_config.task_core_id));
   ESP_LOGI(kTag, "LVGL worker stack requested in PSRAM (%u bytes)",
            static_cast<unsigned>(adapter_config.task_stack_size));
   ESP_RETURN_ON_ERROR(esp_lv_adapter_init(&adapter_config), kTag,

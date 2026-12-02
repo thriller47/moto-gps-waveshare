@@ -42,6 +42,17 @@ int main() {
   if (earliest_edge(125000, 100000, 16616) != 124924 ||
       earliest_edge(101000, 100000, 16616) != 0 ||
       earliest_edge(140000, 100000, 16616) != 0) return 21;
+  const auto isolated = pack(30, false, false, true, true);
+  if (isolated != 1596U || clock(isolated) != 30 || !core1(isolated) || !te_off(isolated) ||
+      pack(30, false, true, true, true) != 0 || pack(40, false, false, true, false) != 0) return 22;
+  if (boot_profile(true, kMagic, isolated, ~isolated) != isolated ||
+      boot_profile(false, kMagic, isolated, ~isolated) != kReference) return 23;
+  if (render_phase_us(106000, 100000, 16600) != 6000 ||
+      render_phase_us(120000, 100000, 16600) != 3400 ||
+      render_phase_us(140000, 100000, 16600) != -1) return 24;
+  if (edge_cycles(100000, 133200, 16600) != 2 ||
+      edge_cycles(100000, 149800, 16600) != 3 ||
+      edge_cycles(0, 149800, 16600) != 0) return 25;
   std::puts("moto perf interval math and display profile policy passed");
   return 0;
 }

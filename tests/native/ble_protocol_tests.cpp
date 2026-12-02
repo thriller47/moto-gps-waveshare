@@ -737,6 +737,14 @@ void test_display_profile_commands() {
     command.y = 3;
     CHECK(encode_message(Message{command}).ok());
     command.y = 4;
+    CHECK(encode_message(Message{command}).ok());
+    command.y = 12;
+    CHECK(encode_message(Message{command}).ok());
+    command.y = 10;
+    CHECK(!encode_message(Message{command}).ok());
+    command.y = 16;
+    CHECK(!encode_message(Message{command}).ok());
+    command.x = 40; command.y = 8;
     CHECK(!encode_message(Message{command}).ok());
   }
   command.kind = DeviceCommandKind::DisplayProfileQuery;

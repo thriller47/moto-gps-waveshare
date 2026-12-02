@@ -62,7 +62,8 @@ void moto_diag_event(MotoDiagEvent event, std::int32_t a,
       event != MotoDiagEvent::Boot && event != MotoDiagEvent::Link &&
       event != MotoDiagEvent::RenderLockTimeout &&
       event != MotoDiagEvent::DisplayPerf && event != MotoDiagEvent::DisplayWait &&
-      event != MotoDiagEvent::DisplayCadence) return;
+      event != MotoDiagEvent::DisplayCadence && event != MotoDiagEvent::DisplayPhase &&
+      event != MotoDiagEvent::DisplayTeCycles) return;
   moto::ble::DiagnosticRecord record;
   record.uptime_ms = static_cast<std::uint32_t>(esp_timer_get_time() / 1000);
   record.event = static_cast<std::uint16_t>(event);
