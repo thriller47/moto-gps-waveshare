@@ -36,13 +36,21 @@
 #define LV_DRAW_SW_DRAW_UNIT_CNT 1
 #endif
 #define LV_USE_STDLIB_MALLOC LV_STDLIB_BUILTIN
-/* Keep the 9.5 allocator layout for A/B: 64 KiB initial pool plus
- * 2 MiB PSRAM added by board_port (and a test pool on native).
- * 9.6 lv_tlsf.c still honors the deprecated expansion macro.
- * LV_MEM_SIZE = 2112 KiB alone would move that much into internal BSS.
- * Retain the compatibility macro until allocator migration is measured
- * separately. An upstream deprecation warning is expected. */
+/* Memory-placement A/B: only ESP initial internal pool changes.
+ * Host/WASM keep 64 KiB. Board attaches the same 2 MiB PSRAM pool
+ * after lv_init and before any display registration or refresh.
+ * LVGL 9.6 still uses the deprecated expansion macro to size TLSF bins.
+ * Do not replace LV_MEM_SIZE with the combined capacity: that would
+ * allocate the entire pool in internal BSS.
+ */
+#if defined(ESP_PLATFORM) && defined(MOTO_ESP_LVGL_POOL_KIB)
+#if MOTO_ESP_LVGL_POOL_KIB != 16 && MOTO_ESP_LVGL_POOL_KIB != 32 && MOTO_ESP_LVGL_POOL_KIB != 64
+#error "Unsupported initial LVGL pool size"
+#endif
+#define LV_MEM_SIZE (MOTO_ESP_LVGL_POOL_KIB * 1024U)
+#else
 #define LV_MEM_SIZE (64U * 1024U)
+#endif
 #define LV_MEM_POOL_EXPAND_SIZE (2U * 1024U * 1024U)
 #define LV_USE_STDLIB_STRING LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_SPRINTF LV_STDLIB_BUILTIN

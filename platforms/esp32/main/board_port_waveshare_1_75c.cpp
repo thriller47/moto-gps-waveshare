@@ -1218,6 +1218,17 @@ extern "C" esp_err_t board_port_init(void) {
 #else
   ESP_LOGI(kTag, "LVGL_ROAD_DEPENDENCIES mode=reference");
 #endif
+  // Log the actual compile-time pool and IDF heap before LVGL initializes.
+  // BSS is already reserved at boot; the 48 KiB saving is visible here.
+  const auto internal_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  const auto dma_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT;
+  ESP_LOGI(kTag, "LVGL_MEMORY stage=before_init pool_initial_bytes=%u internal_free=%u internal_largest=%u dma_free=%u dma_largest=%u psram_free=%u",
+           static_cast<unsigned>(LV_MEM_SIZE),
+           static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
   ESP_RETURN_ON_ERROR(esp_lv_adapter_init(&adapter_config), kTag,
                       "LVGL adapter initialization failed");
 #if defined(MOTO_ESP_PARALLEL_DRAW)
@@ -1242,11 +1253,20 @@ extern "C" esp_err_t board_port_init(void) {
   ESP_LOGI(kTag, "LVGL_RGB565_FAST mode=reference");
 #endif
 
-  // The built-in 64 KiB LVGL heap is separate from the adapter's PSRAM draw
-  // buffers. A map-sized strip lets the boot Logo's opacity/transform layer
-  // exceed that tiny heap: LVGL keeps retrying the blocked layer and starves
-  // IDLE0 before BLE can start. Keep the internal pool for small allocations
-  // and add a bounded PSRAM pool for complete intermediate layers.
+  // Before the extra pool is attached, this monitor measures only the
+  // initial TLSF pool. No draw tasks can run until display registration.
+  lv_mem_monitor_t pool_before{};
+  lv_mem_monitor(&pool_before);
+  ESP_LOGI(kTag, "LVGL_MEMORY stage=initial_pool total=%u free=%u largest=%u internal_free=%u internal_largest=%u",
+           static_cast<unsigned>(pool_before.total_size),
+           static_cast<unsigned>(pool_before.free_size),
+           static_cast<unsigned>(pool_before.free_biggest_size),
+           static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(internal_caps)));
+  // LVGL's built-in heap is separate from the adapter's PSRAM draw buffers.
+  // Keep the 2 MiB extra pool for intermediate layers and draw allocations.
+  // A map-sized opacity/transform layer cannot fit in the initial pool.
+  // Do not register a display or refresh until the extra pool is attached.
   static_assert(LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN,
                 "Review the LVGL pool setup after changing allocators");
   lvgl_extra_pool_storage = heap_caps_malloc(
@@ -1260,6 +1280,17 @@ extern "C" esp_err_t board_port_init(void) {
   }
   ESP_LOGI(kTag, "LVGL intermediate-layer pool: %u KiB PSRAM",
            static_cast<unsigned>(kLvglExtraPoolBytes / 1024U));
+  lv_mem_monitor_t pool_after{};
+  lv_mem_monitor(&pool_after);
+  ESP_LOGI(kTag, "LVGL_MEMORY stage=combined_pool total=%u free=%u largest=%u internal_free=%u internal_largest=%u dma_free=%u dma_largest=%u psram_free=%u",
+           static_cast<unsigned>(pool_after.total_size),
+           static_cast<unsigned>(pool_after.free_size),
+           static_cast<unsigned>(pool_after.free_biggest_size),
+           static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
 
   esp_lcd_panel_io_handle_t panel_io = nullptr;
   ESP_RETURN_ON_ERROR(

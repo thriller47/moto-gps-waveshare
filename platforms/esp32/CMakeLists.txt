@@ -48,6 +48,16 @@ if(MOTO_ESP_RGB565_FAST_BLEND_RETEST)
     add_compile_definitions(MOTO_ESP_RGB565_FAST_BLEND=1)
 endif()
 
+# Memory-placement A/B step 1: reduce ONLY the initial internal LVGL pool.
+# All ESP translation units must see the same LV_MEM_SIZE via lv_conf.h.
+set(MOTO_ESP_LVGL_POOL_KIB "16" CACHE STRING "Initial internal LVGL pool (16, 32 or 64 KiB)")
+set_property(CACHE MOTO_ESP_LVGL_POOL_KIB PROPERTY STRINGS 16 32 64)
+if(NOT MOTO_ESP_LVGL_POOL_KIB MATCHES "^(16|32|64)$")
+    message(FATAL_ERROR "MOTO_ESP_LVGL_POOL_KIB must be 16, 32 or 64")
+endif()
+add_compile_definitions(MOTO_ESP_LVGL_POOL_KIB=${MOTO_ESP_LVGL_POOL_KIB})
+message(STATUS "Moto LVGL: initial internal pool ${MOTO_ESP_LVGL_POOL_KIB} KiB; extra PSRAM pool unchanged")
+
 if(NOT DEFINED IDF_TARGET)
     set(IDF_TARGET "esp32s3" CACHE STRING "ESP-IDF chip target")
 endif()
@@ -65,7 +75,7 @@ project(moto_gps_esp32)
 
 # Keep the known upstream warning about the legacy expansion budget visible
 # but nonfatal ONLY in TLSF. 9.6 still uses the macro to size its bins for
-# our 64 KiB internal + 2 MiB PSRAM pools. All other translation units keep
+# our configurable initial internal + 2 MiB PSRAM pools. All other translation units keep
 # ESP-IDF's warning-as-error policy; no change to vendor sources or allocator.
 idf_component_get_property(moto_lvgl_target lvgl COMPONENT_LIB)
 set(moto_lvgl_tlsf "${MOTO_LVGL_COMPONENT_DIR}/src/stdlib/builtin/lv_tlsf.c")
