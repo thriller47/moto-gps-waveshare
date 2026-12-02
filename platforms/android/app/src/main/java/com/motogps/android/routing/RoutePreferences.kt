@@ -10,7 +10,8 @@ data class RoutePreferences(
     val avoidHighways: Boolean = false,
     val avoidTolls: Boolean = false,
     val avoidFerries: Boolean = false,
-    val curveLevel: Int = 0
+    val curveLevel: Int = 0,
+    val preferHighways: Boolean = false
 ) {
     init {
         require(curveLevel in 0..3) { "Intensità curve non valida" }
@@ -57,7 +58,11 @@ data class RoutePreferences(
         }
         // Valhalla's 'shortest' ignores other costs/penalties.
         if (style != RouteStyle.SHORTEST) {
-            if (avoidHighways) auto.put("use_highways", 0.0)
+            if (avoidHighways) {
+                auto.put("use_highways", 0.0)
+            } else if (preferHighways) {
+                auto.put("use_highways", 1.0)
+            }
             if (avoidTolls) auto.put("use_tolls", 0.0)
         }
         // Hard exclusion applies to all profiles. Exclude ferry correlation at

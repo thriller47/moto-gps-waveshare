@@ -1,77 +1,64 @@
 # Moto Chat GPS — Roadmap operativa
 
-**Aggiornata:** 25 novembre 2026 · **Integrazione:** `valhalla` · **Branch attivo:** `NewUI`.
+**Aggiornata:** 30 novembre 2026 · **Stabile:** `valhalla` · **Ramo attuale:** `offline-ai` · **Test permanente:** `NewUI`.
 
-Stati distinti: implementato, collaudato dall'utente, da verificare, da sviluppare. Per i riferimenti CI e i dettagli correnti consultare [PROJECT_STATE.md](../PROJECT_STATE.md); per le procedure [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). La [roadmap del 21 novembre](archive/ROADMAP_2026-11-21.md) conserva le decisioni storiche, non rappresenta lo stato corrente.
+Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
 
-## 1. Consolidamento NewUI — da verificare
+## P0 — Consolidamento offline-ai
 
-- Utente conferma MotoPack v4 generato e importato (4,07 GB riferiti); sei componenti: MotoMap v4, Valhalla V6, Photon, DEM, DNA turistico e DNA stradale.
-- Costing motorcycle nativo Touring/Panoramico, livelli curve 0–3: screenshot utente di giro 200 km mostrano geometrie differenti; qualità e tempi su strada da misurare. Verificare anche tappe e ricalcoli.
-- Explorer: tre proposte differenziate confermate dall'utente; verificare salvataggio, avvio, tappe obbligatorie e assenza DEM.
-- Nuova UI: ultimo commit efc4857 rimuove oscuramento anteprima, aggiorna descrizioni e permette importazione individuale di tutti i sei componenti. Verificare build, stati dopo riavvio, import DEM/turistico e annullamento.
-- ESP32: centro freccia alla base collaudato positivamente dall'utente; ritaglio linea verde 7 px da verificare. Pausa caffè, spegnimento e riconnessione BLE già collaudati dall'utente; ripetere regressioni dopo pulizia firmware, inclusi radio, skip tappa, heap e warning.
-- Ultima CI indipendentemente verificata: 72ce8d7 success; non valida i commit successivi. Una sola CI consolidata native/Android/ESP32 al termine, merge in valhalla solo con approvazione esplicita.
+- [x] Gemma locale, STT Android/fallback audio, diagnostica JSON.
+- [x] Preflight geografico e rifiuto destinazioni inesistenti (Passo di Paperopoli confermato).
+- [x] Limite Touring offline 5.000 km (Reggio Calabria confermato).
+- [x] Recupero accessi stradali e ricerca parcheggi (Venezia confermata).
+- [ ] STT: rumore e pause, cutoff 2 s, 3 segmenti/15 s, dismiss e callback tardive, modalità aereo e altri dispositivi.
+- [ ] Batteria frasi: negazioni, ripensamenti, omonimi qualificati, località inesistenti, soste esplicite/a metà, giri con sosta, durata 1h45, più tappe, non-travel e assenza GPS/rete. Verificare scelta condizionata autostrada e soglia 5 min; schema oggi a singolo POI.
+- [ ] Verificare percorso effettivo dopo enrichment, durata/tappe, notifiche BLE; nessun avvio con percorso non valido.
+- [ ] Accessi: destinazione finale e tappe multiple, offline senza Geoapify, assenza geometria, reale fuori copertura, cambio/annullamento, borghi pedonali, laghi/spiagge e POI AI. Allineare requiresRoadAccess nei flussi turistici/giri non ancora unificati. Conservare 300 m e conferma esplicita.
+- [ ] Misurare RAM, termica, tempi cold/warm e motorcycle lungo; verifica download/interruzione modello, revisione immutabile/hash e licenze prima della distribuzione.
+- [ ] Confrontare offline-ai con valhalla/NewUI, preservare meteo e correzioni senza sovrascrivere sviluppi altrui; una build/test consolidata Android/Native/ESP32 quando autorizzata. Collaudo APK/hardware, merge solo con consenso.
 
-## 2. Prossimo sviluppo: autovelox — priorità alta
+## P1 — Meteo, Road DNA ed Explorer
 
-**Decisione utente 25/11:** gli avvisi autovelox devono apparire direttamente sul display ESP32. Non limitare la funzione al telefono. Nessuna implementazione ancora effettuata.
+- [x] Explorer 2.0 e DNA V2 implementati, varietà itinerari confermata.
+- [x] Meteo facoltativo per tutte le anteprime in NewUI e offline-ai, icone Explorer confermate.
+- [ ] Test meteo singolo, circolare, tappe, salvato, online e lungo; orari, cache, aereo, dati parziali/confronto; nessuna richiesta durante guida. Soglie indicative, non garanzia.
+- [ ] Confrontare profili Curve/Panorami/Touring con/senza DNA V2, qualità tratti, fondo, ampiezza/corsie, tappe obbligatorie, salvataggio/ripresa, assenza DEM e prestazioni. Calibrare MotoScore su dati reali.
+- [ ] Migliorare passi, belvedere, turismo e soste; interesse turistico non equivale a panorama visibile. Dedup e accessi reali, non centroidi. Valutare inventario tracktype, motorcycle/conditional, maxspeed conditional, hazard, traffic_calming, barriere, passaggi a livello; copertura prima di usare, tag mancanti sconosciuti.
+- [ ] Regressione gestione mappe/import singoli, riavvio, annullamento, DEM/turismo.
 
-### Fase A — inventario PBF e qualità
+## P1 — SpeedPack: perfezionamento, non nuova implementazione
 
-- Analizzare localmente in WSL `C:\MotoGPS\PBF\italy-latest.osm.pbf`, senza Overpass: nodi `highway=speed_camera`, relazioni `type=enforcement`, `enforcement=maxspeed` e `enforcement=average_speed`, ruoli dei membri, direzione, limiti, riferimenti alle strade e copertura geografica.
-- Contare oggetti, duplicati, attributi mancanti e campioni; stimare dimensione dell'indice. Distinguere dati realmente presenti da tag teorici. Non dedurre che una postazione sia attiva o completa solo perché mappata.
-- Valutare indice spaziale offline leggero e importazione separata/MotoPack futuro dopo misure. Non modificare ancora il formato v4. Verificare normativa applicabile nei paesi interessati e prevedere disattivazione degli avvisi.
+- [x] Inventario, indice separato, MapAtlas, Android Road DNA e BLE/ESP32 integrati; ricalcolo/inversione verificati dall'utente.
+- [ ] Falsi avvisi su parallele, cavalcavia, anelli, direzione incerta, arrivo/tappa, GPS perso, BLE riconnesso e dati mancanti. Mantenere ambra potenziali sul percorso anche con direzione incerta.
+- [ ] Misurare trace native, latenza/heap nei ricalcoli, copertura e duplicati reali. Nessuna query continua esterna.
+- [ ] Valutare controllo paese e disattivazione per normativa locale; switch attuale default off e admin IT non equivalgono a geofence completa.
+- [ ] Tutor/velocità media solo con ingresso/uscita, tratto e direzione affidabili. Eventuale preferenza «Evita autovelox» da discutere nel rispetto della normativa e della sicurezza; non autorizzata qui.
 
-### Fase B — Android e protocollo
+## P1 — Hardware: IMU, zoom, autonomia
 
-- Associare le postazioni alla geometria e alla progressione lungo rotta, direzione e carreggiata quando identificabili; evitare falsi avvisi da strade parallele, cavalcavia, senso opposto e postazioni già superate.
-- Distinguere distanza lungo rotta da distanza in linea d'aria. Gestire ricalcoli, anelli, GPS incerto, deduplica, annullamento e scadenza evento.
-- Progettare evento BLE compatto e versionato; verificare compatibilità Android/ESP32, budget e priorità rispetto a geometria, tappe e arrivo. Nessuna query continua esterna durante la guida.
-- Tutor/velocità media in fase successiva solo con dati sufficienti per ingresso, uscita, direzione e tratto; non inventare segmenti o limiti.
+- [ ] Audit QMI8658 in moto, cavalletto, raddrizzamento, rettilineo, pieghe 15/30/45°, transizioni, frenata, vibrazioni, perdita/ripresa GNSS. Misurare yaw, verticale, bias, deriva/convergenza con test coerenti a sei assi. Non assumere difetto; precedenti test soprattutto in auto.
+- [ ] Zoom rotonde/tornanti/U-turn/svincoli: migliorare solo casi riproducibili, conservare contesto, rotonde complete, niente frecce di svolta ordinarie.
+- [ ] Verificare ritaglio verde 7 px, heap, FPS, warning, radio, tappe e ricalcoli; base freccia, standby e spegnimento già collaudati, ripetere su revisione consolidata.
+- [ ] Misurare autonomia navigazione/standby/pausa caffè (30 s, timeout 1–30 min); ottimizzare dopo misure. Replay IMU grezzo solo se necessario.
+- Riferimenti: motion_heading_sensor.cpp, motion_heading_axis.hpp, motion_heading_fusion.hpp, phone_nav_bridge.cpp, motion_heading_fusion_tests.cpp.
 
-### Fase C — avviso ESP32
+## P2 — Servizi lungo rotta e Garage/GPX
 
-- Requisito confermato: avviso visibile sul display. Proposta da concordare: simbolo riconoscibile, distanza progressiva, limite se noto, notifica non invasiva che non copra la linea verde, distanze o arrivo; non ripristinare frecce di svolta.
-- Soglie, posizione, colori, durata e precedenza da decidere con utente e simulatore; nessuna soglia già approvata. Dati incerti non presentati come certezza, nessuna promessa di rilevamento completo o in tempo reale.
-- Test sintetici e replay: direzioni opposte, strade parallele, passaggio, ricalcolo, rotonda, GPS perso, BLE riconnesso, sovrapposizione con tappa/arrivo, dati mancanti. Verifica su strada in sicurezza.
+- [x] Photon offline/online carburante, ristorazione, bar/caffè, hotel; offline-ai prima selezione servizi AI su geometria preliminare e nei giri.
+- [ ] Estendere selezione manuale lungo percorso a servizi, officine moto, parcheggi, acqua/toilette; deviazione effettiva su rete, accessibilità, direzione, scelta esplicita come tappa. Niente icone superflue ESP32.
+- [ ] Valutare AI con più servizi, ordine e località esplicite; distinguere sosta e meta.
+- [ ] Garage: raccolta percorsi, preferiti, cronologia, classificazione Road DNA, estendendo salvataggio/ripresa esistenti.
+- [ ] Import/export GPX: distinguere itinerario pianificato, traccia percorsa e replay diagnostico; definire geometria, tappe, ricalcolo e offline.
 
-## 3. Audit IMU e zoom — priorità alta, in parallelo quando possibile
+## P2 — Internazionale e mappe
 
-- QMI8658: montaggio centrale quasi orizzontale, accensione sul cavalletto laterale, raddrizzamento, rettilineo, pieghe 15/30/45°, transizioni, frenata, vibrazioni, perdita/ripresa GNSS. Test sintetici coerenti a sei assi e misure di yaw, verticale, bias, deriva e convergenza prima di cambiare la fusione. Non assumere difetto già provato; i collaudi dinamici sono stati soprattutto in auto.
-- Riferimenti: motion_heading_sensor.cpp, motion_heading_axis.hpp, motion_heading_fusion.hpp, phone_nav_bridge.cpp e test nativi motion_heading_fusion_tests.cpp. Replay IMU grezzo nel simulatore solo se necessario; non è già garantito.
-- Zoom predittivo: rotonde, tornanti, U-turn e svincoli; mantenere comportamento già validato, intervenire su casi riproducibili. Nessuna freccia di svolta.
-- Autonomia: misurare navigazione, standby e pausa caffè (30 s, timeout 1–30 min); ottimizzare solo dopo misure.
-
-## 4. Servizi lungo rotta — da sviluppare
-
-- Estendere la ricerca per categoria già presente (carburante, ristorazione, bar, alloggi) a distributori lungo percorso, soste, officine moto, parcheggi, acqua/toilette.
-- Distanza effettiva della deviazione sulla rete, direzione e accessibilità; scelta esplicita come tappa, niente icone superflue sul display ESP32.
-- Verificare parità Photon offline/online, ricerca indirizzi omonimi, categorie/marchi, GPS assente, rete assente, destinazioni estere. Non reintrodurre Overpass.
-- Inventario OSM aggiuntivo: surface, smoothness, tracktype, motorcycle e conditional, maxspeed conditional, incline, lit, hazard, traffic_calming, barriere e passaggi a livello. Attributi assenti restano sconosciuti.
-
-## 5. Garage itinerari e GPX — da sviluppare
-
-- Estendere salvataggio/ripresa tour esistente a raccolta di percorsi, preferiti, cronologia, classificazione Road DNA e riutilizzo.
-- Import/export GPX, distinguendo itinerario pianificato, traccia realmente percorsa e replay diagnostico. Definire conservazione geometria, tappe, ricalcolo e comportamento offline.
-
-## 6. Road DNA ed Explorer — evoluzione, non riscrittura
-
-- DNA stradale, turistico, DEM e Explorer già implementati nel v4; collaudare qualità e prestazioni prima di ampliare.
-- Migliorare selezione tratti, curve, fondo, passi, belvedere, soste e interesse naturale/storico. Verificare copertura reale PBF, deduplicazione e accessi stradali; non usare centroidi arbitrari come destinazioni.
-- Interesse turistico non equivale a panorama visibile. Mantenere metriche con copertura/confidenza, distinguere stime da dati misurati. Valutare provider online opzionali solo se utili, non obbligatori per l'offline.
-- Specifiche storiche: [ROAD_DNA_DESIGN.md](ROAD_DNA_DESIGN.md), [ROAD_DNA_DATA_SOURCES.md](ROAD_DNA_DATA_SOURCES.md), [PHOTON_ROAD_DNA_REVIEW.md](PHOTON_ROAD_DNA_REVIEW.md); le proposte pre-v4 non descrivono il codice attuale.
-
-## 7. Navigazione internazionale — da verificare e migliorare
-
-- Test Italia/Francia con copertura mista MotoMap/OpenFreeMap, routing online fuori grafo italiano; nessuna promessa di routing offline estero senza grafo.
-- Verificare rotonde OpenFreeMap (fallback geometrico OFM_RING, replay a sei bracci), strade grigie e isteresi, download esplicito corridoio 7 tile e ricalcoli.
-- Limiti esistenti 3000 tile/50 MiB: valutare pianificazione per sezioni o regioni, ripresa e stima spazio/rete; verificare tetto prima dell'esclusione tile già coperte.
-
-## Già implementato — non riproporre come novità
-
-Navigazione offline Italia, MotoPack v4, Valhalla V6 e costing motorcycle, quattro livelli curve, MotoMap, Photon e ricerca POI, DNA turistico/stradale e altimetria, Explorer, tour circolari, tappe e skip, salvataggio/ripresa tour, simulatore WASM, diagnostica ZIP, pausa caffè, spegnimento, BLE/radio, nuova UI Android e pulizia firmware. Lo stato implementato non equivale a collaudo conclusivo.
+- [x] Ricerca ibrida Photon e validazione Valhalla internazionale consolidate; Paris/Barcelonnette con mappe attive confermate.
+- [ ] Italia/Francia con copertura mista MotoMap/OpenFreeMap, fallback routing online, modalità aereo, tappe, ricalcoli, traghetti esclusi. Non promettere offline estero senza grafo.
+- [ ] Rotonde OpenFreeMap (OFM_RING, replay sei bracci), strade grigie e isteresi, download esplicito corridoio 7 tile; valutare limiti 3000 tile/50 MiB, pianificazione per sezioni, ripresa, stima spazio/rete e tetto dopo esclusione tile già coperte.
+- [ ] Se richiesto, pianificare pack di altre regioni/paesi e gestione copertura; misurare spazio e compatibilità.
 
 ## Regole
 
-Un solo ramo stabile valhalla; NewUI attivo fino a collaudo e autorizzazione al merge. Una sola CI consolidata per serie di modifiche; nessuna build per documentazione. Priorità proposta: consolidare NewUI, inventario e autovelox, servizi lungo rotta, garage/GPX, evoluzione Road DNA, internazionale; audit IMU/zoom/autonomia in parallelo. Il prossimo lavoro funzionale richiesto è autovelox su ESP32.
+Valhalla unica baseline, NewUI permanente, offline-ai attuale. Solo GitHub, controllo HEAD, commit intermedi [skip ci], una build/CI consolidata quando autorizzata, nessuna build per documentazione. Nessun merge senza consenso. Collaudi utente non sostituiscono CI e viceversa. Non riproporre come novità quanto già implementato.
+
+Riferimenti storici: [roadmap 21/11](archive/ROADMAP_2026-11-21.md), [Road DNA design](ROAD_DNA_DESIGN.md), [fonti dati](ROAD_DNA_DATA_SOURCES.md), [review Photon](PHOTON_ROAD_DNA_REVIEW.md).

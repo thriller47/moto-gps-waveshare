@@ -6,3 +6,7 @@
 
 # These are Windows script files and should use crlf
 *.bat           text eol=crlf
+
+# Frozen MotoNLU bundle: preserve the exact bytes for SHA-256 on every OS.
+/app/src/main/assets/motonlu/** -text -whitespace
+/app/src/debug/assets/motonlu/** -text -whitespace

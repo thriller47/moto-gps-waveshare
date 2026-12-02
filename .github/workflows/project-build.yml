@@ -35,6 +35,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: project-build-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref_name }}
@@ -65,6 +66,7 @@ jobs:
           base: ${{ github.event_name == 'push' && github.ref_name || github.event.pull_request.base.ref }}
           filters: |
             native:
+              - '.github/workflows/project-build.yml'
               - 'CMakeLists.txt'
               # Host test also consumes the ESP-only pacing policy.
               - 'platforms/esp32/main/motion_render_pacing.h'
@@ -79,6 +81,7 @@ jobs:
               - 'scripts/diagnostics/**'
               - 'third_party/**'
             android:
+              - '.github/workflows/project-build.yml'
               - 'platforms/android/**'
               # Explicitly list shared modules relevant to Android instead of
               # negating nav_ui: dorny/paths-filter uses OR (some) matching,
@@ -93,6 +96,7 @@ jobs:
               - 'core/**'
               - 'common/**'
             esp32:
+              - '.github/workflows/project-build.yml'
               - 'platforms/esp32/**'
               - 'shared/**'
               - 'core/**'
@@ -256,6 +260,9 @@ jobs:
             echo "MOTO_GPS_KEYSTORE_PATH=$RUNNER_TEMP/moto-gps-release.jks" >> "$GITHUB_ENV"
           fi
 
+      - name: Verify frozen BERTino assets
+        run: python3 scripts/offline_nlu/verify_android_bundle.py
+
       - name: Build Android app
         env:
           MOTO_GPS_VERSION_CODE: ${{ github.run_number }}
@@ -268,6 +275,7 @@ jobs:
         run: |
           set -euo pipefail
           apk="platforms/android/app/build/outputs/apk/debug/app-debug.apk"
+          python3 scripts/offline_nlu/verify_android_bundle.py --apk "$apk"
           python3 scripts/diagnostics/check_android_16k_elf.py "$apk"
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           zipalign=$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -name zipalign -type f | sort -V | tail -n 1)
@@ -329,7 +337,7 @@ jobs:
             -DMOTO_ESP_SUBPIXEL_EXPERIMENT=ON
             -DMOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT=ON
             -DMOTO_ESP_PERF_TELEMETRY_EXPERIMENT=ON
-            -DMOTO_ESP_TURN_ASSIST_EXPERIMENT=${{ (github.ref == 'refs/heads/valhalla' || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119') && 'ON' || 'OFF' }} build
+            -DMOTO_ESP_TURN_ASSIST_EXPERIMENT=${{ (github.ref == 'refs/heads/valhalla' || github.base_ref == 'valhalla' || github.ref == 'refs/heads/test/offline-nlu' || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119') && 'ON' || 'OFF' }} build
 
       - name: Rename output binary
         run: |
@@ -340,7 +348,7 @@ jobs:
 
       - name: Verify TURN ASSIST enabled in valhalla/test build
         if: >-
-          ${{ github.ref == 'refs/heads/valhalla' || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119' }}
+          ${{ github.ref == 'refs/heads/valhalla' || github.base_ref == 'valhalla' || github.ref == 'refs/heads/test/offline-nlu' || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119' }}
         run: |
           grep -Fxq 'MOTO_ESP_TURN_ASSIST_EXPERIMENT:BOOL=ON' platforms/esp32/build/CMakeCache.txt
           test -s platforms/esp32/build/moto-gps-waveshare.bin

@@ -30,7 +30,6 @@ namespace {
 
 constexpr lv_color_t kBlack = LV_COLOR_MAKE(0x05, 0x06, 0x07);
 constexpr lv_color_t kWhite = LV_COLOR_MAKE(0xF3, 0xF4, 0xEF);
-constexpr lv_color_t kIce = LV_COLOR_MAKE(0xB8, 0xED, 0xF5);
 constexpr lv_color_t kGraphite = LV_COLOR_MAKE(0x30, 0x35, 0x39);
 // Real surrounding roads need to remain legible on the AMOLED's true-black
 // background.  LV_OPA_70 is 70/255 (not 70 percent), which made the previous
@@ -165,7 +164,6 @@ struct Ui {
     lv_obj_t *nav_skip_symbol = nullptr;
     bool nav_skip_visible = false;
     std::uint32_t skip_last_request_ms = 0;
-    lv_obj_t *nav_progress = nullptr;
 
     // A full-screen empty-state surface inside the single navigation page.
     lv_obj_t *nav_lifecycle = nullptr;
@@ -224,14 +222,11 @@ lv_obj_t *make_label(lv_obj_t *parent, const lv_font_t *font,
     return label;
 }
 
-lv_color_t traffic_color(moto_traffic_t traffic) {
-    switch(traffic) {
-        case MOTO_TRAFFIC_CLEAR: return kIce;
-        case MOTO_TRAFFIC_SLOW: return kAmber;
-        case MOTO_TRAFFIC_CONGESTED:
-        case MOTO_TRAFFIC_SEVERE: return kRed;
-        default: return kQuiet;
-    }
+// LVGL label updates allocate/copy text and may invalidate the surrounding
+// area. Keep unchanged HUD labels out of the redraw path on BLE snapshots.
+void set_label_text_if_changed(lv_obj_t *label, const char *text) {
+    if(std::strcmp(lv_label_get_text(label), text) != 0)
+        lv_label_set_text(label, text);
 }
 
 void draw_vehicle_marker(lv_event_t *event) {
@@ -1413,7 +1408,6 @@ void set_navigation_guidance_visible(bool visible) {
     lv_obj_t *objects[] = {
         ui.nav_distance,
         ui.nav_unit,
-        ui.nav_progress,
     };
     for(lv_obj_t *object : objects) {
         if(visible) {
@@ -1431,7 +1425,7 @@ void update_nav_status(const moto_ui_state_t *state) {
     if(state->mode != MOTO_UI_ARRIVED && state->route_point_count < 2) {
         // Empty navigation states are rendered by the full lifecycle surface,
         // never by a tiny diagnostic caption floating in a black screen.
-        lv_label_set_text(ui.nav_status, "");
+        set_label_text_if_changed(ui.nav_status, "");
         return;
     }
     switch(state->mode) {
@@ -1443,7 +1437,7 @@ void update_nav_status(const moto_ui_state_t *state) {
             if(state->online == 0) text = "NO HOTSPOT";
             break;
     }
-    lv_label_set_text(ui.nav_status, text);
+    set_label_text_if_changed(ui.nav_status, text);
     lv_obj_set_style_text_color(ui.nav_status, color, 0);
 }
 
@@ -1523,7 +1517,7 @@ void update_navigation(const moto_ui_state_t *state) {
     }
     lv_obj_set_width(ui.nav_turn_distance,px(speed_alert ? 156 : 110));
     lv_obj_set_style_text_color(ui.nav_turn_distance,speed_alert ? kAmber : kWhite,0);
-    lv_label_set_text(ui.nav_turn_distance, next_turn);
+    set_label_text_if_changed(ui.nav_turn_distance, next_turn);
 
     refresh_lifecycle();
     if(!has_guidance) return;
@@ -1539,8 +1533,8 @@ void update_navigation(const moto_ui_state_t *state) {
                       static_cast<unsigned>(state->remaining_distance_m));
     }
     if(state->mode == MOTO_UI_ARRIVED) std::snprintf(value, sizeof(value), "0");
-    lv_label_set_text(ui.nav_distance, value);
-    lv_label_set_text(ui.nav_unit, unit);
+    set_label_text_if_changed(ui.nav_distance, value);
+    set_label_text_if_changed(ui.nav_unit, unit);
     // Keep arrival distance central, with the smaller next-turn counter
     // directly underneath instead of underneath the skip button.
     lv_obj_align(ui.nav_distance, LV_ALIGN_TOP_MID, 0, px(250));
@@ -1551,16 +1545,11 @@ void update_navigation(const moto_ui_state_t *state) {
     // without clipping it against the 360px design canvas edge.
     lv_obj_align(ui.nav_turn_distance, LV_ALIGN_TOP_MID, 0, px(321));
 
-    lv_arc_set_value(ui.nav_progress,
-                     std::min<int>(100, state->route_progress_percent));
-    lv_obj_set_style_arc_color(ui.nav_progress, traffic_color(state->traffic),
-                               LV_PART_INDICATOR);
-
     if(state->speed_limit_kph > 0) {
         char limit[8];
         std::snprintf(limit, sizeof(limit), "%u",
                       static_cast<unsigned>(state->speed_limit_kph));
-        lv_label_set_text(ui.nav_limit_value, limit);
+        set_label_text_if_changed(ui.nav_limit_value, limit);
         lv_obj_remove_flag(ui.nav_limit, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_add_flag(ui.nav_limit, LV_OBJ_FLAG_HIDDEN);
@@ -1718,21 +1707,6 @@ void create_navigation_page() {
     lv_obj_center(ui.nav_skip_symbol);
     lv_obj_clear_flag(ui.nav_skip_symbol, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(ui.nav_skip_button, LV_OBJ_FLAG_HIDDEN);
-
-    ui.nav_progress = lv_arc_create(page);
-    lv_obj_set_size(ui.nav_progress, px(316), px(316));
-    lv_obj_center(ui.nav_progress);
-    lv_arc_set_rotation(ui.nav_progress, 48);
-    lv_arc_set_bg_angles(ui.nav_progress, 0, 84);
-    lv_arc_set_range(ui.nav_progress, 0, 100);
-    lv_arc_set_value(ui.nav_progress, 24);
-    lv_obj_remove_style(ui.nav_progress, nullptr, LV_PART_KNOB);
-    lv_obj_clear_flag(ui.nav_progress, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_arc_width(ui.nav_progress, px(3), LV_PART_MAIN);
-    lv_obj_set_style_arc_color(ui.nav_progress, kGraphite, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(ui.nav_progress, px(4), LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(ui.nav_progress, kIce, LV_PART_INDICATOR);
-    lv_obj_move_to_index(ui.nav_progress, 0);
 
     // Connection lifecycle overlay. The composition follows the same circular
     // safe area as the navigation instrument and intentionally uses one hero
@@ -2047,7 +2021,7 @@ extern "C" void moto_nav_ui_set_battery(int percentage, uint8_t charging) {
     char label[20];
     std::snprintf(label, sizeof(label), "%d%% %s", percentage,
                   charging ? "+" : "");
-    lv_label_set_text(ui.nav_battery, label);
+    set_label_text_if_changed(ui.nav_battery, label);
     lv_obj_set_style_text_color(ui.nav_battery,
         percentage <= 20 && !charging ? kAmber : kQuiet, 0);
     lv_obj_remove_flag(ui.nav_battery, LV_OBJ_FLAG_HIDDEN);

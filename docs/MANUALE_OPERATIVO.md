@@ -1,8 +1,25 @@
 # Moto Chat GPS — Manuale operativo
 
-**Aggiornato:** 27 novembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla · **Branch sperimentale mantenuto:** NewUI.
+**Aggiornato:** 1 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla · **Branch sperimentale mantenuto:** NewUI.
+
+## Collaudo BERTino — branch `test/offline-nlu`
+
+**Aggiornamento 02/12/2026:** il collaudo della versione senza Gemma è positivo. Distribuzione degli asset in `src/main/assets/motonlu` in preparazione; seguire la procedura [distribuzione del modello congelato](../scripts/offline_nlu/README.md#distribuzione-del-modello-congelato--02122026). Dopo il push dei quattro asset verificati, gli APK debug e release includono BERTino e non richiedono un download separato; MotoPack resta necessario per le funzionalità cartografiche offline. Le istruzioni sottostanti per il bundle debug si riferiscono alla fase precedente alla migrazione.
+
+BERTino V7.2 INT8 è l'unico motore NLU su questo ramo; gli altri rami restano invariati. Conservare il bundle locale `C:\MotoGPS\moto-gps-waveshare\platforms\android\app\src\debug\assets\motonlu\` (manifest.json, model.onnx, vocab.json, fixtures.json). Se è già presente e verificato, non serve esportarlo nuovamente.
+
+Da PowerShell:
+```powershell
+moto-android test/offline-nlu
+```
+
+Installare l'APK debug come normale aggiornamento, senza disinstallare o cancellare i dati dell'app. Al primo avvio la migrazione elimina soltanto i due file del modello precedente (completo e temporaneo); mappe, percorsi e impostazioni vengono conservati. La schermata Mappe offline mostra il bundle incluso nell'APK, senza download del modello. Se il bundle manca, ricompilare con gli asset: nessun fallback. Al primo comando avviene il controllo di integrità e parità. Ripetere le prove in modalità aereo: indirizzi, tappe, servizi vicini/in città, anello e sosta. Verificare anche l'audit ELF a 16 KiB. Per riprodurre l'export solo se necessario, vedere [README MotoNLU](../scripts/offline_nlu/README.md).
 
 ## Prima di cominciare — i quattro comandi quotidiani
+
+**Nota storica — collaudo del ramo precedente (offline-ai):** eseguire `moto-android offline-ai`. Provare «non voglio andare da nessuna parte» (pulsante disabilitato), «fammi un giro in montagna dove non nevica», «giro di due ore con una sosta a pranzo» (servizio cercato durante il calcolo su rotta di riferimento), «andiamo ad Alba e fermiamoci a mangiare», «hotel ad Asti» (ricerca ad Asti e meta hotel), «ho un languorino». Per tour con servizio la prima geometria Valhalla viene ricalcolata inserendo la sosta tra tappe, senza confronto Explorer; posizione indicativa, non garanzia di deviazione breve o orario. Se Valhalla stima una durata superiore alla richiesta AI, compare un avviso nella scheda della rotta; non è un vincolo rigido e non include le soste. Verificare anche senza rete: meteo incompleto/non disponibile non significa assenza rischio. Il briefing preliminare non è il meteo dell'intera rotta definitiva: usare Dettagli meteo nella preview.
+
+**Nota per il branch sperimentale `offline-ai`:** le conferme dell'assistente Gemma restano su Android; non vengono inviate notifiche AI dedicate all'ESP32. La navigazione ordinaria via BLE resta invariata.
 
 Aprire **PowerShell di Windows** dal menu Start. Il prompt deve iniziare con `PS`. Non occorre aprire Android Studio, CMD ESP-IDF o Ubuntu per le operazioni automatiche.
 
@@ -14,6 +31,14 @@ Aprire **PowerShell di Windows** dal menu Start. Il prompt deve iniziare con `PS
 | `moto-simulator NewUI` | Aggiorna WSL, compila WASM, avvia il server locale e apre il browser. |
 
 Usare `valhalla` per la versione consolidata e `NewUI` per le prove e i prossimi sviluppi. Dopo l'integrazione entrambi i branch contengono i launcher, che vengono installati fuori dal checkout; il branch da compilare deve avere una configurazione compatibile. **Collaudi riferiti dall'utente:** launcher ESP32 COM4 funzionante, MotoPack v3 generato manualmente e copiato con CopyOnly, import e quote offline funzionanti, simulatore avviato con apertura browser. Restano da verificare la nuova gestione Ctrl+C e gli altri percorsi automatici non ancora provati. La build Android manuale e il nuovo layout Road DNA sono stati confermati dall'utente.
+
+### Collaudo — meteo di tutti i percorsi (NewUI)
+
+1. Da PowerShell eseguire `moto-android NewUI`. Non occorre aggiornare firmware, MotoPack o DNA stradale.
+2. Generare un percorso normale verso una destinazione, con o senza tappe, un tour circolare (anche salvato e riaperto) o un tour Explorer; nella schermata delle varianti premere **Carica meteo** con Internet disponibile. I riepiloghi e le icone appaiono direttamente nelle schede delle alternative. **Dettagli meteo** apre il profilo completo e consente di cambiare l’orario di partenza; alla chiusura le schede mantengono dati e orario. L'app invia a Open-Meteo solo coordinate campionate, fino a 63 per confronto. API gratuita riservata all'uso non commerciale; dati CC BY 4.0 con attribuzione.
+3. Controllare temperatura, percepita (quando disponibile), probabilità massima precipitazioni, raffiche e profili (Mostra profilo). Icone indicative: freddo <5 °C, possibile ghiaccio ≤0 °C, freddo con precipitazioni ≤3 °C nello stesso campione, raffiche ≥40 km/h, neve/temporali/precipitazioni gelate da codice meteo. Non sono previsioni della temperatura dell’asfalto o della sensazione in moto. Cambiare la partenza (ora/+1/+2/+3/+6 ore): nessuna nuova richiesta necessaria. Gli orari sono stime proporzionali alla distanza e alla durata Valhalla, senza soste.
+4. Chiudere e riaprire, verificare cache; in modalità aereo la medesima richiesta può riutilizzare dati fino a 6 ore, altrimenti mostra indisponibilità senza bloccare gli itinerari. Cambiare itinerari e verificare che non appaiano dati di rotte precedenti.
+5. Il confronto tra più alternative indica solo la minore probabilità massima di precipitazioni, quando tutti i campioni sono disponibili e non a pari merito. Su percorso singolo non compare il confronto. Non è un indice di sicurezza. Per tratte lunghe (fino a 6 giorni di guida stimata) l'orizzonte API aumenta fino a 8 giorni, sempre con massimo 21 campioni a percorso, quindi più distanti tra loro. Il meteo resta in anteprima, non viene aggiornato durante la navigazione. Verificare che scelta, MotoScore e navigazione restino invariati.
 
 ### PC pulito — clonare il repository da zero (Windows)
 

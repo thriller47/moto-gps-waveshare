@@ -718,6 +718,9 @@ class MotoBLEManager(private val context: Context) {
     private fun connectToDevice(device: BluetoothDevice, automatic: Boolean = false) {
         if (closed || !reconnectEnabled || bluetoothGatt != null) return
         try {
+            // Keep the API 26-compatible LE connection and tested autoConnect behavior.
+            // Newer SDKs deprecate this overload; migration is a separate BLE change.
+            @Suppress("DEPRECATION")
             bluetoothGatt = device.connectGatt(context, automatic, gattCallback, BluetoothDevice.TRANSPORT_LE)
         } catch (e: Exception) {
             DiagnosticLog.event("BLE_RECONNECT", "phase=connect_failed automatic=$automatic")
@@ -756,8 +759,8 @@ class MotoBLEManager(private val context: Context) {
         // messages alive when ESP32 is already powered on.
         disconnect(userRequested = false)
         onConnectionStateChange?.invoke("Ricerca in corso...")
-        val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        val adapter = bluetoothManager.adapter
+        val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val adapter = bluetoothManager?.adapter
         val scanner = adapter?.bluetoothLeScanner
         if (scanner == null) {
             DiagnosticLog.event("BLE_RECONNECT", "phase=scanner_unavailable")

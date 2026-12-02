@@ -40,6 +40,8 @@ import com.motogps.android.ui.MotoChatDarkColorScheme
 import com.motogps.android.ui.MotoChatTypography
 import com.motogps.android.ui.MotoChatShapes
 import com.motogps.android.ui.NavigationScreen
+import com.motogps.android.viewmodel.MotoAiTestViewModel
+import com.motogps.android.viewmodel.MotoAiTestViewModelFactory
 import com.motogps.android.viewmodel.NavigationViewModel
 import com.motogps.android.viewmodel.NavigationViewModelFactory
 import com.motogps.android.viewmodel.NavigationReconnectPolicy
@@ -153,6 +155,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         NavigationViewModelFactory(applicationContext)
     }
 
+    private val aiTestViewModel: MotoAiTestViewModel by viewModels {
+        MotoAiTestViewModelFactory(applicationContext)
+    }
+
     private fun hasLocationPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -236,6 +242,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // One-way upgrade: retire the previous model without touching any navigation data.
+        lifecycleScope.launch(Dispatchers.IO) {
+            com.motogps.android.ai.LegacyModelCleanup.run(applicationContext)
+        }
 
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
 
@@ -327,6 +337,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val waypointSearchError = viewModel.waypointSearchError.collectAsState().value
             val routingSource = viewModel.routingSource.collectAsState().value
             val routePreviewError = viewModel.routePreviewError.collectAsState().value
+            val routeAccessIssue = viewModel.routeAccessIssue.collectAsState().value
             val routePreferences = viewModel.routePreferences.collectAsState().value
             val selectedRouteIndex = viewModel.selectedRouteIndex.collectAsState().value
             val previewElevation = viewModel.routePreviewElevation.collectAsState().value
@@ -377,6 +388,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val valhallaInstalledBytes = viewModel.valhallaInstalledBytes.collectAsState().value
             val valhallaImporting = viewModel.valhallaImporting.collectAsState().value
             val valhallaStatus = viewModel.valhallaStatus.collectAsState().value
+            val aiTestUiState = aiTestViewModel.uiState.collectAsState().value
+
+            LaunchedEffect(currentLocation) {
+                aiTestViewModel.updateCurrentLocation(currentLocation.first, currentLocation.second)
+            }
 
             var mapsUpdateTrigger by remember { mutableStateOf(0) }
             val savedMaps = viewModel.savedMaps.collectAsState().value
@@ -401,6 +417,26 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     replayRecording = replayRecording,
                     diagnosticMode = diagnosticMode,
                     onUnifiedDiagnosticModeChange = { mode -> setCompleteDiagnosticMode(mode) },
+                    aiTestUiState = aiTestUiState,
+                    onAiStartVoiceSheet = { aiTestViewModel.startVoiceSheetFlow() },
+                    onAiStopVoiceRecording = { aiTestViewModel.stopVoiceRecordingAndProcess() },
+                    onAiDismissVoiceSheet = { aiTestViewModel.dismissVoiceSheet() },
+                    onAiRetryVoiceModelInit = { aiTestViewModel.startVoiceSheetFlow(forceRetryInit = true) },
+                    onAiSelectPoiCandidate = { index -> aiTestViewModel.selectServicePoi(index) },
+                    onAiSelectRouteComparison = { index -> aiTestViewModel.selectRouteComparisonOption(index) },
+                    onAiInitialize = { aiTestViewModel.initializeModel() },
+                    onAiResetSession = { aiTestViewModel.resetSession() },
+                    onAiPromptChange = { prompt -> aiTestViewModel.updatePrompt(prompt) },
+                    onAiSendPrompt = { aiTestViewModel.sendPrompt() },
+                    onAiCancelInference = { aiTestViewModel.cancelInference() },
+                    onAiRefreshModel = { aiTestViewModel.refreshModelAvailability() },
+                    onAiToggleVoice = { aiTestViewModel.toggleVoiceRecording() },
+                    onAiCancelVoice = { aiTestViewModel.cancelAudioRecording() },
+                    onAiAudioPermissionDenied = { aiTestViewModel.onAudioPermissionDenied() },
+                    onAiCheckWeather = { aiTestViewModel.checkRouteWeatherManual() },
+                    onAiApplyRouteIntent = { intent, preselectedDna, selectedServicePoi, selectedComparisonOption ->
+                        viewModel.applyAiRouteIntent(this@MainActivity, intent, preselectedDna, selectedServicePoi, selectedComparisonOption)
+                    },
                     onSearch = { query ->
                         viewModel.searchDestination(query)
                     },
@@ -449,6 +485,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     },
                     routingSource = routingSource,
                     routePreviewError = routePreviewError,
+                    routeAccessIssue = routeAccessIssue,
+                    onSearchRouteAccesses = { viewModel.searchRouteAccesses() },
+                    onConfirmRouteAccess = { roadside, access ->
+                        viewModel.confirmRouteAccess(roadside, access)
+                    },
                     routePreferences = routePreferences,
                     onRoutePreferencesChange = {
                         viewModel.updateRoutePreferences(this@MainActivity, it)
@@ -708,6 +749,4 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-
-
 }

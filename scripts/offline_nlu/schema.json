@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "offset_unit": "Unicode code points; start inclusive, end exclusive",
+  "span_roles": [
+    "DESTINATION",
+    "WAYPOINT",
+    "STOP_LOCATION",
+    "DURATION"
+  ],
+  "tags": [
+    "POINT_TO_POINT",
+    "ROUND_TRIP",
+    "NEARBY_SERVICE",
+    "NO_ACTION",
+    "AVOID_HIGHWAYS",
+    "CURVY_LOW",
+    "CURVY_MEDIUM",
+    "CURVY_HIGH",
+    "PREFER_HAIRPINS",
+    "ASPHALT_ONLY",
+    "AVOID_BAD_WEATHER",
+    "SERVICE_ALONG_ROUTE",
+    "MIDPOINT",
+    "HIGHWAY_THRESHOLD",
+    "POI_RESTAURANT",
+    "POI_BAR",
+    "POI_CAFE",
+    "POI_HOTEL",
+    "POI_FUEL",
+    "TOURIST_BELVEDERE",
+    "TOURIST_VETTA",
+    "TOURIST_CASCATA",
+    "TOURIST_CASTELLO",
+    "TOURIST_LAGO",
+    "TOURIST_SPIAGGIA",
+    "TOURIST_TERME_NATURALI",
+    "TOURIST_ROVINE",
+    "TOURIST_ARCHEOLOGIA",
+    "TOURIST_MONUMENTO",
+    "TOURIST_MUSEO",
+    "TOURIST_PARCO",
+    "TOURIST_GIARDINO",
+    "TOURIST_RISERVA",
+    "TOURIST_ATTRAZIONE"
+  ],
+  "exclusive_tag_groups": [
+    [
+      "POINT_TO_POINT",
+      "ROUND_TRIP",
+      "NEARBY_SERVICE",
+      "NO_ACTION"
+    ],
+    [
+      "CURVY_LOW",
+      "CURVY_MEDIUM",
+      "CURVY_HIGH"
+    ],
+    [
+      "POI_RESTAURANT",
+      "POI_BAR",
+      "POI_CAFE",
+      "POI_HOTEL",
+      "POI_FUEL"
+    ]
+  ]
+}

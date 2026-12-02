@@ -1,0 +1,958 @@
+package com.motogps.android.viewmodel
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.motogps.android.ai.AiDnaSelection
+import com.motogps.android.ai.AiModelState
+import com.motogps.android.ai.AiPoiSelection
+import com.motogps.android.ai.AiPlaceValidation
+import com.motogps.android.ai.AiRouteComparison
+import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.ai.MotoNluEngine
+import com.motogps.android.ai.MotoAiRouteMapper
+import com.motogps.android.ai.MotoAiRouteParser
+import com.motogps.android.ai.MotoSpeechRecognizerHelper
+import com.motogps.android.ai.MotoSttSegmentAccumulator
+import org.json.JSONObject
+import org.json.JSONArray
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+
+enum class AiEngineInitState {
+    UNINITIALIZED,
+    INITIALIZING,
+    READY,
+    ERROR
+}
+
+enum class AiVoicePhase {
+    IDLE,
+    LISTENING,
+    WAITING_FOR_MODEL,
+    PLANNING,
+    DNA_SEARCHING,
+    READY,
+    ERROR
+}
+
+data class MotoAiTestUiState(
+    val modelState: AiModelState = AiModelState.Idle,
+    val voicePhase: AiVoicePhase = AiVoicePhase.IDLE,
+    val modelInstalled: Boolean = false,
+    val modelSizeMb: Long = 0L,
+    val initState: AiEngineInitState = AiEngineInitState.UNINITIALIZED,
+    val promptText: String = "",
+    val rawSttTranscript: String? = null,
+    val recognizedText: String? = null,
+    val livePartialTranscript: String = "",
+    val sttHypotheses: List<String> = emptyList(),
+    val isRecordingAudio: Boolean = false,
+    val recordingSeconds: Int = 0,
+    val voiceMaxDurationSeconds: Int = MotoSttSegmentAccumulator.MAX_SESSION_DURATION_SECONDS,
+    val lastInputWasAudio: Boolean = false,
+    val isGenerating: Boolean = false,
+    val streamedOutput: String = "",
+    val inferenceDurationMs: Long? = null,
+    val jsonValid: Boolean? = null,
+    val parsedIntent: AiRouteIntent? = null,
+    val placeValidation: AiPlaceValidation = AiPlaceValidation.Pending,
+    val dnaSelection: AiDnaSelection? = null,
+    val poiSelection: AiPoiSelection? = null,
+    val routeComparison: AiRouteComparison? = null,
+    val isSelectingDna: Boolean = false,
+    val isSearchingPoi: Boolean = false,
+    val isComparingRoutes: Boolean = false,
+    val isCheckingWeather: Boolean = false,
+    val weatherCompactSummary: String? = null,
+    val weatherBriefing: String? = null,
+    val weatherError: String? = null,
+    val parseError: String? = null,
+    val statusMessage: String = "Modello non inizializzato",
+    val errorMessage: String? = null,
+    val nluReview: List<String> = emptyList()
+) {
+    val routePlacesResolved: Boolean
+        get() = placeValidation is AiPlaceValidation.Resolved
+
+    val placeValidationError: String?
+        get() = when (val validation = placeValidation) {
+            is AiPlaceValidation.DestinationNotFound -> validation.userMessage
+            is AiPlaceValidation.LookupFailed -> "Ricerca geografica non riuscita: ${validation.detail}"
+            else -> null
+        }
+}
+
+class MotoAiTestViewModel(context: Context) : ViewModel() {
+    private val appContext = context.applicationContext
+    private val speechRecognizer = MotoSpeechRecognizerHelper(appContext)
+    private val nlu = MotoNluEngine(appContext)
+
+    private var generationJob: Job? = null
+    private var audioRecordingJob: Job? = null
+    private var voiceFlowJob: Job? = null
+    private var dnaPreviewJob: Job? = null
+    private var weatherCheckJob: Job? = null
+
+    @Volatile
+    private var activeSpeechStt: Boolean = false
+
+    @Volatile
+    private var currentCenterLocation: Pair<Double, Double>? = null
+
+    private val _uiState = MutableStateFlow(MotoAiTestUiState())
+    val uiState: StateFlow<MotoAiTestUiState> = _uiState.asStateFlow()
+
+    init {
+        refreshModelAvailability()
+    }
+
+    fun updateCurrentLocation(latitude: Double, longitude: Double) {
+        if (!latitude.isFinite() || !longitude.isFinite() ||
+            latitude !in -85.0..85.0 || longitude !in -180.0..180.0
+        ) {
+            return
+        }
+        val previous = currentCenterLocation
+        currentCenterLocation = latitude to longitude
+        val intent = _uiState.value.parsedIntent
+        val stateNow = _uiState.value
+        val needsDnaRefresh = previous == null && intent != null && stateNow.dnaSelection == null
+        val needsPoiRefresh = previous == null && intent?.poiCategory != null &&
+            (intent.destination.isNullOrBlank() || intent.isIntermediatePoiStop || intent.isRoundTrip) &&
+            stateNow.poiSelection == null
+        val needsComparisonRefresh = previous == null && intent != null &&
+            intent.supportsHighwayComparison && stateNow.routeComparison == null
+        if (needsDnaRefresh || needsPoiRefresh || needsComparisonRefresh) {
+            dnaPreviewJob?.cancel()
+            dnaPreviewJob = viewModelScope.launch {
+                refreshPreviewEnrichmentAsync(requireNotNull(intent))
+            }
+        }
+    }
+
+    fun selectServicePoi(index: Int) {
+        _uiState.update { state ->
+            val current = state.poiSelection ?: return@update state
+            if (index !in current.candidates.indices || current.selectedIndex == index) {
+                return@update state
+            }
+            state.copy(poiSelection = current.copy(selectedIndex = index))
+        }
+    }
+
+    fun selectRouteComparisonOption(index: Int) {
+        _uiState.update { state ->
+            val current = state.routeComparison ?: return@update state
+            val maxIdx = if (current.hasComparison) 1 else 0
+            if (index !in 0..maxIdx || current.selectedIndex == index) {
+                return@update state
+            }
+            state.copy(routeComparison = current.copy(selectedIndex = index))
+        }
+    }
+
+    private suspend fun refreshModelAvailabilityAsync(): AiModelState {
+        val bytes = withContext(Dispatchers.IO) {
+            if (MotoNluEngine.available(appContext)) MotoNluEngine.bytes(appContext) else 0L
+        }
+        val present = bytes > 0L
+        val availability = if (present) AiModelState.Ready else AiModelState.NotDownloaded
+        _uiState.update { it.copy(
+            modelState=availability,
+            initState=if(present) AiEngineInitState.READY else AiEngineInitState.UNINITIALIZED,
+            modelInstalled=present, modelSizeMb=bytes/1048576L,
+            statusMessage=if(present) "BERTino V7.2 · verifica al primo comando" else "Bundle BERTino assente dall'APK"
+        ) }
+        return availability
+    }
+
+    fun refreshModelAvailability() {
+        viewModelScope.launch {
+            refreshModelAvailabilityAsync()
+        }
+    }
+
+    fun updatePrompt(prompt: String) {
+        _uiState.update { it.copy(promptText = prompt) }
+    }
+
+    fun onAudioPermissionDenied() {
+        _uiState.update {
+            it.copy(
+                errorMessage = "Permesso microfono negato. Abilita RECORD_AUDIO per usare i comandi vocali."
+            )
+        }
+    }
+
+    fun initializeModel() = refreshModelAvailability()
+
+    fun resetSession() {
+        cancelAudioRecording()
+        voiceFlowJob?.cancel()
+        weatherCheckJob?.cancel()
+        dnaPreviewJob?.cancel()
+        generationJob?.cancel()
+
+        viewModelScope.launch {
+            try {
+                _uiState.update {
+                    it.copy(
+                        voicePhase = AiVoicePhase.IDLE,
+                        isGenerating = false,
+                        isSelectingDna = false,
+                        isSearchingPoi = false,
+                        isComparingRoutes = false,
+                        isCheckingWeather = false,
+                        streamedOutput = "",
+                        inferenceDurationMs = null,
+                        jsonValid = null,
+                        parsedIntent = null,
+                        placeValidation = AiPlaceValidation.Pending,
+                        dnaSelection = null,
+                        poiSelection = null,
+                        routeComparison = null,
+                        rawSttTranscript = null,
+                        recognizedText = null,
+                        livePartialTranscript = "",
+                        sttHypotheses = emptyList(),
+                        weatherCompactSummary = null,
+                        weatherBriefing = null,
+                        weatherError = null,
+                        parseError = null,
+                        lastInputWasAudio = false,
+                        errorMessage = null,
+                        statusMessage = "Sessione resettata"
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        isGenerating = false,
+                        errorMessage = t.message ?: "Errore durante il reset sessione"
+                    )
+                }
+            }
+        }
+    }
+
+    fun sendPrompt() {
+        val state = _uiState.value
+        if (!state.modelInstalled || state.isGenerating || state.isRecordingAudio) {
+            return
+        }
+        val prompt = state.promptText.trim()
+        if (prompt.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Inserisci un prompt testuale prima di inviare.") }
+            return
+        }
+        weatherCheckJob?.cancel()
+        dnaPreviewJob?.cancel()
+        generationJob?.cancel()
+        generationJob = viewModelScope.launch {
+            executeNlu(prompt, false)
+        }
+    }
+
+    private fun cancelActiveWorkForNewRecording(): Pair<Job?, Job?> {
+        val previousAudioJob = audioRecordingJob
+        val previousVoiceJob = voiceFlowJob
+        audioRecordingJob = null
+        voiceFlowJob = null
+        weatherCheckJob?.cancel()
+        dnaPreviewJob?.cancel()
+        generationJob?.cancel()
+        previousAudioJob?.cancel()
+        previousVoiceJob?.cancel()
+        activeSpeechStt = false
+        speechRecognizer.cancel()
+        return previousAudioJob to previousVoiceJob
+    }
+
+    private suspend fun joinPreviousVoiceJobs(previousJobs: Pair<Job?, Job?>) {
+        previousJobs.first?.join()
+        previousJobs.second?.join()
+    }
+
+    /** Start Android speech recognition only when the bundled NLU is available. */
+    fun startVoiceSheetFlow(forceRetryInit: Boolean = false) {
+        val previousVoiceJobs = cancelActiveWorkForNewRecording()
+
+        voiceFlowJob = viewModelScope.launch {
+            joinPreviousVoiceJobs(previousVoiceJobs)
+            _uiState.update {
+                it.copy(
+                    voicePhase = AiVoicePhase.IDLE,
+                    isRecordingAudio = false,
+                    recordingSeconds = 0,
+                    voiceMaxDurationSeconds = MotoSttSegmentAccumulator.MAX_SESSION_DURATION_SECONDS,
+                    isGenerating = false,
+                    isSelectingDna = false,
+                    isSearchingPoi = false,
+                    isComparingRoutes = false,
+                    isCheckingWeather = false,
+                    streamedOutput = "",
+                    inferenceDurationMs = null,
+                    jsonValid = null,
+                    parsedIntent = null,
+                    placeValidation = AiPlaceValidation.Pending,
+                    dnaSelection = null,
+                    poiSelection = null,
+                    routeComparison = null,
+                    rawSttTranscript = null,
+                    recognizedText = null,
+                    livePartialTranscript = "",
+                    sttHypotheses = emptyList(),
+                    weatherCompactSummary = null,
+                    weatherBriefing = null,
+                    weatherError = null,
+                    parseError = null,
+                    errorMessage = null
+                )
+            }
+
+            val stateNow = refreshModelAvailabilityAsync()
+            if (stateNow is AiModelState.NotDownloaded) {
+                _uiState.update {
+                    it.copy(
+                        voicePhase = AiVoicePhase.IDLE,
+                        statusMessage = "Modello AI non installato"
+                    )
+                }
+                return@launch
+            }
+
+            if (stateNow is AiModelState.Error && !forceRetryInit) {
+                _uiState.update {
+                    it.copy(
+                        voicePhase = AiVoicePhase.ERROR,
+                        errorMessage = stateNow.message,
+                        statusMessage = "Errore inizializzazione AI"
+                    )
+                }
+                return@launch
+            }
+
+            if (androidx.core.content.ContextCompat.checkSelfPermission(appContext, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                onAudioPermissionDenied()
+                _uiState.update { it.copy(voicePhase = AiVoicePhase.ERROR) }
+                return@launch
+            }
+
+            recordAndProcessVoiceInternal()
+        }
+    }
+
+    fun stopVoiceRecordingAndProcess() {
+        if (!_uiState.value.isRecordingAudio) return
+        if (activeSpeechStt) {
+            speechRecognizer.stopListening()
+            _uiState.update {
+                it.copy(statusMessage = "Finalizzazione trascrizione vocale...")
+            }
+        }
+    }
+
+    fun dismissVoiceSheet() {
+        cancelAudioRecording()
+        voiceFlowJob?.cancel()
+        voiceFlowJob = null
+        generationJob?.cancel()
+        generationJob = null
+        dnaPreviewJob?.cancel()
+        dnaPreviewJob = null
+        weatherCheckJob?.cancel()
+        weatherCheckJob = null
+        _uiState.update {
+            val resetPhase = if (it.voicePhase == AiVoicePhase.LISTENING ||
+                it.voicePhase == AiVoicePhase.WAITING_FOR_MODEL ||
+                it.voicePhase == AiVoicePhase.PLANNING
+            ) {
+                AiVoicePhase.IDLE
+            } else {
+                it.voicePhase
+            }
+            it.copy(
+                voicePhase = resetPhase,
+                isRecordingAudio = false,
+                recordingSeconds = 0,
+                livePartialTranscript = "",
+                isGenerating = false,
+                isSelectingDna = false,
+                isSearchingPoi = false,
+                isComparingRoutes = false,
+                isCheckingWeather = false
+            )
+        }
+    }
+
+    fun toggleVoiceRecording() {
+        val state = _uiState.value
+        if (state.isRecordingAudio) {
+            stopVoiceRecordingAndProcess()
+            return
+        }
+        if (!state.modelInstalled || state.isGenerating) {
+            return
+        }
+        if (androidx.core.content.ContextCompat.checkSelfPermission(appContext, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            onAudioPermissionDenied()
+            return
+        }
+
+        val previousVoiceJobs = cancelActiveWorkForNewRecording()
+        audioRecordingJob = viewModelScope.launch {
+            joinPreviousVoiceJobs(previousVoiceJobs)
+            _uiState.update {
+                it.copy(
+                    isRecordingAudio = true,
+                    recordingSeconds = 0,
+                    voiceMaxDurationSeconds = MotoSttSegmentAccumulator.MAX_SESSION_DURATION_SECONDS,
+                    streamedOutput = "",
+                    inferenceDurationMs = null,
+                    jsonValid = null,
+                    parsedIntent = null,
+                    placeValidation = AiPlaceValidation.Pending,
+                    dnaSelection = null,
+                    poiSelection = null,
+                    routeComparison = null,
+                    rawSttTranscript = null,
+                    recognizedText = null,
+                    livePartialTranscript = "",
+                    sttHypotheses = emptyList(),
+                    isSelectingDna = false,
+                    isSearchingPoi = false,
+                    isComparingRoutes = false,
+                    isCheckingWeather = false,
+                    weatherCompactSummary = null,
+                    weatherBriefing = null,
+                    weatherError = null,
+                    parseError = null,
+                    errorMessage = null
+                )
+            }
+            recordAndProcessVoiceInternal()
+        }
+    }
+
+    private suspend fun captureSttHypothesesAsync(): List<String> =
+        suspendCancellableCoroutine { cont ->
+            activeSpeechStt = true
+            cont.invokeOnCancellation {
+                activeSpeechStt = false
+                speechRecognizer.cancel()
+            }
+            speechRecognizer.startListening(
+                onPartialTranscript = { partial ->
+                    _uiState.update { state ->
+                        if (state.isRecordingAudio) {
+                            state.copy(
+                                livePartialTranscript = partial,
+                                recognizedText = partial
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                },
+                onHypotheses = { hypotheses ->
+                    activeSpeechStt = false
+                    if (cont.isActive) {
+                        cont.resume(hypotheses)
+                    }
+                },
+                onError = { _, message ->
+                    activeSpeechStt = false
+                    if (cont.isActive) {
+                        cont.resumeWith(Result.failure(IllegalStateException(message)))
+                    }
+                }
+            )
+        }
+
+    private suspend fun recordAndProcessVoiceInternal() {
+        if (!speechRecognizer.isAvailable()) {
+            _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isRecordingAudio=false,recordingSeconds=0,
+                errorMessage="Dettatura Android non disponibile. Usa il comando testuale nella schermata diagnostica.",
+                statusMessage="Nessuna trascrizione STT",livePartialTranscript="") }
+            return
+        }
+        val initialMaxSeconds = MotoSttSegmentAccumulator.MAX_SESSION_DURATION_SECONDS
+        _uiState.update {
+            it.copy(
+                voicePhase = AiVoicePhase.LISTENING,
+                isRecordingAudio = true,
+                recordingSeconds = 0,
+                voiceMaxDurationSeconds = initialMaxSeconds,
+                livePartialTranscript = "",
+                sttHypotheses = emptyList(),
+                statusMessage = "In ascolto (puoi fare brevi pause · max $initialMaxSeconds s)..."
+            )
+        }
+        try {
+            val elapsedTimerJob = viewModelScope.launch {
+                for (sec in 1..initialMaxSeconds) {
+                    delay(1_000L)
+                    if (!_uiState.value.isRecordingAudio || !activeSpeechStt) break
+                    _uiState.update { it.copy(recordingSeconds = sec) }
+                }
+            }
+            val sttHypotheses = try {
+                captureSttHypothesesAsync()
+            } finally {
+                activeSpeechStt = false
+                elapsedTimerJob.cancel()
+            }
+            if (sttHypotheses.isEmpty()) {
+                _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isRecordingAudio=false,recordingSeconds=0,
+                    errorMessage="Nessuna trascrizione STT: ripeti il comando.",
+                    statusMessage="Nessuna trascrizione STT",livePartialTranscript="") }
+                return
+            }
+            val primaryHypothesis = sttHypotheses.first()
+            _uiState.update {
+                it.copy(isRecordingAudio=false,recordingSeconds=0,livePartialTranscript="",
+                    sttHypotheses=sttHypotheses,rawSttTranscript=primaryHypothesis,recognizedText=primaryHypothesis)
+            }
+            if (!currentCoroutineContextActive()) return
+            executeNlu(primaryHypothesis, true)
+        } catch (e: CancellationException) {
+            activeSpeechStt = false
+            _uiState.update {
+                it.copy(
+                    voicePhase = AiVoicePhase.IDLE,
+                    isRecordingAudio = false,
+                    recordingSeconds = 0,
+                    livePartialTranscript = "",
+                    statusMessage = "Registrazione vocale annullata"
+                )
+            }
+            throw e
+        } catch (t: Throwable) {
+            activeSpeechStt = false
+            _uiState.update {
+                it.copy(
+                    voicePhase = AiVoicePhase.ERROR,
+                    isRecordingAudio = false,
+                    recordingSeconds = 0,
+                    livePartialTranscript = "",
+                    errorMessage = t.message ?: t::class.java.simpleName,
+                    statusMessage = "Errore acquisizione audio"
+                )
+            }
+        }
+    }
+
+    private suspend fun currentCoroutineContextActive(): Boolean =
+        kotlinx.coroutines.currentCoroutineContext().isActive
+
+    fun cancelAudioRecording() {
+        activeSpeechStt = false
+        speechRecognizer.cancel()
+        audioRecordingJob?.cancel()
+        audioRecordingJob = null
+        _uiState.update {
+            if (it.isRecordingAudio) {
+                it.copy(
+                    voicePhase = AiVoicePhase.IDLE,
+                    isRecordingAudio = false,
+                    recordingSeconds = 0,
+                    livePartialTranscript = "",
+                    statusMessage = "Registrazione vocale annullata"
+                )
+            } else {
+                it
+            }
+        }
+    }
+
+    /**
+     * Triggered strictly by the manual "Controlla meteo" button.
+     * Queries Open-Meteo on the proposed route points (3s timeout) including min temperature,
+     * max gusts, snow and fog indicators, with the deterministic compact summary.
+     */
+    fun checkRouteWeatherManual() {
+        val state = _uiState.value
+        val intent = state.parsedIntent ?: return
+        if (!intent.hasRouteTarget || !state.routePlacesResolved) return
+        val center = currentCenterLocation ?: state.poiSelection?.selectedPlace?.let {
+            it.latitude to it.longitude
+        }
+        if (center == null) {
+            _uiState.update {
+                it.copy(weatherError = "Attendi un fix GPS per verificare il meteo lungo il giro.")
+            }
+            return
+        }
+        weatherCheckJob?.cancel()
+        weatherCheckJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCheckingWeather = true,
+                    weatherError = null,
+                    weatherCompactSummary = null,
+                    weatherBriefing = null
+                )
+            }
+            try {
+                val dnaStops = state.dnaSelection?.toMandatoryPlaces().orEmpty()
+                val poiCoord = state.poiSelection?.selectedPlace?.let { it.latitude to it.longitude }
+                val sampleLatLons = listOf(
+                    center,
+                    poiCoord ?: dnaStops.firstOrNull()?.let { it.latitude to it.longitude } ?: center,
+                    dnaStops.lastOrNull()?.let { it.latitude to it.longitude } ?: poiCoord ?: center
+                )
+                val nowEpoch = System.currentTimeMillis() / 1000L
+                val totalSeconds = ((intent.maxDurationMin ?: 120) * 60L).coerceIn(3600L, 6 * 3600L)
+                val targetEpochs = listOf(
+                    nowEpoch,
+                    nowEpoch + totalSeconds / 2L,
+                    nowEpoch + totalSeconds
+                )
+
+                val readings = withContext(Dispatchers.IO) {
+                    ExplorerWeather.fetchQuickReadings(
+                        latLons = sampleLatLons,
+                        targetEpochs = targetEpochs,
+                        timeoutMs = 3_000
+                    )
+                }
+                val depReading = readings.getOrNull(0)?.getOrNull(0)
+                val midReading = readings.getOrNull(1)?.getOrNull(1)
+                val arrReading = readings.getOrNull(2)?.getOrNull(2)
+                val compact = ExplorerWeather.buildManualBriefingInput(
+                    departure = depReading,
+                    midpoint = midReading,
+                    arrival = arrReading
+                )
+
+                val complete = depReading != null && midReading != null && arrReading != null
+                _uiState.update { current ->
+                    if (current.parsedIntent == intent) {
+                        current.copy(
+                            isCheckingWeather = false,
+                            weatherCompactSummary = compact,
+                            weatherBriefing = if (complete) compact else null,
+                            weatherError = if (complete) null else "Previsioni parziali o mancanti: nessuna valutazione affidabile del rischio."
+                        )
+                    } else {
+                        current
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { current ->
+                    current.copy(
+                        isCheckingWeather = false,
+                        weatherError = MotoAiRouteMapper.WEATHER_OFFLINE_BADGE
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshPreviewEnrichmentAsync(intent: AiRouteIntent) {
+        if (_uiState.value.parsedIntent != intent) return
+        val center = currentCenterLocation
+        _uiState.update { state ->
+            if (state.parsedIntent == intent) state.copy(
+                placeValidation = AiPlaceValidation.Pending,
+                voicePhase = AiVoicePhase.DNA_SEARCHING
+            ) else state
+        }
+        val validation = withContext(Dispatchers.IO) {
+            MotoAiRouteMapper.validateExplicitPlaces(intent, center) { query, bias ->
+                OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+            }
+        }
+        if (validation !is AiPlaceValidation.Resolved) {
+            _uiState.update { state ->
+                if (state.parsedIntent == intent) state.copy(
+                    placeValidation = validation,
+                    dnaSelection = null,
+                    poiSelection = null,
+                    routeComparison = null,
+                    isSelectingDna = false,
+                    isSearchingPoi = false,
+                    isComparingRoutes = false,
+                    voicePhase = AiVoicePhase.ERROR
+                ) else state
+            }
+            return
+        }
+        if (_uiState.value.parsedIntent != intent) return
+        val needsDna = intent.hasRouteTarget && center != null && (
+            MotoAiRouteMapper.isExploratoryRequest(intent) ||
+                intent.preferHairpins ||
+                intent.avoidBadWeather ||
+                intent.touristCategories.isNotEmpty()
+            )
+        val needsPoi = intent.hasRouteTarget && intent.poiCategory != null
+        val needsComparison = intent.supportsHighwayComparison && center != null
+
+        if (!needsDna && !needsPoi && !needsComparison) {
+            _uiState.update { state ->
+                if (state.parsedIntent == intent) {
+                    state.copy(
+                        isSelectingDna = false,
+                        isSearchingPoi = false,
+                        isComparingRoutes = false,
+                        placeValidation = validation,
+                        voicePhase = AiVoicePhase.READY
+                    )
+                } else {
+                    state
+                }
+            }
+            return
+        }
+
+        _uiState.update { state ->
+            if (state.parsedIntent == intent) {
+                state.copy(
+                    isSelectingDna = needsDna,
+                    isSearchingPoi = needsPoi,
+                    isComparingRoutes = needsComparison,
+                    voicePhase = AiVoicePhase.DNA_SEARCHING
+                )
+            } else {
+                state
+            }
+        }
+
+        val (selection, poiSelection, comparisonSelection) = coroutineScope {
+            val dnaDeferred = if (needsDna) {
+                val dnaCenter = requireNotNull(center)
+                async(Dispatchers.IO) {
+                    try {
+                        MotoAiRouteMapper.selectDnaStopsAsync(
+                            context = appContext,
+                            intent = intent,
+                            centerLat = dnaCenter.first,
+                            centerLon = dnaCenter.second
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            } else {
+                null
+            }
+
+            if (needsPoi && intent.isRoundTrip) {
+                val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(intent)
+                val dnaResult = dnaDeferred?.await()
+                // Preflight has resolved all explicit waypoints. Do not silently
+                // drop an unresolved stop or re-query the chain with a new bias.
+                val explicitStops = validation.waypoints.filterNot {
+                    !stopQuery.isNullOrBlank() &&
+                        !stopQuery.equals("MIDPOINT", ignoreCase = true) &&
+                        MotoAiRouteMapper.matchesStopLocationQuery(it.name, stopQuery)
+                }
+                val loopMandatoryStops = explicitStops + dnaResult?.toMandatoryPlaces().orEmpty()
+
+                val loopPoi = try {
+                    withContext(Dispatchers.IO) {
+                        MotoAiRouteMapper.resolveServicePoiSelection(
+                            context = appContext,
+                            intent = intent,
+                            gpsCenter = center,
+                            roundTripMandatoryStops = loopMandatoryStops
+                        ) { query, bias ->
+                            OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AiPoiSelection(
+                        category = requireNotNull(intent.poiCategory),
+                        isIntermediateStop = true,
+                        errorMessage = e.message ?: MotoAiRouteParser.poiCategoryNotFoundMessage(
+                            requireNotNull(intent.poiCategory)
+                        )
+                    )
+                }
+                Triple(dnaResult, loopPoi, null)
+            } else {
+                val poiDeferred = if (needsPoi) {
+                    async(Dispatchers.IO) {
+                        try {
+                            MotoAiRouteMapper.resolveServicePoiSelection(
+                                context = appContext,
+                                intent = intent,
+                                gpsCenter = center
+                            ) { query, bias ->
+                                OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            AiPoiSelection(
+                                category = requireNotNull(intent.poiCategory),
+                                errorMessage = e.message ?: MotoAiRouteParser.poiCategoryNotFoundMessage(
+                                    requireNotNull(intent.poiCategory)
+                                )
+                            )
+                        }
+                    }
+                } else {
+                    null
+                }
+
+                val dnaResult = dnaDeferred?.await()
+                val poiResult = poiDeferred?.await()
+                val comparisonResult = if (needsComparison) {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            MotoAiRouteMapper.resolveHighwayComparison(
+                                context = appContext,
+                                intent = intent,
+                                gpsCenter = center,
+                                preselectedDnaStops = dnaResult?.toMandatoryPlaces().orEmpty(),
+                                selectedServicePoi = poiResult?.selectedPlace
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+
+                Triple(dnaResult, poiResult, comparisonResult)
+            }
+        }
+
+        _uiState.update { state ->
+            if (state.parsedIntent == intent) {
+                state.copy(
+                    dnaSelection = selection?.takeIf {
+                        it.hasAny || it.weatherOfflineNotice != null || it.weatherResidualWarning != null
+                    },
+                    poiSelection = poiSelection,
+                    routeComparison = comparisonSelection,
+                    isSelectingDna = false,
+                    isSearchingPoi = false,
+                    isComparingRoutes = false,
+                    placeValidation = validation,
+                    voicePhase = AiVoicePhase.READY
+                )
+            } else {
+                state
+            }
+        }
+    }
+
+    private suspend fun executeNlu(text: String, isAudio: Boolean) {
+        _uiState.update { it.copy(voicePhase=AiVoicePhase.PLANNING,isGenerating=true,lastInputWasAudio=isAudio,
+            recognizedText=text,rawSttTranscript=if(isAudio)text else null,parsedIntent=null,placeValidation=AiPlaceValidation.Pending,
+            dnaSelection=null,poiSelection=null,routeComparison=null,nluReview=emptyList(),streamedOutput="",
+            jsonValid=null,parseError=null,errorMessage=null,weatherBriefing=null,weatherCompactSummary=null,weatherError=null,
+            statusMessage="BERTino interpreta la richiesta...") }
+        val started=System.nanoTime()
+        try {
+            val mapped=withContext(Dispatchers.IO) { nlu.infer(text) }
+            val intent=mapped.intent.copy(rawSttTranscript=if(isAudio)text else null)
+            if(intent.noAction) {
+                _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isGenerating=false,jsonValid=true,
+                    errorMessage="Nessun comando di navigazione riconosciuto.",statusMessage="Nessuna azione") }
+                return
+            }
+            val elapsed=(System.nanoTime()-started)/1_000_000L
+            val debug=JSONObject().apply {
+                put("engine","BERTino V7.2")
+                put("transcript",text)
+                put("destination",intent.destination ?: JSONObject.NULL)
+                put("waypoints",JSONArray(intent.waypoints))
+                put("is_round_trip",intent.isRoundTrip)
+                put("max_duration_min",intent.maxDurationMin ?: JSONObject.NULL)
+                put("curvy_level",intent.curvyLevel.name)
+                put("avoid_highways",intent.avoidHighways)
+                put("asphalt_only",intent.asphaltOnly)
+                put("prefer_hairpins",intent.preferHairpins)
+                put("avoid_bad_weather",intent.avoidBadWeather)
+                put("tourist_categories",JSONArray(intent.touristCategories))
+                put("poi_category",intent.poiCategory ?: JSONObject.NULL)
+                put("poi_stop_location",intent.poiStopLocation ?: JSONObject.NULL)
+                put("service_along_route",intent.serviceAlongRoute)
+                put("review",JSONArray(mapped.review))
+                mapped.raw?.let { raw ->
+                    put("raw_tags",JSONArray(raw.tags.sorted()))
+                    put("mode_confidence",raw.modeConfidence)
+                    put("raw_normalized_spans",JSONArray(raw.spans.map { s -> JSONObject().apply {
+                        put("role",s.role);put("start_utf16",s.start);put("end_utf16",s.end);put("text",s.text)
+                    } }))
+                }
+            }.toString(2)
+            _uiState.update { it.copy(voicePhase=AiVoicePhase.DNA_SEARCHING,isGenerating=false,jsonValid=true,
+                parsedIntent=intent,inferenceDurationMs=elapsed,nluReview=mapped.review,
+                streamedOutput=debug,statusMessage="BERTino · $elapsed ms · verifica anteprima") }
+            refreshPreviewEnrichmentAsync(intent)
+        } catch(e: CancellationException) {
+            _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.IDLE,parsedIntent=null) }
+            throw e
+        } catch(t: Throwable) {
+            _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.ERROR,parsedIntent=null,jsonValid=false,
+                errorMessage=t.message ?: "Errore motore BERTino",statusMessage="Errore NLU: nessun percorso avviato") }
+        }
+    }
+
+    fun cancelInference() {
+        voiceFlowJob?.cancel()
+        generationJob?.cancel()
+        dnaPreviewJob?.cancel()
+        _uiState.update {
+            it.copy(
+                voicePhase = AiVoicePhase.IDLE,
+                isGenerating = false,
+                isSelectingDna = false,
+                isSearchingPoi = false,
+                isComparingRoutes = false,
+                placeValidation = AiPlaceValidation.Pending,
+                statusMessage = "Generazione annullata"
+            )
+        }
+    }
+
+    override fun onCleared() {
+        cancelAudioRecording()
+        voiceFlowJob?.cancel()
+        weatherCheckJob?.cancel()
+        dnaPreviewJob?.cancel()
+        generationJob?.cancel()
+        speechRecognizer.cancel()
+        super.onCleared()
+    }
+}
+
+class MotoAiTestViewModelFactory(private val context: Context) : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(MotoAiTestViewModel::class.java)) {
+            @Suppress("UNCHECKED_CAST")
+            return MotoAiTestViewModel(context.applicationContext) as T
+        }
+        throw IllegalArgumentException("Unknown ViewModel class")
+    }
+}

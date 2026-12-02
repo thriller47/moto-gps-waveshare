@@ -1,5 +1,9 @@
 package com.motogps.android.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +33,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.SpanStyle
@@ -54,8 +59,12 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import com.motogps.android.R
 import androidx.core.content.ContextCompat
+import com.motogps.android.ai.AiDnaSelection
+import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.ai.RouteComparisonOption
 import com.motogps.android.map.SavedMapInfo
 import com.motogps.android.routing.RoutePreferences
+import com.motogps.android.viewmodel.MotoAiTestUiState
 import com.motogps.android.viewmodel.NavigationReconnectPolicy
 import com.motogps.android.viewmodel.PlaceSearchResult
 import com.motogps.android.viewmodel.SavedCircularTour
@@ -70,6 +79,7 @@ import com.motogps.android.viewmodel.RoadDnaElevation
 import com.motogps.android.viewmodel.RoadDnaTerrainAnalysis
 import com.motogps.android.viewmodel.RoadDnaPoi
 import com.motogps.android.viewmodel.RoadDnaAreaAccess
+import com.motogps.android.viewmodel.RouteAccessIssue
 import com.motogps.android.viewmodel.RoadDnaRoadsideCandidate
 import com.motogps.android.viewmodel.RoadDnaOfflineFilter
 import com.motogps.android.viewmodel.RoadDnaCategories
@@ -219,7 +229,8 @@ fun RouteMapView(
     onMapReady: ((MapView) -> Unit)? = null,
     zoneFocus: RoadDnaZoneFocus? = null,
     modifier: Modifier = Modifier,
-    speedPackMarkers: List<SpeedPackPreviewMarker> = emptyList()
+    speedPackMarkers: List<SpeedPackPreviewMarker> = emptyList(),
+    accessFocusPoints: List<GeoPoint> = emptyList()
 ) {
     // Route-fitting is deliberately one-shot per route ID, not per recomposition.\n    // The AndroidView.update callback runs on unrelated Compose changes (GPS,
     // dialog state, theme). Fit the whole route only when its identity changes.
@@ -244,6 +255,7 @@ fun RouteMapView(
             if (onWaypointLongPress != null) {
                 mapView.overlays.add(MapEventsOverlay(object : MapEventsReceiver {
                     override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean = false
+
                     override fun longPressHelper(p: GeoPoint?): Boolean {
                         if (p == null) return false
                         onWaypointLongPress(p.latitude, p.longitude)
@@ -394,8 +406,9 @@ fun RouteMapView(
             }
             if (lastFitKey[0] != routeFitKey) {
                 lastFitKey[0] = routeFitKey
-                if (viewPoints.size >= 2) {
-                    val bounds = BoundingBox.fromGeoPoints(viewPoints)
+                val fitPoints = accessFocusPoints.ifEmpty { viewPoints }.distinctBy { it.latitude to it.longitude }
+                if (fitPoints.size >= 2) {
+                    val bounds = BoundingBox.fromGeoPoints(fitPoints)
                     mapView.post {
                         // If a newer preview replaced this one before the UI
                         // callback runs, never refit an obsolete route.
@@ -403,8 +416,8 @@ fun RouteMapView(
                             mapView.zoomToBoundingBox(bounds, true, 64)
                         }
                     }
-                } else if (viewPoints.size == 1) {
-                    mapView.controller.setCenter(viewPoints.first())
+                } else if (fitPoints.size == 1) {
+                    mapView.controller.setCenter(fitPoints.first())
                     mapView.controller.setZoom(15.0)
                 }
             }
@@ -762,6 +775,8 @@ fun OfflineMapsDialog(
                     }
                 }
 
+                MotoNluBundleCard()
+
                 OutlinedButton(
                     onClick = { showAdvancedImports = !showAdvancedImports },
                     modifier = Modifier.fillMaxWidth()
@@ -852,6 +867,32 @@ fun OfflineMapsDialog(
     )
 }
 
+@Composable
+private fun NavigationOverflowMenuItems(
+    onDismissMenu: () -> Unit,
+    onOpenCoffee: () -> Unit,
+    onOpenOfflineMaps: () -> Unit,
+    onOpenAiTest: () -> Unit,
+    onOpenRoadDnaKeys: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    onExportDiagnostics: () -> Unit,
+    onOpenInfo: () -> Unit
+) {
+    DropdownMenuItem(text = { Text("☕ Pausa caffè") },
+        onClick = { onDismissMenu(); onOpenCoffee() })
+    DropdownMenuItem(text = { Text("Mappe offline") },
+        onClick = { onDismissMenu(); onOpenOfflineMaps() })
+    DropdownMenuItem(text = { Text("AI Routing locale (Test)") },
+        onClick = { onDismissMenu(); onOpenAiTest() })
+    DropdownMenuItem(text = { Text("API Road DNA") },
+        onClick = { onDismissMenu(); onOpenRoadDnaKeys() })
+    DropdownMenuItem(text = { Text("Diagnostica e replay GPS") },
+        onClick = { onDismissMenu(); onOpenDiagnostics() })
+    DropdownMenuItem(text = { Text("Esporta diagnostica") },
+        onClick = { onDismissMenu(); onExportDiagnostics() })
+    DropdownMenuItem(text = { Text("Informazioni e licenze") },
+        onClick = { onDismissMenu(); onOpenInfo() })
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -927,6 +968,9 @@ fun NavigationScreen(
     onTestRoadDnaKey: (String) -> Unit = {},
     routingSource: String? = null,
     routePreviewError: String? = null,
+    routeAccessIssue: RouteAccessIssue? = null,
+    onSearchRouteAccesses: () -> Unit = {},
+    onConfirmRouteAccess: (Boolean, RoadDnaOnlinePoi?) -> Unit = { _, _ -> },
     routePreferences: RoutePreferences = RoutePreferences(),
     onRoutePreferencesChange: (RoutePreferences) -> Unit = {},
     isNavigating: Boolean = false,
@@ -977,7 +1021,25 @@ fun NavigationScreen(
     onExportDiagnostics: () -> Unit = {},
     replayRecording: Boolean = false,
     diagnosticMode: Int = 0,
-    onUnifiedDiagnosticModeChange: (Int) -> Unit = {}
+    onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
+    aiTestUiState: MotoAiTestUiState = MotoAiTestUiState(),
+    onAiStartVoiceSheet: () -> Unit = {},
+    onAiStopVoiceRecording: () -> Unit = {},
+    onAiDismissVoiceSheet: () -> Unit = {},
+    onAiRetryVoiceModelInit: () -> Unit = {},
+    onAiSelectPoiCandidate: (Int) -> Unit = {},
+    onAiSelectRouteComparison: (Int) -> Unit = {},
+    onAiInitialize: () -> Unit = {},
+    onAiResetSession: () -> Unit = {},
+    onAiPromptChange: (String) -> Unit = {},
+    onAiSendPrompt: () -> Unit = {},
+    onAiCancelInference: () -> Unit = {},
+    onAiRefreshModel: () -> Unit = {},
+    onAiToggleVoice: () -> Unit = {},
+    onAiCancelVoice: () -> Unit = {},
+    onAiAudioPermissionDenied: () -> Unit = {},
+    onAiCheckWeather: () -> Unit = {},
+    onAiApplyRouteIntent: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?, RouteComparisonOption?) -> Unit = { _, _, _, _ -> }
 ) {
     var showRoadDnaDialog by remember { mutableStateOf(false) }
     var showRoadDnaResults by remember { mutableStateOf(false) }
@@ -1223,7 +1285,7 @@ fun NavigationScreen(
                                 }
                             ) { Text("Cerca accessi online") }
                             if (!geoapifyConfigured) {
-                                Text("Per cercare parcheggi e punti informazioni " +
+                                Text("Per cercare parcheggi e punti informativi " +
                                     "configura Geoapify in API Road DNA.",
                                     style = MaterialTheme.typography.bodySmall)
                             }
@@ -1278,13 +1340,7 @@ fun NavigationScreen(
                                         "e percorso pedonale prima di confermare.",
                                         style = MaterialTheme.typography.bodySmall)
                                     Button(onClick = {
-                                        onAddWaypoint(PlaceSearchResult(
-                                            name = poi.name + " · sosta stradale",
-                                            address = "Sosta stradale; accesso pedonale non verificato",
-                                            displayArea = "Road DNA · punto sulla rotta",
-                                            latitude = candidate.latitude,
-                                            longitude = candidate.longitude
-                                        ))
+                                        onAddWaypoint(RoadDnaAreaAccess.roadPlace(poi.name, candidate))
                                         showRoadDnaMap = false
                                         proposedRoadsideStop = null
                                     }) { Text("Conferma tappa stradale") }
@@ -1701,13 +1757,7 @@ fun NavigationScreen(
                         HorizontalDivider()
                         Text(access.name + " · " + access.category)
                         Button(onClick = {
-                            val place = PlaceSearchResult(
-                                name = access.name,
-                                address = access.category + " · Geoapify",
-                                displayArea = "Road DNA · punto d'accesso indicativo",
-                                latitude = access.latitude,
-                                longitude = access.longitude
-                            )
+                            val place = RoadDnaAreaAccess.onlinePlace(access)
                             if (routePreview == null) onRouteSelected(place)
                             else onAddWaypoint(place)
                             showOnlineSuggestionsMap = false
@@ -2810,6 +2860,9 @@ fun NavigationScreen(
     var showInfoDialog by remember { mutableStateOf(false) }
     var showRoutePreferencesDialog by remember { mutableStateOf(false) }
     var showWaypointsSheet by remember { mutableStateOf(false) }
+    var showAiTestDialog by remember { mutableStateOf(false) }
+    var showAiVoiceSheet by remember { mutableStateOf(false) }
+    var voiceSheetNeedsPermission by remember { mutableStateOf(false) }
 
     var centerOnLocationTrigger by remember { mutableStateOf(0) }
     var activeMapView by remember { mutableStateOf<MapView?>(null) }
@@ -2820,6 +2873,26 @@ fun NavigationScreen(
     val mapPreferences = remember(context) { context.getSharedPreferences("moto_chat_map_style", android.content.Context.MODE_PRIVATE) }
     var nightMapEnabled by remember { mutableStateOf(mapPreferences.getBoolean("night_map", true)) }
 
+    val aiMicPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            voiceSheetNeedsPermission = false
+            showAiVoiceSheet = true
+            onAiStartVoiceSheet()
+        } else {
+            voiceSheetNeedsPermission = true
+            showAiVoiceSheet = true
+            onAiAudioPermissionDenied()
+        }
+    }
+
+    LaunchedEffect(isNavigating) {
+        if (isNavigating && showAiVoiceSheet) {
+            showAiVoiceSheet = false
+            onAiDismissVoiceSheet()
+        }
+    }
 
     LaunchedEffect(showOfflineDialog) {
         if (showOfflineDialog) {
@@ -3070,6 +3143,95 @@ fun NavigationScreen(
         )
     }
 
+    if (showAiTestDialog) {
+        MotoAiTestScreen(
+            state = aiTestUiState,
+            isNavigating = isNavigating,
+            onInitialize = onAiInitialize,
+            onResetSession = onAiResetSession,
+            onPromptChange = onAiPromptChange,
+            onSendPrompt = onAiSendPrompt,
+            onCancelInference = onAiCancelInference,
+            onToggleVoiceRecording = onAiToggleVoice,
+            onCancelVoiceRecording = onAiCancelVoice,
+            onAudioPermissionDenied = onAiAudioPermissionDenied,
+            onSelectPoiCandidate = onAiSelectPoiCandidate,
+            onSelectRouteComparison = onAiSelectRouteComparison,
+            onCheckWeather = onAiCheckWeather,
+            onApplyRouteIntent = { intent, preselectedDna, selectedServicePoi, selectedComparisonOption ->
+                showAiTestDialog = false
+                onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi, selectedComparisonOption)
+            },
+            onOpenOfflineMaps = {
+                onAiCancelVoice()
+                showAiTestDialog = false
+                showOfflineDialog = true
+            },
+            onRefreshModel = onAiRefreshModel,
+            onDismiss = {
+                onAiCancelVoice()
+                showAiTestDialog = false
+            }
+        )
+    }
+
+    if (showAiVoiceSheet && !isNavigating) {
+        MotoAiVoiceSheet(
+            state = aiTestUiState,
+            isNavigating = isNavigating,
+            micPermissionMissing = voiceSheetNeedsPermission,
+            onRequestMicPermission = {
+                aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            },
+            onRetryVoice = {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    voiceSheetNeedsPermission = false
+                    onAiStartVoiceSheet()
+                } else {
+                    aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            onRetryModelInit = {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    voiceSheetNeedsPermission = false
+                    onAiRetryVoiceModelInit()
+                } else {
+                    aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            onStopAndSendVoice = onAiStopVoiceRecording,
+            onCancelVoiceOrInference = {
+                onAiDismissVoiceSheet()
+                showAiVoiceSheet = false
+            },
+            onSelectPoiCandidate = onAiSelectPoiCandidate,
+            onSelectRouteComparison = onAiSelectRouteComparison,
+            onCheckWeather = onAiCheckWeather,
+            onOpenOfflineMaps = {
+                onAiDismissVoiceSheet()
+                showAiVoiceSheet = false
+                showOfflineDialog = true
+            },
+            onStartRoute = { intent, preselectedDna, selectedServicePoi, selectedComparisonOption ->
+                showAiVoiceSheet = false
+                onAiDismissVoiceSheet()
+                onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi, selectedComparisonOption)
+            },
+            onDismiss = {
+                onAiDismissVoiceSheet()
+                showAiVoiceSheet = false
+            }
+        )
+    }
+
     val displayConnected = NavigationReconnectPolicy.isReady(connectionState)
 
     Scaffold(
@@ -3125,18 +3287,19 @@ fun NavigationScreen(
                             }
                             DropdownMenu(expanded = showMoreMenu,
                                 onDismissRequest = { showMoreMenu = false }) {
-                                DropdownMenuItem(text = { Text("☕ Pausa caffè") },
-                                    onClick = { showMoreMenu = false; showCoffeeDialog = true })
-                                DropdownMenuItem(text = { Text("Mappe offline") },
-                                    onClick = { showMoreMenu = false; showOfflineDialog = true })
-                                DropdownMenuItem(text = { Text("API Road DNA") },
-                                    onClick = { showMoreMenu = false; showRoadDnaKeysDialog = true })
-                                DropdownMenuItem(text = { Text("Diagnostica e replay GPS") },
-                                    onClick = { showMoreMenu = false; showDiagnosticsDialog = true })
-                                DropdownMenuItem(text = { Text("Esporta diagnostica") },
-                                    onClick = { showMoreMenu = false; onExportDiagnostics() })
-                                DropdownMenuItem(text = { Text("Informazioni e licenze") },
-                                    onClick = { showMoreMenu = false; showInfoDialog = true })
+                                NavigationOverflowMenuItems(
+                                    onDismissMenu = { showMoreMenu = false },
+                                    onOpenCoffee = { showCoffeeDialog = true },
+                                    onOpenOfflineMaps = { showOfflineDialog = true },
+                                    onOpenAiTest = {
+                                        onAiRefreshModel()
+                                        showAiTestDialog = true
+                                    },
+                                    onOpenRoadDnaKeys = { showRoadDnaKeysDialog = true },
+                                    onOpenDiagnostics = { showDiagnosticsDialog = true },
+                                    onExportDiagnostics = onExportDiagnostics,
+                                    onOpenInfo = { showInfoDialog = true }
+                                )
                             }
                         }
                     }
@@ -3171,18 +3334,19 @@ fun NavigationScreen(
                             }
                             DropdownMenu(expanded = showMoreMenu,
                                 onDismissRequest = { showMoreMenu = false }) {
-                                DropdownMenuItem(text = { Text("☕ Pausa caffè") },
-                                    onClick = { showMoreMenu = false; showCoffeeDialog = true })
-                                DropdownMenuItem(text = { Text("Mappe offline") },
-                                    onClick = { showMoreMenu = false; showOfflineDialog = true })
-                                DropdownMenuItem(text = { Text("API Road DNA") },
-                                    onClick = { showMoreMenu = false; showRoadDnaKeysDialog = true })
-                                DropdownMenuItem(text = { Text("Diagnostica e replay GPS") },
-                                    onClick = { showMoreMenu = false; showDiagnosticsDialog = true })
-                                DropdownMenuItem(text = { Text("Esporta diagnostica") },
-                                    onClick = { showMoreMenu = false; onExportDiagnostics() })
-                                DropdownMenuItem(text = { Text("Informazioni e licenze") },
-                                    onClick = { showMoreMenu = false; showInfoDialog = true })
+                                NavigationOverflowMenuItems(
+                                    onDismissMenu = { showMoreMenu = false },
+                                    onOpenCoffee = { showCoffeeDialog = true },
+                                    onOpenOfflineMaps = { showOfflineDialog = true },
+                                    onOpenAiTest = {
+                                        onAiRefreshModel()
+                                        showAiTestDialog = true
+                                    },
+                                    onOpenRoadDnaKeys = { showRoadDnaKeysDialog = true },
+                                    onOpenDiagnostics = { showDiagnosticsDialog = true },
+                                    onExportDiagnostics = onExportDiagnostics,
+                                    onOpenInfo = { showInfoDialog = true }
+                                )
                             }
                         }
                     }
@@ -3214,10 +3378,24 @@ fun NavigationScreen(
                         nightMode = nightMapEnabled,
                         geoPoints = geoPoints,
                         routeFitKey = selectedRoute?.let { it.id + ":" + it.rawRouteJson.optString("route_id") }
-                            ?: "preview-without-route",
+                            ?: routeAccessIssue?.let { issue ->
+                                "access:${issue.target.latitude}:${issue.target.longitude}:" +
+                                    "${issue.roadCandidate}:${roadDnaAreaAccesses.hashCode()}"
+                            } ?: "preview-without-route",
+                        accessFocusPoints = routeAccessIssue?.let { issue ->
+                            buildList {
+                                add(GeoPoint(issue.target.latitude, issue.target.longitude))
+                                issue.roadCandidate?.let { add(GeoPoint(it.latitude, it.longitude)) }
+                                roadDnaAreaAccesses.take(6).forEach {
+                                    add(GeoPoint(it.latitude, it.longitude))
+                                }
+                            }
+                        }.orEmpty(),
                         currentLocation = currentLocation,
                         destinationLocation = Pair(routePreview.latitude, routePreview.longitude),
                         waypoints = routeWaypoints,
+                        roadsideProposal = routeAccessIssue?.roadCandidate,
+                        areaAccesses = if (routeAccessIssue != null) roadDnaAreaAccesses else emptyList(),
                         onWaypointLongPress = if (!isNavigating) { lat, lon ->
                             onAddWaypoint(PlaceSearchResult(
                                 "Tappa sulla mappa",
@@ -3361,6 +3539,8 @@ fun NavigationScreen(
                             CircularProgressIndicator()
                         }
                     } else if (routeOptions.isNotEmpty()) {
+                        val routeWeather = rememberRouteWeather(if (isNavigating) emptyList() else routeOptions)
+                        RouteWeatherPreview(routeWeather)
                         LazyColumn(modifier = Modifier.weight(1f)) {
                             itemsIndexed(routeOptions) { index, option ->
                                 val isSelected = index == selectedRouteIndex
@@ -3407,6 +3587,10 @@ fun NavigationScreen(
                                                 style = MaterialTheme.typography.labelMedium,
                                                 color = MotoChatColors.TextMuted)
                                         }
+                                        if (option.exceedsAiDuration) {
+                                            Text("Durata stimata superiore al limite richiesto di ${option.aiMaxDurationMin} min (senza soste).",
+                                                style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Warning)
+                                        }
                                         val metrics = option.explorerMetrics
                                         if (metrics != null) {
                                             Text("MotoScore indicativo: ${metrics.score}/100",
@@ -3426,13 +3610,16 @@ fun NavigationScreen(
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MotoChatColors.Green)
                                         }
+                                        routeWeather.profiles.getOrNull(index)?.let { profile ->
+                                            RouteWeatherIndicators(profile, index == routeWeather.best)
+                                        }
                                     }
                                 }
                             }
                         }
                     } else {
                         Column(
-                            modifier = Modifier.weight(1f).fillMaxWidth().padding(16.dp),
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
@@ -3450,6 +3637,43 @@ fun NavigationScreen(
                                 OutlinedButton(onClick = { showOfflineDialog = true }) {
                                     Text("Installa grafo Valhalla")
                                 }
+                            }
+                            if (routeAccessIssue != null && !isNavigating) {
+                                val issue = routeAccessIssue
+                                Text(
+                                    if (issue.waypointIndex == null) "Destinazione: ${issue.target.name}"
+                                    else "Tappa ${issue.waypointIndex + 1}: ${issue.target.name}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MotoChatColors.Text
+                                )
+                                issue.roadCandidate?.let { candidate ->
+                                    Text("Punto stradale proposto sulla mappa, a circa ${candidate.distanceToAreaMeters} m. " +
+                                        "Non è un parcheggio né un ingresso verificato. Controlla prima di confermare.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Button(onClick = { onConfirmRouteAccess(true, null) },
+                                        enabled = !isLoading,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                                        Text("Conferma punto stradale")
+                                    }
+                                }
+                                OutlinedButton(onClick = onSearchRouteAccesses,
+                                    enabled = geoapifyConfigured && !roadDnaAreaAccessLoading && !isLoading,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                    Text("Cerca parcheggi / accessi online")
+                                }
+                                if (!geoapifyConfigured) Text("Configura Geoapify in API Road DNA per cercare accessi online.",
+                                    style = MaterialTheme.typography.bodySmall)
+                                if (roadDnaAreaAccessLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                roadDnaAreaAccessError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                roadDnaAreaAccesses.take(6).forEach { access ->
+                                    OutlinedButton(onClick = { onConfirmRouteAccess(false, access) },
+                                        enabled = !isLoading,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                        Text("Conferma ${access.name} · ${access.distanceMeters} m")
+                                    }
+                                }
+                                Text("La tappa originale non verrà sostituita senza conferma. Valhalla verificherà l'intero percorso.",
+                                    style = MaterialTheme.typography.bodySmall)
                             }
                             OutlinedButton(onClick = { onRouteSelected(routePreview) }) {
                                 Text(if (routePreviewError?.startsWith("Explorer:") == true)
@@ -3537,7 +3761,7 @@ fun NavigationScreen(
                                     // All route tiles cached: avoid a redundant dialog.
                                     corridorDestination = null
                                     corridorConfirmation = null
-                                    onStartNavigation(routePreview!!)
+                                    onStartNavigation(routePreview)
                                 } else {
                                     // Positive = download choice; negative = geometry/error warning.
                                     corridorDestination = routePreview
@@ -3591,41 +3815,67 @@ fun NavigationScreen(
                     Text("Cerca intorno a me · GPS",
                         style = MaterialTheme.typography.labelLarge)
                 }
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .heightIn(min = 56.dp),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MotoChatColors.Surface,
-                        unfocusedContainerColor = MotoChatColors.Surface,
-                        focusedBorderColor = MotoChatColors.Green,
-                        unfocusedBorderColor = MotoChatColors.Outline
-                    ),
-                    placeholder = { Text("Cerca indirizzo o inserisci coordinate GPS") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        IconButton(onClick = {
-                            focusManager.clearFocus()
-                            if (searchQuery.isNotBlank()) {
-                                onSearch(searchQuery)
+                if (!isNavigating) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 56.dp),
+                            shape = RoundedCornerShape(28.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MotoChatColors.Surface,
+                                unfocusedContainerColor = MotoChatColors.Surface,
+                                focusedBorderColor = MotoChatColors.Green,
+                                unfocusedBorderColor = MotoChatColors.Outline
+                            ),
+                            placeholder = { Text("Cerca indirizzo o inserisci coordinate GPS") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            trailingIcon = {
+                                IconButton(onClick = {
+                                    focusManager.clearFocus()
+                                    if (searchQuery.isNotBlank()) {
+                                        onSearch(searchQuery)
+                                    }
+                                }) {
+                                    Icon(Icons.Default.Search, contentDescription = "Cerca")
+                                }
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                focusManager.clearFocus()
+                                if (searchQuery.isNotBlank()) {
+                                    onSearch(searchQuery)
+                                }
+                            })
+                        )
+                        AiVoiceSearchButton(
+                            modelState = aiTestUiState.modelState,
+                            onClick = {
+                                focusManager.clearFocus()
+                                val granted = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (granted) {
+                                    voiceSheetNeedsPermission = false
+                                    showAiVoiceSheet = true
+                                    onAiStartVoiceSheet()
+                                } else {
+                                    aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
                             }
-                        }) {
-                            Icon(Icons.Default.Search, contentDescription = "Cerca")
-                        }
-                    },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        focusManager.clearFocus()
-                        if (searchQuery.isNotBlank()) {
-                            onSearch(searchQuery)
-                        }
-                    })
-                )
+                        )
+                    }
+                }
 
                 Surface(
                     modifier = Modifier.fillMaxWidth()

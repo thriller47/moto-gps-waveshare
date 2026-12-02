@@ -3,3 +3,6 @@
 
 # Ignore Gradle build output directory
 build
+
+# Old local pilot staging only; the distributed bundle lives under src/main/assets/motonlu.
+/app/src/debug/assets/motonlu/

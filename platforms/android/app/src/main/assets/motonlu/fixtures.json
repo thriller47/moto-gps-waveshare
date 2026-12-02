@@ -1,0 +1,3180 @@
+[
+  {
+    "original": "Prima una puntata a Montescaglioso, poi la destinazione sarà Lago di San Giuliano.",
+    "text": "prima una puntata a montescaglioso poi la destinazione sarà lago di san giuliano",
+    "ids": [
+      102,
+      468,
+      214,
+      9178,
+      111,
+      2965,
+      1725,
+      317,
+      241,
+      668,
+      143,
+      5663,
+      2130,
+      3966,
+      119,
+      636,
+      17160,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        9
+      ],
+      [
+        10,
+        17
+      ],
+      [
+        18,
+        19
+      ],
+      [
+        20,
+        25
+      ],
+      [
+        25,
+        28
+      ],
+      [
+        28,
+        32
+      ],
+      [
+        32,
+        34
+      ],
+      [
+        35,
+        38
+      ],
+      [
+        39,
+        41
+      ],
+      [
+        42,
+        54
+      ],
+      [
+        55,
+        59
+      ],
+      [
+        60,
+        64
+      ],
+      [
+        65,
+        67
+      ],
+      [
+        68,
+        71
+      ],
+      [
+        72,
+        80
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "WAYPOINT",
+        "start": 20,
+        "end": 34,
+        "text": "montescaglioso"
+      },
+      {
+        "role": "DESTINATION",
+        "start": 60,
+        "end": 80,
+        "text": "lago di san giuliano"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "In ordine: Venosa, Otranto, ultima fermata Monte Vulture",
+    "text": "in ordine venosa otranto ultima fermata monte vulture",
+    "ids": [
+      102,
+      135,
+      3088,
+      404,
+      13795,
+      30261,
+      12810,
+      5325,
+      8976,
+      2965,
+      6020,
+      1245,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        2
+      ],
+      [
+        3,
+        9
+      ],
+      [
+        10,
+        13
+      ],
+      [
+        13,
+        16
+      ],
+      [
+        17,
+        19
+      ],
+      [
+        19,
+        24
+      ],
+      [
+        25,
+        31
+      ],
+      [
+        32,
+        39
+      ],
+      [
+        40,
+        45
+      ],
+      [
+        46,
+        49
+      ],
+      [
+        49,
+        53
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "WAYPOINT",
+        "start": 10,
+        "end": 16,
+        "text": "venosa"
+      },
+      {
+        "role": "WAYPOINT",
+        "start": 17,
+        "end": 24,
+        "text": "otranto"
+      },
+      {
+        "role": "DESTINATION",
+        "start": 40,
+        "end": 53,
+        "text": "monte vulture"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "Prima una puntata a Monte Vulture, poi la destinazione sarà Lauria.",
+    "text": "prima una puntata a monte vulture poi la destinazione sarà lauria",
+    "ids": [
+      102,
+      468,
+      214,
+      9178,
+      111,
+      2965,
+      6020,
+      1245,
+      668,
+      143,
+      5663,
+      2130,
+      8184,
+      356,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        9
+      ],
+      [
+        10,
+        17
+      ],
+      [
+        18,
+        19
+      ],
+      [
+        20,
+        25
+      ],
+      [
+        26,
+        29
+      ],
+      [
+        29,
+        33
+      ],
+      [
+        34,
+        37
+      ],
+      [
+        38,
+        40
+      ],
+      [
+        41,
+        53
+      ],
+      [
+        54,
+        58
+      ],
+      [
+        59,
+        62
+      ],
+      [
+        62,
+        65
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "WAYPOINT",
+        "start": 20,
+        "end": 33,
+        "text": "monte vulture"
+      },
+      {
+        "role": "DESTINATION",
+        "start": 59,
+        "end": 65,
+        "text": "lauria"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "A Maratea proprio no, la meta stavolta è Passo della Sentinella",
+    "text": "a maratea proprio no la meta stavolta è passo della sentinella",
+    "ids": [
+      102,
+      111,
+      9233,
+      10875,
+      854,
+      234,
+      143,
+      2096,
+      10567,
+      123,
+      3148,
+      213,
+      812,
+      4531,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        2,
+        6
+      ],
+      [
+        6,
+        9
+      ],
+      [
+        10,
+        17
+      ],
+      [
+        18,
+        20
+      ],
+      [
+        21,
+        23
+      ],
+      [
+        24,
+        28
+      ],
+      [
+        29,
+        37
+      ],
+      [
+        38,
+        39
+      ],
+      [
+        40,
+        45
+      ],
+      [
+        46,
+        51
+      ],
+      [
+        52,
+        57
+      ],
+      [
+        57,
+        62
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 40,
+        "end": 62,
+        "text": "passo della sentinella"
+      }
+    ],
+    "rejected": [
+      {
+        "role": "REJECTED_LOCATION",
+        "start": 2,
+        "end": 9,
+        "text": "maratea"
+      }
+    ]
+  },
+  {
+    "original": "Cambia programma: al posto di Santa Maria di Leuca raggiungiamo Melfi",
+    "text": "cambia programma al posto di santa maria di leuca raggiungiamo melfi",
+    "ids": [
+      102,
+      1501,
+      1133,
+      155,
+      1064,
+      119,
+      2715,
+      2749,
+      119,
+      14773,
+      153,
+      1339,
+      12414,
+      7196,
+      235,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        6
+      ],
+      [
+        7,
+        16
+      ],
+      [
+        17,
+        19
+      ],
+      [
+        20,
+        25
+      ],
+      [
+        26,
+        28
+      ],
+      [
+        29,
+        34
+      ],
+      [
+        35,
+        40
+      ],
+      [
+        41,
+        43
+      ],
+      [
+        44,
+        47
+      ],
+      [
+        47,
+        49
+      ],
+      [
+        50,
+        57
+      ],
+      [
+        57,
+        62
+      ],
+      [
+        63,
+        66
+      ],
+      [
+        66,
+        68
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 63,
+        "end": 68,
+        "text": "melfi"
+      }
+    ],
+    "rejected": [
+      {
+        "role": "REJECTED_LOCATION",
+        "start": 29,
+        "end": 49,
+        "text": "santa maria di leuca"
+      }
+    ]
+  },
+  {
+    "original": "A Ostuni proprio no, la meta stavolta è Nardò",
+    "text": "a ostuni proprio no la meta stavolta è nardò",
+    "ids": [
+      102,
+      111,
+      7335,
+      342,
+      854,
+      234,
+      143,
+      2096,
+      10567,
+      123,
+      4896,
+      164,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        2,
+        5
+      ],
+      [
+        5,
+        8
+      ],
+      [
+        9,
+        16
+      ],
+      [
+        17,
+        19
+      ],
+      [
+        20,
+        22
+      ],
+      [
+        23,
+        27
+      ],
+      [
+        28,
+        36
+      ],
+      [
+        37,
+        38
+      ],
+      [
+        39,
+        42
+      ],
+      [
+        42,
+        44
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 39,
+        "end": 44,
+        "text": "nardò"
+      }
+    ],
+    "rejected": [
+      {
+        "role": "REJECTED_LOCATION",
+        "start": 2,
+        "end": 8,
+        "text": "ostuni"
+      }
+    ]
+  },
+  {
+    "original": "Prima dell'arrivo a Pietrapertosa cerchiamo dove bere qualcosa dalle parti di Castelmezzano",
+    "text": "prima dell arrivo a pietrapertosa cerchiamo dove bere qualcosa dalle parti di castelmezzano",
+    "ids": [
+      102,
+      468,
+      294,
+      4515,
+      111,
+      4586,
+      2547,
+      200,
+      10523,
+      559,
+      5093,
+      1010,
+      1162,
+      745,
+      119,
+      8241,
+      27552,
+      8142,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        10
+      ],
+      [
+        11,
+        17
+      ],
+      [
+        18,
+        19
+      ],
+      [
+        20,
+        26
+      ],
+      [
+        26,
+        31
+      ],
+      [
+        31,
+        33
+      ],
+      [
+        34,
+        43
+      ],
+      [
+        44,
+        48
+      ],
+      [
+        49,
+        53
+      ],
+      [
+        54,
+        62
+      ],
+      [
+        63,
+        68
+      ],
+      [
+        69,
+        74
+      ],
+      [
+        75,
+        77
+      ],
+      [
+        78,
+        84
+      ],
+      [
+        84,
+        87
+      ],
+      [
+        87,
+        91
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT",
+      "POI_BAR",
+      "SERVICE_ALONG_ROUTE"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 20,
+        "end": 33,
+        "text": "pietrapertosa"
+      },
+      {
+        "role": "STOP_LOCATION",
+        "start": 78,
+        "end": 91,
+        "text": "castelmezzano"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "Quando siamo a metà del cammino per Alberobello ci serve un posto per dormire",
+    "text": "quando siamo a metà del cammino per alberobello ci serve un posto per dormire",
+    "ids": [
+      102,
+      507,
+      841,
+      111,
+      2096,
+      137,
+      7714,
+      151,
+      9526,
+      15523,
+      261,
+      2324,
+      142,
+      1064,
+      151,
+      5357,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        6
+      ],
+      [
+        7,
+        12
+      ],
+      [
+        13,
+        14
+      ],
+      [
+        15,
+        19
+      ],
+      [
+        20,
+        23
+      ],
+      [
+        24,
+        31
+      ],
+      [
+        32,
+        35
+      ],
+      [
+        36,
+        42
+      ],
+      [
+        42,
+        47
+      ],
+      [
+        48,
+        50
+      ],
+      [
+        51,
+        56
+      ],
+      [
+        57,
+        59
+      ],
+      [
+        60,
+        65
+      ],
+      [
+        66,
+        69
+      ],
+      [
+        70,
+        77
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "MIDPOINT",
+      "POINT_TO_POINT",
+      "POI_HOTEL",
+      "SERVICE_ALONG_ROUTE"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 36,
+        "end": 47,
+        "text": "alberobello"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "Rientriamo al punto iniziale in 90 minuti passando da Otranto",
+    "text": "rientriamo al punto iniziale in 90 minuti passando da otranto",
+    "ids": [
+      102,
+      27781,
+      936,
+      155,
+      1076,
+      5892,
+      135,
+      3821,
+      1887,
+      7967,
+      165,
+      30261,
+      12810,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        7
+      ],
+      [
+        7,
+        10
+      ],
+      [
+        11,
+        13
+      ],
+      [
+        14,
+        19
+      ],
+      [
+        20,
+        28
+      ],
+      [
+        29,
+        31
+      ],
+      [
+        32,
+        34
+      ],
+      [
+        35,
+        41
+      ],
+      [
+        42,
+        50
+      ],
+      [
+        51,
+        53
+      ],
+      [
+        54,
+        56
+      ],
+      [
+        56,
+        61
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_MEDIUM",
+      "ROUND_TRIP"
+    ],
+    "entities": [
+      {
+        "role": "DURATION",
+        "start": 32,
+        "end": 41,
+        "text": "90 minuti"
+      },
+      {
+        "role": "WAYPOINT",
+        "start": 54,
+        "end": 61,
+        "text": "otranto"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "Verso Maratea via Gravina in Puglia scegli strade dove non ci bagniamo",
+    "text": "verso maratea via gravina in puglia scegli strade dove non ci bagniamo",
+    "ids": [
+      102,
+      1312,
+      9233,
+      10875,
+      642,
+      5137,
+      223,
+      135,
+      15098,
+      5901,
+      5562,
+      559,
+      176,
+      261,
+      8529,
+      936,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        10
+      ],
+      [
+        10,
+        13
+      ],
+      [
+        14,
+        17
+      ],
+      [
+        18,
+        23
+      ],
+      [
+        23,
+        25
+      ],
+      [
+        26,
+        28
+      ],
+      [
+        29,
+        35
+      ],
+      [
+        36,
+        42
+      ],
+      [
+        43,
+        49
+      ],
+      [
+        50,
+        54
+      ],
+      [
+        55,
+        58
+      ],
+      [
+        59,
+        61
+      ],
+      [
+        62,
+        67
+      ],
+      [
+        67,
+        70
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "AVOID_BAD_WEATHER",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 6,
+        "end": 13,
+        "text": "maratea"
+      },
+      {
+        "role": "WAYPOINT",
+        "start": 18,
+        "end": 35,
+        "text": "gravina in puglia"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "Verso Gravina in Puglia via Otranto scegli strade dove non ci bagniamo",
+    "text": "verso gravina in puglia via otranto scegli strade dove non ci bagniamo",
+    "ids": [
+      102,
+      1312,
+      5137,
+      223,
+      135,
+      15098,
+      642,
+      30261,
+      12810,
+      5901,
+      5562,
+      559,
+      176,
+      261,
+      8529,
+      936,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        11
+      ],
+      [
+        11,
+        13
+      ],
+      [
+        14,
+        16
+      ],
+      [
+        17,
+        23
+      ],
+      [
+        24,
+        27
+      ],
+      [
+        28,
+        30
+      ],
+      [
+        30,
+        35
+      ],
+      [
+        36,
+        42
+      ],
+      [
+        43,
+        49
+      ],
+      [
+        50,
+        54
+      ],
+      [
+        55,
+        58
+      ],
+      [
+        59,
+        61
+      ],
+      [
+        62,
+        67
+      ],
+      [
+        67,
+        70
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "AVOID_BAD_WEATHER",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 6,
+        "end": 23,
+        "text": "gravina in puglia"
+      },
+      {
+        "role": "WAYPOINT",
+        "start": 28,
+        "end": 35,
+        "text": "otranto"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "La fine del viaggio è piazza del Popolo 5 bis Pietrapertosa, facendo prima un salto a viale dei Pini 5 bis Venosa",
+    "text": "la fine del viaggio è piazza del popolo 5 bis pietrapertosa facendo prima un salto a viale dei pini 5 bis venosa",
+    "ids": [
+      102,
+      143,
+      991,
+      137,
+      2262,
+      123,
+      3445,
+      137,
+      3443,
+      533,
+      6011,
+      4586,
+      2547,
+      200,
+      1716,
+      468,
+      142,
+      10639,
+      111,
+      14262,
+      287,
+      25348,
+      533,
+      6011,
+      404,
+      13795,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        2
+      ],
+      [
+        3,
+        7
+      ],
+      [
+        8,
+        11
+      ],
+      [
+        12,
+        19
+      ],
+      [
+        20,
+        21
+      ],
+      [
+        22,
+        28
+      ],
+      [
+        29,
+        32
+      ],
+      [
+        33,
+        39
+      ],
+      [
+        40,
+        41
+      ],
+      [
+        42,
+        45
+      ],
+      [
+        46,
+        52
+      ],
+      [
+        52,
+        57
+      ],
+      [
+        57,
+        59
+      ],
+      [
+        60,
+        67
+      ],
+      [
+        68,
+        73
+      ],
+      [
+        74,
+        76
+      ],
+      [
+        77,
+        82
+      ],
+      [
+        83,
+        84
+      ],
+      [
+        85,
+        90
+      ],
+      [
+        91,
+        94
+      ],
+      [
+        95,
+        99
+      ],
+      [
+        100,
+        101
+      ],
+      [
+        102,
+        105
+      ],
+      [
+        106,
+        109
+      ],
+      [
+        109,
+        112
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 22,
+        "end": 59,
+        "text": "piazza del popolo 5 bis pietrapertosa"
+      },
+      {
+        "role": "WAYPOINT",
+        "start": 85,
+        "end": 112,
+        "text": "viale dei pini 5 bis venosa"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "In ordine: viale dei Pini Gallipoli, Locorotondo, ultima fermata piazza del Popolo 5 bis Lago di San Giuliano",
+    "text": "in ordine viale dei pini gallipoli locorotondo ultima fermata piazza del popolo 5 bis lago di san giuliano",
+    "ids": [
+      102,
+      135,
+      3088,
+      14262,
+      287,
+      25348,
+      15144,
+      1816,
+      10763,
+      28332,
+      6692,
+      30936,
+      5325,
+      8976,
+      3445,
+      137,
+      3443,
+      533,
+      6011,
+      3966,
+      119,
+      636,
+      17160,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        2
+      ],
+      [
+        3,
+        9
+      ],
+      [
+        10,
+        15
+      ],
+      [
+        16,
+        19
+      ],
+      [
+        20,
+        24
+      ],
+      [
+        25,
+        30
+      ],
+      [
+        30,
+        34
+      ],
+      [
+        35,
+        39
+      ],
+      [
+        39,
+        42
+      ],
+      [
+        42,
+        45
+      ],
+      [
+        45,
+        46
+      ],
+      [
+        47,
+        53
+      ],
+      [
+        54,
+        61
+      ],
+      [
+        62,
+        68
+      ],
+      [
+        69,
+        72
+      ],
+      [
+        73,
+        79
+      ],
+      [
+        80,
+        81
+      ],
+      [
+        82,
+        85
+      ],
+      [
+        86,
+        90
+      ],
+      [
+        91,
+        93
+      ],
+      [
+        94,
+        97
+      ],
+      [
+        98,
+        106
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "WAYPOINT",
+        "start": 10,
+        "end": 34,
+        "text": "viale dei pini gallipoli"
+      },
+      {
+        "role": "WAYPOINT",
+        "start": 35,
+        "end": 46,
+        "text": "locorotondo"
+      },
+      {
+        "role": "DESTINATION",
+        "start": 62,
+        "end": 106,
+        "text": "piazza del popolo 5 bis lago di san giuliano"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "Ci sarebbe da raggiungere randazzo oggi",
+    "text": "ci sarebbe da raggiungere randazzo oggi",
+    "ids": [
+      102,
+      261,
+      1291,
+      165,
+      2983,
+      29891,
+      13547,
+      30936,
+      1154,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        2
+      ],
+      [
+        3,
+        10
+      ],
+      [
+        11,
+        13
+      ],
+      [
+        14,
+        25
+      ],
+      [
+        26,
+        30
+      ],
+      [
+        30,
+        33
+      ],
+      [
+        33,
+        34
+      ],
+      [
+        35,
+        39
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 26,
+        "end": 34,
+        "text": "randazzo"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "per favore Ci sarebbe da raggiungere Menfi oggi",
+    "text": "per favore ci sarebbe da raggiungere menfi oggi",
+    "ids": [
+      102,
+      151,
+      1241,
+      261,
+      1291,
+      165,
+      2983,
+      555,
+      235,
+      1154,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        3
+      ],
+      [
+        4,
+        10
+      ],
+      [
+        11,
+        13
+      ],
+      [
+        14,
+        21
+      ],
+      [
+        22,
+        24
+      ],
+      [
+        25,
+        36
+      ],
+      [
+        37,
+        40
+      ],
+      [
+        40,
+        42
+      ],
+      [
+        43,
+        47
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 37,
+        "end": 42,
+        "text": "menfi"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "allora Una visita veloce a Troina ci sta, la meta resta Orvieto",
+    "text": "allora una visita veloce a troina ci sta la meta resta orvieto",
+    "ids": [
+      102,
+      888,
+      214,
+      2078,
+      3655,
+      111,
+      27203,
+      223,
+      261,
+      210,
+      143,
+      2096,
+      1964,
+      514,
+      8461,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        6
+      ],
+      [
+        7,
+        10
+      ],
+      [
+        11,
+        17
+      ],
+      [
+        18,
+        24
+      ],
+      [
+        25,
+        26
+      ],
+      [
+        27,
+        31
+      ],
+      [
+        31,
+        33
+      ],
+      [
+        34,
+        36
+      ],
+      [
+        37,
+        40
+      ],
+      [
+        41,
+        43
+      ],
+      [
+        44,
+        48
+      ],
+      [
+        49,
+        54
+      ],
+      [
+        55,
+        57
+      ],
+      [
+        57,
+        62
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "WAYPOINT",
+        "start": 27,
+        "end": 33,
+        "text": "troina"
+      },
+      {
+        "role": "DESTINATION",
+        "start": 55,
+        "end": 62,
+        "text": "orvieto"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "senti Mi lasci davanti a via delle Acacie Sulmona quando arriviamo?",
+    "text": "senti mi lasci davanti a via delle acacie sulmona quando arriviamo",
+    "ids": [
+      102,
+      812,
+      246,
+      5187,
+      3106,
+      111,
+      642,
+      309,
+      20147,
+      5911,
+      316,
+      11895,
+      507,
+      19584,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        8
+      ],
+      [
+        9,
+        14
+      ],
+      [
+        15,
+        22
+      ],
+      [
+        23,
+        24
+      ],
+      [
+        25,
+        28
+      ],
+      [
+        29,
+        34
+      ],
+      [
+        35,
+        38
+      ],
+      [
+        38,
+        41
+      ],
+      [
+        42,
+        45
+      ],
+      [
+        45,
+        49
+      ],
+      [
+        50,
+        56
+      ],
+      [
+        57,
+        66
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 25,
+        "end": 49,
+        "text": "via delle acacie sulmona"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "ehi Mi lasci davanti a via della Pace 7 a Sperlinga quando arriviamo?",
+    "text": "ehi mi lasci davanti a via della pace 7 a sperlinga quando arriviamo",
+    "ids": [
+      102,
+      1073,
+      246,
+      5187,
+      3106,
+      111,
+      642,
+      213,
+      2568,
+      716,
+      111,
+      2892,
+      4414,
+      30935,
+      507,
+      19584,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        3
+      ],
+      [
+        4,
+        6
+      ],
+      [
+        7,
+        12
+      ],
+      [
+        13,
+        20
+      ],
+      [
+        21,
+        22
+      ],
+      [
+        23,
+        26
+      ],
+      [
+        27,
+        32
+      ],
+      [
+        33,
+        37
+      ],
+      [
+        38,
+        39
+      ],
+      [
+        40,
+        41
+      ],
+      [
+        42,
+        46
+      ],
+      [
+        46,
+        50
+      ],
+      [
+        50,
+        51
+      ],
+      [
+        52,
+        58
+      ],
+      [
+        59,
+        68
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 23,
+        "end": 51,
+        "text": "via della pace 7 a sperlinga"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "per favore Ho cambiato parere su Petralia Sottana, la scelta finale è Amatrice",
+    "text": "per favore ho cambiato parere su petralia sottana la scelta finale è amatrice",
+    "ids": [
+      102,
+      151,
+      1241,
+      332,
+      5776,
+      2699,
+      171,
+      17896,
+      1521,
+      26339,
+      811,
+      143,
+      2543,
+      2199,
+      123,
+      2432,
+      1740,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        3
+      ],
+      [
+        4,
+        10
+      ],
+      [
+        11,
+        13
+      ],
+      [
+        14,
+        22
+      ],
+      [
+        23,
+        29
+      ],
+      [
+        30,
+        32
+      ],
+      [
+        33,
+        38
+      ],
+      [
+        38,
+        41
+      ],
+      [
+        42,
+        46
+      ],
+      [
+        46,
+        49
+      ],
+      [
+        50,
+        52
+      ],
+      [
+        53,
+        59
+      ],
+      [
+        60,
+        66
+      ],
+      [
+        67,
+        68
+      ],
+      [
+        69,
+        72
+      ],
+      [
+        72,
+        77
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 69,
+        "end": 77,
+        "text": "amatrice"
+      }
+    ],
+    "rejected": [
+      {
+        "role": "REJECTED_LOCATION",
+        "start": 33,
+        "end": 41,
+        "text": "petralia"
+      }
+    ]
+  },
+  {
+    "original": "senti Per il viaggio a Lanciano programmami una pausa in zona Norcia dove trovare un posto per colazione",
+    "text": "senti per il viaggio a lanciano programmami una pausa in zona norcia dove trovare un posto per colazione",
+    "ids": [
+      102,
+      812,
+      151,
+      152,
+      2262,
+      111,
+      5382,
+      170,
+      1133,
+      198,
+      214,
+      8860,
+      135,
+      1930,
+      897,
+      250,
+      559,
+      1758,
+      142,
+      1064,
+      151,
+      4322,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        9
+      ],
+      [
+        10,
+        12
+      ],
+      [
+        13,
+        20
+      ],
+      [
+        21,
+        22
+      ],
+      [
+        23,
+        29
+      ],
+      [
+        29,
+        31
+      ],
+      [
+        32,
+        41
+      ],
+      [
+        41,
+        43
+      ],
+      [
+        44,
+        47
+      ],
+      [
+        48,
+        53
+      ],
+      [
+        54,
+        56
+      ],
+      [
+        57,
+        61
+      ],
+      [
+        62,
+        65
+      ],
+      [
+        65,
+        68
+      ],
+      [
+        69,
+        73
+      ],
+      [
+        74,
+        81
+      ],
+      [
+        82,
+        84
+      ],
+      [
+        85,
+        90
+      ],
+      [
+        91,
+        94
+      ],
+      [
+        95,
+        104
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT",
+      "POI_CAFE",
+      "SERVICE_ALONG_ROUTE"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 23,
+        "end": 31,
+        "text": "lanciano"
+      },
+      {
+        "role": "STOP_LOCATION",
+        "start": 62,
+        "end": 68,
+        "text": "norcia"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "Non cambiare itinerario per qualche goccia, raggiungiamo Lanciano",
+    "text": "non cambiare itinerario per qualche goccia raggiungiamo lanciano",
+    "ids": [
+      102,
+      176,
+      4472,
+      18867,
+      151,
+      1364,
+      17993,
+      1339,
+      12414,
+      5382,
+      170,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        3
+      ],
+      [
+        4,
+        12
+      ],
+      [
+        13,
+        23
+      ],
+      [
+        24,
+        27
+      ],
+      [
+        28,
+        35
+      ],
+      [
+        36,
+        42
+      ],
+      [
+        43,
+        50
+      ],
+      [
+        50,
+        55
+      ],
+      [
+        56,
+        62
+      ],
+      [
+        62,
+        64
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 56,
+        "end": 64,
+        "text": "lanciano"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "per favore Non cambiare itinerario per qualche goccia, raggiungiamo troina",
+    "text": "per favore non cambiare itinerario per qualche goccia raggiungiamo troina",
+    "ids": [
+      102,
+      151,
+      1241,
+      176,
+      4472,
+      18867,
+      151,
+      1364,
+      17993,
+      1339,
+      12414,
+      27203,
+      223,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        3
+      ],
+      [
+        4,
+        10
+      ],
+      [
+        11,
+        14
+      ],
+      [
+        15,
+        23
+      ],
+      [
+        24,
+        34
+      ],
+      [
+        35,
+        38
+      ],
+      [
+        39,
+        46
+      ],
+      [
+        47,
+        53
+      ],
+      [
+        54,
+        61
+      ],
+      [
+        61,
+        66
+      ],
+      [
+        67,
+        71
+      ],
+      [
+        71,
+        73
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 67,
+        "end": 73,
+        "text": "troina"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "allora Mi piacerebbe includere un parco nell'itinerario che finisce a Cefalù",
+    "text": "allora mi piacerebbe includere un parco nell itinerario che finisce a cefalù",
+    "ids": [
+      102,
+      888,
+      246,
+      6737,
+      10735,
+      142,
+      3425,
+      578,
+      18867,
+      159,
+      8557,
+      111,
+      815,
+      11123,
+      30944,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        6
+      ],
+      [
+        7,
+        9
+      ],
+      [
+        10,
+        20
+      ],
+      [
+        21,
+        30
+      ],
+      [
+        31,
+        33
+      ],
+      [
+        34,
+        39
+      ],
+      [
+        40,
+        44
+      ],
+      [
+        45,
+        55
+      ],
+      [
+        56,
+        59
+      ],
+      [
+        60,
+        67
+      ],
+      [
+        68,
+        69
+      ],
+      [
+        70,
+        72
+      ],
+      [
+        72,
+        75
+      ],
+      [
+        75,
+        76
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT",
+      "TOURIST_GIARDINO",
+      "TOURIST_PARCO"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 70,
+        "end": 76,
+        "text": "cefalù"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "senti Riportami dove siamo adesso dopo un'ora e mezza facendo un salto a sulmona",
+    "text": "senti riportami dove siamo adesso dopo un ora e mezza facendo un salto a sulmona",
+    "ids": [
+      102,
+      812,
+      2755,
+      198,
+      559,
+      841,
+      1537,
+      547,
+      142,
+      613,
+      123,
+      7556,
+      1716,
+      142,
+      10639,
+      111,
+      316,
+      11895,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        13
+      ],
+      [
+        13,
+        15
+      ],
+      [
+        16,
+        20
+      ],
+      [
+        21,
+        26
+      ],
+      [
+        27,
+        33
+      ],
+      [
+        34,
+        38
+      ],
+      [
+        39,
+        41
+      ],
+      [
+        42,
+        45
+      ],
+      [
+        46,
+        47
+      ],
+      [
+        48,
+        53
+      ],
+      [
+        54,
+        61
+      ],
+      [
+        62,
+        64
+      ],
+      [
+        65,
+        70
+      ],
+      [
+        71,
+        72
+      ],
+      [
+        73,
+        76
+      ],
+      [
+        76,
+        80
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_MEDIUM",
+      "ROUND_TRIP"
+    ],
+    "entities": [
+      {
+        "role": "DURATION",
+        "start": 39,
+        "end": 53,
+        "text": "un ora e mezza"
+      },
+      {
+        "role": "WAYPOINT",
+        "start": 73,
+        "end": 80,
+        "text": "sulmona"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "Non impostare niente, ti dicevo soltanto che conosco Scanno",
+    "text": "non impostare niente ti dicevo soltanto che conosco scanno",
+    "ids": [
+      102,
+      176,
+      14899,
+      1091,
+      305,
+      15336,
+      2398,
+      159,
+      4717,
+      11111,
+      170,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        3
+      ],
+      [
+        4,
+        13
+      ],
+      [
+        14,
+        20
+      ],
+      [
+        21,
+        23
+      ],
+      [
+        24,
+        30
+      ],
+      [
+        31,
+        39
+      ],
+      [
+        40,
+        43
+      ],
+      [
+        44,
+        51
+      ],
+      [
+        52,
+        56
+      ],
+      [
+        56,
+        58
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "NO_ACTION"
+    ],
+    "entities": [],
+    "rejected": []
+  },
+  {
+    "original": "ehi Non impostare niente, ti dicevo soltanto che conosco Sulmona",
+    "text": "ehi non impostare niente ti dicevo soltanto che conosco sulmona",
+    "ids": [
+      102,
+      1073,
+      176,
+      14899,
+      1091,
+      305,
+      15336,
+      2398,
+      159,
+      4717,
+      316,
+      11895,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        3
+      ],
+      [
+        4,
+        7
+      ],
+      [
+        8,
+        17
+      ],
+      [
+        18,
+        24
+      ],
+      [
+        25,
+        27
+      ],
+      [
+        28,
+        34
+      ],
+      [
+        35,
+        43
+      ],
+      [
+        44,
+        47
+      ],
+      [
+        48,
+        55
+      ],
+      [
+        56,
+        59
+      ],
+      [
+        59,
+        63
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "NO_ACTION"
+    ],
+    "entities": [],
+    "rejected": []
+  },
+  {
+    "original": "Vai a L’Aquila, via Roma 8/A!",
+    "text": "vai a l aquila via roma 8 a",
+    "ids": [
+      102,
+      2158,
+      111,
+      172,
+      30079,
+      642,
+      1985,
+      786,
+      111,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        3
+      ],
+      [
+        4,
+        5
+      ],
+      [
+        6,
+        7
+      ],
+      [
+        8,
+        14
+      ],
+      [
+        15,
+        18
+      ],
+      [
+        19,
+        23
+      ],
+      [
+        24,
+        25
+      ],
+      [
+        26,
+        27
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 6,
+        "end": 14,
+        "text": "l aquila"
+      },
+      {
+        "role": "DESTINATION",
+        "start": 15,
+        "end": 27,
+        "text": "via roma 8 a"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "Prima a Cuneo poi a Mondovì",
+    "text": "prima a cuneo poi a mondovì",
+    "ids": [
+      102,
+      468,
+      111,
+      25691,
+      668,
+      111,
+      932,
+      211,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        5
+      ],
+      [
+        6,
+        7
+      ],
+      [
+        8,
+        13
+      ],
+      [
+        14,
+        17
+      ],
+      [
+        18,
+        19
+      ],
+      [
+        20,
+        25
+      ],
+      [
+        25,
+        27
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "WAYPOINT",
+        "start": 8,
+        "end": 13,
+        "text": "cuneo"
+      },
+      {
+        "role": "DESTINATION",
+        "start": 20,
+        "end": 27,
+        "text": "mondovì"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "Un giro di un'ora e mezza",
+    "text": "un giro di un ora e mezza",
+    "ids": [
+      102,
+      142,
+      2485,
+      119,
+      142,
+      613,
+      123,
+      7556,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        2
+      ],
+      [
+        3,
+        7
+      ],
+      [
+        8,
+        10
+      ],
+      [
+        11,
+        13
+      ],
+      [
+        14,
+        17
+      ],
+      [
+        18,
+        19
+      ],
+      [
+        20,
+        25
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_MEDIUM",
+      "ROUND_TRIP"
+    ],
+    "entities": [
+      {
+        "role": "DURATION",
+        "start": 11,
+        "end": 25,
+        "text": "un ora e mezza"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "A Sestrière, evita lo sterrato",
+    "text": "a sestrière evita lo sterrato",
+    "ids": [
+      102,
+      111,
+      193,
+      630,
+      179,
+      14647,
+      245,
+      5793,
+      813,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        2,
+        4
+      ],
+      [
+        4,
+        8
+      ],
+      [
+        8,
+        11
+      ],
+      [
+        12,
+        17
+      ],
+      [
+        18,
+        20
+      ],
+      [
+        21,
+        25
+      ],
+      [
+        25,
+        29
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 2,
+        "end": 11,
+        "text": "sestrière"
+      }
+    ],
+    "rejected": []
+  },
+  {
+    "original": "Non cercare bar, mi serve benzina",
+    "text": "non cercare bar mi serve benzina",
+    "ids": [
+      102,
+      176,
+      3375,
+      927,
+      246,
+      2324,
+      11441,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        3
+      ],
+      [
+        4,
+        11
+      ],
+      [
+        12,
+        15
+      ],
+      [
+        16,
+        18
+      ],
+      [
+        19,
+        24
+      ],
+      [
+        25,
+        32
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "CURVY_LOW",
+      "NEARBY_SERVICE",
+      "POI_FUEL"
+    ],
+    "entities": [],
+    "rejected": []
+  },
+  {
+    "original": "Portami a Saint-Vincent",
+    "text": "portami a saint vincent",
+    "ids": [
+      102,
+      19438,
+      111,
+      5751,
+      11915,
+      103
+    ],
+    "offsets": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        7
+      ],
+      [
+        8,
+        9
+      ],
+      [
+        10,
+        15
+      ],
+      [
+        16,
+        23
+      ],
+      [
+        0,
+        0
+      ]
+    ],
+    "tags": [
+      "ASPHALT_ONLY",
+      "CURVY_LOW",
+      "POINT_TO_POINT"
+    ],
+    "entities": [
+      {
+        "role": "DESTINATION",
+        "start": 10,
+        "end": 23,
+        "text": "saint vincent"
+      }
+    ],
+    "rejected": []
+  }
+]
