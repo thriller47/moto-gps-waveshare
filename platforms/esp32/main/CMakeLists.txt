@@ -134,6 +134,17 @@ if(NOT MOTO_ESP_ROAD_CACHE_RETEST)
         MOTO_ESP_ROAD_CACHE_DISABLED=1)
 endif()
 
+# Independent of the map's dirty tile policy and the QSPI buffer height.
+# LVGL defaults to one internal tile per software draw worker. Test a
+# single tile to avoid duplicating road callbacks across horizontal bands.
+set(MOTO_ESP_LVGL_DRAW_TILES "1" CACHE STRING "LVGL internal draw tiles (1 or 2)")
+set_property(CACHE MOTO_ESP_LVGL_DRAW_TILES PROPERTY STRINGS 1 2)
+if(NOT MOTO_ESP_LVGL_DRAW_TILES MATCHES "^[12]$")
+    message(FATAL_ERROR "MOTO_ESP_LVGL_DRAW_TILES must be 1 or 2")
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    MOTO_ESP_LVGL_DRAW_TILES=${MOTO_ESP_LVGL_DRAW_TILES})
+
 # Keep 5s FreeRTOS runtime telemetry enabled for the upcoming LVGL tuning.
 # Requires sdkconfig.perf.defaults in addition to sdkconfig.defaults.
 option(MOTO_ESP_PERF_TELEMETRY_EXPERIMENT

@@ -1247,6 +1247,20 @@ extern "C" esp_err_t board_port_init(void) {
     ESP_LOGE(kTag, "LVGL could not register the CO5300 display");
     return ESP_FAIL;
   }
+  // LVGL 9.5 defaults to as many internal horizontal draw tiles as
+  // software workers. Keep both workers, but avoid duplicating the road
+  // draw callback for each tile. Independent tasks may still run in parallel.
+  // Set before the adapter starts the timer worker; no concurrent refresh.
+  static_assert(MOTO_ESP_LVGL_DRAW_TILES == 1 || MOTO_ESP_LVGL_DRAW_TILES == 2,
+                "supported LVGL internal tile counts");
+  const auto original_draw_tiles = lv_display_get_tile_cnt(display);
+  constexpr std::uint32_t draw_tiles =
+      LV_DRAW_SW_DRAW_UNIT_CNT > 1 ? MOTO_ESP_LVGL_DRAW_TILES : 1;
+  lv_display_set_tile_cnt(display, draw_tiles);
+  ESP_LOGI(kTag, "LVGL_DRAW_TILES previous=%u active=%u software_workers=%u",
+           static_cast<unsigned>(original_draw_tiles),
+           static_cast<unsigned>(lv_display_get_tile_cnt(display)),
+           static_cast<unsigned>(LV_DRAW_SW_DRAW_UNIT_CNT));
   ESP_RETURN_ON_ERROR(
       esp_lv_adapter_set_area_rounder_cb(display, round_draw_area, nullptr),
       kTag, "CO5300 area rounder registration failed");
