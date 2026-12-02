@@ -1429,7 +1429,20 @@ object MotoAiRouteMapper {
         // Prefer a confirmed exact/qualified match over any fuzzy alternative.
         val candidate = results.firstOrNull { HybridPlaceSearch.confident(query, it) }
             ?: results.firstOrNull()
-            ?: throw AiPlaceValidation.DestinationNotFound(query, isWaypoint)
-        return ResolvedPlace(primary = candidate, candidates = results)
+        if (candidate != null) return ResolvedPlace(primary = candidate, candidates = results)
+
+        // Preserve the original query and existing validation. Only retry a
+        // recognizable street + municipality with an explicit comma separator.
+        val spoken = SpokenStreetAddress.parse(query)
+        if (spoken != null) {
+            val qualified = spoken.qualifiedQuery
+            val confirmed = searchPlace(qualified, bias).filter {
+                isValidAiPlace(qualified, it) && spoken.matches(it)
+            }
+            confirmed.firstOrNull()?.let {
+                return ResolvedPlace(primary = it, candidates = confirmed)
+            }
+        }
+        throw AiPlaceValidation.DestinationNotFound(query, isWaypoint)
     }
 }

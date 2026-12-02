@@ -25,9 +25,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -40,6 +45,13 @@ import androidx.compose.ui.window.DialogProperties
 @Composable
 fun MotoChatInfoDialog(onDismiss: () -> Unit) {
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    var showBertinoLicense by remember { mutableStateOf(false) }
+    val bertinoLicense = remember(context) {
+        runCatching {
+            context.assets.open("motonlu/LICENSE.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrNull()
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -161,6 +173,30 @@ fun MotoChatInfoDialog(onDismiss: () -> Unit) {
                         linkLabel = "github.com/komoot/photon",
                         link = "https://github.com/komoot/photon/blob/master/LICENSE"
                     )
+                    HorizontalDivider(color = MotoChatColors.Outline)
+                    LicenseEntry(
+                        name = "BERTino · indigo.ai",
+                        tag = "MIT LICENSE",
+                        description = "Modello linguistico italiano DistilBERT, adattato per Moto Chat GPS " +
+                            "come MotoNLU V7.2 (ONNX INT8). Interpretazione dei comandi in locale. " +
+                            "Attribuzione agli autori di BERTino e ai contributori.",
+                        linkLabel = "Hugging Face · BERTino",
+                        link = "https://huggingface.co/indigo-ai/BERTino/tree/90742427dedadb84c393de607c0d66785b59ef51"
+                    )
+                    if (bertinoLicense != null) {
+                        OutlinedButton(
+                            onClick = { showBertinoLicense = !showBertinoLicense },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (showBertinoLicense) "Nascondi licenza MIT" else "Leggi licenza MIT")
+                        }
+                        if (showBertinoLicense) {
+                            Text(bertinoLicense, style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else {
+                        Text("Testo integrale disponibile nel repository del progetto.",
+                            style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)
+                    }
                     HorizontalDivider(color = MotoChatColors.Outline)
                     LicenseEntry(
                         name = "Space Grotesk · Manrope",
