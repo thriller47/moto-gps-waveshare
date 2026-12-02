@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val orientationAngles = FloatArray(3)
     private var displayProfileSupported by mutableStateOf(false)
     private var displayPacingSupported by mutableStateOf(false)
+    private var displayIsolationSupported by mutableStateOf(false)
     private var displayProfileStatus by mutableStateOf("Profilo non verificato")
     private var displayProfileMetrics by mutableStateOf("")
     private var displayProfileKey = -1
@@ -269,6 +270,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 displayProfileSupported = NavigationReconnectPolicy.isReady(state) &&
                     bleManager.supportsDisplayProfile()
                 displayPacingSupported = displayProfileSupported && bleManager.supportsDisplayPacing()
+                displayIsolationSupported = displayProfileSupported && bleManager.supportsDisplayIsolation()
                 if (displayProfileSupported) {
                     displayProfileStatus = "Verifica profilo in corso"
                     bleManager.requestDisplayProfile()
@@ -285,15 +287,19 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             }
             onDeviceCommandReceived = { command ->
                 if (command.kind == com.motogps.android.jni.MotoBLEProtocolCodec.COMMAND_DISPLAY_STATUS &&
-                    command.x in setOf(30, 40, 60, 80) && command.y in 0..3 &&
-                    ((command.y and 2) == 0 || command.x == 30)) {
+                    command.x in setOf(30, 40, 60, 80) && command.y in 0..15 &&
+                    ((command.y and 14) == 0 || command.x == 30) && (command.y and 10) != 10) {
                     val paced = (command.y and 2) != 0
                     val early = (command.y and 1) != 0
-                    displayProfileKey = command.x * 2 + (command.y and 1) + (if (paced) 256 else 0)
-                    displayProfileStatus = "${command.x} MHz richiesti · TE " +
-                        (if (early) "inizio VBlank" else "fine VBlank") +
-                        (if (paced) " · 2 TE" else " · cadenza originale")
-                    DiagnosticLog.event("DISPLAY_PROFILE", "confirmed_mhz=${command.x} early_te=$early paced=$paced uptime_ms=${command.eventTimeMs}")
+                    val core1 = (command.y and 4) != 0
+                    val teOff = (command.y and 8) != 0
+                    displayProfileKey = command.x * 2 + (command.y and 1) +
+                        (if (paced) 256 else 0) + (if (core1) 512 else 0) + (if (teOff) 1024 else 0)
+                    displayProfileStatus = "${command.x} MHz richiesti · " +
+                        (if (teOff) "TE OFF" else if (early) "TE inizio VBlank" else "TE fine VBlank") +
+                        (if (paced) " · 2 TE" else " · cadenza originale") +
+                        (if (core1) " · CPU1" else " · CPU auto")
+                    DiagnosticLog.event("DISPLAY_PROFILE", "confirmed_mhz=${command.x} early_te=$early paced=$paced core1=$core1 te_off=$teOff uptime_ms=${command.eventTimeMs}")
                 } else {
                     viewModel.handleDeviceCommand(command)
                 }
@@ -325,6 +331,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         viewModel.loadRoutePreferences(this)
         displayProfileSupported = bleManager.supportsDisplayProfile()
         displayPacingSupported = bleManager.supportsDisplayPacing()
+        displayIsolationSupported = bleManager.supportsDisplayIsolation()
         if (displayProfileSupported) bleManager.requestDisplayProfile()
         viewModel.loadSpeedPackDiagnostic(this)
         viewModel.loadSavedCircularTours(this)
@@ -458,14 +465,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onExportDiagnostics = { exportDiagnostics() },
                     displayProfileSupported = displayProfileSupported,
                     displayPacingSupported = displayPacingSupported,
+                    displayIsolationSupported = displayIsolationSupported,
                     displayProfileStatus = displayProfileStatus,
                     displayProfileMetrics = displayProfileMetrics,
                     onDisplayProfileQuery = {
                         if (bleManager.requestDisplayProfile())
                             displayProfileStatus = "Verifica profilo in corso"
                     },
-                    onDisplayProfileApply = { mhz, earlyTe, paced ->
-                        if (bleManager.requestDisplayProfile(mhz, earlyTe, paced))
+                    onDisplayProfileApply = { mhz, earlyTe, paced, core1, teOff ->
+                        if (bleManager.requestDisplayProfile(mhz, earlyTe, paced, core1, teOff))
                             displayProfileStatus = "Richiesta inviata · attesa riavvio e riconnessione"
                         else displayProfileStatus = "Richiesta non inviata"
                     },

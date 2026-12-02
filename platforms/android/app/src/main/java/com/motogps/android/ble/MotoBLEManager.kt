@@ -196,14 +196,18 @@ class MotoBLEManager(private val context: Context) {
     fun supportsDisplayPacing(): Boolean = supportsDisplayProfile() &&
         (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_DISPLAY_PACING) != 0L
 
-    fun requestDisplayProfile(mhz: Int? = null, earlyTe: Boolean = false, paced: Boolean = false): Boolean {
+    fun supportsDisplayIsolation(): Boolean = supportsDisplayProfile() &&
+        (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_DISPLAY_ISOLATION) != 0L
+
+    fun requestDisplayProfile(mhz: Int? = null, earlyTe: Boolean = false, paced: Boolean = false, core1: Boolean = false, teOff: Boolean = false): Boolean {
         if (!supportsDisplayProfile() || codecPtr == 0L || gracefulClosing || closed) return false
         if (paced && !supportsDisplayPacing()) return false
-        val frames = bleCodec.nativeEncodeDisplayProfile(codecPtr, mhz, earlyTe, paced)
+        if ((core1 || teOff) && !supportsDisplayIsolation()) return false
+        val frames = bleCodec.nativeEncodeDisplayProfile(codecPtr, mhz, earlyTe, paced, core1, teOff)
         if (frames.isEmpty()) return false
         enqueueSendFramesTask(frames)
         DiagnosticLog.event("DISPLAY_PROFILE", if (mhz == null) "query"
-            else "requested_mhz=$mhz early_te=$earlyTe paced=$paced")
+            else "requested_mhz=$mhz early_te=$earlyTe paced=$paced core1=$core1 te_off=$teOff")
         return true
     }
 

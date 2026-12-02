@@ -1021,10 +1021,11 @@ fun NavigationScreen(
     onExportDiagnostics: () -> Unit = {},
     displayProfileSupported: Boolean = false,
     displayPacingSupported: Boolean = false,
+    displayIsolationSupported: Boolean = false,
     displayProfileStatus: String = "Profilo non verificato",
     displayProfileMetrics: String = "",
     onDisplayProfileQuery: () -> Unit = {},
-    onDisplayProfileApply: (Int, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onDisplayProfileApply: (Int, Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _ -> },
     replayRecording: Boolean = false,
     diagnosticMode: Int = 0,
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
@@ -3002,6 +3003,8 @@ fun NavigationScreen(
         var displayMHz by remember { mutableIntStateOf(30) }
         var earlyTE by remember { mutableStateOf(false) }
         var pacedDisplay by remember { mutableStateOf(false) }
+        var core1Display by remember { mutableStateOf(false) }
+        var teOffDisplay by remember { mutableStateOf(false) }
         var confirmDisplayRestart by remember { mutableStateOf(false) }
         AlertDialog(
             modifier = Modifier.fillMaxWidth(0.94f),
@@ -3068,9 +3071,9 @@ fun NavigationScreen(
                         }
                         Text("Fronte TE", style = MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = !earlyTE, onClick = { earlyTE = false },
+                            FilterChip(selected = !earlyTE, onClick = { earlyTE = false }, enabled = !teOffDisplay,
                                 label = { Text("Fine VBlank") })
-                            FilterChip(selected = earlyTE, onClick = { earlyTE = true },
+                            FilterChip(selected = earlyTE, onClick = { earlyTE = true }, enabled = !teOffDisplay,
                                 label = { Text("Inizio VBlank") })
                         }
                         Text("Cadenza refresh", style = MaterialTheme.typography.labelLarge)
@@ -3078,16 +3081,34 @@ fun NavigationScreen(
                             FilterChip(selected = !pacedDisplay, onClick = { pacedDisplay = false },
                                 label = { Text("Originale") })
                             FilterChip(selected = pacedDisplay, onClick = { pacedDisplay = true },
-                                enabled = displayPacingSupported && displayMHz == 30,
+                                enabled = displayPacingSupported && displayMHz == 30 && !teOffDisplay,
                                 label = { Text("2 TE · ~30 FPS") })
                         }
-                        Text("Solo a moto ferma. 30 MHz / fine VBlank / originale è il riferimento. " +
+                        Text("Affinità LVGL", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = !core1Display, onClick = { core1Display = false },
+                                label = { Text("Automatica") })
+                            FilterChip(selected = core1Display, onClick = { core1Display = true },
+                                enabled = displayIsolationSupported, label = { Text("CPU1") })
+                        }
+                        Text("Attesa sincronizzazione TE", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = !teOffDisplay, onClick = { teOffDisplay = false },
+                                label = { Text("Attiva") })
+                            FilterChip(selected = teOffDisplay,
+                                onClick = { teOffDisplay = true; pacedDisplay = false; earlyTE = false },
+                                enabled = displayIsolationSupported, label = { Text("OFF (test)") })
+                        }
+                        if (teOffDisplay) Text("Solo test al banco: possibili artefatti/tearing. Il probe resta attivo, ma non aspetta il TE.",
+                            style = MaterialTheme.typography.bodySmall)
+                        Text("Solo a moto ferma. 30 MHz / fine VBlank / originale / CPU auto / TE attivo è il riferimento. " +
                             "40 e 60 MHz hanno causato errori DMA all'avvio; frequenze superiori sospese. " +
                             "Ogni applicazione riavvia l'ESP32; il successivo reset ripristina il riferimento. " +
                             "Se il display si blocca, spegni e riaccendi. Avvia la diagnostica BASE per registrare i dati.",
                             style = MaterialTheme.typography.bodySmall)
                         Button(onClick = { confirmDisplayRestart = true },
-                            enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported),
+                            enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported) &&
+                                (!(core1Display || teOffDisplay) || displayIsolationSupported),
                             modifier = Modifier.fillMaxWidth()) { Text("Applica e riavvia ESP32") }
                         TextButton(onClick = onDisplayProfileQuery, enabled = displayProfileSupported) {
                             Text("Leggi profilo attivo")
@@ -3162,14 +3183,16 @@ fun NavigationScreen(
                 onDismissRequest = { confirmDisplayRestart = false },
                 title = { Text("Riavvia ESP32?") },
                 text = { Text("Solo a moto ferma: $displayMHz MHz, " +
-                    (if (earlyTE) "inizio VBlank" else "fine VBlank") +
+                    (if (teOffDisplay) "TE OFF" else if (earlyTE) "inizio VBlank" else "fine VBlank") +
                     (if (pacedDisplay) ", cadenza 2 TE" else ", cadenza originale") +
+                    (if (core1Display) ", CPU1" else ", CPU auto") +
                     ". La navigazione Android resta attiva; il display si disconnette temporaneamente.") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmDisplayRestart = false
-                        onDisplayProfileApply(displayMHz, earlyTE, pacedDisplay)
-                    }, enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported)) { Text("Riavvia") }
+                        onDisplayProfileApply(displayMHz, earlyTE, pacedDisplay, core1Display, teOffDisplay)
+                    }, enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported) &&
+                                (!(core1Display || teOffDisplay) || displayIsolationSupported)) { Text("Riavvia") }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmDisplayRestart = false }) { Text("Annulla") }
