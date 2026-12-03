@@ -1,5 +1,8 @@
 # Moto Chat GPS — stato operativo del progetto
 
+### Pulizia initializer adapter — 03/12/2026
+Utente conferma build locale e avvio default TE OFF Dual Core su 045b135. Confrontate definizioni dei tre header adapter 0.6.4 forniti dal PC: sostituite quattro inizializzazioni incomplete in board_port con equivalenti espliciti, callback zero, TE adapter disabilitato GPIO -1 e timing zero, profilo SPI PSRAM originale, touch single 1.0/1.0. Nessuna modifica managed_components, warning flags, pool TLSF, clock, DMA o protocollo. Attesa verifica compilazione locale dei 10 warning residui adapter; TLSF separato. Nessuna CI, [skip ci].
+
 ### Default firmware e verifica CI — 03/12/2026
 CI 47171711016 sul commit b3a7a43: ESP32/Android/Native tutti success; warning ESP32 83→11 (68 flag e 4 Kconfig eliminati), restano 10 initializer adapter 0.6.4 e 1 TLSF, più 2 CMake e cache. Firmware bin 0x2094a0. Consolidato boot normale QSPI30 / Dual Core / TE OFF / dirty4x4 / pacing originale (token 5692); TE ON monouso 4668, benchmark 38460 invariato. Reset normale o token non valido torna al nuovo riferimento; aggiornati test policy nativi, non ancora eseguiti. Nessun cambio a DMA queue10, PSRAM120, allocatore o protocollo. Baseline 43a6976 preservata. Prossimi warning adapter e TLSF da risolvere senza cambiare semantica o dimensione pool; poi esperimenti DMA/QSPI. Nessuna nuova CI, [skip ci], nessun merge.
 

@@ -40,6 +40,26 @@ extern "C" int moto_rgb565_fast_selftest(void);
 
 namespace {
 constexpr char kTag[] = "board_waveshare";
+// Match esp_lvgl_adapter 0.6.4 defaults, including optional zeroed callbacks.
+// Avoid partial aggregate initialization in the vendor convenience macros.
+esp_lv_adapter_config_t default_adapter_config() {
+  return {
+      .task_stack_size = ESP_LV_ADAPTER_DEFAULT_STACK_SIZE,
+      .task_priority = ESP_LV_ADAPTER_DEFAULT_TASK_PRIORITY,
+      .task_core_id = ESP_LV_ADAPTER_DEFAULT_TASK_CORE_ID,
+      .tick_period_ms = ESP_LV_ADAPTER_DEFAULT_TICK_PERIOD_MS,
+      .task_min_delay_ms = ESP_LV_ADAPTER_DEFAULT_TASK_MIN_DELAY_MS,
+      .task_max_delay_ms = ESP_LV_ADAPTER_DEFAULT_TASK_MAX_DELAY_MS,
+      .stack_in_psram = false,
+      .auto_sleep = {
+          .enable = false,
+          .mode = ESP_LV_ADAPTER_AUTO_SLEEP_MODE_DISABLED,
+          .idle_timeout_ms = ESP_LV_ADAPTER_DEFAULT_AUTO_SLEEP_TIMEOUT_MS,
+          .callbacks = {},
+      },
+  };
+}
+
 // One-shot RTC token consumed before panel init. No persistent flash writes.
 RTC_NOINIT_ATTR uint32_t display_profile_magic;
 RTC_NOINIT_ATTR uint32_t display_profile_token;
@@ -1205,7 +1225,7 @@ extern "C" esp_err_t board_port_init(void) {
   // Step 3: move only the adapter's dispatcher stack, using its public
   // placement option. Keep the 8 KiB depth, priorities and affinity, and
   // leave the navigation producer and both LCD buffers unchanged.
-  esp_lv_adapter_config_t adapter_config = ESP_LV_ADAPTER_DEFAULT_CONFIG();
+  esp_lv_adapter_config_t adapter_config = default_adapter_config();
 #if defined(MOTO_ESP_LVGL_DISPATCHER_INTERNAL)
   adapter_config.stack_in_psram = false;
 #else
@@ -1334,9 +1354,25 @@ extern "C" esp_err_t board_port_init(void) {
       kTag, "hidden Waveshare CO5300 initialization failed");
 
   esp_lv_adapter_display_config_t display_config =
-      ESP_LV_ADAPTER_DISPLAY_SPI_WITH_PSRAM_DEFAULT_CONFIG(
-          panel, panel_io, MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT,
-          ESP_LV_ADAPTER_ROTATE_0);
+      {
+          .panel = panel,
+          .panel_io = panel_io,
+          .profile = {
+              ESP_LV_ADAPTER_DISPLAY_PROFILE_SPI_WITH_PSRAM_DEFAULT_CONFIG(
+                  MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT, ESP_LV_ADAPTER_ROTATE_0)
+          },
+          .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_DEFAULT,
+          .te_sync = {
+              .gpio_num = -1,
+              .time_tvdl_ms = 0,
+              .time_tvdh_ms = 0,
+              .bus_freq_hz = 0,
+              .data_lines = 0,
+              .bits_per_pixel = 0,
+              .intr_type = GPIO_INTR_DISABLE,
+              .refresh_window_percent = 0,
+          },
+      };
   display_config.profile.buffer_height = kDrawBufferHeight;
   display_config.profile.use_psram = kDrawBuffersUsePsram;
   display_config.profile.require_double_buffer = true;
@@ -1416,7 +1452,7 @@ extern "C" esp_err_t board_port_init(void) {
                       "CO5300 TE probe initialization failed");
 
   bsp_display_cfg_t touch_board_config = {
-      .lv_adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG(),
+      .lv_adapter_cfg = default_adapter_config(),
       .rotation = ESP_LV_ADAPTER_ROTATE_0,
       .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_NONE,
       .touch_flags = {
@@ -1429,7 +1465,13 @@ extern "C" esp_err_t board_port_init(void) {
   ESP_RETURN_ON_ERROR(bsp_touch_new(&touch_board_config, &touch), kTag,
                       "official Waveshare CST9217 initialization failed");
   const esp_lv_adapter_touch_config_t touch_config =
-      ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(display, touch);
+      {
+          .disp = display,
+          .handle = touch,
+          .scale = {.x = 1.0f, .y = 1.0f},
+          .multi_touch = {.mode = ESP_LV_ADAPTER_TOUCH_MODE_SINGLE, .pointers = 1},
+          .callbacks = {},
+      };
   if (esp_lv_adapter_register_touch(&touch_config) == nullptr) {
     ESP_LOGE(kTag, "LVGL could not register the CST9217 touch device");
     return ESP_FAIL;
