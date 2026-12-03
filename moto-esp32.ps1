@@ -1,7 +1,10 @@
 param(
     [Parameter(Mandatory=$true,Position=0)][string]$Branch,
     [Parameter(Position=1)][ValidatePattern('^COM[1-9][0-9]*$')][string]$Port = 'COM3',
-    [switch]$BuildOnly
+    [switch]$BuildOnly,
+    [ValidateSet('30','40')][string]$QspiMHz = '30',
+    [ValidateSet('1','10')][string]$QueueDepth = '10',
+    [ValidateSet('120','240','320','466')][string]$BufferRows = '120'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -79,12 +82,22 @@ try {
             Write-Host "Saved $backup and enabled required runtime stats."
         }
     }
-    Invoke-Checked idf.py @('-DSDKCONFIG_DEFAULTS='+$defaults,'reconfigure')
+    # Explicit baseline defaults on every invocation prevent stale cache tests.
+    $clockOverride = if ($QspiMHz -eq '40') { '40' } else { '0' }
+    $buildArgs = @('-DSDKCONFIG_DEFAULTS='+$defaults)
+    $cmakeSource = Get-Content main/CMakeLists.txt -Raw
+    if ($cmakeSource.Contains('MOTO_ESP_LCD_CLOCK_OVERRIDE')) {
+        $buildArgs += @("-DMOTO_ESP_LCD_CLOCK_OVERRIDE=$clockOverride", "-DMOTO_ESP_LCD_QUEUE_DEPTH=$QueueDepth", "-DMOTO_ESP_DRAW_BUFFER_RETEST_MODE=PSRAM$BufferRows")
+        Write-Host "LCD A/B: QSPI $QspiMHz MHz, queue $QueueDepth, PSRAM $BufferRows rows"
+    } elseif ($QspiMHz -ne '30' -or $QueueDepth -ne '10' -or $BufferRows -ne '120') {
+        throw 'This branch does not support the LCD A/B build parameters.'
+    }
+    Invoke-Checked idf.py ($buildArgs + @('reconfigure'))
     $actual = @(Get-Content sdkconfig)
     foreach ($setting in $required) {
         if ($actual -cnotcontains $setting) { throw "Kconfig did not enable $setting; inspect sdkconfig before building." }
     }
-    Invoke-Checked idf.py @('-DSDKCONFIG_DEFAULTS='+$defaults,'build')
+    Invoke-Checked idf.py ($buildArgs + @('build'))
     if (-not $BuildOnly) {
         Invoke-Checked idf.py @('-p',$Port,'flash','monitor')
     }

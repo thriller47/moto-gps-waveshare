@@ -478,7 +478,15 @@ esp_err_t initialize_hidden_panel(std::size_t maximum_transfer_size,
   io_config.cs_gpio_num = static_cast<gpio_num_t>(BSP_LCD_CS);
   io_config.dc_gpio_num = GPIO_NUM_NC;
   io_config.spi_mode = 0;
-  io_config.pclk_hz = static_cast<int>(display_profile_mhz) * 1'000'000;
+  // Keep the BLE/RTC profile token unchanged for an isolated clock A/B.
+  static_assert(MOTO_ESP_LCD_CLOCK_OVERRIDE == 0 || MOTO_ESP_LCD_CLOCK_OVERRIDE == 40);
+  const int requested_bus_mhz = MOTO_ESP_LCD_CLOCK_OVERRIDE != 0
+      ? MOTO_ESP_LCD_CLOCK_OVERRIDE : static_cast<int>(display_profile_mhz);
+  io_config.pclk_hz = requested_bus_mhz * 1'000'000;
+  ESP_LOGI(kTag, "LCD_QSPI requested_mhz=%d profile_mhz=%u override=%d queue=%d max_transfer_bytes=%u",
+      requested_bus_mhz, static_cast<unsigned>(display_profile_mhz),
+      MOTO_ESP_LCD_CLOCK_OVERRIDE, MOTO_ESP_LCD_QUEUE_DEPTH,
+      static_cast<unsigned>(maximum_transfer_size));
   io_config.trans_queue_depth = MOTO_ESP_LCD_QUEUE_DEPTH;
   io_config.lcd_cmd_bits = 32;
   io_config.lcd_param_bits = 8;

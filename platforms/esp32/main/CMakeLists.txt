@@ -194,6 +194,17 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
     MOTO_ESP_LCD_QUEUE_DEPTH=${MOTO_ESP_LCD_QUEUE_DEPTH})
 message(STATUS "Moto LCD transaction queue: ${MOTO_ESP_LCD_QUEUE_DEPTH}")
 
+# Physical SPI clock override for controlled A/B without changing BLE tokens.
+# 0 preserves the runtime profile clock; 40 forces the upstream request.
+set(MOTO_ESP_LCD_CLOCK_OVERRIDE "0" CACHE STRING "Experimental LCD QSPI clock override (0 or 40 MHz)")
+set_property(CACHE MOTO_ESP_LCD_CLOCK_OVERRIDE PROPERTY STRINGS 0 40)
+if(NOT MOTO_ESP_LCD_CLOCK_OVERRIDE MATCHES "^(0|40)$")
+    message(FATAL_ERROR "MOTO_ESP_LCD_CLOCK_OVERRIDE must be 0 or 40")
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    MOTO_ESP_LCD_CLOCK_OVERRIDE=${MOTO_ESP_LCD_CLOCK_OVERRIDE})
+message(STATUS "Moto LCD clock override MHz (0=profile): ${MOTO_ESP_LCD_CLOCK_OVERRIDE}")
+
 # Independent of the map's dirty tile policy and the QSPI buffer height.
 # LVGL defaults to one internal tile per software draw worker. Test a
 # single tile to avoid duplicating road callbacks across horizontal bands.
