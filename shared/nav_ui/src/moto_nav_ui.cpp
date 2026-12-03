@@ -266,7 +266,7 @@ lv_obj_t *make_layer(lv_obj_t *parent) {
     lv_obj_remove_style_all(layer);
     lv_obj_set_size(layer, MOTO_UI_CANVAS_WIDTH, MOTO_UI_CANVAS_HEIGHT);
     lv_obj_set_pos(layer, 0, 0);
-    lv_obj_remove_flag(layer, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(layer, false);
     return layer;
 }
 
@@ -534,8 +534,8 @@ void draw_road_scene(lv_event_t *event) {
 lv_obj_t *create_map_polyline(lv_obj_t *parent, MapPolyline &polyline) {
     lv_obj_t *object = lv_obj_create(parent);
     lv_obj_remove_style_all(object);
-    lv_obj_remove_flag(object, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(object, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(object, false);
+    lv_obj_set_clickable(object, false);
     lv_obj_set_user_data(object, &polyline);
     lv_obj_add_event_cb(object, draw_map_polyline, LV_EVENT_ALL, &polyline);
     return object;
@@ -854,7 +854,7 @@ void update_road_geometry(const moto_ui_state_t *state) {
         ui.nav_road_polyline_count = 0;
         ui.nav_road_scene_revision = state->map_scene_revision;
         if(ui.nav_roads_layer != nullptr)
-            lv_obj_add_flag(ui.nav_roads_layer, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(ui.nav_roads_layer, true);
         return;
     }
 
@@ -899,7 +899,7 @@ void update_road_geometry(const moto_ui_state_t *state) {
         }
     }
     if(spans_changed)
-        lv_obj_remove_flag(ui.nav_roads_layer, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_roads_layer, false);
     // The snap/rebind already invalidates the single road layer; avoid
     // submitting the same dirty rectangle twice on a scene replacement.
     if(snap) apply_road_geometry_frame();
@@ -934,7 +934,7 @@ void skip_button_clicked(lv_event_t *event) {
     } else {
         lv_label_set_text(ui.nav_waypoint_notice, "TOCCA ANCORA >>");
     }
-    lv_obj_remove_flag(ui.nav_waypoint_notice, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_waypoint_notice, false);
     lv_timer_set_period(ui.nav_waypoint_timer, 5000);
     lv_timer_reset(ui.nav_waypoint_timer);
     lv_timer_resume(ui.nav_waypoint_timer);
@@ -954,12 +954,12 @@ void update_waypoint_markers(const moto_ui_state_t *state) {
             x < MOTO_UI_CANVAS_WIDTH - px(16) &&
             y >= px(16) && y < px(232) - px(16);
         if(!visible) {
-            if(!lv_obj_has_flag(marker, LV_OBJ_FLAG_HIDDEN))
-                lv_obj_add_flag(marker, LV_OBJ_FLAG_HIDDEN);
+            if(!lv_obj_is_hidden(marker))
+                lv_obj_set_hidden(marker, true);
             continue;
         }
-        if(lv_obj_has_flag(marker, LV_OBJ_FLAG_HIDDEN))
-            lv_obj_remove_flag(marker, LV_OBJ_FLAG_HIDDEN);
+        if(lv_obj_is_hidden(marker))
+            lv_obj_set_hidden(marker, false);
         const bool arrival_marker = state->waypoint_marker_indices[i] == 0;
         char number[4];
         if(arrival_marker) {
@@ -989,10 +989,10 @@ void update_speed_alert_marker(const moto_ui_state_t *state) {
         x < MOTO_UI_CANVAS_WIDTH-px(14) &&
         y >= px(14) && y < px(232)-px(14);
     if(!visible) {
-        lv_obj_add_flag(marker, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(marker, true);
         return;
     }
-    lv_obj_remove_flag(marker, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(marker, false);
     lv_obj_set_pos(marker,x-px(14),y-px(14));
 }
 
@@ -1005,14 +1005,14 @@ void update_route_geometry(const moto_ui_state_t *state) {
         ui.nav_route_identity = state->route_identity;
         ui.nav_route_generation = state->route_generation;
         ui.nav_route_geometry_signature = 0;
-        lv_obj_add_flag(ui.nav_route_shadow, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(ui.nav_route, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_route_shadow, true);
+        lv_obj_set_hidden(ui.nav_route, true);
         // Keep the rider marker and the last valid gray road scene visible
         // while waiting for the new route geometry; do not invent a green path.
         if(has_live_road_map(state)) {
-            lv_obj_remove_flag(ui.nav_marker, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(ui.nav_marker, false);
         } else {
-            lv_obj_add_flag(ui.nav_marker, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(ui.nav_marker, true);
         }
         return;
     }
@@ -1085,9 +1085,9 @@ void update_route_geometry(const moto_ui_state_t *state) {
         }
     }
 
-    lv_obj_remove_flag(ui.nav_route_shadow, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(ui.nav_route, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(ui.nav_marker, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_route_shadow, false);
+    lv_obj_set_hidden(ui.nav_route, false);
+    lv_obj_set_hidden(ui.nav_marker, false);
     // LVGL's polyline points pointer is unchanged, but its vertex count must
     // be rebound as soon as we resample, not after the next motion tick.
     if(snap || count_changed) apply_route_geometry_frame();
@@ -1375,7 +1375,7 @@ void lifecycle_fade_out_complete(lv_anim_t *) {
     if(ui.nav_lifecycle == nullptr) return;
     if(ui.lifecycle_target == LifecycleVisual::Hidden) {
         ui.lifecycle_visual = LifecycleVisual::Hidden;
-        lv_obj_add_flag(ui.nav_lifecycle, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_lifecycle, true);
         lv_obj_set_style_opa(ui.nav_lifecycle, LV_OPA_COVER, 0);
         return;
     }
@@ -1384,7 +1384,7 @@ void lifecycle_fade_out_complete(lv_anim_t *) {
 }
 
 void lifecycle_fade_in() {
-    lv_obj_remove_flag(ui.nav_lifecycle, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_lifecycle, false);
     lv_obj_set_style_opa(ui.nav_lifecycle, LV_OPA_TRANSP, 0);
     lv_anim_t fade;
     lv_anim_init(&fade);
@@ -1400,7 +1400,7 @@ void transition_lifecycle(LifecycleVisual next) {
     if(ui.nav_lifecycle == nullptr) return;
     if(next == ui.lifecycle_target &&
        (next == ui.lifecycle_visual ||
-        lv_obj_has_flag(ui.nav_lifecycle, LV_OBJ_FLAG_HIDDEN))) {
+        lv_obj_is_hidden(ui.nav_lifecycle))) {
         return;
     }
     ui.lifecycle_target = next;
@@ -1408,16 +1408,16 @@ void transition_lifecycle(LifecycleVisual next) {
     if(ui.reduce_motion) {
         if(next == LifecycleVisual::Hidden) {
             ui.lifecycle_visual = LifecycleVisual::Hidden;
-            lv_obj_add_flag(ui.nav_lifecycle, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(ui.nav_lifecycle, true);
         } else {
             apply_lifecycle_content(next);
-            lv_obj_remove_flag(ui.nav_lifecycle, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(ui.nav_lifecycle, false);
             lv_obj_set_style_opa(ui.nav_lifecycle, LV_OPA_COVER, 0);
         }
         return;
     }
     if(ui.lifecycle_visual == LifecycleVisual::Hidden ||
-       lv_obj_has_flag(ui.nav_lifecycle, LV_OBJ_FLAG_HIDDEN)) {
+       lv_obj_is_hidden(ui.nav_lifecycle)) {
         if(next == LifecycleVisual::Hidden) return;
         apply_lifecycle_content(next);
         lifecycle_fade_in();
@@ -1483,7 +1483,7 @@ void connection_success_timeout(lv_timer_t *timer) {
 void waypoint_notice_timeout(lv_timer_t *timer) {
     lv_timer_pause(timer);
     if(ui.nav_waypoint_notice != nullptr)
-        lv_obj_add_flag(ui.nav_waypoint_notice, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_waypoint_notice, true);
 }
 
 void set_navigation_guidance_visible(bool visible) {
@@ -1493,12 +1493,12 @@ void set_navigation_guidance_visible(bool visible) {
     };
     for(lv_obj_t *object : objects) {
         if(visible) {
-            lv_obj_remove_flag(object, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(object, false);
         } else {
-            lv_obj_add_flag(object, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(object, true);
         }
     }
-    if(!visible) lv_obj_add_flag(ui.nav_limit, LV_OBJ_FLAG_HIDDEN);
+    if(!visible) lv_obj_set_hidden(ui.nav_limit, true);
 }
 
 void update_nav_status(const moto_ui_state_t *state) {
@@ -1530,8 +1530,8 @@ void update_skip_button(const moto_ui_state_t *state) {
          state->mode == MOTO_UI_REROUTING || state->mode == MOTO_UI_OFFLINE);
     ui.nav_skip_visible = visible;
     if(ui.nav_skip_button != nullptr) {
-        if(visible) lv_obj_remove_flag(ui.nav_skip_button, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_add_flag(ui.nav_skip_button, LV_OBJ_FLAG_HIDDEN);
+        if(visible) lv_obj_set_hidden(ui.nav_skip_button, false);
+        else lv_obj_set_hidden(ui.nav_skip_button, true);
     }
     if(!visible || state->route_identity != ui.waypoint_skip_route_id) {
         ui.waypoint_skip_armed = false;
@@ -1576,16 +1576,16 @@ void update_navigation(const moto_ui_state_t *state) {
     const bool speed_alert = !arrival && !pending_turn &&
         state->has_speed_alert != 0 && state->mode != MOTO_UI_REROUTING;
     if(arrival || pending_turn || speed_alert) {
-        lv_obj_remove_flag(ui.nav_turn_distance, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_turn_distance, false);
     } else {
-        lv_obj_add_flag(ui.nav_turn_distance, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_turn_distance, true);
     }
     // The only remaining icon is the checkered arrival flag. Never allow
     // any normal turn or transient zoom state to display a direction arrow.
     if(arrival) {
-        lv_obj_remove_flag(ui.nav_finish_flag, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_finish_flag, false);
     } else {
-        lv_obj_add_flag(ui.nav_finish_flag, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_finish_flag, true);
     }
     char next_turn[32];
     if(arrival) {
@@ -1632,9 +1632,9 @@ void update_navigation(const moto_ui_state_t *state) {
         std::snprintf(limit, sizeof(limit), "%u",
                       static_cast<unsigned>(state->speed_limit_kph));
         set_label_text_if_changed(ui.nav_limit_value, limit);
-        lv_obj_remove_flag(ui.nav_limit, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_limit, false);
     } else {
-        lv_obj_add_flag(ui.nav_limit, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_limit, true);
     }
 }
 
@@ -1642,18 +1642,18 @@ void create_navigation_page() {
     lv_obj_t *page = ui.nav_page;
     ui.nav_map = make_layer(page);
     // Preserve normal touch propagation for navigation controls.
-    lv_obj_add_flag(ui.nav_map, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_event_bubble(ui.nav_map, true);
     lv_obj_set_height(ui.nav_map, px(232));
 
     // All gray streets share one draw object. Per-class styles are applied
     // inside draw_road_scene; disconnected spans never acquire join segments.
     ui.nav_roads_layer = lv_obj_create(ui.nav_map);
     lv_obj_remove_style_all(ui.nav_roads_layer);
-    lv_obj_remove_flag(ui.nav_roads_layer, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(ui.nav_roads_layer, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(ui.nav_roads_layer, false);
+    lv_obj_set_clickable(ui.nav_roads_layer, false);
     lv_obj_set_size(ui.nav_roads_layer, MOTO_UI_CANVAS_WIDTH, px(232));
     lv_obj_add_event_cb(ui.nav_roads_layer, draw_road_scene, LV_EVENT_ALL, nullptr);
-    lv_obj_add_flag(ui.nav_roads_layer, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_roads_layer, true);
 
     ui.nav_route_shadow = create_map_polyline(ui.nav_map, ui.nav_route_shadow_line);
     lv_obj_set_size(ui.nav_route_shadow, MOTO_UI_CANVAS_WIDTH, px(232));
@@ -1690,8 +1690,8 @@ void create_navigation_page() {
         lv_obj_set_style_border_width(marker, px(2), 0);
         // Route markers are informative only. The fixed >> button handles
         // all skip requests, independently of their screen positions.
-        lv_obj_clear_flag(marker, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_flag(marker, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_clickable(marker, false);
+        lv_obj_set_hidden(marker, true);
     }
     ui.nav_speed_alert_marker = make_label(ui.nav_map,&lv_font_montserrat_16,kBlack,LV_SYMBOL_VIDEO);
     lv_obj_set_size(ui.nav_speed_alert_marker,px(28),px(28));
@@ -1701,14 +1701,14 @@ void create_navigation_page() {
     lv_obj_set_style_radius(ui.nav_speed_alert_marker,LV_RADIUS_CIRCLE,0);
     lv_obj_set_style_border_color(ui.nav_speed_alert_marker,kGraphite,0);
     lv_obj_set_style_border_width(ui.nav_speed_alert_marker,px(2),0);
-    lv_obj_clear_flag(ui.nav_speed_alert_marker,LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(ui.nav_speed_alert_marker,LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(ui.nav_speed_alert_marker, false);
+    lv_obj_set_hidden(ui.nav_speed_alert_marker, true);
     ui.nav_marker = lv_obj_create(ui.nav_map);
     lv_obj_remove_style_all(ui.nav_marker);
     lv_obj_set_size(ui.nav_marker, marker_px(34) + 1, marker_px(36) + 1);
     lv_obj_set_pos(ui.nav_marker, kMarkerAnchorX - marker_px(17),
                    kMarkerAnchorY - kMarkerBaseOffsetY);
-    lv_obj_clear_flag(ui.nav_marker, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ui.nav_marker, false);
     lv_obj_add_event_cb(ui.nav_marker, draw_vehicle_marker,
                         LV_EVENT_DRAW_MAIN_END, nullptr);
 
@@ -1724,8 +1724,8 @@ void create_navigation_page() {
     lv_obj_set_width(ui.nav_waypoint_notice, px(300));
     lv_obj_set_style_text_align(ui.nav_waypoint_notice, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(ui.nav_waypoint_notice, LV_ALIGN_TOP_MID, 0, px(55));
-    lv_obj_clear_flag(ui.nav_waypoint_notice, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(ui.nav_waypoint_notice, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(ui.nav_waypoint_notice, false);
+    lv_obj_set_hidden(ui.nav_waypoint_notice, true);
     ui.nav_waypoint_timer = lv_timer_create(waypoint_notice_timeout, 7000, nullptr);
     lv_timer_pause(ui.nav_waypoint_timer);
 
@@ -1736,10 +1736,10 @@ void create_navigation_page() {
     // Keep the flag's centre unchanged while reducing its footprint by 20%.
     lv_obj_set_size(ui.nav_finish_flag, px(93), px(93));
     lv_obj_set_pos(ui.nav_finish_flag, px(34), px(115));
-    lv_obj_clear_flag(ui.nav_finish_flag, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ui.nav_finish_flag, false);
     lv_obj_add_event_cb(ui.nav_finish_flag, draw_finish_flag,
                         LV_EVENT_DRAW_MAIN_END, nullptr);
-    lv_obj_add_flag(ui.nav_finish_flag, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_finish_flag, true);
 
     // 28pt next-turn distance under the central arrival distance. It is
     // deliberately kept clear of both round controls in the bottom corners.
@@ -1748,7 +1748,7 @@ void create_navigation_page() {
     lv_obj_set_width(ui.nav_turn_distance, px(110));
     lv_obj_set_style_text_align(ui.nav_turn_distance, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(ui.nav_turn_distance, LV_ALIGN_TOP_MID, 0, px(321));
-    lv_obj_clear_flag(ui.nav_turn_distance, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ui.nav_turn_distance, false);
 
     // The destination distance and its unit retain their original position
     // (y=250 on the design canvas), not repurposed for maneuver guidance.
@@ -1767,7 +1767,7 @@ void create_navigation_page() {
     lv_obj_set_style_border_color(ui.nav_limit, kRed, 0);
     lv_obj_set_style_border_width(ui.nav_limit, px(6), 0);
     lv_obj_set_style_pad_all(ui.nav_limit, 0, 0);
-    lv_obj_clear_flag(ui.nav_limit, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ui.nav_limit, false);
     ui.nav_limit_value = make_label(ui.nav_limit, &lv_font_montserrat_28, kBlack, "70");
     lv_obj_center(ui.nav_limit_value);
 
@@ -1782,13 +1782,13 @@ void create_navigation_page() {
     lv_obj_set_style_border_color(ui.nav_skip_button, kSkipBlue, 0);
     lv_obj_set_style_border_width(ui.nav_skip_button, px(6), 0);
     lv_obj_set_style_pad_all(ui.nav_skip_button, 0, 0);
-    lv_obj_add_flag(ui.nav_skip_button, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ui.nav_skip_button, true);
     lv_obj_add_event_cb(ui.nav_skip_button, skip_button_clicked, LV_EVENT_CLICKED, nullptr);
     ui.nav_skip_symbol = make_label(ui.nav_skip_button,
                                      &lv_font_montserrat_28, kWhite, ">>");
     lv_obj_center(ui.nav_skip_symbol);
-    lv_obj_clear_flag(ui.nav_skip_symbol, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(ui.nav_skip_button, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(ui.nav_skip_symbol, false);
+    lv_obj_set_hidden(ui.nav_skip_button, true);
 
     // Connection lifecycle overlay. The composition follows the same circular
     // safe area as the navigation instrument and intentionally uses one hero
@@ -1796,7 +1796,7 @@ void create_navigation_page() {
     ui.nav_lifecycle = make_layer(page);
     lv_obj_set_style_bg_color(ui.nav_lifecycle, kBlack, 0);
     lv_obj_set_style_bg_opa(ui.nav_lifecycle, LV_OPA_COVER, 0);
-    lv_obj_add_flag(ui.nav_lifecycle, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_event_bubble(ui.nav_lifecycle, true);
 
     ui.nav_lifecycle_kicker = make_label(
         ui.nav_lifecycle, &lv_font_montserrat_16, kQuiet,
@@ -1808,7 +1808,7 @@ void create_navigation_page() {
     lv_obj_remove_style_all(ui.nav_lifecycle_symbol);
     lv_obj_set_size(ui.nav_lifecycle_symbol, px(150), px(150));
     lv_obj_align(ui.nav_lifecycle_symbol, LV_ALIGN_TOP_MID, 0, px(61));
-    lv_obj_clear_flag(ui.nav_lifecycle_symbol, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ui.nav_lifecycle_symbol, false);
     lv_obj_add_event_cb(ui.nav_lifecycle_symbol, draw_connection_symbol,
                         LV_EVENT_DRAW_MAIN_END, nullptr);
 
@@ -1842,8 +1842,8 @@ void create_navigation_page() {
     lv_obj_set_width(ui.nav_battery, px(96));
     lv_obj_set_style_text_align(ui.nav_battery, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(ui.nav_battery, LV_ALIGN_TOP_RIGHT, px(-22), px(100));
-    lv_obj_clear_flag(ui.nav_battery, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(ui.nav_battery, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(ui.nav_battery, false);
+    lv_obj_set_hidden(ui.nav_battery, true);
 }
 
 void set_boot_content_opacity(void *object, int32_t opacity) {
@@ -1871,7 +1871,7 @@ extern "C" void moto_nav_ui_show_boot_screen(void) {
     reset_ui_state();
     ui.screen = lv_screen_active();
     lv_obj_clean(ui.screen);
-    lv_obj_remove_flag(ui.screen, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(ui.screen, false);
     const lv_color_t boot_black = LV_COLOR_MAKE(0x00, 0x00, 0x00);
     const lv_color_t boot_white = LV_COLOR_MAKE(0xF3, 0xF7, 0xF5);
     const lv_color_t boot_green = LV_COLOR_MAKE(0x50, 0xD9, 0x95);
@@ -1894,7 +1894,7 @@ extern "C" void moto_nav_ui_show_boot_screen(void) {
     lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, 0);
     lv_obj_remove_style(ring, nullptr, LV_PART_INDICATOR);
     lv_obj_remove_style(ring, nullptr, LV_PART_KNOB);
-    lv_obj_remove_flag(ring, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ring, false);
 
     // Retained static coordinates: LVGL line objects reference these arrays.
     static lv_point_precise_t peaks_a[3];
@@ -2010,7 +2010,7 @@ extern "C" void moto_nav_ui_create(void) {
     reset_ui_state();
     ui.screen = lv_screen_active();
     lv_obj_clean(ui.screen);
-    lv_obj_remove_flag(ui.screen, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(ui.screen, false);
     lv_obj_set_style_bg_color(ui.screen, kBlack, 0);
     lv_obj_set_style_bg_opa(ui.screen, LV_OPA_COVER, 0);
 
@@ -2038,7 +2038,7 @@ extern "C" void moto_nav_ui_show_waypoint_reached(uint8_t index, uint8_t total) 
     std::snprintf(message, sizeof(message), "TAPPA %u/%u RAGGIUNTA",
                   static_cast<unsigned>(index), static_cast<unsigned>(total));
     lv_label_set_text(ui.nav_waypoint_notice, message);
-    lv_obj_remove_flag(ui.nav_waypoint_notice, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_waypoint_notice, false);
     lv_timer_set_period(ui.nav_waypoint_timer, 7000);
     lv_timer_reset(ui.nav_waypoint_timer);
     lv_timer_resume(ui.nav_waypoint_timer);
@@ -2055,7 +2055,7 @@ extern "C" void moto_nav_ui_set_waypoint_skip_callback(
 extern "C" void moto_nav_ui_clear_waypoint_reached(void) {
     if(ui.nav_waypoint_timer != nullptr) lv_timer_pause(ui.nav_waypoint_timer);
     if(ui.nav_waypoint_notice != nullptr)
-        lv_obj_add_flag(ui.nav_waypoint_notice, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_waypoint_notice, true);
 }
 
 extern "C" void moto_nav_ui_set_motion_state(const moto_ui_state_t *state) {
@@ -2099,7 +2099,7 @@ extern "C" void moto_nav_ui_set_phone_connection(
 extern "C" void moto_nav_ui_set_battery(int percentage, uint8_t charging) {
     if(ui.nav_battery == nullptr) return;
     if(percentage < 0 || percentage > 100) {
-        lv_obj_add_flag(ui.nav_battery, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_battery, true);
         return;
     }
     char label[20];
@@ -2108,7 +2108,7 @@ extern "C" void moto_nav_ui_set_battery(int percentage, uint8_t charging) {
     set_label_text_if_changed(ui.nav_battery, label);
     lv_obj_set_style_text_color(ui.nav_battery,
         percentage <= 20 && !charging ? kAmber : kQuiet, 0);
-    lv_obj_remove_flag(ui.nav_battery, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_battery, false);
 }
 
 extern "C" void moto_nav_ui_set_road_cache_enabled(uint8_t enabled) {

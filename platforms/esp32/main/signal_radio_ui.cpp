@@ -149,7 +149,7 @@ bool radio_ui_start(RadioUiControl& state) {
   lv_obj_clean(screen);
   lv_obj_set_style_bg_color(screen, lv_color_hex(0x080808), 0);
   lv_obj_set_style_text_color(screen, lv_color_white(), 0);
-  lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(screen, false);
 
   lv_obj_t* scale = lv_scale_create(screen);
   lv_obj_set_size(scale, 450, 450);
