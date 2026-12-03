@@ -65,12 +65,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val inclinationMatrix = FloatArray(9)
     private val orientationAngles = FloatArray(3)
     private var displayProfileSupported by mutableStateOf(false)
-    private var displayPacingSupported by mutableStateOf(false)
     private var displayIsolationSupported by mutableStateOf(false)
     private var stationaryBenchSupported by mutableStateOf(false)
     private var dualCoreSupported by mutableStateOf(false)
-    private var fineDirtyTilesSupported by mutableStateOf(false)
-    private var compactDirtyTilesSupported by mutableStateOf(false)
     private var autoBenchmarkSupported by mutableStateOf(false)
     private var displayProfileStatus by mutableStateOf("Profilo non verificato")
     private var displayProfileMetrics by mutableStateOf("")
@@ -274,12 +271,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 displayProfileKey = -1
                 displayProfileSupported = NavigationReconnectPolicy.isReady(state) &&
                     bleManager.supportsDisplayProfile()
-                displayPacingSupported = displayProfileSupported && bleManager.supportsDisplayPacing()
                 displayIsolationSupported = displayProfileSupported && bleManager.supportsDisplayIsolation()
                 stationaryBenchSupported = displayProfileSupported && bleManager.supportsStationaryBench()
                 dualCoreSupported = displayProfileSupported && bleManager.supportsDualCore()
-                fineDirtyTilesSupported = displayProfileSupported && bleManager.supportsFineDirtyTiles()
-                compactDirtyTilesSupported = displayProfileSupported && bleManager.supportsCompactDirtyTiles()
                 autoBenchmarkSupported = displayProfileSupported && bleManager.supportsAutoBenchmark()
                 if (displayProfileSupported) {
                     displayProfileStatus = "Verifica profilo in corso"
@@ -347,12 +341,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
         viewModel.loadRoutePreferences(this)
         displayProfileSupported = bleManager.supportsDisplayProfile()
-        displayPacingSupported = bleManager.supportsDisplayPacing()
         displayIsolationSupported = bleManager.supportsDisplayIsolation()
         stationaryBenchSupported = bleManager.supportsStationaryBench()
         dualCoreSupported = bleManager.supportsDualCore()
-        fineDirtyTilesSupported = bleManager.supportsFineDirtyTiles()
-        compactDirtyTilesSupported = bleManager.supportsCompactDirtyTiles()
         autoBenchmarkSupported = bleManager.supportsAutoBenchmark()
         if (displayProfileSupported) bleManager.requestDisplayProfile()
         viewModel.loadSpeedPackDiagnostic(this)
@@ -486,12 +477,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 NavigationScreen(
                     onExportDiagnostics = { exportDiagnostics() },
                     displayProfileSupported = displayProfileSupported,
-                    displayPacingSupported = displayPacingSupported,
                     displayIsolationSupported = displayIsolationSupported,
                     stationaryBenchSupported = stationaryBenchSupported,
                     dualCoreSupported = dualCoreSupported,
-                    fineDirtyTilesSupported = fineDirtyTilesSupported,
-                    compactDirtyTilesSupported = compactDirtyTilesSupported,
                     autoBenchmarkSupported = autoBenchmarkSupported,
                     displayProfileStatus = displayProfileStatus,
                     displayProfileMetrics = displayProfileMetrics,
@@ -499,8 +487,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         if (bleManager.requestDisplayProfile())
                             displayProfileStatus = "Verifica profilo in corso"
                     },
-                    onDisplayProfileApply = { mhz, earlyTe, paced, core1, teOff, stationaryBench, dualCore, fineDirtyTiles, compactDirtyTiles, autoBenchmark ->
-                        if (bleManager.requestDisplayProfile(mhz, earlyTe, paced, core1, teOff, stationaryBench, dualCore, fineDirtyTiles, compactDirtyTiles, autoBenchmark))
+                    onDisplayProfileApply = { teOff, stationaryBench, autoBenchmark ->
+                        if (bleManager.requestDisplayProfile(30, false, false, true, teOff, stationaryBench, true, false, false, autoBenchmark))
                             displayProfileStatus = if (autoBenchmark) "Benchmark auto richiesto · leggi seriale; riconnessione dopo il test" else "Richiesta inviata · attesa riavvio e riconnessione"
                         else displayProfileStatus = "Richiesta non inviata"
                     },

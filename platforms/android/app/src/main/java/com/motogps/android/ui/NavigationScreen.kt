@@ -1020,17 +1020,14 @@ fun NavigationScreen(
     onRefreshMaps: () -> Unit = {},
     onExportDiagnostics: () -> Unit = {},
     displayProfileSupported: Boolean = false,
-    displayPacingSupported: Boolean = false,
     displayIsolationSupported: Boolean = false,
     stationaryBenchSupported: Boolean = false,
     dualCoreSupported: Boolean = false,
-    fineDirtyTilesSupported: Boolean = false,
-    compactDirtyTilesSupported: Boolean = false,
     autoBenchmarkSupported: Boolean = false,
     displayProfileStatus: String = "Profilo non verificato",
     displayProfileMetrics: String = "",
     onDisplayProfileQuery: () -> Unit = {},
-    onDisplayProfileApply: (Int, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onDisplayProfileApply: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
     replayRecording: Boolean = false,
     diagnosticMode: Int = 0,
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
@@ -3005,15 +3002,8 @@ fun NavigationScreen(
     if (showDiagnosticsDialog) {
         var selectedDiagnosticLevel by remember { mutableIntStateOf(1) }
         var showDisplayProfile by remember { mutableStateOf(false) }
-        var displayMHz by remember { mutableIntStateOf(30) }
-        var earlyTE by remember { mutableStateOf(false) }
-        var pacedDisplay by remember { mutableStateOf(false) }
-        var core1Display by remember { mutableStateOf(false) }
-        var dualCore by remember { mutableStateOf(false) }
-        var fineDirtyTiles by remember { mutableStateOf(false) }
-        var compactDirtyTiles by remember { mutableStateOf(false) }
         var autoBenchmark by remember { mutableStateOf(false) }
-        var teOffDisplay by remember { mutableStateOf(false) }
+        var teOffDisplay by remember { mutableStateOf(true) }
         var stationaryBench by remember { mutableStateOf(false) }
         var confirmDisplayRestart by remember { mutableStateOf(false) }
         AlertDialog(
@@ -3071,59 +3061,18 @@ fun NavigationScreen(
                         if (displayProfileMetrics.isNotBlank()) {
                             Text(displayProfileMetrics, style = MaterialTheme.typography.bodyMedium)
                         }
-                        Text("QSPI richiesto (MHz)", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            for (mhz in listOf(30, 40, 60, 80)) {
-                                FilterChip(selected = displayMHz == mhz,
-                                    onClick = { displayMHz = mhz; if (mhz != 30) pacedDisplay = false },
-                                    enabled = mhz == 30, label = { Text("$mhz") })
-                            }
-                        }
-                        Text("Fronte TE", style = MaterialTheme.typography.labelLarge)
+                        Text("QSPI 30 MHz · Dual Core · Dirty 4×4", style = MaterialTheme.typography.bodyMedium)
+                        Text("Sincronizzazione display", style = MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = !earlyTE, onClick = { earlyTE = false }, enabled = !teOffDisplay,
-                                label = { Text("Fine VBlank") })
-                            FilterChip(selected = earlyTE, onClick = { earlyTE = true }, enabled = !teOffDisplay,
-                                label = { Text("Inizio VBlank") })
-                        }
-                        Text("Cadenza refresh", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = !pacedDisplay, onClick = { pacedDisplay = false },
-                                label = { Text("Originale") })
-                            FilterChip(selected = pacedDisplay, onClick = { pacedDisplay = true },
-                                enabled = displayPacingSupported && displayMHz == 30 && !teOffDisplay,
-                                label = { Text("2 TE · ~30 FPS") })
-                        }
-                        Text("Affinità LVGL", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = !core1Display, onClick = { core1Display = false; dualCore = false },
-                                label = { Text("Automatica") })
-                            FilterChip(selected = core1Display && !dualCore, onClick = { core1Display = true; dualCore = false },
-                                enabled = displayIsolationSupported, label = { Text("CPU1") })
-                            FilterChip(selected = dualCore, onClick = { core1Display = true; dualCore = true },
-                                enabled = dualCoreSupported, label = { Text("Dual Core") })
-                        }
-                        if (dualCore) Text("LVGL su CPU1, renderer navigazione su CPU0. Solo per confronto diagnostico.",
-                            style = MaterialTheme.typography.bodySmall)
-                        Text("Attesa sincronizzazione TE", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = teOffDisplay, onClick = { teOffDisplay = true },
+                                enabled = displayIsolationSupported, label = { Text("TE OFF") })
                             FilterChip(selected = !teOffDisplay, onClick = { teOffDisplay = false },
-                                label = { Text("Attiva") })
-                            FilterChip(selected = teOffDisplay,
-                                onClick = { teOffDisplay = true; pacedDisplay = false; earlyTE = false },
-                                enabled = displayIsolationSupported, label = { Text("OFF (test)") })
+                                label = { Text("TE ON") })
                         }
-                        if (teOffDisplay) Text("Solo test al banco: possibili artefatti/tearing. Il probe resta attivo, ma non aspetta il TE.",
-                            style = MaterialTheme.typography.bodySmall)
-                        Text("Dirty tiles mappa", style = MaterialTheme.typography.labelLarge)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FilterChip(selected = !fineDirtyTiles, onClick = { fineDirtyTiles = false; compactDirtyTiles = false },
-                                label = { Text("4×4") })
-                            FilterChip(selected = fineDirtyTiles && !compactDirtyTiles, onClick = { fineDirtyTiles = true; compactDirtyTiles = false },
-                                enabled = fineDirtyTilesSupported, label = { Text("8×8 adattiva") })
+                        if (!dualCoreSupported || !displayIsolationSupported) {
+                            Text("Serve un firmware compatibile con Dual Core e controllo TE.",
+                                style = MaterialTheme.typography.bodySmall)
                         }
-                        FilterChip(selected = compactDirtyTiles, onClick = { fineDirtyTiles = true; compactDirtyTiles = true },
-                            enabled = compactDirtyTilesSupported, label = { Text("8×8 compatta · max 3") })
                         Text("Rotazione mappa da fermo", style = MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChip(selected = !stationaryBench && !autoBenchmark, onClick = { stationaryBench = false; autoBenchmark = false },
@@ -3138,18 +3087,13 @@ fun NavigationScreen(
                             style = MaterialTheme.typography.bodySmall)
                         if (stationaryBench) Text("Solo al banco, non guidare: sblocca il giroscopio da fermo e usa la cadenza motion elevata. Spegni e riaccendi prima di guidare.",
                             style = MaterialTheme.typography.bodySmall)
-                        Text("Solo a moto ferma. 30 MHz / fine VBlank / originale / CPU auto / TE attivo è il riferimento. " +
-                            "40 e 60 MHz hanno causato errori DMA all'avvio; frequenze superiori sospese. " +
-                            "Ogni applicazione riavvia l'ESP32; il successivo reset ripristina il riferimento. " +
+                        Text("Solo a moto ferma. TE OFF è stato approvato su strada; TE ON resta disponibile per confronto. " +
+                            "Ogni applicazione riavvia l'ESP32; il successivo reset ripristina il riferimento del firmware. " +
                             "Se il display si blocca, spegni e riaccendi. Avvia la diagnostica BASE per registrare i dati.",
                             style = MaterialTheme.typography.bodySmall)
                         Button(onClick = { confirmDisplayRestart = true },
-                            enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported) &&
-                                (!(core1Display || teOffDisplay) || displayIsolationSupported) &&
+                            enabled = displayProfileSupported && dualCoreSupported && displayIsolationSupported &&
                                 (!stationaryBench || stationaryBenchSupported) &&
-                                (!dualCore || dualCoreSupported) &&
-                                (!fineDirtyTiles || fineDirtyTilesSupported) &&
-                                (!compactDirtyTiles || compactDirtyTilesSupported) &&
                                 (!autoBenchmark || autoBenchmarkSupported),
                             modifier = Modifier.fillMaxWidth()) { Text("Applica e riavvia ESP32") }
                         TextButton(onClick = onDisplayProfileQuery, enabled = displayProfileSupported) {
@@ -3224,23 +3168,16 @@ fun NavigationScreen(
             AlertDialog(
                 onDismissRequest = { confirmDisplayRestart = false },
                 title = { Text("Riavvia ESP32?") },
-                text = { Text("Solo a moto ferma: $displayMHz MHz, " +
-                    (if (teOffDisplay) "TE OFF" else if (earlyTE) "inizio VBlank" else "fine VBlank") +
-                    (if (pacedDisplay) ", cadenza 2 TE" else ", cadenza originale") +
-                    (if (dualCore) ", Dual Core (LVGL1 / NAV0)" else if (core1Display) ", CPU1" else ", CPU auto") +
+                text = { Text("Solo a moto ferma: 30 MHz, Dual Core, dirty 4×4, " +
+                    (if (teOffDisplay) "TE OFF" else "TE ON / fine VBlank") +
                     (if (autoBenchmark) ", BENCHMARK AUTOMATICO (non guidare; BLE offline fino al termine)" else if (stationaryBench) ", TEST DA FERMO (non guidare)" else "") +
-                    (if (compactDirtyTiles) ", dirty 8×8 compatta" else if (fineDirtyTiles) ", dirty 8×8" else ", dirty 4×4") +
                     ". La navigazione Android resta attiva; il display si disconnette temporaneamente.") },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmDisplayRestart = false
-                        onDisplayProfileApply(displayMHz, earlyTE, pacedDisplay, core1Display, teOffDisplay, stationaryBench, dualCore, fineDirtyTiles, compactDirtyTiles, autoBenchmark)
-                    }, enabled = displayProfileSupported && (!pacedDisplay || displayPacingSupported) &&
-                                (!(core1Display || teOffDisplay) || displayIsolationSupported) &&
+                        onDisplayProfileApply(teOffDisplay, stationaryBench, autoBenchmark)
+                    }, enabled = displayProfileSupported && dualCoreSupported && displayIsolationSupported &&
                                 (!stationaryBench || stationaryBenchSupported) &&
-                                (!dualCore || dualCoreSupported) &&
-                                (!fineDirtyTiles || fineDirtyTilesSupported) &&
-                                (!compactDirtyTiles || compactDirtyTilesSupported) &&
                                 (!autoBenchmark || autoBenchmarkSupported)) { Text("Riavvia") }
                 },
                 dismissButton = {
