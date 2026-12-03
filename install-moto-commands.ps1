@@ -47,7 +47,36 @@ function moto-android {
     & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-android.ps1') @args
 }
 function moto-esp32 {
-    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-esp32-start.cmd') @args
+    param(
+        [Parameter(Mandatory=$true,Position=0)][string]$Branch,
+        [Parameter(Position=1)][ValidatePattern('^COM[1-9][0-9]*
+function moto-motopack {
+    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-motopack.ps1') @args
+}
+function moto-simulator {
+    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-simulator.ps1') @args
+}
+# END MOTO GPS BUILD COMMANDS
+'@
+Assert-MotoScriptSyntax $block 'Moto GPS profile block'
+$pattern = '(?ms)^' + [regex]::Escape($start) + '\r?\n.*?^' + [regex]::Escape($end) + '[ \t]*\r?$'
+if ($existing.Contains($start) -or $existing.Contains($end)) {
+    if ([regex]::Matches($existing,$pattern).Count -ne 1) { throw 'Existing profile block is incomplete or duplicated. Inspect profile.' }
+    $existing = [regex]::Replace($existing,$pattern,[System.Text.RegularExpressions.MatchEvaluator]{param($match) $block})
+} else {
+    $existing = $existing.TrimEnd() + [Environment]::NewLine + [Environment]::NewLine + $block
+}
+Set-Content -LiteralPath $profilePath -Value $existing -Encoding UTF8
+Write-Host 'Installed. Open a new Windows PowerShell, then use moto-android NewUI or moto-esp32 NewUI or moto-motopack NewUI or moto-simulator NewUI.'
+)][string]$Port = 'COM3',
+        [switch]$BuildOnly,
+        [ValidateSet('30','40')][string]$QspiMHz = '30',
+        [ValidateSet('1','10')][string]$QueueDepth = '10',
+        [ValidateSet('120','240','320','466')][string]$BufferRows = '120'
+    )
+    $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BufferRows', $BufferRows)
+    if ($BuildOnly) { $launcherArgs += '-BuildOnly' }
+    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-esp32-start.cmd') @launcherArgs
 }
 function moto-motopack {
     & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-motopack.ps1') @args

@@ -77,6 +77,39 @@ Solo la prima volta o dopo modifiche agli script, da PowerShell Windows:
 
 Chiudere e riaprire PowerShell. L'installer controlla la sintassi PowerShell dei quattro launcher prima di copiarli e dei due script con percorso riscritto prima di salvarli; in caso di errore interrompe l'installazione. L'installer salva il profilo precedente, aggiorna il proprio blocco senza duplicarlo e conserva il comando moto. Copia i launcher in LOCALAPPDATA. Non modifica la policy di esecuzione; se bloccata, vedere §4.C.
 
+### ESP32 — esperimenti display (branch `display-performance-lvgl96`, 03/12/2026)
+
+Il comando globale installato in LOCALAPPDATA usa una copia degli script: dopo il pull **reinstallare** i launcher dal branch di lavoro, poi chiudere e riaprire PowerShell. Non serve aprire CMD ESP-IDF. Da un checkout già sul branch sperimentale, con monitor seriale chiuso:
+
+~~~powershell
+cd C:\MotoGPS\moto-gps-waveshare
+git pull --ff-only origin display-performance-lvgl96
+# Solo se il pull è riuscito:
+.\install-moto-commands.ps1
+~~~
+
+Se il pull è bloccato da sdkconfig, seguire la procedura di backup sotto; non forzare il pull né perdere modifiche locali. Dopo aver riaperto PowerShell, il comando può partire da qualsiasi cartella. Per controllare la presenza delle opzioni **senza compilare**:
+
+~~~powershell
+Get-Command moto-esp32 -Syntax
+~~~
+
+Configurazione candidata per il prossimo collaudo su strada (già flashata dall'utente, non ancora approvata su strada):
+
+~~~powershell
+moto-esp32 display-performance-lvgl96 COM4 -QspiMHz 30 -QueueDepth 10 -BufferRows 320
+~~~
+
+Opzioni: `-QspiMHz 30|40` (richiesta nominale, non clock misurato), `-QueueDepth 1|10`, `-BufferRows 120|240|320|466`, `-BuildOnly` (non flasha). Porta posizionale o `-Port COM4`. Default espliciti 30/10/120 per evitare cache CMake residua; i 320 NON sono ancora il default. I branch privi del supporto A/B accettano solo i default. I 40 MHz hanno prodotto DMA TX underflow o blocco e non sono una configurazione per la guida; 60 già falliti, 80 non provati. Il benchmark Android è da fermo e riavvia nel profilo normale, ma non annulla i parametri compilati.
+
+Rollback al riferimento precedente:
+
+~~~powershell
+moto-esp32 display-performance-lvgl96 COM4 -QspiMHz 30 -QueueDepth 10 -BufferRows 120
+~~~
+
+Se il comando globale non è disponibile o non è aggiornato, dalla root del repository usare `.\moto-esp32-start.cmd display-performance-lvgl96 COM4 -QspiMHz 30 -QueueDepth 10 -BufferRows 320`. Il launcher root è già stato collaudato dall'utente; il nuovo wrapper globale va verificato sul PC. Per il log controllare `LCD_QSPI`, `LVGL_DRAW_BUFFERS stage=registered`, profilo, BLE handshake e minimo heap interno.
+
 ### Opzioni e precauzioni
 
 | Comando | Funzione |
