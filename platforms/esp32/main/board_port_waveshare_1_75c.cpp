@@ -109,11 +109,12 @@ constexpr std::uint16_t kDrawBufferHeight = MOTO_ESP_DRAW_BUFFER_ROWS;
 constexpr bool kDrawBuffersUsePsram = MOTO_ESP_DRAW_BUFFER_PSRAM != 0;
 constexpr std::size_t kDrawBufferBytes =
     MOTO_DISPLAY_WIDTH * kDrawBufferHeight * MOTO_DISPLAY_BITS_PER_PIXEL / 8U;
-static_assert(kDrawBufferHeight == 24 || kDrawBufferHeight == 120,
+static_assert(kDrawBufferHeight == 24 || kDrawBufferHeight == 120 ||
+                  kDrawBufferHeight == 240 || kDrawBufferHeight == 320 || kDrawBufferHeight == 466,
               "Supported draw buffer heights");
 static_assert(kDrawBufferHeight % 2 == 0, "CO5300 requires even row counts");
 static_assert(kDrawBuffersUsePsram || kDrawBufferHeight == 24,
-              "Do not allocate 120-row buffers in internal SRAM");
+              "Only 24-row buffers may use internal SRAM");
 constexpr std::size_t kLvglExtraPoolBytes = 2U * 1024U * 1024U;
 static_assert(kLvglExtraPoolBytes <= LV_MEM_POOL_EXPAND_SIZE,
               "LVGL TLSF must support the board's extra PSRAM pool");
@@ -478,7 +479,7 @@ esp_err_t initialize_hidden_panel(std::size_t maximum_transfer_size,
   io_config.dc_gpio_num = GPIO_NUM_NC;
   io_config.spi_mode = 0;
   io_config.pclk_hz = static_cast<int>(display_profile_mhz) * 1'000'000;
-  io_config.trans_queue_depth = CONFIG_BSP_LCD_TRANS_QUEUE_DEPTH;
+  io_config.trans_queue_depth = MOTO_ESP_LCD_QUEUE_DEPTH;
   io_config.lcd_cmd_bits = 32;
   io_config.lcd_param_bits = 8;
   io_config.flags.quad_mode = true;
@@ -533,10 +534,10 @@ esp_err_t write_pmic_register(std::uint8_t reg, std::uint8_t value) {
   return i2c_master_transmit(pmic, command, sizeof(command), 100);
 }
 
-// Allow multiple transfers in flight so GDMA direct PSRAM DMA does not underflow
-// when high-frequency BLE notifications or task switching temporarily pause CPU submission.
-static_assert(CONFIG_BSP_LCD_TRANS_QUEUE_DEPTH == 10,
-              "CO5300 transfers must use queue depth 10 to prevent DMA TX underflow");
+// Queue 10 is the road-tested baseline; queue 1 matches upstream and is
+// deliberately an isolated experiment, not an assumed underflow fix.
+static_assert(MOTO_ESP_LCD_QUEUE_DEPTH == 1 || MOTO_ESP_LCD_QUEUE_DEPTH == 10,
+              "Supported CO5300 transaction queue depths");
 
 void round_draw_area(lv_area_t* area, void*) {
   // CO5300 QSPI writes must begin/end on two-pixel boundaries. Keeping the
@@ -1552,7 +1553,7 @@ extern "C" esp_err_t board_port_init(void) {
       MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT,
       kDrawBuffersUsePsram ? "PSRAM" : "internal SRAM",
       static_cast<unsigned>(kDrawBufferHeight),
-      CONFIG_BSP_LCD_TRANS_QUEUE_DEPTH);
+      MOTO_ESP_LCD_QUEUE_DEPTH);
   return ESP_OK;
 }
 

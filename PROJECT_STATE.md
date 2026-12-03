@@ -1,5 +1,8 @@
 # Moto Chat GPS — stato operativo del progetto
 
+### QSPI/DMA A/B — 03/12/2026
+Utente conferma build locale 7102598: warning initializer scomparsi; resta avviso CMake Component Manager rerun con stderr vuoto; TLSF non verificato in clean build. Upstream 8efd5c3: 40 MHz, queue1, PSRAM320 doppio, DMA diretto, SPI mode0/quad/DMA AUTO; nessuna prova hardware upstream indipendente. Primo passo isolato: CMake MOTO_ESP_LCD_QUEUE_DEPTH 1/10 (default10), estesi modi buffer PSRAM240/320/466 (default PSRAM120), dimensione bus e check buffer seguono altezza. Configurazione boot e token benchmark 38460 invariati, attenzione: token non identifica queue/buffer compilati, annotarli dal log boot. Test A 30MHz queue1 PSRAM120, prima di aumentare clock; test buffer separati. Cache CMake persistente: ripristinare esplicitamente queue10/PSRAM120. Nuovi controlli runtime Android e clock40/80 ancora da implementare; nessuna build CI, nessun merge.
+
 ### Pulizia initializer adapter — 03/12/2026
 Utente conferma build locale e avvio default TE OFF Dual Core su 045b135. Confrontate definizioni dei tre header adapter 0.6.4 forniti dal PC: sostituite quattro inizializzazioni incomplete in board_port con equivalenti espliciti, callback zero, TE adapter disabilitato GPIO -1 e timing zero, profilo SPI PSRAM originale, touch single 1.0/1.0. Nessuna modifica managed_components, warning flags, pool TLSF, clock, DMA o protocollo. Attesa verifica compilazione locale dei 10 warning residui adapter; TLSF separato. Nessuna CI, [skip ci].
 

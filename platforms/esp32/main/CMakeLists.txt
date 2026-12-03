@@ -161,8 +161,8 @@ endif()
 
 # SRAM24 regressed on hardware. New cache key ignores the old cached SRAM24.
 # Retain the same-size control and internal mode for optional retests.
-set(MOTO_ESP_DRAW_BUFFER_RETEST_MODE "PSRAM120" CACHE STRING "Draw buffer experiment (SRAM24, PSRAM24, PSRAM120)")
-set_property(CACHE MOTO_ESP_DRAW_BUFFER_RETEST_MODE PROPERTY STRINGS SRAM24 PSRAM24 PSRAM120)
+set(MOTO_ESP_DRAW_BUFFER_RETEST_MODE "PSRAM120" CACHE STRING "Draw buffer experiment (SRAM24, PSRAM24, PSRAM120, PSRAM240, PSRAM320, PSRAM466)")
+set_property(CACHE MOTO_ESP_DRAW_BUFFER_RETEST_MODE PROPERTY STRINGS SRAM24 PSRAM24 PSRAM120 PSRAM240 PSRAM320 PSRAM466)
 if(MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "SRAM24")
     set(moto_draw_buffer_rows 24)
     set(moto_draw_buffer_psram 0)
@@ -172,13 +172,27 @@ elseif(MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "PSRAM24")
 elseif(MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "PSRAM120")
     set(moto_draw_buffer_rows 120)
     set(moto_draw_buffer_psram 1)
+elseif(MOTO_ESP_DRAW_BUFFER_RETEST_MODE MATCHES "^PSRAM(240|320|466)$")
+    set(moto_draw_buffer_rows ${CMAKE_MATCH_1})
+    set(moto_draw_buffer_psram 1)
 else()
-    message(FATAL_ERROR "MOTO_ESP_DRAW_BUFFER_RETEST_MODE must be SRAM24, PSRAM24 or PSRAM120")
+    message(FATAL_ERROR "MOTO_ESP_DRAW_BUFFER_RETEST_MODE must be SRAM24, PSRAM24, PSRAM120, PSRAM240, PSRAM320 or PSRAM466")
 endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     MOTO_ESP_DRAW_BUFFER_ROWS=${moto_draw_buffer_rows}
     MOTO_ESP_DRAW_BUFFER_PSRAM=${moto_draw_buffer_psram})
 message(STATUS "Moto LCD draw buffer mode: ${MOTO_ESP_DRAW_BUFFER_RETEST_MODE}")
+
+# Isolated queue A/B. The BSP setting is retained for compatibility; only
+# our hidden-panel SPI IO uses this override. Default stays road-tested 10.
+set(MOTO_ESP_LCD_QUEUE_DEPTH "10" CACHE STRING "CO5300 transaction queue experiment (1 or 10)")
+set_property(CACHE MOTO_ESP_LCD_QUEUE_DEPTH PROPERTY STRINGS 1 10)
+if(NOT MOTO_ESP_LCD_QUEUE_DEPTH MATCHES "^(1|10)$")
+    message(FATAL_ERROR "MOTO_ESP_LCD_QUEUE_DEPTH must be 1 or 10")
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    MOTO_ESP_LCD_QUEUE_DEPTH=${MOTO_ESP_LCD_QUEUE_DEPTH})
+message(STATUS "Moto LCD transaction queue: ${MOTO_ESP_LCD_QUEUE_DEPTH}")
 
 # Independent of the map's dirty tile policy and the QSPI buffer height.
 # LVGL defaults to one internal tile per software draw worker. Test a
