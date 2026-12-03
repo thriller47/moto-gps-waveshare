@@ -1,5 +1,8 @@
 # Moto Chat GPS — stato operativo del progetto
 
+### Default firmware e verifica CI — 03/12/2026
+CI 47171711016 sul commit b3a7a43: ESP32/Android/Native tutti success; warning ESP32 83→11 (68 flag e 4 Kconfig eliminati), restano 10 initializer adapter 0.6.4 e 1 TLSF, più 2 CMake e cache. Firmware bin 0x2094a0. Consolidato boot normale QSPI30 / Dual Core / TE OFF / dirty4x4 / pacing originale (token 5692); TE ON monouso 4668, benchmark 38460 invariato. Reset normale o token non valido torna al nuovo riferimento; aggiornati test policy nativi, non ancora eseguiti. Nessun cambio a DMA queue10, PSRAM120, allocatore o protocollo. Baseline 43a6976 preservata. Prossimi warning adapter e TLSF da risolvere senza cambiare semantica o dimensione pool; poi esperimenti DMA/QSPI. Nessuna nuova CI, [skip ci], nessun merge.
+
 ### Pulizia diagnostica Android — 03/12/2026
 UI diagnostica semplificata: profilo fisso QSPI30 / Dual Core / dirty4x4 / fine VBlank quando TE ON / pacing originale; TE OFF preselezionato (solo UI, non modifica boot firmware), TE ON selezionabile, test da fermo e benchmark automatico conservati e mutuamente esclusivi. Rimosse dalla UI frequenze sospese 40/60/80, fronte TE, pacing 2TE, CPU auto/CPU1, griglie 8x8; rimossi stati Compose/capability UI e ridotta callback a tre booleani. Codec BLE, capability legacy e decodifica status/telemetria conservati; applicazione abilitata solo se firmware supporta Dual Core e isolamento TE, eventuali capability benchmark richieste. Token benchmark TE OFF resta 38460. Nessun invio automatico; conferma riavvio a moto ferma. Nuovi profili QSPI/DMA/buffer da implementare separatamente; boot default ancora da consolidare. Verifica build Android/Native non eseguita, nessun merge, [skip ci].
 

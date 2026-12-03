@@ -15,6 +15,13 @@ int main() {
   if(moto_perf::busy_from_idle(4000000, 5000000) != 20) return 7;
   if(moto_perf::busy_from_idle(0, 5000000) != 100) return 8;
   using namespace moto::display_profile;
+  if (kReference != 5692U || clock(kReference) != 30 ||
+      !core1(kReference) || !dual_core(kReference) || !te_off(kReference) ||
+      paced(kReference) || bench(kReference) || auto_bench(kReference) ||
+      fine_dirty(kReference) || compact_dirty(kReference) || (kReference & 1U)) return 35;
+  const auto te_on = pack(30, false, false, true, false, false, true);
+  if (te_on != 4668U || boot_profile(true, kMagic, te_on, ~te_on) != te_on ||
+      boot_profile(false, kMagic, te_on, ~te_on) != kReference) return 36;
   for (std::uint32_t mhz : {30U, 40U, 60U, 80U}) {
     for (bool early : {false, true}) {
       auto token = pack(mhz, early);
@@ -54,7 +61,7 @@ int main() {
       boot_profile(false, kMagic, bench_token, ~bench_token) != kReference) return 30;
   const auto dual_token = pack(30, false, false, true, false, true, true);
   if (dual_token != 6716U || !dual_core(dual_token) || !core1(dual_token) ||
-      !bench(dual_token) || clock(dual_token) != 30 || dual_core(kReference) ||
+      !bench(dual_token) || clock(dual_token) != 30 || !dual_core(kReference) ||
       pack(30, false, false, false, false, true, true) != 0 ||
       pack(40, false, false, true, false, false, true) != 0 ||
       boot_profile(true, kMagic, dual_token, ~dual_token) != dual_token ||

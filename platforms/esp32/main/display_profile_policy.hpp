@@ -37,7 +37,9 @@ constexpr std::uint32_t pack(std::uint32_t mhz, bool early, bool pace = false,
         (compact_tiles ? kCompactDirtyBit : 0U) |
         (automatic_bench ? kAutoBenchBit : 0U) : 0;
 }
-constexpr std::uint32_t kReference = pack(30, false);
+// Road-tested normal profile; diagnostic tokens remain one-shot.
+constexpr std::uint32_t kReference = pack(30, false, false, true, true, false, true);
+static_assert(kReference == 5692U);
 constexpr std::uint32_t boot_profile(bool software_reset, std::uint32_t magic,
                                     std::uint32_t token,
                                     std::uint32_t inverse) noexcept {
