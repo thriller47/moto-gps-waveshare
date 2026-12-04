@@ -94,37 +94,6 @@ void test_gray_road_simplification_preserves_junctions() {
   CHECK(bump_keep[6] == 1);
 }
 
-void test_short_gray_road_collinear_experiment() {
-  using moto_road_simplification::retain;
-  struct Point { float x, y; };
-  const Point straight[]{{0,0},{2,2},{7,7},{10,10},{15,15},{30,30},{42,42},{50,50}};
-  std::uint8_t keep[8]{};
-  retain(straight, 8, keep);
-  for(auto v : keep) CHECK(v == 1);
-  retain(straight, 8, keep, true);
-  CHECK(keep[0] == 1 && keep[7] == 1);
-  for(unsigned i = 1; i < 7; ++i) CHECK(keep[i] == 0);
-  const Point tiny_deviation[]{{0,0},{10,0.10F},{20,0}};
-  retain(tiny_deviation, 3, keep, true);
-  CHECK(keep[0] && !keep[1] && keep[2]);
-  const Point visible_bend[]{{0,0},{10,0.25F},{20,0}};
-  const Point corner[]{{0,0},{10,10},{20,0}};
-  const Point ring[]{{0,0},{10,0},{10,10},{0,10},{0,0}};
-  const Point reversal[]{{0,0},{10,0},{5,0},{20,0}};
-  const Point duplicate[]{{0,0},{0,0},{20,0}};
-  const Point short_chord[]{{0,0},{2,0},{4,0}};
-  const auto check_kept = [&](const Point* p, unsigned n) {
-    retain(p, n, keep, true);
-    for(unsigned i = 0; i < n; ++i) CHECK(keep[i] == 1);
-  };
-  check_kept(visible_bend, 3);
-  check_kept(corner, 3);
-  check_kept(ring, 5);
-  check_kept(reversal, 4);
-  check_kept(duplicate, 3);
-  check_kept(short_chord, 3);
-}
-
 void test_segment_clip_conserves_endpoints_and_caps() {
   using moto_road_segment_clip::intersects;
   const lv_area_t dirty{100, 100, 150, 150};
@@ -1269,7 +1238,6 @@ int main(int argc, char **argv) {
 
   test_route_start_visual_trim();
   test_gray_road_simplification_preserves_junctions();
-  test_short_gray_road_collinear_experiment();
   test_segment_clip_conserves_endpoints_and_caps();
   test_prepared_road_cache();
   test_dirty_tile_policy();

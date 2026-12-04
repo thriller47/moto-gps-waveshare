@@ -10,38 +10,16 @@
 
 // Display-space Douglas-Peucker simplification for gray context roads only.
 // Each span is independent: its first and last point are always retained.
-// Reference: short spans and sharp local turns are retained. The isolated
-// short-span experiment collapses only an entire nearly straight, strictly
-// forward span. Existing long-span maximum deviation remains 1.25 pixels.
+// Short spans and sharp local turns are retained to protect roundabout exits
+// and visible intersections. Maximum deviation is 1.25 display pixels.
 // Recomputed only when snapped/interpolated screen pixels change.
 namespace moto_road_simplification {
 template <typename Point>
-void retain(const Point* points, unsigned count, std::uint8_t* keep,
-            bool simplify_short = false) {
+void retain(const Point* points, unsigned count, std::uint8_t* keep) {
   if(count == 0 || count > MOTO_UI_ROAD_POINT_CAPACITY) return;
   std::fill_n(keep, count, static_cast<std::uint8_t>(0));
   if(count <= 8) {
     std::fill_n(keep, count, static_cast<std::uint8_t>(1));
-    if(!simplify_short || count < 3) return;
-    // Keep all points on any doubt. No new scratch array or square root.
-    const float ax = static_cast<float>(points[0].x);
-    const float ay = static_cast<float>(points[0].y);
-    const float dx = static_cast<float>(points[count - 1].x) - ax;
-    const float dy = static_cast<float>(points[count - 1].y) - ay;
-    const float length2 = dx * dx + dy * dy;
-    if(!(length2 >= 64.0F)) return;  // ring or short chord: preserve
-    constexpr float tolerance2 = 0.125F * 0.125F;
-    float previous = 0.0F;
-    for(unsigned i = 1; i + 1 < count; ++i) {
-      const float px = static_cast<float>(points[i].x) - ax;
-      const float py = static_cast<float>(points[i].y) - ay;
-      const float projection = px * dx + py * dy;
-      const float cross = px * dy - py * dx;
-      if(!(projection > previous && projection < length2) ||
-         !(cross * cross <= tolerance2 * length2)) return;
-      previous = projection;
-    }
-    std::fill_n(keep + 1, count - 2, static_cast<std::uint8_t>(0));
     return;
   }
   keep[0] = keep[count - 1] = 1;

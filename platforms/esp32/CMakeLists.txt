@@ -66,6 +66,16 @@ if(MOTO_ESP_IRAM_MASKS)
     add_compile_definitions(MOTO_ESP_IRAM_MASKS=1)
 endif()
 
+# Opt-in serial raster profiling. Scoped call-site shims leave the vendor
+# implementations and the IRAM mask placement unchanged.
+option(MOTO_ESP_RASTER_PROFILE "Sample software line/mask/RGB565 and dispatcher cost" OFF)
+if(MOTO_ESP_RASTER_PROFILE)
+    if(NOT MOTO_ESP_PARALLEL_DRAW OR MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+        message(FATAL_ERROR "Raster profiling requires reference RGB565 and parallel draw")
+    endif()
+    add_compile_definitions(MOTO_ESP_RASTER_PROFILE=1)
+endif()
+
 if(NOT DEFINED IDF_TARGET)
     set(IDF_TARGET "esp32s3" CACHE STRING "ESP-IDF chip target")
 endif()
@@ -106,6 +116,29 @@ if(MOTO_ESP_IRAM_MASKS)
     set_property(SOURCE "${moto_mask_tu}" TARGET_DIRECTORY ${moto_lvgl_target}
         APPEND PROPERTY COMPILE_DEFINITIONS "LV_ATTRIBUTE_FAST_MEM=IRAM_ATTR")
     message(STATUS "Moto LVGL: IRAM fast-memory annotations only in software mask TU")
+endif()
+
+if(MOTO_ESP_RASTER_PROFILE)
+    # Include real declarations before remapping ONLY calls from these
+    # three TUs. In particular do not remap the address checked at boot
+    # or the implementation of the IRAM mask function itself.
+    foreach(moto_profile_entry IN ITEMS
+        "src/draw/sw/lv_draw_sw.c|MOTO_PROFILE_DISPATCH_CALLS"
+        "src/draw/sw/lv_draw_sw_line.c|MOTO_PROFILE_MASK_CALLS"
+        "src/draw/sw/blend/lv_draw_sw_blend.c|MOTO_PROFILE_BLEND_CALLS")
+        string(REPLACE "|" ";" moto_profile_pair "${moto_profile_entry}")
+        list(GET moto_profile_pair 0 moto_profile_relative)
+        list(GET moto_profile_pair 1 moto_profile_define)
+        set(moto_profile_tu "${MOTO_LVGL_COMPONENT_DIR}/${moto_profile_relative}")
+        if(NOT EXISTS "${moto_profile_tu}")
+            message(FATAL_ERROR "Pinned LVGL profiler call site missing: ${moto_profile_tu}")
+        endif()
+        set_property(SOURCE "${moto_profile_tu}" TARGET_DIRECTORY ${moto_lvgl_target}
+            APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_raster_profile_hooks.h")
+        set_property(SOURCE "${moto_profile_tu}" TARGET_DIRECTORY ${moto_lvgl_target}
+            APPEND PROPERTY COMPILE_DEFINITIONS "${moto_profile_define}=1")
+    endforeach()
+    message(STATUS "Moto LVGL: sampled raster profile enabled (benchmark only)")
 endif()
 
 if(MOTO_ESP_RGB565_FAST_BLEND_RETEST)

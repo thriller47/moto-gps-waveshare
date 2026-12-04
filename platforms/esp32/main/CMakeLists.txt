@@ -214,12 +214,10 @@ endif()
 if(MOTO_ESP_BENCH_SCENE STREQUAL "DENSE")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_BENCH_DENSE=1)
 endif()
-option(MOTO_ESP_SHORT_ROAD_SIMPLIFY
-    "Experiment: collapse near-collinear short gray-road spans" OFF)
-if(MOTO_ESP_SHORT_ROAD_SIMPLIFY)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_SHORT_ROAD_SIMPLIFY=1)
+message(STATUS "Moto benchmark scene: ${MOTO_ESP_BENCH_SCENE}")
+if(MOTO_ESP_RASTER_PROFILE)
+    target_sources(${COMPONENT_LIB} PRIVATE "moto_raster_profile.cpp")
 endif()
-message(STATUS "Moto benchmark scene: ${MOTO_ESP_BENCH_SCENE}; short gray roads: ${MOTO_ESP_SHORT_ROAD_SIMPLIFY}")
 
 # Independent of the map's dirty tile policy and the QSPI buffer height.
 # LVGL defaults to one internal tile per software draw worker. Test a

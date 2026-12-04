@@ -6,7 +6,7 @@ param(
     [ValidateSet('1','10')][string]$QueueDepth = '10',
     [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
     [ValidateSet('Grid','Dense')][string]$BenchScene = 'Grid',
-    [ValidateSet('Off','On')][string]$ShortRoadSimplify = 'Off'
+    [ValidateSet('Off','On')][string]$RasterProfile = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -95,10 +95,20 @@ try {
         $BufferRows = '320'
     }
     if ($complexSceneSupported) {
-        $buildArgs += @("-DMOTO_ESP_BENCH_SCENE=$($BenchScene.ToUpperInvariant())", "-DMOTO_ESP_SHORT_ROAD_SIMPLIFY=$($ShortRoadSimplify.ToUpperInvariant())")
-        Write-Host "Road A/B: scene $BenchScene, short roads $ShortRoadSimplify"
-    } elseif ($BenchScene -ne 'Grid' -or $ShortRoadSimplify -ne 'Off') {
+        $buildArgs += "-DMOTO_ESP_BENCH_SCENE=$($BenchScene.ToUpperInvariant())"
+        Write-Host "Benchmark scene: $BenchScene"
+    } elseif ($BenchScene -ne 'Grid') {
         throw 'This branch does not support complex scene A/B parameters.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_SHORT_ROAD_SIMPLIFY')) {
+        # Old experimental branches: never reuse an enabled cached trial.
+        $buildArgs += '-DMOTO_ESP_SHORT_ROAD_SIMPLIFY=OFF'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_RASTER_PROFILE')) {
+        $buildArgs += "-DMOTO_ESP_RASTER_PROFILE=$($RasterProfile.ToUpperInvariant())"
+        Write-Host "Raster profile: $RasterProfile"
+    } elseif ($RasterProfile -ne 'Off') {
+        throw 'This branch does not support raster profiling.'
     }
     if ($cmakeSource.Contains('MOTO_ESP_LCD_CLOCK_OVERRIDE')) {
         $buildArgs += @("-DMOTO_ESP_LCD_CLOCK_OVERRIDE=$clockOverride", "-DMOTO_ESP_LCD_QUEUE_DEPTH=$QueueDepth", "-DMOTO_ESP_DRAW_BUFFER_RETEST_MODE=PSRAM$BufferRows")

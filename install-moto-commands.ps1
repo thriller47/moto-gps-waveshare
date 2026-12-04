@@ -25,9 +25,9 @@ function moto-esp32 {
         [ValidateSet('1','10')][string]$QueueDepth = '10',
         [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
         [ValidateSet('Grid','Dense')][string]$BenchScene = 'Grid',
-        [ValidateSet('Off','On')][string]$ShortRoadSimplify = 'Off'
+        [ValidateSet('Off','On')][string]$RasterProfile = 'Off'
     )
-    $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BenchScene', $BenchScene, '-ShortRoadSimplify', $ShortRoadSimplify)
+    $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BenchScene', $BenchScene, '-RasterProfile', $RasterProfile)
     # Omission lets the installed script choose the target branch default.
     if ($PSBoundParameters.ContainsKey('BufferRows')) { $launcherArgs += @('-BufferRows', $BufferRows) }
     if ($BuildOnly) { $launcherArgs += '-BuildOnly' }

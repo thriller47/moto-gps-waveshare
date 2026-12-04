@@ -1,6 +1,9 @@
 #include "board_port.h"
 #include "moto_nav_ui.h"
 #include "display_profile_policy.hpp"
+#if defined(MOTO_ESP_RASTER_PROFILE)
+#include "moto_raster_profile.h"
+#endif
 // Pinned LVGL 9.6: inspect both registered draw buffers before refresh.
 #include "../../../third_party/lvgl/src/display/lv_display_private.h"
 #include "../../../third_party/lvgl/src/draw/sw/lv_draw_sw_mask.h"
@@ -1173,6 +1176,9 @@ extern "C" void board_port_benchmark_phase(int phase) {
   // Caller owns LVGL lock, at a phase boundary, never from an ISR.
   const auto now = esp_timer_get_time();
   const int previous = benchmark_phase.load(std::memory_order_relaxed);
+#if defined(MOTO_ESP_RASTER_PROFILE)
+  moto_raster_profile_phase(previous, phase);
+#endif
   moto_nav_ui_perf_stats_t roads{};
   moto_nav_ui_take_perf_stats(&roads);
   if (previous >= 0) {
@@ -1283,10 +1289,10 @@ extern "C" esp_err_t board_port_init(void) {
 #else
   ESP_LOGI(kTag, "LVGL_ROAD_DEPENDENCIES mode=reference");
 #endif
-#if defined(MOTO_ESP_SHORT_ROAD_SIMPLIFY)
-  ESP_LOGI(kTag, "LVGL_SHORT_ROADS mode=collinear tolerance_px=0.125");
+#if defined(MOTO_ESP_RASTER_PROFILE)
+  ESP_LOGI(kTag, "LVGL_RASTER_PROFILE mode=sampled sample_probability=1/8 clock=ccount benchmark_only=1");
 #else
-  ESP_LOGI(kTag, "LVGL_SHORT_ROADS mode=reference");
+  ESP_LOGI(kTag, "LVGL_RASTER_PROFILE mode=off");
 #endif
   // Log the actual compile-time pool and IDF heap before LVGL initializes.
   // BSS is already reserved at boot; the 48 KiB saving is visible here.
