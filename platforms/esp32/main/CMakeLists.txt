@@ -161,7 +161,7 @@ endif()
 
 # SRAM24 regressed on hardware. New cache key ignores the old cached SRAM24.
 # Retain the same-size control and internal mode for optional retests.
-set(MOTO_ESP_DRAW_BUFFER_RETEST_MODE "PSRAM120" CACHE STRING "Draw buffer experiment (SRAM24, PSRAM24, PSRAM120, PSRAM240, PSRAM320, PSRAM466)")
+set(MOTO_ESP_DRAW_BUFFER_RETEST_MODE "PSRAM320" CACHE STRING "Draw buffer experiment (SRAM24, PSRAM24, PSRAM120, PSRAM240, PSRAM320, PSRAM466)")
 set_property(CACHE MOTO_ESP_DRAW_BUFFER_RETEST_MODE PROPERTY STRINGS SRAM24 PSRAM24 PSRAM120 PSRAM240 PSRAM320 PSRAM466)
 if(MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "SRAM24")
     set(moto_draw_buffer_rows 24)
@@ -204,6 +204,22 @@ endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     MOTO_ESP_LCD_CLOCK_OVERRIDE=${MOTO_ESP_LCD_CLOCK_OVERRIDE})
 message(STATUS "Moto LCD clock override MHz (0=profile): ${MOTO_ESP_LCD_CLOCK_OVERRIDE}")
+
+# Isolated complex-scene A/B; preserve the original grid and reference drawing.
+set(MOTO_ESP_BENCH_SCENE "GRID" CACHE STRING "Synthetic benchmark scene (GRID or DENSE)")
+set_property(CACHE MOTO_ESP_BENCH_SCENE PROPERTY STRINGS GRID DENSE)
+if(NOT MOTO_ESP_BENCH_SCENE MATCHES "^(GRID|DENSE)$")
+    message(FATAL_ERROR "MOTO_ESP_BENCH_SCENE must be GRID or DENSE")
+endif()
+if(MOTO_ESP_BENCH_SCENE STREQUAL "DENSE")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_BENCH_DENSE=1)
+endif()
+option(MOTO_ESP_SHORT_ROAD_SIMPLIFY
+    "Experiment: collapse near-collinear short gray-road spans" OFF)
+if(MOTO_ESP_SHORT_ROAD_SIMPLIFY)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_SHORT_ROAD_SIMPLIFY=1)
+endif()
+message(STATUS "Moto benchmark scene: ${MOTO_ESP_BENCH_SCENE}; short gray roads: ${MOTO_ESP_SHORT_ROAD_SIMPLIFY}")
 
 # Independent of the map's dirty tile policy and the QSPI buffer height.
 # LVGL defaults to one internal tile per software draw worker. Test a

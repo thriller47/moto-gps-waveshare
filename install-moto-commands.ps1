@@ -72,9 +72,13 @@ Write-Host 'Installed. Open a new Windows PowerShell, then use moto-android NewU
         [switch]$BuildOnly,
         [ValidateSet('30','40')][string]$QspiMHz = '30',
         [ValidateSet('1','10')][string]$QueueDepth = '10',
-        [ValidateSet('120','240','320','466')][string]$BufferRows = '120'
+        [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
+        [ValidateSet('Grid','Dense')][string]$BenchScene = 'Grid',
+        [ValidateSet('Off','On')][string]$ShortRoadSimplify = 'Off'
     )
-    $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BufferRows', $BufferRows)
+    $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BenchScene', $BenchScene, '-ShortRoadSimplify', $ShortRoadSimplify)
+    # Omission lets the installed script choose the target branch default.
+    if ($PSBoundParameters.ContainsKey('BufferRows')) { $launcherArgs += @('-BufferRows', $BufferRows) }
     if ($BuildOnly) { $launcherArgs += '-BuildOnly' }
     & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-esp32-start.cmd') @launcherArgs
 }

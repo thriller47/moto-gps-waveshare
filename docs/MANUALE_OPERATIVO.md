@@ -94,13 +94,22 @@ Se il pull è bloccato da sdkconfig, seguire la procedura di backup sotto; non f
 Get-Command moto-esp32 -Syntax
 ~~~
 
-Configurazione candidata per il prossimo collaudo su strada (già flashata dall'utente, non ancora approvata su strada):
+Configurazione approvata visivamente su strada il 04/12 (nuovo default sul branch display-performance-lvgl96):
 
 ~~~powershell
 moto-esp32 display-performance-lvgl96 COM4 -QspiMHz 30 -QueueDepth 10 -BufferRows 320
 ~~~
 
-Opzioni: `-QspiMHz 30|40` (richiesta nominale, non clock misurato), `-QueueDepth 1|10`, `-BufferRows 120|240|320|466`, `-BuildOnly` (non flasha). Porta posizionale o `-Port COM4`. Default espliciti 30/10/120 per evitare cache CMake residua; i 320 NON sono ancora il default. I branch privi del supporto A/B accettano solo i default. I 40 MHz hanno prodotto DMA TX underflow o blocco e non sono una configurazione per la guida; 60 già falliti, 80 non provati. Il benchmark Android è da fermo e riavvia nel profilo normale, ma non annulla i parametri compilati.
+Opzioni: `-QspiMHz 30|40` (richiesta nominale, non clock misurato), `-QueueDepth 1|10`, `-BufferRows 120|240|320|466`, `-BuildOnly` (non flasha). Porta posizionale o `-Port COM4`. Default 30/10/320 sul branch aggiornato (buffer omesso: il launcher sceglie 320 qui, 120 sui rami precedenti). I branch privi del supporto A/B accettano solo i default. Ogni invocazione aggiorna esplicitamente le chiavi CMake supportate; una cache CMake manuale preesistente può ancora contenere 120. I 40 MHz hanno prodotto DMA TX underflow o blocco e non sono una configurazione per la guida; 60 già falliti, 80 non provati. Il benchmark Android è da fermo e riavvia nel profilo normale, ma non annulla i parametri compilati.
+
+Benchmark complesso 20 strade/160 punti (04/12): dopo reinstallazione launcher, eseguire a dispositivo fermo, con 320 righe, la prima build e avviare il benchmark automatico Android TE OFF. Conservare il log completo fino a BENCH_DONE. Ripetere cambiando solo ShortRoadSimplify:
+
+~~~powershell
+moto-esp32 display-performance-lvgl96 COM4 -BenchScene Dense -ShortRoadSimplify Off
+moto-esp32 display-performance-lvgl96 COM4 -BenchScene Dense -ShortRoadSimplify On
+~~~
+
+Le due build vanno eseguite separatamente, chiudendo il monitor tra i test. Grid (default) preserva grid-v1; Dense è sintetica, non replay GPS. Off è il disegno approvato; On prova una semplificazione geometrica conservativa solo sulle strade grigie brevi (3–8 punti), non sulla rotta. Verificare log LVGL_SHORT_ROADS, BENCH_PHASE scene=dense-v1 roads=20 points=160, BENCH_DISPLAY e BENCH_ROAD_WORK. Nessuna garanzia di identità pixel per pixel; non usare On in guida finché non approvato. Dopo test ritornare a Grid/Off; le opzioni sono compile-time, il riavvio benchmark non annulla On. Nuovo wrapper e nuovo firmware ancora da compilare/collaudare.
 
 Rollback al riferimento precedente:
 

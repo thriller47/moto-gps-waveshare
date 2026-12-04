@@ -4,7 +4,9 @@ param(
     [switch]$BuildOnly,
     [ValidateSet('30','40')][string]$QspiMHz = '30',
     [ValidateSet('1','10')][string]$QueueDepth = '10',
-    [ValidateSet('120','240','320','466')][string]$BufferRows = '120'
+    [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
+    [ValidateSet('Grid','Dense')][string]$BenchScene = 'Grid',
+    [ValidateSet('Off','On')][string]$ShortRoadSimplify = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -86,6 +88,18 @@ try {
     $clockOverride = if ($QspiMHz -eq '40') { '40' } else { '0' }
     $buildArgs = @('-DSDKCONFIG_DEFAULTS='+$defaults)
     $cmakeSource = Get-Content main/CMakeLists.txt -Raw
+    # The new branch has a road-tested 320-row default. Older branches
+    # retain 120 unless a buffer is explicitly requested.
+    $complexSceneSupported = $cmakeSource.Contains('MOTO_ESP_BENCH_SCENE')
+    if ($complexSceneSupported -and -not $PSBoundParameters.ContainsKey('BufferRows')) {
+        $BufferRows = '320'
+    }
+    if ($complexSceneSupported) {
+        $buildArgs += @("-DMOTO_ESP_BENCH_SCENE=$($BenchScene.ToUpperInvariant())", "-DMOTO_ESP_SHORT_ROAD_SIMPLIFY=$($ShortRoadSimplify.ToUpperInvariant())")
+        Write-Host "Road A/B: scene $BenchScene, short roads $ShortRoadSimplify"
+    } elseif ($BenchScene -ne 'Grid' -or $ShortRoadSimplify -ne 'Off') {
+        throw 'This branch does not support complex scene A/B parameters.'
+    }
     if ($cmakeSource.Contains('MOTO_ESP_LCD_CLOCK_OVERRIDE')) {
         $buildArgs += @("-DMOTO_ESP_LCD_CLOCK_OVERRIDE=$clockOverride", "-DMOTO_ESP_LCD_QUEUE_DEPTH=$QueueDepth", "-DMOTO_ESP_DRAW_BUFFER_RETEST_MODE=PSRAM$BufferRows")
         Write-Host "LCD A/B: QSPI $QspiMHz MHz, queue $QueueDepth, PSRAM $BufferRows rows"

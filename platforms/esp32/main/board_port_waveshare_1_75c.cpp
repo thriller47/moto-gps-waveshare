@@ -1283,6 +1283,11 @@ extern "C" esp_err_t board_port_init(void) {
 #else
   ESP_LOGI(kTag, "LVGL_ROAD_DEPENDENCIES mode=reference");
 #endif
+#if defined(MOTO_ESP_SHORT_ROAD_SIMPLIFY)
+  ESP_LOGI(kTag, "LVGL_SHORT_ROADS mode=collinear tolerance_px=0.125");
+#else
+  ESP_LOGI(kTag, "LVGL_SHORT_ROADS mode=reference");
+#endif
   // Log the actual compile-time pool and IDF heap before LVGL initializes.
   // BSS is already reserved at boot; the 48 KiB saving is visible here.
   const auto internal_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;

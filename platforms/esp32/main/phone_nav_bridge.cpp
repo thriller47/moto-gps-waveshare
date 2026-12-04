@@ -278,6 +278,15 @@ void PhoneNavBridge::on_imu_sample(float heading_rate_dps,
 #ifdef ESP_PLATFORM
 void PhoneNavBridge::update_auto_benchmark() {
   using namespace moto_auto_benchmark;
+#if defined(MOTO_ESP_BENCH_DENSE)
+  constexpr const char* scene_name = "dense-v1";
+  constexpr int vertices_per_road = kDenseVertices;
+#else
+  constexpr const char* scene_name = "grid-v1";
+  constexpr int vertices_per_road = 6;
+#endif
+  constexpr int road_count = kDenseRoadCount;
+  constexpr int point_count = road_count * vertices_per_road;
   const auto now = monotonic_ms();
   // This method is owned by the existing 25ms motion task.
   if (auto_bench_phase_ == kPhaseCount) {
@@ -320,27 +329,36 @@ void PhoneNavBridge::update_auto_benchmark() {
         const auto geo = [](double east, double north) -> moto::nav::Gcj02Point {
           return {45.0 + north / 111195.0, 7.0 + east / 78626.686};
         };
-        static_assert(moto::nav::kRoadContextPointCapacity >= 120 &&
-                      moto::nav::kRoadContextPolylineCapacity >= 20 &&
+        static_assert(moto::nav::kRoadContextPointCapacity >= point_count &&
+                      moto::nav::kRoadContextPolylineCapacity >= road_count &&
                       moto::nav::kRouteViewPointCapacity >= 16, "benchmark scene capacity");
         for (int j = 0; j < 16; ++j)
           b.route_view_points[j] = geo(j < 5 ? 0 : (j - 4) * 21, j * 35);
         b.route_view_point_count = 16;
-        for (int road = 0; road < 20; ++road) {
+        for (int road = 0; road < road_count; ++road) {
+#if !defined(MOTO_ESP_BENCH_DENSE)
           const bool vertical = road >= 10;
           const int cross = (road % 10 - 5) * 72 + 28;
-          for (int vertex = 0; vertex < 6; ++vertex) {
+#endif
+          for (int vertex = 0; vertex < vertices_per_road; ++vertex) {
+            const int index = road * vertices_per_road + vertex;
+#if defined(MOTO_ESP_BENCH_DENSE)
+            const auto p = dense_point(road, vertex);
+            b.road_context_points[index] = geo(p.east, p.north);
+#else
             const int along = (vertex * 2 - 5) * 95;
             const int bend = ((road * 7 + vertex * 13) % 5 - 2) * 9;
-            b.road_context_points[road * 6 + vertex] =
+            b.road_context_points[index] =
                 vertical ? geo(cross + bend, along) : geo(along, cross + bend);
+#endif
           }
           b.road_context_polylines[road] = {
-              static_cast<std::uint8_t>(road * 6), 6,
+              static_cast<std::uint8_t>(road * vertices_per_road),
+              static_cast<std::uint8_t>(vertices_per_road),
               static_cast<moto::nav::RoadContextClass>(1 + road % 4)};
         }
-        b.road_context_point_count = 120;
-        b.road_context_polyline_count = 20;
+        b.road_context_point_count = point_count;
+        b.road_context_polyline_count = road_count;
         ++geometry_sequence_;
         ui_phone_connection_ = MOTO_UI_PHONE_ONLINE;
       }
@@ -348,9 +366,10 @@ void PhoneNavBridge::update_auto_benchmark() {
     }
     if (next < kPhaseCount) {
       const auto &phase = phases[next];
-      ESP_LOGI(kTag, "BENCH_PHASE phase=%d name=%s zoom=%u rate_dps=%u duration_ms=%lu scene=grid-v1 roads=20 points=120 route=16",
+      ESP_LOGI(kTag, "BENCH_PHASE phase=%d name=%s zoom=%u rate_dps=%u duration_ms=%lu scene=%s roads=%d points=%d route=16",
           next, phase.name, static_cast<unsigned>(phase.zoom),
-          static_cast<unsigned>(phase.rate_dps), static_cast<unsigned long>(phase.duration_ms));
+          static_cast<unsigned>(phase.rate_dps), static_cast<unsigned long>(phase.duration_ms),
+          scene_name, road_count, point_count);
     }
     request_render(RenderNavigation);
     return;

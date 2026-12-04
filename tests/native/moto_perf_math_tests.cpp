@@ -1,10 +1,25 @@
 #include "moto_perf_math.hpp"
 #include "../../platforms/esp32/main/display_profile_policy.hpp"
+#include "../../platforms/esp32/main/auto_benchmark_policy.hpp"
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>
 
 int main() {
+  // Dense-v1 stays within the Android scene budget; consecutive vertices
+  // differ and exits start on ring vertices.
+  for(int road = 0; road < moto_auto_benchmark::kDenseRoadCount; ++road) {
+    for(int vertex = 1; vertex < moto_auto_benchmark::kDenseVertices; ++vertex) {
+      const auto a = moto_auto_benchmark::dense_point(road, vertex - 1);
+      const auto b = moto_auto_benchmark::dense_point(road, vertex);
+      if(a.east == b.east && a.north == b.north) return 80;
+    }
+  }
+  for(int road = 1; road <= 4; ++road) {
+    const auto a = moto_auto_benchmark::dense_point(0, (road - 1) * 2);
+    const auto b = moto_auto_benchmark::dense_point(road, 0);
+    if(a.east != b.east || a.north != b.north) return 81;
+  }
   std::uint64_t d = 999;
   if(!moto_perf::delta(100, 5100, d) || d != 5000) return 1;
   if(moto_perf::delta(5100, 100, d) || d != 0) return 2;

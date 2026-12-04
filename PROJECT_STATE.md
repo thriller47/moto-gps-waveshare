@@ -1,6 +1,6 @@
 # Moto Chat GPS — stato operativo del progetto
 
-**Aggiornato: 03 dicembre 2026, fine sessione.** [Repository](https://github.com/thriller47/moto-gps-waveshare) · [Manuale operativo](docs/MANUALE_OPERATIVO.md) · [Roadmap](docs/ROADMAP.md).
+**Aggiornato: 04 dicembre 2026.** [Repository](https://github.com/thriller47/moto-gps-waveshare) · [Manuale operativo](docs/MANUALE_OPERATIVO.md) · [Roadmap](docs/ROADMAP.md).
 Questo documento contiene lo stato attuale; le diagnosi e istruzioni superate rimangono nello [snapshot integrale del 03/12](docs/archive/PROJECT_STATE_SNAPSHOT_2026-12-03.md).
 
 ## 1. Ripartire da qui
@@ -8,14 +8,14 @@ Questo documento contiene lo stato attuale; le diagnosi e istruzioni superate ri
 | Ramo | Ruolo | Riferimento |
 | --- | --- | --- |
 | `valhalla` | Unica baseline stabile | `33c2d8a` (PR #80 integrata 02/12) |
-| `display-performance-lvgl96` | Ramo di lavoro attuale | `c2a9fd2` prima del presente aggiornamento |
+| `display-performance-lvgl96` | Ramo di lavoro attuale | `99c07a8` prima del presente aggiornamento |
 | `NewUI` | Ramo sperimentale da conservare | `239c4bb`, ultimo riferimento storico |
 
-**Prossimo passo (04/12):** utente ha già ripristinato il firmware con due buffer PSRAM da 320 righe. Collaudare su strada senza altre modifiche: fluidità e scatti nelle zone dense, tearing, BLE, ricalcoli e minimo heap interno. TE OFF Dual Core già approvato su strada con PSRAM120; non trasferire automaticamente tale esito a PSRAM320. Nessun rebuild necessario prima della prova se il firmware è già quello indicato. Dopo esito positivo e consenso utente, consolidare il default 320 (CMake e launcher coerenti), poi eventuale CI finale e merge solo autorizzato.
+**Collaudo 04/12:** utente conferma 320 righe fluido su strada e senza artefatti. Approvata configurazione 30/10/320 come default su questo branch; 120 resta rollback esplicito. Non è dimostrato un guadagno FPS medio su strada (tragitti diversi). Prossimo passo A/B denso 20/160 con semplificazione breve OFF/ON a moto ferma. Il firmware già collaudato non contiene l'esperimento. Nessun merge autorizzato.
 
 ## 2. Display: configurazione, risultati e decisioni
 
-- ESP32-S3 AMOLED 466×466, ESP-IDF 5.5.6, LVGL 9.6.0 (submodule 80ca777), adapter 0.6.4, QSPI nominale 30 MHz, coda 10, DMA diretto, due buffer PSRAM. 320 righe è la candidata flashata; default compilazione e launcher ancora 120.
+- ESP32-S3 AMOLED 466×466, ESP-IDF 5.5.6, LVGL 9.6.0 (submodule 80ca777), adapter 0.6.4, QSPI nominale 30 MHz, coda 10, DMA diretto, due buffer PSRAM. 320 righe approvate visivamente e nuovo default CMake/launcher sul branch; per le cache CMake esistenti usare launcher aggiornato o -D esplicito. Altri rami mantengono il proprio default.
 - Boot normale TE OFF, Dual Core, dirty4x4, pacing originale, fine VBlank se TE ON. Token normale 5692, TE ON 4668, benchmark 38460; i token non codificano buffer/coda/override di clock. Clock effettivo non misurato (26,67 MHz solo ipotesi). QSPI40/60 non stabili, 80 non provato; non riproporre per guida.
 - Pool LVGL iniziale 16 KiB SRAM + 2 MiB PSRAM; swdraw0/1 stack SRAM 8 KiB ciascuno, priorità 2/3; dispatcher SRAM 8 KiB; producer NAV CPU0 stack PSRAM, dispatcher CPU1. Tile1, fasce adattive 32/64/96, dependency clip ON, maschere LVGL annotate in IRAM (`MOTO_ESP_IRAM_MASKS=ON`), SIMD e road cache OFF. Antialiasing e qualità preservati.
 - Android: UI diagnostica semplificata, QSPI30/Dual Core/dirty4x4 fissi, TE OFF preselezionato, TE ON opzionale, test da fermo/benchmark automatico mutuamente esclusivi e conferma reboot; codec e telemetria legacy conservati. Override clock40 solo compilazione e permane dopo reboot.
@@ -58,12 +58,13 @@ Memoria a regime 320: internal free 104239 B (~101,8 KiB), minimo storico 29 KiB
 
 SRAM24 minimo 7 KiB e riconnessione richiesta manualmente: scartato, non attribuire causalità BLE alla memoria senza prova. Maschere IRAM costo SRAM osservato 3072 B rispetto al riferimento, non dimensione dei soli simboli; non modificare globalmente LV_ATTRIBUTE_FAST_MEM. SIMD RGB565 mask16/pie_fill corretto nei self-test ma più lento; evitare di ripetere lo stesso esperimento. Log e commit dettagliati nello snapshot.
 
-### Prossimi esperimenti, solo dopo il collaudo 320
+### Prossimi esperimenti e prima implementazione (04/12)
 
 - Prima diagnosi rappresentativa, non ulteriore IRAM: misurare SRAM statica (idf.py size/size-files, map), minimo e blocco massimo; non ridurre AA, geometria o protezioni.
 - Il firmware/UI può contenere 24 polilinee/192 punti; Android usa MAX_ROADS=20, MAX_POINTS=160 (RoadContextSceneSelector.kt), benchmark 20/120. A 20 polilinee piene: 140 segmenti prima di semplificazione contro 100 sintetici.
 - Verifica codice c2a9fd2: project_road_context proietta tutti i punti, anche fuori campo; UI interpola tutti, ricalcola semplificazione e bounds quando cambiano, poi draw_road_scene scarta span/segmenti fuori clip. Benchmark posizione fissa e speed=0, rotazione sintetica, BLE advertising off; RenderMotion prevalente. Guida reale anche avanzamento, predizione, aggiornamenti RenderNavigation con snapshot completo/UI, variazioni zoom e geometria. Non è dimostrato quale causa domini.
-- Proposta benchmark v2: mantenere grid-v1 per confronto, 20/160 con geometrie irregolari, aggiungere una variabile alla volta (avanzamento, aggiornamenti contesto/navigazione, replay reale BLE). Misurare punti/segmenti visibili, dirty area, proiezione, lock/apply, frame-time e heap. Nessuna modifica ai limiti Android/firmware. Profilare prima di ottimizzare linee/blending RGB565 in IRAM. Verificare frequenza effettiva QSPI separatamente; non riaprire 40/60/80 senza causa dimostrata.
+- Implementato A/B compile-time: BenchScene Grid/Dense (default Grid, grid-v1 identico; dense-v1 20×8=160 punti, rettilinei non uniformi, curve, anello e quattro uscite, route16 e fasi originali), ShortRoadSimplify Off/On (default Off). Posizione e speed ancora fissi; avanzamento, aggiornamenti contesto/navigazione e replay BLE sono passi successivi, non simulati in dense-v1.
+- Esperimento solo strade grigie da 3 a 8 punti: collassa una polilinea intera solo se proiezioni interne strettamente crescenti, corda >=8px, deviazione <=0,125px. Mantiene estremi, anelli, inversioni, duplicati e curve fuori tolleranza; RDP >8 punti e AA invariati. Nessun nuovo buffer o IRAM; non garantire identità pixel-per-pixel (cap e AA dei vertici possono differire). Test nativi aggiunti per casi limite e fixture, non eseguiti. Confrontare BENCH_DISPLAY, BENCH_ROADS, BENCH_ROAD_WORK, NAV, heap e verifica visiva; non promuovere ON senza collaudo. Non guida con benchmark. Profilare prima di altro IRAM; filtro anticipato, proiezione locale, fasce rotta e invalidazione ancora da valutare.
 
 ## 3. Launcher e build
 
@@ -74,11 +75,19 @@ git pull --ff-only origin display-performance-lvgl96
 # Solo se il pull riesce:
 .\install-moto-commands.ps1
 ```
-Riaprire PowerShell. `Get-Command moto-esp32 -Syntax` non compila. Il wrapper espone Branch, Port (COM3 default), BuildOnly, QspiMHz 30/40, QueueDepth 1/10 e BufferRows 120/240/320/466. Per casa, se serve ricompilare:
+Riaprire PowerShell. `Get-Command moto-esp32 -Syntax` non compila. Il wrapper espone Branch, Port (COM3 default), BuildOnly, QspiMHz 30/40, QueueDepth 1/10, BufferRows 120/240/320/466 (omesso: 320 su branch aggiornato, 120 sugli altri), BenchScene Grid/Dense e ShortRoadSimplify Off/On. Per casa, se serve ricompilare:
 ```powershell
 moto-esp32 display-performance-lvgl96 COM4 -QspiMHz 30 -QueueDepth 10 -BufferRows 320
 ```
-Root fallback: `.\moto-esp32-start.cmd` con gli stessi argomenti, dalla root. Rollback esplicito 30/10/120; la cache CMake è sovrascritta dai parametri. Il wrapper aggiornato non è ancora testato su Windows; il launcher root è collaudato. Nessun cambio al firmware nel presente aggiornamento. Verificare eventuale sdkconfig locale e backup come da manuale; niente ripristini distruttivi.
+Per A/B denso, dopo aggiornamento launcher:
+```powershell
+moto-esp32 display-performance-lvgl96 COM4 -BenchScene Dense -ShortRoadSimplify Off
+# dopo benchmark Android completo:
+moto-esp32 display-performance-lvgl96 COM4 -BenchScene Dense -ShortRoadSimplify On
+# ritorno a configurazione stradale approvata:
+moto-esp32 display-performance-lvgl96 COM4 -BenchScene Grid -ShortRoadSimplify Off
+```
+Root fallback: `.\moto-esp32-start.cmd` con gli stessi argomenti, dalla root. Rollback esplicito 30/10/120; la cache CMake è sovrascritta dai parametri. Il wrapper aggiornato non è ancora testato su Windows; il launcher root è collaudato. Nuove opzioni compilazione sperimentali e default buffer 320; nessuna modifica Android/protocollo. Build locale e verifica hardware ancora necessarie. Verificare eventuale sdkconfig locale e backup come da manuale; niente ripristini distruttivi.
 
 CI: run 47171711016 sul commit b3a7a43, tutti e tre i job success; 83→11 warning ESP32 (68 flag deprecate e 4 Kconfig rimossi). Successivamente 045b135 boot default TE OFF Dual Core verificato dall'utente, 7102598 elimina i 10 initializer warning (build locale utente). TLSF deprecazione non verificata in clean build: mantenere LV_MEM_POOL_EXPAND_SIZE per capacità 2 MiB, non rimuovere alla cieca; resta CMake Component Manager rerun con stderr vuoto, cache ccache non salvata. CI non certificata per i commit successivi. Nessuna nuova CI/merge per questo aggiornamento.
 

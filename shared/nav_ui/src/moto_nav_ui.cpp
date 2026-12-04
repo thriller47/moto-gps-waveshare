@@ -615,7 +615,13 @@ bool apply_road_geometry_frame(bool rebind_lines = true) {
             const unsigned end = begin + span.point_count;
             moto_road_simplification::retain(
                 ui.nav_road_points + begin, span.point_count,
-                ui.nav_road_keep + begin);
+                ui.nav_road_keep + begin,
+#if defined(MOTO_ESP_SHORT_ROAD_SIMPLIFY)
+                true
+#else
+                false
+#endif
+            );
             float min_x = ui.nav_road_points[begin].x;
             float max_x = min_x;
             float min_y = ui.nav_road_points[begin].y;
