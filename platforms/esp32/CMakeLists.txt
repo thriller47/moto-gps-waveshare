@@ -75,6 +75,16 @@ if(MOTO_ESP_RASTER_PROFILE)
     add_compile_definitions(MOTO_ESP_RASTER_PROFILE=1)
 endif()
 
+# Opt-in flush profiler. Only call sites in the pinned adapter and SPI
+# driver are remapped; no vendor source edits or global linker wrapping.
+option(MOTO_ESP_FLUSH_PROFILE "Measure RGB565 swap, panel submission and SPI cache sync" OFF)
+if(MOTO_ESP_FLUSH_PROFILE)
+    if(MOTO_ESP_RASTER_PROFILE)
+        message(FATAL_ERROR "Run flush and raster profiling separately")
+    endif()
+    add_compile_definitions(MOTO_ESP_FLUSH_PROFILE=1)
+endif()
+
 if(NOT DEFINED IDF_TARGET)
     set(IDF_TARGET "esp32s3" CACHE STRING "ESP-IDF chip target")
 endif()
@@ -138,6 +148,36 @@ if(MOTO_ESP_RASTER_PROFILE)
             APPEND PROPERTY COMPILE_DEFINITIONS "${moto_profile_define}=1")
     endforeach()
     message(STATUS "Moto LVGL: sampled raster profile enabled (benchmark only)")
+endif()
+
+if(MOTO_ESP_FLUSH_PROFILE)
+    if(NOT CONFIG_IDF_TARGET_ESP32S3 OR NOT CONFIG_ESP_TIMER_IN_IRAM
+       OR CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH
+       OR CONFIG_FREERTOS_PLACE_ISR_FUNCTIONS_INTO_FLASH)
+        message(FATAL_ERROR "Flush profile requires the ESP32-S3 baseline with timer and FreeRTOS guard functions in IRAM")
+    endif()
+    idf_component_get_property(moto_adapter_lib espressif__esp_lvgl_adapter COMPONENT_LIB)
+    idf_component_get_property(moto_adapter_dir espressif__esp_lvgl_adapter COMPONENT_DIR)
+    idf_component_get_property(moto_spi_lib esp_driver_spi COMPONENT_LIB)
+    idf_component_get_property(moto_spi_dir esp_driver_spi COMPONENT_DIR)
+    set(moto_bridge_tu "${moto_adapter_dir}/src/display/bridge/v9/lvgl_bridge_v9.c")
+    set(moto_spi_tu "${moto_spi_dir}/src/gpspi/spi_master.c")
+    if(NOT EXISTS "${moto_bridge_tu}" OR NOT EXISTS "${moto_spi_tu}")
+        message(FATAL_ERROR "Pinned adapter 0.8.0 / IDF SPI profiler call sites missing")
+    endif()
+    file(READ "${moto_bridge_tu}" moto_bridge_source)
+    file(READ "${moto_spi_tu}" moto_spi_source)
+    string(FIND "${moto_bridge_source}" "lv_draw_sw_rgb565_swap(color_map, lv_area_get_size(area))" moto_swap_site)
+    string(FIND "${moto_bridge_source}" "esp_lcd_panel_draw_bitmap(panel_handle, offsetx1, offsety1, offsetx2 + 1, offsety2 + 1, color_map)" moto_panel_site)
+    string(FIND "${moto_spi_source}" "esp_cache_msync((void *)buffer, need_malloc ? align_len : len, sync_flags)" moto_cache_site)
+    if(moto_swap_site LESS 0 OR moto_panel_site LESS 0 OR moto_cache_site LESS 0)
+        message(FATAL_ERROR "Flush profiler call sites changed; inspect resolved adapter/IDF before profiling")
+    endif()
+    set_property(SOURCE "${moto_bridge_tu}" TARGET_DIRECTORY ${moto_adapter_lib}
+        APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_flush_bridge_hooks.h")
+    set_property(SOURCE "${moto_spi_tu}" TARGET_DIRECTORY ${moto_spi_lib}
+        APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_flush_spi_hooks.h")
+    message(STATUS "Moto flush profile: adapter RGB565/panel + SPI cache writeback call sites, benchmark only")
 endif()
 
 if(MOTO_ESP_RGB565_FAST_BLEND_RETEST)

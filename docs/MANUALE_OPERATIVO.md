@@ -118,15 +118,17 @@ python -m unittest discover -s scripts/diagnostics -p test_prepare_esp_replay.py
 
 Nessuna nuova pipeline TE abilitata. Collaudo replay e parser launcher ancora da verificare.
 
-### ESP32 — test G TE asincrona (solo replay)
+### ESP32 — test H profilazione flush RGB565 (display-adapter08)
 
-F validato: 27,28 FPS (3274 frame/120013ms), fixture98176B, 656/656 eventi, max late41ms, min SRAM26KiB, riavvio e BLE riusciti. Dopo pull, reinstallazione launcher e riapertura PowerShell:
+G (commit c59a924) scartato: 18,46 FPS TX/render contro 27,28 F (−32,33%), TX full 33,117ms vs TE16,607ms, flush25,659ms/frame, SRAM min22KiB. Replay e reboot/BLE riusciti. Ripristinata pipeline partial di F, eliminati AsyncTE e watchdog sperimentali; non ripetere a QSPI30.
+
+Dopo il pull, reinstallare il launcher e riaprire PowerShell. Usare lo stesso ZIP locale originale e lo stesso intervallo del test F:
 
 ~~~powershell
-moto-esp32 display-adapter08 COM4 -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa(9).zip" -ReplayMode Standard -AsyncTE On
+moto-esp32 display-adapter08 COM4 -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa(9).zip" -ReplayMode Standard -FlushProfile On
 ~~~
 
-Android: benchmark automatico ON, **TE ON** (fine VBlank/trailing), QSPI30, dual core ON, a dispositivo fermo. Stesso hash F e durata120s. GPIO13 solo adapter; DIRECT 1 buffer LVGL full + staging privato full, QSPI max transfer e coda identici, adapter bounce OFF. Log ASYNC_TE_CONFIG/BUFFERS, BENCH_ASYNC (tx_fps completamenti LCD, submitted tentativi, pending confini), BENCH_DISPLAY (render fps), REPLAY_DONE/BENCH_DONE e handshake. Controllare colori, tearing, latenza/lock e min heap, underflow, TE wait timeout e DMA callback timeout. Non scambiare FPS render per fotogrammi trasferiti. In caso di ASYNC_TE_ABORT o mancato completamento inviare log; non ripetere alla cieca. Normale reboot usa partial F. Sul medesimo binario, Android TE OFF + automatic benchmark esegue F. Build con AsyncTE Off (default) torna al codice F senza hook. Nessuna compilazione G/CI eseguita.
+Android: benchmark automatico ON, **TE OFF**, QSPI30, dual core ON, da fermo. Stesso hash e53f4130..., 120s. RasterProfile Off. Nuovo log LVGL_FLUSH_PROFILE mode=on; BENCH_FLUSH_PROFILE con flush_us, swap_us/px, panel_us/bytes, cache_us/bytes e contatori; BENCH_DISPLAY conserva DMA wait. Cache è inclusa in panel, non sommarla due volte. Panel time non equivale a completamento DMA. Controllare errori e coverage: swap/panel calls=flushes, bytes=2*swap_px, cache_calls>0, unpaired/error=0, stessa fixture, eventi656/656, BENCH_DONE e handshake. Il profiler non modifica i sorgenti vendor; costo aggiuntivo da misurare. Build e collaudo H da eseguire. Per disabilitare usare -FlushProfile Off (default). Non usare firmware profilato per guida.
 
 ### ESP32 — storico esperimenti display (branch `display-performance-lvgl96`, 03–04/12/2026)
 

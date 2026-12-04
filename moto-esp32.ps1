@@ -11,7 +11,7 @@ param(
     [string]$ReplayFile = '',
     [ValidateSet('Quick','Standard','Full')][string]$ReplayMode = 'Standard',
     [ValidateRange(-1,86400)][int]$ReplayStartSec = -1,
-    [ValidateSet('Off','On')][string]$AsyncTE = 'Off'
+    [ValidateSet('Off','On')][string]$FlushProfile = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -115,15 +115,6 @@ try {
         # The generated header is confined to the ignored IDF build folder.
         Invoke-Checked python @('../../scripts/diagnostics/prepare_esp_replay.py', $ReplayFile, 'build/moto_replay.generated.hpp', '--mode', $ReplayMode, '--start-sec', "$ReplayStartSec")
     }
-    if ($cmakeSource.Contains('MOTO_ESP_ASYNC_TE_REPLAY')) {
-        $buildArgs += "-DMOTO_ESP_ASYNC_TE_REPLAY=$($AsyncTE.ToUpperInvariant())"
-        Write-Host "Vendor async TE: $AsyncTE (only automatic Replay with Android TE ON)"
-    } elseif ($AsyncTE -ne 'Off') {
-        throw 'This branch does not support vendor async TE.'
-    }
-    if ($AsyncTE -eq 'On' -and ($BenchScene -ne 'Replay' -or $QspiMHz -ne '30' -or $QueueDepth -ne '10' -or $BufferRows -ne '320' -or $RasterProfile -ne 'Off')) {
-        throw 'Async TE requires Replay, QSPI30, queue10, BufferRows320 and RasterProfile Off.'
-    }
     if ($complexSceneSupported) {
         $buildArgs += "-DMOTO_ESP_BENCH_SCENE=$($BenchScene.ToUpperInvariant())"
         Write-Host "Benchmark scene: $BenchScene"
@@ -133,6 +124,15 @@ try {
     if ($cmakeSource.Contains('MOTO_ESP_SHORT_ROAD_SIMPLIFY')) {
         # Old experimental branches: never reuse an enabled cached trial.
         $buildArgs += '-DMOTO_ESP_SHORT_ROAD_SIMPLIFY=OFF'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_FLUSH_PROFILE')) {
+        $buildArgs += "-DMOTO_ESP_FLUSH_PROFILE=$($FlushProfile.ToUpperInvariant())"
+        Write-Host "Flush profile: $FlushProfile"
+    } elseif ($FlushProfile -ne 'Off') {
+        throw 'This branch does not support flush profiling.'
+    }
+    if ($FlushProfile -eq 'On' -and $RasterProfile -ne 'Off') {
+        throw 'Run flush and raster profiling separately.'
     }
     if ($cmakeSource.Contains('MOTO_ESP_RASTER_PROFILE')) {
         $buildArgs += "-DMOTO_ESP_RASTER_PROFILE=$($RasterProfile.ToUpperInvariant())"
