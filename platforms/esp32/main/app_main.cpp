@@ -413,6 +413,13 @@ extern "C" void app_main(void) {
   if (reveal_result != ESP_OK) {
     ESP_LOGE(kTag, "could not reveal boot animation: %s",
              esp_err_to_name(reveal_result));
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+    if (board_port_display_profile_auto_bench() && !board_port_display_profile_te_off()) {
+      board_port_unlock();
+      ESP_LOGE(kTag, "ASYNC_TE_ABORT reveal failed; rebooting partial reference");
+      esp_restart();
+    }
+#endif
   }
   board_port_unlock();
 

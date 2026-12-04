@@ -10,7 +10,8 @@ param(
     [ValidateSet('Off','On')][string]$ShortBands = 'Off',
     [string]$ReplayFile = '',
     [ValidateSet('Quick','Standard','Full')][string]$ReplayMode = 'Standard',
-    [ValidateRange(-1,86400)][int]$ReplayStartSec = -1
+    [ValidateRange(-1,86400)][int]$ReplayStartSec = -1,
+    [ValidateSet('Off','On')][string]$AsyncTE = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -113,6 +114,15 @@ try {
         # The source path is resolved before changing checkout or directory.
         # The generated header is confined to the ignored IDF build folder.
         Invoke-Checked python @('../../scripts/diagnostics/prepare_esp_replay.py', $ReplayFile, 'build/moto_replay.generated.hpp', '--mode', $ReplayMode, '--start-sec', "$ReplayStartSec")
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_ASYNC_TE_REPLAY')) {
+        $buildArgs += "-DMOTO_ESP_ASYNC_TE_REPLAY=$($AsyncTE.ToUpperInvariant())"
+        Write-Host "Vendor async TE: $AsyncTE (only automatic Replay with Android TE ON)"
+    } elseif ($AsyncTE -ne 'Off') {
+        throw 'This branch does not support vendor async TE.'
+    }
+    if ($AsyncTE -eq 'On' -and ($BenchScene -ne 'Replay' -or $QspiMHz -ne '30' -or $QueueDepth -ne '10' -or $BufferRows -ne '320' -or $RasterProfile -ne 'Off')) {
+        throw 'Async TE requires Replay, QSPI30, queue10, BufferRows320 and RasterProfile Off.'
     }
     if ($complexSceneSupported) {
         $buildArgs += "-DMOTO_ESP_BENCH_SCENE=$($BenchScene.ToUpperInvariant())"

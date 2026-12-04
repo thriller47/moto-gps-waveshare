@@ -118,6 +118,16 @@ python -m unittest discover -s scripts/diagnostics -p test_prepare_esp_replay.py
 
 Nessuna nuova pipeline TE abilitata. Collaudo replay e parser launcher ancora da verificare.
 
+### ESP32 — test G TE asincrona (solo replay)
+
+F validato: 27,28 FPS (3274 frame/120013ms), fixture98176B, 656/656 eventi, max late41ms, min SRAM26KiB, riavvio e BLE riusciti. Dopo pull, reinstallazione launcher e riapertura PowerShell:
+
+~~~powershell
+moto-esp32 display-adapter08 COM4 -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa(9).zip" -ReplayMode Standard -AsyncTE On
+~~~
+
+Android: benchmark automatico ON, **TE ON** (fine VBlank/trailing), QSPI30, dual core ON, a dispositivo fermo. Stesso hash F e durata120s. GPIO13 solo adapter; DIRECT 1 buffer LVGL full + staging privato full, QSPI max transfer e coda identici, adapter bounce OFF. Log ASYNC_TE_CONFIG/BUFFERS, BENCH_ASYNC (tx_fps completamenti LCD, submitted tentativi, pending confini), BENCH_DISPLAY (render fps), REPLAY_DONE/BENCH_DONE e handshake. Controllare colori, tearing, latenza/lock e min heap, underflow, TE wait timeout e DMA callback timeout. Non scambiare FPS render per fotogrammi trasferiti. In caso di ASYNC_TE_ABORT o mancato completamento inviare log; non ripetere alla cieca. Normale reboot usa partial F. Sul medesimo binario, Android TE OFF + automatic benchmark esegue F. Build con AsyncTE Off (default) torna al codice F senza hook. Nessuna compilazione G/CI eseguita.
+
 ### ESP32 — storico esperimenti display (branch `display-performance-lvgl96`, 03–04/12/2026)
 
 Il comando globale installato in LOCALAPPDATA usa una copia degli script: dopo il pull **reinstallare** i launcher dal branch di lavoro, poi chiudere e riaprire PowerShell. Non serve aprire CMD ESP-IDF. Da un checkout già sul branch sperimentale, con monitor seriale chiuso:

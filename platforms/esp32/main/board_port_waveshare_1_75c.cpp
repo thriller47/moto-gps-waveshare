@@ -77,6 +77,9 @@ bool display_profile_dual_core = true;
 bool display_profile_fine_dirty = false;
 bool display_profile_compact_dirty = false;
 bool display_profile_auto_bench = false;
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+bool vendor_async_te = false; // set once before creating the display
+#endif
 std::atomic<uint32_t> pending_display_profile{0};
 void consume_display_profile() {
   const uint32_t token = moto::display_profile::boot_profile(
@@ -151,6 +154,73 @@ esp_lcd_panel_handle_t panel = nullptr;
 i2c_master_dev_handle_t pmic = nullptr;
 bool display_revealed = false;
 void* lvgl_extra_pool_storage = nullptr;
+
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+// Adapter's single staging frame is released only by its transfer-done
+// notification. Observe that exact callback, never replace buffer ownership.
+constexpr std::size_t kAsyncFrameBytes =
+    MOTO_DISPLAY_WIDTH * MOTO_DISPLAY_HEIGHT * MOTO_DISPLAY_BITS_PER_PIXEL / 8U;
+struct AsyncTransferStats {
+  uint32_t submitted = 0; // last flush attempts, including failed submissions
+  uint32_t completed = 0; // panel IO last color transaction callbacks
+  int64_t last_progress_us = 0;
+};
+portMUX_TYPE async_stats_lock = portMUX_INITIALIZER_UNLOCKED;
+AsyncTransferStats async_stats{}, async_phase_start{};
+esp_timer_handle_t async_watchdog = nullptr;
+
+AsyncTransferStats read_async_stats() {
+  portENTER_CRITICAL(&async_stats_lock);
+  const auto s = async_stats;
+  portEXIT_CRITICAL(&async_stats_lock);
+  return s;
+}
+
+bool IRAM_ATTR async_color_done(esp_lcd_panel_io_handle_t,
+                               esp_lcd_panel_io_event_data_t*, void* ctx) {
+  portENTER_CRITICAL_ISR(&async_stats_lock);
+  ++async_stats.completed;
+  async_stats.last_progress_us = esp_timer_get_time();
+  portEXIT_CRITICAL_ISR(&async_stats_lock);
+  return esp_lv_adapter_display_notify_color_trans_done_from_isr(
+      static_cast<lv_display_t*>(ctx));
+}
+
+void async_note_submission(lv_event_t* event) {
+  auto* disp = static_cast<lv_display_t*>(lv_event_get_target(event));
+  if (!lv_display_flush_is_last(disp)) return;
+  portENTER_CRITICAL(&async_stats_lock);
+  if (async_stats.submitted == async_stats.completed)
+    async_stats.last_progress_us = esp_timer_get_time();
+  ++async_stats.submitted;
+  portEXIT_CRITICAL(&async_stats_lock);
+}
+
+// A missing completion otherwise leaves the upstream worker waiting forever.
+// Timer task is independent of the LVGL lock and render/producer tasks.
+void async_check_progress(void*) {
+  const auto s = read_async_stats();
+  if (s.completed > s.submitted ||
+      s.submitted - s.completed > 2U ||
+      (s.submitted != s.completed &&
+       esp_timer_get_time() - s.last_progress_us > 2000000LL)) {
+    ESP_LOGE(kTag, "ASYNC_TE_ABORT submitted=%lu completed=%lu; rebooting partial reference",
+             static_cast<unsigned long>(s.submitted),
+             static_cast<unsigned long>(s.completed));
+    esp_restart();
+  }
+}
+
+esp_err_t async_wait_completed(uint32_t timeout_ms) {
+  const auto deadline = esp_timer_get_time() + static_cast<int64_t>(timeout_ms) * 1000;
+  do {
+    const auto s = read_async_stats();
+    if (s.submitted > 0 && s.submitted == s.completed) return ESP_OK;
+    vTaskDelay(pdMS_TO_TICKS(1));
+  } while (esp_timer_get_time() < deadline);
+  return ESP_ERR_TIMEOUT;
+}
+#endif
 
 struct TeSyncState {
   std::int64_t last_edge_us = 0;
@@ -977,6 +1047,21 @@ void display_te_event(lv_event_t* event) {
   }
 }
 
+void register_display_timing(lv_display_t* target_display) {
+  lv_display_add_event_cb(target_display, display_timing_event,
+                          LV_EVENT_RENDER_START, nullptr);
+  lv_display_add_event_cb(target_display, display_timing_event,
+                          LV_EVENT_FLUSH_START, nullptr);
+  lv_display_add_event_cb(target_display, display_timing_event,
+                          LV_EVENT_FLUSH_FINISH, nullptr);
+  lv_display_add_event_cb(target_display, display_timing_event,
+                          LV_EVENT_RENDER_READY, nullptr);
+  lv_display_add_event_cb(target_display, display_timing_event,
+                          LV_EVENT_FLUSH_WAIT_START, nullptr);
+  lv_display_add_event_cb(target_display, display_timing_event,
+                          LV_EVENT_FLUSH_WAIT_FINISH, nullptr);
+}
+
 esp_err_t initialize_te_probe(lv_display_t* target_display) {
   te_active_edge_sem = xSemaphoreCreateBinary();
   if (te_active_edge_sem == nullptr) {
@@ -1016,18 +1101,7 @@ esp_err_t initialize_te_probe(lv_display_t* target_display) {
                           LV_EVENT_FLUSH_START, nullptr);
   lv_display_add_event_cb(target_display, display_te_event,
                           LV_EVENT_REFR_READY, nullptr);
-  lv_display_add_event_cb(target_display, display_timing_event,
-                          LV_EVENT_RENDER_START, nullptr);
-  lv_display_add_event_cb(target_display, display_timing_event,
-                          LV_EVENT_FLUSH_START, nullptr);
-  lv_display_add_event_cb(target_display, display_timing_event,
-                          LV_EVENT_FLUSH_FINISH, nullptr);
-  lv_display_add_event_cb(target_display, display_timing_event,
-                          LV_EVENT_RENDER_READY, nullptr);
-  lv_display_add_event_cb(target_display, display_timing_event,
-                          LV_EVENT_FLUSH_WAIT_START, nullptr);
-  lv_display_add_event_cb(target_display, display_timing_event,
-                          LV_EVENT_FLUSH_WAIT_FINISH, nullptr);
+  register_display_timing(target_display);
   ESP_LOGI(kTag,
            "CO5300 TE probe armed on GPIO%d (ANYEDGE; starts after reveal)",
            static_cast<int>(kLcdTeGpio));
@@ -1176,6 +1250,21 @@ extern "C" void board_port_benchmark_phase(int phase) {
   // Caller owns LVGL lock, at a phase boundary, never from an ISR.
   const auto now = esp_timer_get_time();
   const int previous = benchmark_phase.load(std::memory_order_relaxed);
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+  const auto async_end = vendor_async_te ? read_async_stats() : AsyncTransferStats{};
+  if (vendor_async_te && previous >= 0) {
+    const auto attempts = async_end.submitted - async_phase_start.submitted;
+    const auto completions = async_end.completed - async_phase_start.completed;
+    const auto elapsed_us = now - benchmark_start_us;
+    ESP_LOGI(kTag, "BENCH_ASYNC phase=%d elapsed_ms=%lld submitted=%lu completed=%lu tx_fps=%.2f tx_bytes=%llu pending_start=%ld pending_end=%ld",
+             previous, static_cast<long long>(elapsed_us / 1000),
+             static_cast<unsigned long>(attempts), static_cast<unsigned long>(completions),
+             elapsed_us > 0 ? completions * 1000000.0 / elapsed_us : 0.0,
+             static_cast<unsigned long long>(completions) * kAsyncFrameBytes,
+             static_cast<long>(async_phase_start.submitted) - static_cast<long>(async_phase_start.completed),
+             static_cast<long>(async_end.submitted) - static_cast<long>(async_end.completed));
+  }
+#endif
 #if defined(MOTO_ESP_RASTER_PROFILE)
   moto_raster_profile_phase(previous, phase);
 #endif
@@ -1216,6 +1305,9 @@ extern "C" void board_port_benchmark_phase(int phase) {
   display_timing.window_start_us = esp_timer_get_time();
   last_display_ready_us = 0;
   benchmark_start_us = display_timing.window_start_us;
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+  if (vendor_async_te) async_phase_start = read_async_stats();
+#endif
   benchmark_phase.store(phase, std::memory_order_relaxed);
 }
 
@@ -1224,6 +1316,11 @@ extern "C" esp_err_t board_port_init(void) {
     return ESP_OK;
   }
   consume_display_profile();
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+  // Android's explicit TE ON selects the vendor path; TE OFF still runs F.
+  // The token is consumed before any allocation and cannot persist on reboot.
+  vendor_async_te = display_profile_auto_bench && !display_profile_te_off;
+#endif
   moto_nav_ui_set_fine_dirty_tiles(display_profile_compact_dirty ? 2 : (display_profile_fine_dirty ? 1 : 0));
 
   static_assert(MOTO_DISPLAY_WIDTH == BSP_LCD_H_RES,
@@ -1257,7 +1354,14 @@ extern "C" esp_err_t board_port_init(void) {
            LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
   // Version strings describe the manifest pins; inspect the IDF resolved
   // dependency list/lock for the actual downloaded components.
-  ESP_LOGI(kTag, "LVGL_ADAPTER_BASELINE adapter_requested=0.8.0 bsp_requested=3.0.1 vendor_te=disabled custom_te_probe=enabled");
+  ESP_LOGI(kTag, "LVGL_ADAPTER_BASELINE adapter_requested=0.8.0 bsp_requested=3.0.1 vendor_te=%s custom_te_probe=%s",
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+           vendor_async_te ? "async_full" : "disabled",
+           vendor_async_te ? "disabled" : "enabled"
+#else
+           "disabled", "enabled"
+#endif
+  );
 #if LV_DRAW_SW_COMPLEX
   // Check the linked entry point, rather than merely the compile flag.
   // This is a placement experiment, NOT a cache-disabled/ISR-safe path:
@@ -1404,6 +1508,33 @@ extern "C" esp_err_t board_port_init(void) {
   display_config.profile.buffer_height = kDrawBufferHeight;
   display_config.profile.use_psram = kDrawBuffersUsePsram;
   display_config.profile.require_double_buffer = true;
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+  if (vendor_async_te) {
+    // DISPON is needed for TE while brightness remains zero. The initial
+    // black frame must actually reach the panel before reveal.
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(panel, true), kTag,
+                        "could not enable hidden TE source");
+    display_config.profile.buffer_height = MOTO_DISPLAY_HEIGHT;
+    display_config.profile.require_double_buffer = false;
+    display_config.tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_TE_SYNC;
+    display_config.te_sync.gpio_num = kLcdTeGpio;
+    // F measured falling edge = end VBlank, period 16.62ms. Use the same
+    // edge explicitly; do not rely on vendor probing an already active pulse.
+    display_config.te_sync.intr_type = GPIO_INTR_NEGEDGE;
+    display_config.te_sync.time_tvdl_ms = 16;
+    display_config.te_sync.time_tvdh_ms = 2;
+    display_config.te_sync.bus_freq_hz = 30000000;
+    display_config.te_sync.data_lines = 4;
+    display_config.te_sync.bits_per_pixel = 16;
+    display_config.te_sync.refresh_window_percent = 100;
+    display_config.te_sync.pipeline = ESP_LV_ADAPTER_TE_PIPELINE_ASYNC_FULL;
+    display_config.te_sync.bounce_buffer_enabled = false;
+    ESP_RETURN_ON_ERROR(esp_lv_adapter_set_default_display_idf_callback_registration_enabled(false),
+                        kTag, "could not select external completion observer");
+    ESP_LOGI(kTag, "ASYNC_TE_CONFIG edge=falling mode=direct staging_bytes=%u bounce=off bus_limit=%u",
+             static_cast<unsigned>(kAsyncFrameBytes), static_cast<unsigned>(kDrawBufferBytes));
+  }
+#endif
   const std::size_t buffer_dma_before = heap_caps_get_free_size(dma_caps);
   const std::size_t buffer_dma_largest = heap_caps_get_largest_free_block(dma_caps);
   const std::size_t buffer_internal_before = heap_caps_get_free_size(internal_caps);
@@ -1445,6 +1576,33 @@ extern "C" esp_err_t board_port_init(void) {
            esp_ptr_dma_capable(buf->data) && esp_ptr_dma_capable(last) &&
            (reinterpret_cast<std::uintptr_t>(buf->data) % 4U == 0);
   };
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+  if (vendor_async_te) {
+    // The adapter deliberately exposes only the primary DIRECT buffer to
+    // LVGL; its private second full-size allocation is the staging frame.
+    if (!buf1 || !buf1->data || buf2 != nullptr ||
+        lv_display_is_double_buffered(display) ||
+        display->render_mode != LV_DISPLAY_RENDER_MODE_DIRECT ||
+        buf1->data_size != kAsyncFrameBytes ||
+        buf1->header.h != MOTO_DISPLAY_HEIGHT ||
+        buf1->header.stride != MOTO_DISPLAY_WIDTH * 2U ||
+        !esp_ptr_external_ram(buf1->data) ||
+        !esp_ptr_external_ram(buf1->data + buf1->data_size - 1U)) {
+      ESP_LOGE(kTag, "ASYNC_TE direct draw buffer verification failed");
+      return ESP_ERR_INVALID_STATE;
+    }
+    esp_lcd_panel_io_callbacks_t callbacks{};
+    callbacks.on_color_trans_done = async_color_done;
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_register_event_callbacks(panel_io, &callbacks, display),
+                        kTag, "async completion callback registration failed");
+    ESP_LOGI(kTag, "ASYNC_TE_BUFFERS actual=PSRAM lvgl_count=1 rows=%u bytes=%u stride=%u staging_expected=%u internal_free=%u psram_free=%u",
+             static_cast<unsigned>(buf1->header.h), static_cast<unsigned>(buf1->data_size),
+             static_cast<unsigned>(buf1->header.stride), static_cast<unsigned>(kAsyncFrameBytes),
+             static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+  } else
+#endif
+  {
   if (!lv_display_is_double_buffered(display) || !buffer_location_ok(buf1) ||
       !buffer_location_ok(buf2) || buf1->data == buf2->data) {
     ESP_LOGE(kTag, "LVGL_DRAW_BUFFERS allocation/size/placement verification failed");
@@ -1459,6 +1617,7 @@ extern "C" esp_err_t board_port_init(void) {
            static_cast<unsigned>(heap_caps_get_largest_free_block(dma_caps)),
            static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+  } // partial buffer verification
   // LVGL 9.6 defaults to as many internal horizontal draw tiles as
   // software workers. Keep both workers, but avoid duplicating the road
   // draw callback for each tile. Independent tasks may still run in parallel.
@@ -1476,8 +1635,24 @@ extern "C" esp_err_t board_port_init(void) {
   ESP_RETURN_ON_ERROR(
       esp_lv_adapter_set_area_rounder_cb(display, round_draw_area, nullptr),
       kTag, "CO5300 area rounder registration failed");
-  ESP_RETURN_ON_ERROR(initialize_te_probe(display), kTag,
-                      "CO5300 TE probe initialization failed");
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+  if (vendor_async_te) {
+    // Only vendor owns GPIO13. Existing timing observers do not gate TE.
+    lv_display_add_event_cb(display, async_note_submission, LV_EVENT_FLUSH_START, nullptr);
+    register_display_timing(display);
+    esp_timer_create_args_t watchdog_config{};
+    watchdog_config.callback = async_check_progress;
+    watchdog_config.name = "async_te_guard";
+    ESP_RETURN_ON_ERROR(esp_timer_create(&watchdog_config, &async_watchdog), kTag,
+                        "async TE watchdog create failed");
+    ESP_RETURN_ON_ERROR(esp_timer_start_periodic(async_watchdog, 250000), kTag,
+                        "async TE watchdog start failed");
+  } else
+#endif
+  {
+    ESP_RETURN_ON_ERROR(initialize_te_probe(display), kTag,
+                        "CO5300 TE probe initialization failed");
+  }
 
   bsp_display_cfg_t touch_board_config = {
       .lv_adapter_cfg = default_adapter_config(),
@@ -1573,6 +1748,12 @@ extern "C" esp_err_t board_port_init(void) {
     return ESP_ERR_INVALID_SIZE;
   }
 
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+  if (vendor_async_te) {
+    ESP_LOGI(kTag, "CO5300 + CST9217 ready: vendor ASYNC_FULL, direct PSRAM DMA");
+    return ESP_OK;
+  }
+#endif
   ESP_LOGI(
       kTag,
       "CO5300 + CST9217 ready at %dx%d RGB565 (dual %s %u-row buffers, "
@@ -1594,6 +1775,18 @@ extern "C" esp_err_t board_port_reveal_display(void) {
     return ESP_OK;
   }
 
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+  if (vendor_async_te) {
+    // app_main holds the LVGL lock; the independent TE worker can still
+    // complete the queued black frame. Never reveal a dropped frame.
+    ESP_RETURN_ON_ERROR(async_wait_completed(1000), kTag,
+                        "async hidden first frame did not complete");
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_co5300_set_brightness(panel, 100), kTag,
+                        "could not restore async AMOLED brightness");
+    display_revealed = true;
+    return ESP_OK;
+  }
+#endif
   // The first LVGL refresh has already queued the black boot background.  The
   // panel command and brightness write share that QSPI queue, so the visible
   // enable cannot overtake the framebuffer transfer.
@@ -1649,7 +1842,11 @@ extern "C" esp_err_t board_port_power_off(void) {
     return ESP_ERR_INVALID_STATE;
   }
 
-  if (panel != nullptr) {
+  if (panel != nullptr
+#if defined(MOTO_ESP_ASYNC_TE_REPLAY)
+      && !vendor_async_te // don't stop TE under a waiting worker; PMIC still powers off
+#endif
+      ) {
     const esp_err_t display_result = esp_lcd_panel_disp_on_off(panel, false);
     if (display_result != ESP_OK) {
       ESP_LOGW(kTag, "could not blank AMOLED before power-off: %s",

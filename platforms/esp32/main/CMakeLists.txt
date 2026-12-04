@@ -221,6 +221,20 @@ elseif(MOTO_ESP_BENCH_SCENE STREQUAL "REPLAY")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_BENCH_REPLAY=1)
 endif()
 message(STATUS "Moto benchmark scene: ${MOTO_ESP_BENCH_SCENE}")
+
+# Vendor async full-frame pipeline: only the one-shot Replay + TE ON boot.
+# Keep the normal partial renderer and its bus transaction limit intact.
+option(MOTO_ESP_ASYNC_TE_REPLAY "Test adapter 0.8.0 ASYNC_FULL in one-shot real replay" OFF)
+if(MOTO_ESP_ASYNC_TE_REPLAY)
+    if(NOT MOTO_ESP_BENCH_SCENE STREQUAL "REPLAY" OR MOTO_ESP_RASTER_PROFILE
+       OR NOT MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "PSRAM320"
+       OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10"
+       OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0")
+        message(FATAL_ERROR "Async TE experiment requires Replay, PSRAM320, QSPI30, queue10, RasterProfile OFF")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_ASYNC_TE_REPLAY=1)
+endif()
+message(STATUS "Moto async TE replay: ${MOTO_ESP_ASYNC_TE_REPLAY}")
 if(MOTO_ESP_RASTER_PROFILE)
     target_sources(${COMPONENT_LIB} PRIVATE "moto_raster_profile.cpp")
 endif()
