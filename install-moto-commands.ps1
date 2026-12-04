@@ -30,9 +30,11 @@ function moto-esp32 {
         [string]$ReplayFile = '',
         [ValidateSet('Quick','Standard','Full')][string]$ReplayMode = 'Standard',
         [ValidateRange(-1,86400)][int]$ReplayStartSec = -1,
-        [ValidateSet('Off','On')][string]$FlushProfile = 'Off'
+        [ValidateSet('Off','On')][string]$FlushProfile = 'Off',
+        [ValidateSet('Off','On')][string]$SwappedRGB565 = 'Off'
     )
     $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BenchScene', $BenchScene, '-RasterProfile', $RasterProfile, '-ShortBands', $ShortBands)
+    if ($SwappedRGB565 -ne 'Off') { $launcherArgs += @('-SwappedRGB565', $SwappedRGB565) }
     if ($FlushProfile -ne 'Off') { $launcherArgs += @('-FlushProfile', $FlushProfile) }
     if ($ReplayFile) { $launcherArgs += @('-ReplayFile', $ReplayFile) }
     if ($PSBoundParameters.ContainsKey('ReplayMode')) { $launcherArgs += @('-ReplayMode', $ReplayMode) }

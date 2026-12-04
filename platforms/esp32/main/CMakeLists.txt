@@ -222,6 +222,22 @@ elseif(MOTO_ESP_BENCH_SCENE STREQUAL "REPLAY")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_BENCH_REPLAY=1)
 endif()
 message(STATUS "Moto benchmark scene: ${MOTO_ESP_BENCH_SCENE}")
+
+# I: only change the LVGL display's native byte order before the first
+# refresh, during the one-shot private replay. Do not change global
+# LV_COLOR_FORMAT_DEFAULT, shared assets or the Web/native simulator.
+option(MOTO_ESP_SWAPPED_REPLAY "Render directly into RGB565_SWAPPED during automatic replay" OFF)
+if(MOTO_ESP_SWAPPED_REPLAY)
+    if(NOT MOTO_ESP_BENCH_SCENE STREQUAL "REPLAY" OR NOT MOTO_ESP_FLUSH_PROFILE
+       OR MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_RGB565_FAST_BLEND_RETEST
+       OR NOT MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "PSRAM320"
+       OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10"
+       OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0")
+        message(FATAL_ERROR "Swapped replay requires Replay, FlushProfile ON, RasterProfile OFF, reference blend, PSRAM320, QSPI30, queue10")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_SWAPPED_REPLAY=1)
+endif()
+message(STATUS "Moto RGB565 swapped replay: ${MOTO_ESP_SWAPPED_REPLAY}")
 if(MOTO_ESP_RASTER_PROFILE)
     target_sources(${COMPONENT_LIB} PRIVATE "moto_raster_profile.cpp")
 endif()

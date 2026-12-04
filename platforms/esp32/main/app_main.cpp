@@ -385,9 +385,15 @@ extern "C" void app_main(void) {
     return;
   }
 
+  lv_color_format_t expected_format = LV_COLOR_FORMAT_RGB565;
+#if defined(MOTO_ESP_SWAPPED_REPLAY)
+  if (board_port_display_profile_auto_bench() && board_port_display_profile_te_off() &&
+      board_port_display_profile_mhz() == 30 && board_port_display_profile_dual_core())
+    expected_format = LV_COLOR_FORMAT_RGB565_SWAPPED;
+#endif
   if (lv_display_get_horizontal_resolution(display) != MOTO_DISPLAY_WIDTH ||
       lv_display_get_vertical_resolution(display) != MOTO_DISPLAY_HEIGHT ||
-      lv_display_get_color_format(display) != LV_COLOR_FORMAT_RGB565) {
+      lv_display_get_color_format(display) != expected_format) {
     ESP_LOGE(kTag, "board display violates the shared RGB565 portability "
                    "contract");
     vTaskDelete(nullptr);

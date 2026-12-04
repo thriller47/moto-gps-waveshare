@@ -128,7 +128,16 @@ Dopo il pull, reinstallare il launcher e riaprire PowerShell. Usare lo stesso ZI
 moto-esp32 display-adapter08 COM4 -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa(9).zip" -ReplayMode Standard -FlushProfile On
 ~~~
 
-Android: benchmark automatico ON, **TE OFF**, QSPI30, dual core ON, da fermo. Stesso hash e53f4130..., 120s. RasterProfile Off. Nuovo log LVGL_FLUSH_PROFILE mode=on; BENCH_FLUSH_PROFILE con flush_us, swap_us/px, panel_us/bytes, cache_us/bytes e contatori; BENCH_DISPLAY conserva DMA wait. Cache è inclusa in panel, non sommarla due volte. Panel time non equivale a completamento DMA. Controllare errori e coverage: swap/panel calls=flushes, bytes=2*swap_px, cache_calls>0, unpaired/error=0, stessa fixture, eventi656/656, BENCH_DONE e handshake. Il profiler non modifica i sorgenti vendor; costo aggiuntivo da misurare. Build e collaudo H da eseguire. Per disabilitare usare -FlushProfile Off (default). Non usare firmware profilato per guida.
+Android: benchmark automatico ON, **TE OFF**, QSPI30, dual core ON, da fermo. Stesso hash e53f4130..., 120s. RasterProfile Off. Nuovo log LVGL_FLUSH_PROFILE mode=on; BENCH_FLUSH_PROFILE con flush_us, swap_us/px, panel_us/bytes, cache_us/bytes e contatori; BENCH_DISPLAY conserva DMA wait. Cache è inclusa in panel, non sommarla due volte. Panel time non equivale a completamento DMA. Controllare errori e coverage: swap/panel calls=flushes, bytes=2*swap_px, cache_calls>0, unpaired/error=0, stessa fixture, eventi656/656, BENCH_DONE e handshake. Il profiler non modifica i sorgenti vendor; costo aggiuntivo da misurare. Build e collaudo H riusciti (commit 427606e). Per disabilitare usare -FlushProfile Off (default). Non usare firmware profilato per guida.
+
+### ESP32 — test I RGB565_SWAPPED (solo replay)
+H completato: 27,21 FPS, swap4,336ms/frame (69,79% flush), cache1,419ms, 0 error/unpaired. Dopo pull, reinstallazione launcher e riapertura PowerShell:
+
+~~~powershell
+moto-esp32 display-adapter08 COM4 -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa(9).zip" -ReplayMode Standard -FlushProfile On -SwappedRGB565 On
+~~~
+
+Android: benchmark automatico ON, TE OFF, QSPI30, dual core ON, da fermo. Stesso hash F/H, 120s. Controllare LVGL_DISPLAY_FORMAT actual=RGB565_SWAPPED e BENCH_FLUSH_PROFILE swap_calls=0/swap_px=0/swap_us=0, panel_calls=flushes, cache_calls>0, error/unpaired=0. Valutare render/FPS/heap, colori, AA, font, icone/trasparenze e artefatti. Non assumere miglioramento né identità pixel. Al reboot deve tornare actual=RGB565 e BLE pronto. -SwappedRGB565 Off (default) torna H se FlushProfile On. Config condivisa e asset non modificati. Build e hardware I non ancora verificati, non usare per guida.
 
 ### ESP32 — storico esperimenti display (branch `display-performance-lvgl96`, 03–04/12/2026)
 

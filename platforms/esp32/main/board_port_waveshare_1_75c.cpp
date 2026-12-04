@@ -7,6 +7,12 @@
 #if defined(MOTO_ESP_FLUSH_PROFILE)
 #include "moto_flush_profile.h"
 #endif
+#if defined(MOTO_ESP_SWAPPED_REPLAY) && (!LV_USE_DRAW_SW || !LV_DRAW_SW_SUPPORT_RGB565_SWAPPED || !LV_DRAW_SW_SUPPORT_RGB565)
+#error "Test I requires both upstream software RGB565 blend destinations"
+#endif
+#if defined(MOTO_ESP_SWAPPED_REPLAY) && defined(LV_COLOR_16_SWAP) && LV_COLOR_16_SWAP
+#error "Legacy LV_COLOR_16_SWAP would double-swap the experimental buffer"
+#endif
 // Pinned LVGL 9.6: inspect both registered draw buffers before refresh.
 #include "../../../third_party/lvgl/src/display/lv_display_private.h"
 #include "../../../third_party/lvgl/src/draw/sw/lv_draw_sw_mask.h"
@@ -1447,13 +1453,40 @@ extern "C" esp_err_t board_port_init(void) {
     ESP_LOGE(kTag, "LVGL could not register the CO5300 display");
     return ESP_FAIL;
   }
+  // Adapter registers native RGB565, 2 bytes/pixel, PARTIAL. The LVGL
+  // dispatcher has not started yet and no pixels have been rendered.
+  // LVGL 9.6 set_color_format updates the layer and both draw-buffer
+  // headers. The adapter's partial bridge caches bytes/pixel (unchanged)
+  // and checks the live display format before its conditional byte swap.
+  lv_color_format_t expected_format = LV_COLOR_FORMAT_RGB565;
+#if defined(MOTO_ESP_SWAPPED_REPLAY)
+  if (display_profile_auto_bench && display_profile_te_off &&
+      display_profile_mhz == 30 && display_profile_dual_core) {
+    if (lv_display_get_color_format(display) != LV_COLOR_FORMAT_RGB565 ||
+        lv_display_get_render_mode(display) != LV_DISPLAY_RENDER_MODE_PARTIAL ||
+        lv_color_format_get_size(LV_COLOR_FORMAT_RGB565_SWAPPED) != 2U) {
+      ESP_LOGE(kTag, "SWAPPED_REPLAY incompatible registered display");
+      return ESP_ERR_INVALID_STATE;
+    }
+    expected_format = LV_COLOR_FORMAT_RGB565_SWAPPED;
+    lv_display_set_color_format(display, expected_format);
+  } else if (display_profile_auto_bench) {
+    ESP_LOGW(kTag, "SWAPPED_REPLAY inactive: requires TE OFF, QSPI30 and dual core");
+  }
+#endif
+  ESP_LOGI(kTag, "LVGL_DISPLAY_FORMAT requested=%s actual=%s format=%d",
+      expected_format == LV_COLOR_FORMAT_RGB565_SWAPPED ? "RGB565_SWAPPED" : "RGB565",
+      lv_display_get_color_format(display) == LV_COLOR_FORMAT_RGB565_SWAPPED ? "RGB565_SWAPPED" : "RGB565",
+      static_cast<int>(lv_display_get_color_format(display)));
   // Verify the actual allocated buffers, not just the requested profile.
   // No refresh has started, so the two descriptors are stable here.
   const auto *buf1 = display->buf_1;
   const auto *buf2 = display->buf_2;
-  const auto buffer_location_ok = [](const lv_draw_buf_t *buf) {
+  const auto buffer_location_ok = [expected_format](const lv_draw_buf_t *buf) {
     if (!buf || !buf->data || buf->data_size != kDrawBufferBytes ||
-        buf->header.h != kDrawBufferHeight) return false;
+        buf->header.h != kDrawBufferHeight ||
+        buf->header.cf != expected_format ||
+        buf->header.stride != MOTO_DISPLAY_WIDTH * 2U) return false;
     const auto *last = buf->data + buf->data_size - 1U;
     if (kDrawBuffersUsePsram) {
       return esp_ptr_external_ram(buf->data) && esp_ptr_external_ram(last);
@@ -1580,21 +1613,22 @@ extern "C" esp_err_t board_port_init(void) {
 
   if (lv_display_get_horizontal_resolution(display) != MOTO_DISPLAY_WIDTH ||
       lv_display_get_vertical_resolution(display) != MOTO_DISPLAY_HEIGHT ||
-      lv_display_get_color_format(display) != LV_COLOR_FORMAT_RGB565) {
-    ESP_LOGE(kTag, "BSP display is %ldx%ld format=%d, expected %dx%d RGB565",
+      lv_display_get_color_format(display) != expected_format) {
+    ESP_LOGE(kTag, "BSP display is %ldx%ld format=%d, expected %dx%d format=%d",
              static_cast<long>(lv_display_get_horizontal_resolution(display)),
              static_cast<long>(lv_display_get_vertical_resolution(display)),
              static_cast<int>(lv_display_get_color_format(display)),
-             MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT);
+             MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT, static_cast<int>(expected_format));
     display = nullptr;
     return ESP_ERR_INVALID_SIZE;
   }
 
   ESP_LOGI(
       kTag,
-      "CO5300 + CST9217 ready at %dx%d RGB565 (dual %s %u-row buffers, "
+      "CO5300 + CST9217 ready at %dx%d %s (dual %s %u-row buffers, "
       "direct DMA, QSPI queue depth %d)",
       MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT,
+      expected_format == LV_COLOR_FORMAT_RGB565_SWAPPED ? "RGB565_SWAPPED" : "RGB565",
       kDrawBuffersUsePsram ? "PSRAM" : "internal SRAM",
       static_cast<unsigned>(kDrawBufferHeight),
       MOTO_ESP_LCD_QUEUE_DEPTH);
