@@ -62,6 +62,12 @@ class ValhallaNextBundleTest(unittest.TestCase):
                     z.writestr(name, (self.root / name).read_bytes())
         return path
 
+    def test_only_exact_test_fixture_is_exempt(self):
+        path = "third_party/libosmium/test/data-tests/osm-testdata"
+        self.assertEqual(b.TEST_DATA_ONLY[path], "ecfdeb0d5ffcfcb60939651d517d5d7d1bb041a3")
+        self.assertNotIn("third_party/libosmium", b.TEST_DATA_ONLY)
+        self.assertNotIn("third_party/other/test/data-tests/osm-testdata", b.TEST_DATA_ONLY)
+
     def test_valid_bundle_and_apk(self):
         b.verify(self.root, self.apk())
 

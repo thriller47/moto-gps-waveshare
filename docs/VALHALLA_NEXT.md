@@ -51,7 +51,11 @@ git status --short
 
 Lo script non sovrascrive un bundle esistente e non esegue git add/commit.
 In caso di errore sui notice, non aggirare il controllo: verificare i
-file originali. Dopo revisione dei file e consenso a pubblicare, aggiungere
+file originali. Per il solo submodule libosmium/test/data-tests/osm-testdata
+al commit ecfdeb0d5ffcfcb60939651d517d5d7d1bb041a3, il README originale
+dichiara i file public domain e costituisce l’avviso di licenza. Viene
+copiato soltanto il README, non il dataset di test. Le altre librerie e
+revisioni restano soggette al controllo ordinario. Dopo revisione dei file e consenso a pubblicare, aggiungere
 soltanto third_party/valhalla-next e fare push con [skip ci]; controllare
 prima dimensioni e assenza di dati estranei. Nessuna CI finché autorizzata.
 Il manifest e i due pin JNI vengono verificati in Gradle; la CI verifica

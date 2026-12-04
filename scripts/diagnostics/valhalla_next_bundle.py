@@ -24,6 +24,11 @@ ENGINE = "abbd278e78696df3ddb40388db770369ba7d7d19"
 VCPKG = "9eec002df1cd109f8f104cd966a763daf9751489"
 NDK = "29.0.14206865"
 NOTICE_NAME = re.compile(r"^(licen[cs]e|copying|notice|copyright|authors)([._-].*)?$", re.I)
+# The pinned libosmium fixture repository is test data, not a linked library.
+# Its README declares public domain; no fixtures are packaged in the AAR.
+TEST_DATA_ONLY = {
+    "third_party/libosmium/test/data-tests/osm-testdata": "ecfdeb0d5ffcfcb60939651d517d5d7d1bb041a3",
+}
 
 
 def need(ok, message):
@@ -150,6 +155,12 @@ def stage(experiment, local_maven, ndk, bundle=BUNDLE):
             sub = engine / path
             need(not git(sub, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"),
                  f"Tracked changes in submodule {path}")
+            if TEST_DATA_ONLY.get(path.as_posix()) == fields[0]:
+                # Preserve the upstream licensing statement as provenance, but
+                # do not copy any of the test datasets into the distribution.
+                copy_file(sub / "README.md", notices / "engine" / path / "README.md")
+                print(f"PASS: test-only fixture README/license: {path}")
+                continue
             count = collect_tracked_notices(sub, notices / "engine" / path)
             need(count > 0, f"No tracked notice in {path}; review license manually")
         for abi, triplet in (("arm64-v8a", "arm64-android"), ("x86_64", "x64-android")):
@@ -176,6 +187,7 @@ def stage(experiment, local_maven, ndk, bundle=BUNDLE):
             "engine_commit": ENGINE,
             "engine_source": f"https://github.com/valhalla/valhalla/tree/{ENGINE}",
             "engine_submodules": submodules.splitlines(),
+            "test_data_only_submodules": TEST_DATA_ONLY,
             "vcpkg_commit": VCPKG,
             "ndk_revision": NDK,
             "native_sha256": HASHES,
