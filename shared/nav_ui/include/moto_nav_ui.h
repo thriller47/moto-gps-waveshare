@@ -173,6 +173,9 @@ void moto_nav_ui_take_perf_stats(moto_nav_ui_perf_stats_t *out);
 void moto_nav_ui_set_road_cache_enabled(uint8_t enabled);
 /* Native regression A/B only; ESP selects the policy at build time. */
 void moto_nav_ui_set_adaptive_road_bands(uint8_t enabled);
+/* Native-only short band A/B; counter proves new path actually executed. */
+void moto_nav_ui_set_short_road_bands(uint8_t enabled);
+uint32_t moto_nav_ui_native_short_band_count(void);
 /* Native A/B only; counter proves the experimental task path was exercised. */
 void moto_nav_ui_set_road_dependency_clip_enabled(uint8_t enabled);
 uint32_t moto_nav_ui_native_dependency_clip_count(void);

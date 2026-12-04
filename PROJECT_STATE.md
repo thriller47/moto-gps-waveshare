@@ -8,10 +8,10 @@ Questo documento contiene lo stato attuale; le diagnosi e istruzioni superate ri
 | Ramo | Ruolo | Riferimento |
 | --- | --- | --- |
 | `valhalla` | Unica baseline stabile | `33c2d8a` (PR #80 integrata 02/12) |
-| `display-performance-lvgl96` | Ramo di lavoro attuale | `0520552` prima del presente aggiornamento |
+| `display-performance-lvgl96` | Ramo di lavoro attuale | `a890138` prima del presente aggiornamento |
 | `NewUI` | Ramo sperimentale da conservare | `239c4bb`, ultimo riferimento storico |
 
-**Collaudo 04/12:** utente conferma 320 righe fluido su strada e senza artefatti. Default 30/10/320; 120 resta rollback esplicito. Non è dimostrato un guadagno FPS medio su strada (tragitti diversi). Dense 20/160 A/B semplificazione breve concluso, guadagno trascurabile: rimosso l'esperimento. Prossimo passo profilazione raster software a moto ferma. Nessun merge autorizzato.
+**Collaudo 04/12:** utente conferma 320 righe fluido su strada e senza artefatti. Default 30/10/320; 120 resta rollback esplicito. Non è dimostrato un guadagno FPS medio su strada (tragitti diversi). Dense 20/160 A/B semplificazione breve concluso, guadagno trascurabile: rimosso l'esperimento. Profilazione raster C completata; prossimo A/B fasce corte 16px a moto ferma. Nessun merge autorizzato.
 
 ## 2. Display: configurazione, risultati e decisioni
 
@@ -65,7 +65,8 @@ SRAM24 minimo 7 KiB e riconnessione richiesta manualmente: scartato, non attribu
 - Verifica codice c2a9fd2: project_road_context proietta tutti i punti, anche fuori campo; UI interpola tutti, ricalcola semplificazione e bounds quando cambiano, poi draw_road_scene scarta span/segmenti fuori clip. Benchmark posizione fissa e speed=0, rotazione sintetica, BLE advertising off; RenderMotion prevalente. Guida reale anche avanzamento, predizione, aggiornamenti RenderNavigation con snapshot completo/UI, variazioni zoom e geometria. Non è dimostrato quale causa domini.
 - Benchmark compile-time BenchScene Grid/Dense (default Grid, grid-v1 identico; dense-v1 20×8=160 punti, rettilinei non uniformi, curve, anello e quattro uscite, route16 e fasi originali). Posizione e speed ancora fissi; avanzamento, aggiornamenti contesto/navigazione e replay BLE sono passi successivi.
 - A/B Dense 30/10/320, 04/12 (log completi, firmware c4c5fd8/0520552): OFF→ON FPS 21.39→21.43, 21.12→21.17, 21.18→21.24, 24.25→24.31, 31.74→31.86; +0.27% medio relativo, nessun beneficio significativo. Fase 2 line_calls/frame 103.75→103.74, geometry_us/update 46.35→56.70, render 45.721→45.606 ms. Entrambi SRAM minima 29 KiB, BENCH_DONE e handshake BLE riusciti. Tolleranza 0.125px quasi non semplificava la scena. Eliminati opzione e codice sperimentale, ripristinati renderer e test pre-A/B; commit storico c4c5fd8. Nessuna generalizzazione ad altri metodi.
-- Profilazione opt-in RasterProfile On: hook solo chiamanti LVGL 9.6, nessuna modifica submodule/algoritmo/IRAM, due contatori per core e dispatcher (static_assert <=256 B), campione pseudocasuale ~1/8 linee, BENCH_RASTER e BENCH_DISPATCH per fase. Misura cicli CCOUNT (includono preemption e overhead, non CPU esclusiva), lunghezza righe mask apply e rettangoli RGB565 color fill, solo entro linee campionate; non pixel realmente modificati, non tutte le operazioni blend. line_cycles include mask/rgb, non sommare; due core lavorano in parallelo. Dispatcher search null non prova attesa da dipendenze; confrontare CORE_PERF e FPS, non confondere tempi wall-clock con CPU. Nessun log per riga, nessun nuovo task o buffer. Profilazione OFF default; misurare perturbazione confrontando Dense OFF di riferimento; build e collaudo non ancora eseguiti. Se log campione zero su fase dinamica, strumentazione non valida. Prossimi A/B: fasce corte, scheduler e rotta, dopo misura. Niente ulteriore IRAM.
+- Profilazione opt-in RasterProfile On: hook solo chiamanti LVGL 9.6, nessuna modifica submodule/algoritmo/IRAM, due contatori per core e dispatcher (static_assert <=256 B), campione pseudocasuale ~1/8 linee, BENCH_RASTER e BENCH_DISPATCH per fase. Misura cicli CCOUNT (includono preemption e overhead, non CPU esclusiva), lunghezza righe mask apply e rettangoli RGB565 color fill, solo entro linee campionate; non pixel realmente modificati, non tutte le operazioni blend. line_cycles include mask/rgb, non sommare; due core lavorano in parallelo. Dispatcher search null non prova attesa da dipendenze; confrontare CORE_PERF e FPS, non confondere tempi wall-clock con CPU. Nessun log per riga, nessun nuovo task o buffer. Profilazione OFF default. Test C 04/12 completo, 20.96/20.71/20.78/23.80/31.24 FPS, -1.85% medio relativo rispetto ad A; a 1x/60: 6472 campioni su 51472 linee, ~98.1% diagonali, 30.2% cicli campionati maschere e 22.1% RGB565 (nested in line_cycles). ~169k mask px/frame estrapolati, 0.93 ms/frame ricerca dispatcher; 51.3% ricerche senza task non prova dipendenza. SRAM min29 KiB, BENCH_DONE e reboot; log termina prima handshake BLE. Profilazione verificata su dispositivo.
+- A/B D: ShortBands On (OFF default), solo strade grigie che prima non erano suddivise, extent visibile 17..96px per asse e |dx|/|dy|>16px; valuta area dei clip conservativi a 16px contro rettangolo intero +256 pixel equivalenti per task extra. 256 scelta sperimentale, non calibrata. Al massimo 6 fasce, nessun buffer, nessun nuovo IRAM; stessi endpoint, padding e dependency clip; fascia 32/64/96 originale e rotta inalterate. Test policy e regressioni RGB565 40/120/320 righe aggiunti, NON ancora eseguiti; identità pixel da verificare. Test D con Dense, RasterProfile On per confronto C; poi eventualmente OFF per FPS reali. Confrontare BENCH_RASTER mask_px normalizzati per campionamento e frame, BENCH_DISPATCH, BENCH_ROAD_WORK band_calls e FPS. Se non c'è incremento band_calls a 1x, non attribuire effetti alla nuova tecnica. Prossimi passi scheduler/rotta solo dopo A/B. Niente ulteriore IRAM.
 
 ## 3. Launcher e build
 
@@ -78,18 +79,19 @@ git pull --ff-only origin display-performance-lvgl96
 # Solo se il pull riesce:
 .\install-moto-commands.ps1
 ```
-Riaprire PowerShell. `Get-Command moto-esp32 -Syntax` non compila. Il wrapper espone Branch, Port (COM3 default), BuildOnly, QspiMHz 30/40, QueueDepth 1/10, BufferRows 120/240/320/466 (omesso: 320 su branch aggiornato, 120 sugli altri), BenchScene Grid/Dense e RasterProfile Off/On. Per casa, se serve ricompilare:
+Riaprire PowerShell. `Get-Command moto-esp32 -Syntax` non compila. Il wrapper espone Branch, Port (COM3 default), BuildOnly, QspiMHz 30/40, QueueDepth 1/10, BufferRows 120/240/320/466 (omesso: 320 su branch aggiornato, 120 sugli altri), BenchScene Grid/Dense, RasterProfile Off/On e ShortBands Off/On. Per casa, se serve ricompilare:
 ```powershell
 moto-esp32 display-performance-lvgl96 COM4 -QspiMHz 30 -QueueDepth 10 -BufferRows 320
 ```
-Per profilazione densa, dopo aggiornamento launcher:
+Per A/B fasce corte, dopo aggiornamento launcher:
 ```powershell
-moto-esp32 display-performance-lvgl96 COM4 -BenchScene Dense -RasterProfile On
+moto-esp32 display-performance-lvgl96 COM4 -BenchScene Dense -RasterProfile On -ShortBands On
+# confronto di riferimento C: stessa scena, RasterProfile On, ShortBands Off
 # dopo benchmark Android completo a moto ferma:
 moto-esp32 display-performance-lvgl96 COM4
 ```
-Confrontare con Dense OFF del 04/12; se serve controllo contemporaneo, usare -BenchScene Dense -RasterProfile Off.
-Root fallback: `.\moto-esp32-start.cmd` con gli stessi argomenti, dalla root. Rollback esplicito 30/10/120; la cache CMake è sovrascritta dai parametri. Il wrapper aggiornato non è ancora testato su Windows; il launcher root è collaudato. Nuove opzioni compilazione sperimentali e default buffer 320; nessuna modifica Android/protocollo. Build locale e verifica hardware ancora necessarie. Verificare eventuale sdkconfig locale e backup come da manuale; niente ripristini distruttivi.
+Confrontare con C del 04/12, se serve ripetere C con ShortBands Off. Solo dopo esito positivo ripetere D con RasterProfile Off. No guida con build sperimentale.
+Root fallback: `.\moto-esp32-start.cmd` con gli stessi argomenti, dalla root. Rollback esplicito 30/10/120; la cache CMake è sovrascritta dai parametri. Wrapper RasterProfile collaudato su Windows dopo riapertura PowerShell; nuovo parametro ShortBands da verificare. Nuove opzioni compilazione sperimentali e default buffer 320; nessuna modifica Android/protocollo. Build locale e verifica hardware ancora necessarie. Verificare eventuale sdkconfig locale e backup come da manuale; niente ripristini distruttivi.
 
 CI: run 47171711016 sul commit b3a7a43, tutti e tre i job success; 83→11 warning ESP32 (68 flag deprecate e 4 Kconfig rimossi). Successivamente 045b135 boot default TE OFF Dual Core verificato dall'utente, 7102598 elimina i 10 initializer warning (build locale utente). TLSF deprecazione non verificata in clean build: mantenere LV_MEM_POOL_EXPAND_SIZE per capacità 2 MiB, non rimuovere alla cieca; resta CMake Component Manager rerun con stderr vuoto, cache ccache non salvata. CI non certificata per i commit successivi. Nessuna nuova CI/merge per questo aggiornamento.
 

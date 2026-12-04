@@ -1279,6 +1279,11 @@ extern "C" esp_err_t board_port_init(void) {
   ESP_LOGI(kTag, "LVGL_DRAW_CONFIG os=%d software_workers=%d stack_bytes=%u",
            static_cast<int>(LV_USE_OS), static_cast<int>(LV_DRAW_SW_DRAW_UNIT_CNT),
            static_cast<unsigned>(LV_DRAW_THREAD_STACK_SIZE));
+#if defined(MOTO_ESP_SHORT_ROAD_BANDS)
+  ESP_LOGI(kTag, "LVGL_SHORT_BANDS mode=on height=16 setup_px=256 max_extent=96 previously_unsplit=1");
+#else
+  ESP_LOGI(kTag, "LVGL_SHORT_BANDS mode=off");
+#endif
 #if defined(MOTO_ESP_ADAPTIVE_ROAD_BANDS)
   ESP_LOGI(kTag, "LVGL_ROAD_BANDS mode=adaptive heights=32,64,96 setup_px=4096");
 #else

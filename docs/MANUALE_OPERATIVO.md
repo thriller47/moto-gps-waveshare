@@ -108,7 +108,15 @@ Profilazione raster 20 strade/160 punti (04/12): semplificazione breve scartata 
 moto-esp32 display-performance-lvgl96 COM4 -BenchScene Dense -RasterProfile On
 ~~~
 
-Avviare il benchmark automatico Android TE OFF. Conservare log completo fino a BENCH_DONE e reboot; verificare LVGL_RASTER_PROFILE mode=sampled, BENCH_PHASE scene=dense-v1 e BENCH_RASTER per core + BENCH_DISPATCH per fase. Profilo campiona circa 1/8 delle linee e aggiunge overhead; confrontare con Dense OFF già misurato oppure ripetere con -RasterProfile Off. I cicli includono preemption, line_cycles comprende mask/rgb; non sommarli e non interpretare empty come attesa certa da dipendenze. I pixel sono l'area elaborata, non quelli effettivamente modificati. Grid preserva grid-v1; Dense non è un replay GPS. Dopo il test ripristinare il default (Grid/Off) con moto-esp32 display-performance-lvgl96 COM4. Le opzioni sono compile-time: il reboot automatico non elimina gli hook. Non usare build di profilazione in guida. Compilazione e misura overhead ancora da verificare.
+Avviare il benchmark automatico Android TE OFF. Conservare log completo fino a BENCH_DONE e reboot; verificare LVGL_RASTER_PROFILE mode=sampled, BENCH_PHASE scene=dense-v1 e BENCH_RASTER per core + BENCH_DISPATCH per fase. Profilo campiona circa 1/8 delle linee e aggiunge overhead; confrontare con Dense OFF già misurato oppure ripetere con -RasterProfile Off. I cicli includono preemption, line_cycles comprende mask/rgb; non sommarli e non interpretare empty come attesa certa da dipendenze. I pixel sono l'area elaborata, non quelli effettivamente modificati. Grid preserva grid-v1; Dense non è un replay GPS. Dopo il test ripristinare il default (Grid/Off) con moto-esp32 display-performance-lvgl96 COM4. Le opzioni sono compile-time: il reboot automatico non elimina gli hook. Non usare build di profilazione in guida. Test C completato con overhead medio osservato -1,85% FPS; minimo SRAM 29 KiB.
+
+A/B D fasce corte: eseguire a dispositivo fermo, dopo reinstallazione launcher e riapertura PowerShell:
+
+~~~powershell
+moto-esp32 display-performance-lvgl96 COM4 -BenchScene Dense -RasterProfile On -ShortBands On
+~~~
+
+Confrontare con C (ShortBands Off, RasterProfile On). Verificare LVGL_SHORT_BANDS mode=on height=16 setup_px=256 max_extent=96, BENCH_ROAD_WORK band_calls, BENCH_RASTER mask_px normalizzati per frame e campionamento, BENCH_DISPATCH e FPS. Solo diagonali grigie prima non suddivise; fasce 32/64/96 e rotta inalterate. Soglia 256 pixel/task sperimentale, non calibrata. Test RGB565 nativi aggiunti ma non eseguiti; identità visiva e memoria da verificare. Se positivo, ripetere con RasterProfile Off. Il comando senza opzioni ripristina Grid, profiler OFF e ShortBands OFF. Non usare build sperimentale in guida.
 
 Rollback al riferimento precedente:
 

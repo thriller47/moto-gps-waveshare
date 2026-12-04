@@ -6,7 +6,8 @@ param(
     [ValidateSet('1','10')][string]$QueueDepth = '10',
     [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
     [ValidateSet('Grid','Dense')][string]$BenchScene = 'Grid',
-    [ValidateSet('Off','On')][string]$RasterProfile = 'Off'
+    [ValidateSet('Off','On')][string]$RasterProfile = 'Off',
+    [ValidateSet('Off','On')][string]$ShortBands = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -109,6 +110,12 @@ try {
         Write-Host "Raster profile: $RasterProfile"
     } elseif ($RasterProfile -ne 'Off') {
         throw 'This branch does not support raster profiling.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_SHORT_ROAD_BANDS')) {
+        $buildArgs += "-DMOTO_ESP_SHORT_ROAD_BANDS=$($ShortBands.ToUpperInvariant())"
+        Write-Host "Short road bands: $ShortBands"
+    } elseif ($ShortBands -ne 'Off') {
+        throw 'This branch does not support short road bands.'
     }
     if ($cmakeSource.Contains('MOTO_ESP_LCD_CLOCK_OVERRIDE')) {
         $buildArgs += @("-DMOTO_ESP_LCD_CLOCK_OVERRIDE=$clockOverride", "-DMOTO_ESP_LCD_QUEUE_DEPTH=$QueueDepth", "-DMOTO_ESP_DRAW_BUFFER_RETEST_MODE=PSRAM$BufferRows")
