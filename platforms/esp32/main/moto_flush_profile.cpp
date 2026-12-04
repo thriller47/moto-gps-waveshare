@@ -32,14 +32,31 @@ DRAM_ATTR TaskHandle_t flush_owner = nullptr;
 DRAM_ATTR TaskHandle_t cache_owner = nullptr;
 DRAM_ATTR int64_t flush_started = 0;
 DRAM_ATTR bool enabled = false;
-static_assert(__atomic_always_lock_free(sizeof(TaskHandle_t), nullptr),
-              "owner guard must compile to a lock-free load/store");
+// Xtensa GCC does not guarantee pointer-sized __atomic operations are
+// lock-free. Use IDF's native cross-core spinlock, not libatomic. Keep
+// sections limited to owner reads/writes; NEVER hold across cache sync,
+// panel submission, timers or logging. The ISR path bypasses this lock.
+DRAM_ATTR portMUX_TYPE owner_lock = portMUX_INITIALIZER_UNLOCKED;
 static_assert(sizeof(Stats) + 2 * sizeof(TaskHandle_t) +
-              sizeof(flush_started) + sizeof(enabled) <= 128,
+              sizeof(flush_started) + sizeof(enabled) + sizeof(owner_lock) <= 128,
               "keep profiler internal data footprint bounded");
 
+TaskHandle_t IRAM_ATTR read_owner(const TaskHandle_t* slot) {
+  portENTER_CRITICAL(&owner_lock);
+  const auto owner = *slot;
+  portEXIT_CRITICAL(&owner_lock);
+  return owner;
+}
+
+void write_owner(TaskHandle_t* slot, TaskHandle_t owner) {
+  portENTER_CRITICAL(&owner_lock);
+  *slot = owner;
+  portEXIT_CRITICAL(&owner_lock);
+}
+
 bool is_flush_task() {
-  const auto owner = __atomic_load_n(&flush_owner, __ATOMIC_RELAXED);
+  if (xPortInIsrContext()) return false;
+  const auto owner = read_owner(&flush_owner);
   return owner != nullptr && owner == xTaskGetCurrentTaskHandle();
 }
 unsigned long ul(uint32_t n) { return static_cast<unsigned long>(n); }
@@ -49,10 +66,10 @@ unsigned long long ull(uint64_t n) { return static_cast<unsigned long long>(n); 
 void moto_flush_profile_phase(int previous, int next) {
   // At a phase boundary the caller owns the LVGL lock; panel submission has
   // returned. Physical DMA may still be running, but it does not write stats.
-  if (__atomic_load_n(&flush_owner, __ATOMIC_RELAXED) != nullptr)
+  if (read_owner(&flush_owner) != nullptr)
     ++stats.unpaired;
-  __atomic_store_n(&flush_owner, nullptr, __ATOMIC_RELAXED);
-  __atomic_store_n(&cache_owner, nullptr, __ATOMIC_RELEASE);
+  write_owner(&flush_owner, nullptr);
+  write_owner(&cache_owner, nullptr);
   flush_started = 0;
   if (previous >= 0) {
     ESP_LOGI(kTag, "BENCH_FLUSH_PROFILE phase=%d flushes=%lu flush_us=%llu swap_calls=%lu swap_px=%llu swap_us=%llu panel_calls=%lu panel_bytes=%llu panel_us=%llu panel_errors=%lu cache_calls=%lu cache_bytes=%llu cache_us=%llu cache_errors=%lu unpaired=%lu",
@@ -68,10 +85,10 @@ void moto_flush_profile_phase(int previous, int next) {
 
 void moto_flush_profile_begin(int64_t now_us) {
   if (!enabled) return;
-  if (__atomic_load_n(&flush_owner, __ATOMIC_RELAXED) != nullptr)
+  if (read_owner(&flush_owner) != nullptr)
     ++stats.unpaired;
   flush_started = now_us;
-  __atomic_store_n(&flush_owner, xTaskGetCurrentTaskHandle(), __ATOMIC_RELAXED);
+  write_owner(&flush_owner, xTaskGetCurrentTaskHandle());
 }
 
 void moto_flush_profile_end(int64_t now_us) {
@@ -83,7 +100,7 @@ void moto_flush_profile_end(int64_t now_us) {
     stats.flush_us += static_cast<uint64_t>(now_us - flush_started);
   }
   flush_started = 0;
-  __atomic_store_n(&flush_owner, nullptr, __ATOMIC_RELAXED);
+  write_owner(&flush_owner, nullptr);
 }
 
 extern "C" void moto_profile_rgb565_swap(void *buf, uint32_t pixels) {
@@ -104,9 +121,9 @@ extern "C" esp_err_t moto_profile_panel_draw_bitmap(esp_lcd_panel_handle_t panel
   if (!is_flush_task())
     return esp_lcd_panel_draw_bitmap(panel, x1, y1, x2, y2, color_data);
   const int64_t start = esp_timer_get_time();
-  __atomic_store_n(&cache_owner, xTaskGetCurrentTaskHandle(), __ATOMIC_RELEASE);
+  write_owner(&cache_owner, xTaskGetCurrentTaskHandle());
   const esp_err_t result = esp_lcd_panel_draw_bitmap(panel, x1, y1, x2, y2, color_data);
-  __atomic_store_n(&cache_owner, nullptr, __ATOMIC_RELEASE);
+  write_owner(&cache_owner, nullptr);
   stats.panel_us += static_cast<uint64_t>(esp_timer_get_time() - start);
   ++stats.panel_calls;
   if (x2 > x1 && y2 > y1)
@@ -121,8 +138,10 @@ extern "C" esp_err_t IRAM_ATTR moto_profile_spi_cache_msync(void *addr, size_t s
   // length and result are always preserved. Only time synchronous cache
   // calls within this exact task's panel submission; not arbitrary BLE/IMU
   // or other SPI work, and not asynchronous completion.
-  const auto owner = __atomic_load_n(&cache_owner, __ATOMIC_ACQUIRE);
-  if (!owner || xPortInIsrContext() || owner != xTaskGetCurrentTaskHandle())
+  if (xPortInIsrContext())
+    return esp_cache_msync(addr, size, flags);
+  const auto owner = read_owner(&cache_owner);
+  if (!owner || owner != xTaskGetCurrentTaskHandle())
     return esp_cache_msync(addr, size, flags);
   const int64_t start = esp_timer_get_time();
   const esp_err_t result = esp_cache_msync(addr, size, flags);
