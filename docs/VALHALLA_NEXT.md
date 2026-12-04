@@ -54,8 +54,14 @@ In caso di errore sui notice, non aggirare il controllo: verificare i
 file originali. Per il solo submodule libosmium/test/data-tests/osm-testdata
 al commit ecfdeb0d5ffcfcb60939651d517d5d7d1bb041a3, il README originale
 dichiara i file public domain e costituisce l’avviso di licenza. Viene
-copiato soltanto il README, non il dataset di test. Le altre librerie e
-revisioni restano soggette al controllo ordinario. Dopo revisione dei file e consenso a pubblicare, aggiungere
+copiato soltanto il README, non il dataset di test. Sono esclusi anche i soli
+checkout di test vtzero/test/mvt-fixtures (a351144a7aa6ca4b826295cd4454cd4ce3a6f71f)
+e il suo submodule vector-tile-spec (452ef14841f3e1288de8b355f722682b63c1b13f).
+mvt-fixtures è una suite di fixture MVT (ISC dichiarata nel package.json);
+include tile reali, quindi non ne vengono copiati file. Le tre revisioni
+esatte restano nella provenance; nessuna esclusione generica di directory
+test. Le licenze di vtzero e libosmium rimangono obbligatorie. Le altre
+librerie e revisioni restano soggette al controllo ordinario. Dopo revisione dei file e consenso a pubblicare, aggiungere
 soltanto third_party/valhalla-next e fare push con [skip ci]; controllare
 prima dimensioni e assenza di dati estranei. Nessuna CI finché autorizzata.
 Il manifest e i due pin JNI vengono verificati in Gradle; la CI verifica

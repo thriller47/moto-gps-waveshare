@@ -24,10 +24,13 @@ ENGINE = "abbd278e78696df3ddb40388db770369ba7d7d19"
 VCPKG = "9eec002df1cd109f8f104cd966a763daf9751489"
 NDK = "29.0.14206865"
 NOTICE_NAME = re.compile(r"^(licen[cs]e|copying|notice|copyright|authors)([._-].*)?$", re.I)
-# The pinned libosmium fixture repository is test data, not a linked library.
-# Its README declares public domain; no fixtures are packaged in the AAR.
+# Only these pinned, reviewed test-only repositories are excluded from
+# runtime notice collection. They are not compiled or distributed in the AAR.
+# Keep the exact revisions in provenance; never exempt an arbitrary test path.
 TEST_DATA_ONLY = {
     "third_party/libosmium/test/data-tests/osm-testdata": "ecfdeb0d5ffcfcb60939651d517d5d7d1bb041a3",
+    "third_party/vtzero/test/mvt-fixtures": "a351144a7aa6ca4b826295cd4454cd4ce3a6f71f",
+    "third_party/vtzero/test/mvt-fixtures/vector-tile-spec": "452ef14841f3e1288de8b355f722682b63c1b13f",
 }
 
 
@@ -156,10 +159,12 @@ def stage(experiment, local_maven, ndk, bundle=BUNDLE):
             need(not git(sub, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"),
                  f"Tracked changes in submodule {path}")
             if TEST_DATA_ONLY.get(path.as_posix()) == fields[0]:
-                # Preserve the upstream licensing statement as provenance, but
-                # do not copy any of the test datasets into the distribution.
-                copy_file(sub / "README.md", notices / "engine" / path / "README.md")
-                print(f"PASS: test-only fixture README/license: {path}")
+                # osm-testdata explicitly grants public-domain use in README.
+                # mvt-fixtures declares ISC in package.json, but includes real
+                # world tiles; neither it nor its spec checkout is shipped.
+                if path.as_posix() == "third_party/libosmium/test/data-tests/osm-testdata":
+                    copy_file(sub / "README.md", notices / "engine" / path / "README.md")
+                print(f"PASS: pinned test-only repository excluded: {path}")
                 continue
             count = collect_tracked_notices(sub, notices / "engine" / path)
             need(count > 0, f"No tracked notice in {path}; review license manually")

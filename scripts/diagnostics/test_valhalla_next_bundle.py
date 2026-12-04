@@ -65,6 +65,11 @@ class ValhallaNextBundleTest(unittest.TestCase):
     def test_only_exact_test_fixture_is_exempt(self):
         path = "third_party/libosmium/test/data-tests/osm-testdata"
         self.assertEqual(b.TEST_DATA_ONLY[path], "ecfdeb0d5ffcfcb60939651d517d5d7d1bb041a3")
+        self.assertEqual(b.TEST_DATA_ONLY["third_party/vtzero/test/mvt-fixtures"],
+                         "a351144a7aa6ca4b826295cd4454cd4ce3a6f71f")
+        self.assertEqual(b.TEST_DATA_ONLY["third_party/vtzero/test/mvt-fixtures/vector-tile-spec"],
+                         "452ef14841f3e1288de8b355f722682b63c1b13f")
+        self.assertNotIn("third_party/vtzero", b.TEST_DATA_ONLY)
         self.assertNotIn("third_party/libosmium", b.TEST_DATA_ONLY)
         self.assertNotIn("third_party/other/test/data-tests/osm-testdata", b.TEST_DATA_ONLY)
 
