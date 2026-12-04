@@ -1,0 +1,47 @@
+{
+  "wrapper_tag": "0.6.6",
+  "wrapper_commit": "d03c3f51925f9e0211013a6e90a69dd216654810",
+  "wrapper_source": "https://github.com/Rallista/valhalla-mobile/tree/0.6.6",
+  "engine_commit": "abbd278e78696df3ddb40388db770369ba7d7d19",
+  "engine_source": "https://github.com/valhalla/valhalla/tree/abbd278e78696df3ddb40388db770369ba7d7d19",
+  "engine_submodules": [
+    "b60bc7bb930df664b4ab9573ad8bee80d29dc72d third_party/cpp-statsd-client (1.0.0-30-gb60bc7b)",
+    " 63d1b65a694cfceafc20863afa75df49dfbe6b2a third_party/cxxopts (v3.2.1-7-g63d1b65)",
+    " b2e917ce6ca8dc11403772f6161b8f69f808c38b third_party/date (v3.0.4-6-gb2e917c)",
+    " 287ba928bfe9d20796bf0428d449abc8d6f29d79 third_party/dirent (1.23-9-g287ba92)",
+    " 40dffe81d62c0d897afe4108f3b5489487ff3bce third_party/fastcov (v1.14)",
+    " b7a28a07bb97f708c9a8780b3d7af3908429baa8 third_party/flatbush (v1.6.0)",
+    " 52eb8108c5bdec04579160ae17225d66034bd723 third_party/googletest (release-1.8.0-3544-g52eb8108)",
+    " 7ea77c7151d1fddd26892caf7002b5f64a56346f third_party/just_gtfs (heads/master)",
+    " f25235f4c2f8a5fcf8e888114a90864ef5e4bf56 third_party/just_gtfs/doctest (v2.4.9-25-gf25235f)",
+    " a44ae7be0fc161dc4b110c01fa176cfe5bf45503 third_party/libosmium (v2.19.0)",
+    " ecfdeb0d5ffcfcb60939651d517d5d7d1bb041a3 third_party/libosmium/test/data-tests/osm-testdata (ecfdeb0)",
+    " 27076e1b9290e9c7842bb7890a54fcf172406c84 third_party/microtar (v0.1.0-2-g27076e1)",
+    " 2a61ad2494d09fecb2e13322c1383342c299900d third_party/nanobind (v2.12.0)",
+    " 4ec1bf19c6a96125ea22062f38c2cf5b958e448e third_party/nanobind/ext/robin_map (v1.4.0)",
+    " f379578a3f7c8162aac0ac31c2696de09a5b5f93 third_party/protozero (v1.4.1-354-gf379578)",
+    " 083f359f5c36198accc2b9360ce1e32a333231d9 third_party/rapidjson (v1.1.0-726-g083f359f)",
+    " ba96d0b1161f540656efdaed035b3c062b60e006 third_party/rapidjson/thirdparty/gtest (release-1.8.0-1003-gba96d0b1)",
+    " a6cb1a1cebcc96269a02b25323c1a9424e3349a8 third_party/tz (2026f)",
+    " 73f3cbb237e84d483afafc743f1f14ec53e12314 third_party/unordered_dense (v4.5.0)",
+    " 79cdd5ab40c79afa559f689ffc13b76812dee1ac third_party/utf8proc (v1.1.6-403-g79cdd5a)",
+    " d4e8e099a32c37dfb54c04539ce73851bbe35917 third_party/vtzero (v1.2.0-4-gd4e8e09)",
+    " a351144a7aa6ca4b826295cd4454cd4ce3a6f71f third_party/vtzero/test/mvt-fixtures (v3.4.0)",
+    " 452ef14841f3e1288de8b355f722682b63c1b13f third_party/vtzero/test/mvt-fixtures/vector-tile-spec (v1.0.0-59-g452ef14)"
+  ],
+  "test_data_only_submodules": {
+    "third_party/libosmium/test/data-tests/osm-testdata": "ecfdeb0d5ffcfcb60939651d517d5d7d1bb041a3",
+    "third_party/vtzero/test/mvt-fixtures": "a351144a7aa6ca4b826295cd4454cd4ce3a6f71f",
+    "third_party/vtzero/test/mvt-fixtures/vector-tile-spec": "452ef14841f3e1288de8b355f722682b63c1b13f"
+  },
+  "vcpkg_commit": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "ndk_revision": "29.0.14206865",
+  "native_sha256": {
+    "arm64-v8a": "4dcb49f7c607919a19160925b6e5c0adb99764e9f7fbca02136f8e50ec07fb3c",
+    "x86_64": "1a6cc12183a09183fb34c6295d2196fb5c7fc544d39d7832e3c8563bb0a7ff0e"
+  },
+  "aar_sha256": "7ff84efd0a7e9889c59cd9c1b4e5489e79bbd4e77b43e651d1c4792c8045e7ee",
+  "pom_sha256": "e3132863c23db476d2c8c396834e955930585708ceacb89e82e84a146beb4da2",
+  "build": "./build.sh --android arm64-v8a; ./build.sh --android x86_64; llvm-strip --strip-unneeded",
+  "packaging": "Official Maven AAR/POM 0.6.6; two JNI entries replaced, distinct POM version"
+}

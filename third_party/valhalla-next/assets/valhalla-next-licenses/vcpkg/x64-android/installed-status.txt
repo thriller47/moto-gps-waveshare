@@ -1,0 +1,849 @@
+Package: vcpkg-cmake-config
+Version: 2026-07-21
+Architecture: x64-linux
+Multi-Arch: same
+Abi: 0ee42e39da7599e8cb10c5b061dd3ace75d6268e2abc1717f7f6f76380507296
+Status: install ok installed
+
+Package: vcpkg-cmake
+Version: 2025-08-07
+Architecture: x64-linux
+Multi-Arch: same
+Abi: 3610dd5d1ab14314f7ac023eae5ed636c66dae10363e1184803b09ee579756f5
+Status: install ok installed
+
+Package: abseil
+Version: 20260107.1
+Port-Version: 3
+Depends: vcpkg-cmake:x64-linux, vcpkg-cmake-config:x64-linux
+Architecture: x64-android
+Multi-Arch: same
+Abi: 0dfe660d2d32f236cd580d453eb609837c89347ccb05d1789ac8d653556ad511
+Description: Abseil is an open-source collection of C++ library code designed to augment the C++ standard library. The Abseil library code is collected from Google's own C++ code base, has been extensively tested and used in production, and is the same code we depend on in our daily coding lives.
+    In some cases, Abseil provides pieces missing from the C++ standard; in others, Abseil provides alternatives to the standard for special needs we've found through usage in the Google code base. We denote those cases clearly within the library code we provide you.
+    Abseil is not meant to be a competitor to the standard library; we've just found that many of these utilities serve a purpose within our code base, and we now want to provide those resources to the C++ community as a whole.
+Status: install ok installed
+
+Package: vcpkg-boost
+Version: 2026-08-21
+Depends: vcpkg-cmake, vcpkg-cmake-config
+Architecture: x64-linux
+Multi-Arch: same
+Abi: bf72ba098e0c2e7f86c832c7becf300652dfceb36e52e2430d748204e942041e
+Status: install ok installed
+
+Package: boost-uninstall
+Version: 1.92.0
+Architecture: x64-android
+Multi-Arch: same
+Abi: 55fd7da044aa6587c6d8ac8d44ca31d2e164e73d154532b23c6bb78dcab3228e
+Description: Internal vcpkg port used to uninstall Boost
+Status: install ok installed
+
+Package: boost-cmake
+Version: 1.92.0
+Depends: boost-uninstall, vcpkg-boost:x64-linux
+Architecture: x64-android
+Multi-Arch: same
+Abi: f361c15239fe6b170b3c9836b6d32e04e892367c1d8ed233ea6ec89716535644
+Description: Boost cmake module
+Status: install ok installed
+
+Package: boost-headers
+Version: 1.92.0
+Depends: boost-cmake
+Architecture: x64-android
+Multi-Arch: same
+Abi: d7cd0d748d7a1836e604862a7c276e0b2303b86014b68b3f090652e04c087ff4
+Description: Boost headers module
+Status: install ok installed
+
+Package: boost-config
+Version: 1.92.0
+Depends: boost-cmake, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: a3dd15a2588051fdc3c21b89215a70fabb97e65c64a04d39ecb84741c870118a
+Description: Boost config module
+Status: install ok installed
+
+Package: boost-assert
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 6703cf9c81a8e4aafa56cb475d0a5c0b7bfad2f409b6a6ad5dd189116ee7e8b3
+Description: Boost assert module
+Status: install ok installed
+
+Package: boost-throw-exception
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: bc276577d5337f2ca773570dbd92c23e0a8e6a130e7ba4b99c515f482920110b
+Description: Boost throw_exception module
+Status: install ok installed
+
+Package: boost-predef
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: e3e382ca28f4b6e8c515be2ed4ef16c3a2c18500885087f2a451811b504e9b07
+Description: Boost predef module
+Status: install ok installed
+
+Package: boost-mp11
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 0e8891976ba4ec33cc2f5c20c48ba1ea1f97c9cec0bc5bdade31197bfc9c4c13
+Description: Boost mp11 module
+Status: install ok installed
+
+Package: boost-core
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-headers, boost-throw-exception
+Architecture: x64-android
+Multi-Arch: same
+Abi: 9608b5cd17e03cc83f1f8ab4fd991876f1083cc52670fe01bb59c01811d6a1d5
+Description: Boost core module
+Status: install ok installed
+
+Package: boost-describe
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers, boost-mp11
+Architecture: x64-android
+Multi-Arch: same
+Abi: 47e4f81f75a648b0f3b663f53ac5c764485d13f0c2b066a7bc6c27907bc5b948
+Description: Boost describe module
+Status: install ok installed
+
+Package: boost-container-hash
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-describe, boost-headers, boost-mp11
+Architecture: x64-android
+Multi-Arch: same
+Abi: 07f8d8269f5250e68bcf78a0400e4df289f262a6cc8a934c3cc082e1ffe20413
+Description: Boost container_hash module
+Status: install ok installed
+
+Package: boost-unordered
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-container-hash, boost-core, boost-headers, boost-mp11, boost-predef, boost-throw-exception
+Architecture: x64-android
+Multi-Arch: same
+Abi: 8756fddb8443d5512c169c65c21df96b7fa08545a33b6f28042ac8ec41d2dc49
+Description: Boost unordered module
+Status: install ok installed
+
+Package: boost-type-traits
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 6365dc4d30207e4d1a23fd8bd76d275b493339b6ddd75522ddaa392c61a52075
+Description: Boost type_traits module
+Status: install ok installed
+
+Package: boost-tuple
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-core, boost-headers, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: 06e137274f21411887f149f9eff6a84c3a3a9bf363dbf53cc0b9d9914d23ffa1
+Description: Boost tuple module
+Status: install ok installed
+
+Package: boost-preprocessor
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 882230aa45216c6e4822148a8be60adcb4849506e46bcc1afa95b3919eb50be7
+Description: Boost preprocessor module
+Status: install ok installed
+
+Package: boost-concept-check
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers, boost-preprocessor, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: 43d9c8dc9f2854ca7fce90257cd90d8701b3533aadc2f8774dcfb9e6bfb4b569
+Description: Boost concept_check module
+Status: install ok installed
+
+Package: boost-regex
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-concept-check, boost-config, boost-core, boost-headers, boost-predef, boost-throw-exception, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: ca091020cf75094e0a1913a5de72485eac8239e0371b58f474beb5c844cc55db
+Description: Boost regex module
+Status: install ok installed
+
+Package: boost-io
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 4abb081d9754449981033727df75c6feb015ae3b428727f7683ff727cea91a68
+Description: Boost io module
+Status: install ok installed
+
+Package: boost-utility
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-core, boost-headers, boost-io, boost-preprocessor, boost-throw-exception, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: 9d0b278470281b1fc6b8591cdc4c53232a041f36f71409592eef8cd9c330cadc
+Description: Boost utility module
+Status: install ok installed
+
+Package: boost-optional
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-core, boost-headers, boost-throw-exception, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: e3875170480705e0d603e66d79dec3bc5becad6db19788f9ca5b74b0ef8c7209
+Description: Boost optional module
+Status: install ok installed
+
+Package: boost-mpl
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-core, boost-headers, boost-predef, boost-preprocessor, boost-type-traits, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: e68740381c4d93cd693d89bc9e09486e256f30a4dcd7052b2e0786043a123839
+Description: Boost mpl module
+Status: install ok installed
+
+Package: boost-typeof
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: d8029188420bba6e5c5889b9ac7bd14332577556bca5890563197388d999fda0
+Description: Boost typeof module
+Status: install ok installed
+
+Package: boost-detail
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-core, boost-headers, boost-preprocessor, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: 2a5b4ef7b05516f57e8ce9ef9d87fbc7b68bc872dc3d92105745e561c5be6be8
+Description: Boost detail module
+Status: install ok installed
+
+Package: boost-function-types
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-core, boost-detail, boost-headers, boost-mpl, boost-preprocessor, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: e6ed7a311620c06a87477b628289fb74e71e2ce7a6bcb1d2497c5ee87c631d6d
+Description: Boost function_types module
+Status: install ok installed
+
+Package: boost-fusion
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-container-hash, boost-core, boost-function-types, boost-headers, boost-mpl, boost-preprocessor, boost-tuple, boost-type-traits, boost-typeof, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: 36bc2eb7d07e482e43091ee61851fdaf9738c7364512da2a4b414385d3a34f4d
+Description: Boost fusion module
+Status: install ok installed
+
+Package: boost-iterator
+Version: 1.92.0
+Depends: boost-cmake, boost-concept-check, boost-config, boost-core, boost-detail, boost-fusion, boost-headers, boost-mp11, boost-mpl, boost-optional, boost-type-traits, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: 8d8835a3a4fac0ddf0c70e4936a24ac46e88ab3c52d91c394c015932ea250a4a
+Description: Boost iterator module
+Status: install ok installed
+
+Package: boost-smart-ptr
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-core, boost-headers, boost-throw-exception
+Architecture: x64-android
+Multi-Arch: same
+Abi: 7983b09cff309f24ab7d681e875b5369dfac24675688bbf6cc9933ff6633d96f
+Description: Boost smart_ptr module
+Status: install ok installed
+
+Package: boost-conversion
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-headers, boost-smart-ptr, boost-throw-exception
+Architecture: x64-android
+Multi-Arch: same
+Abi: 350e8badccdc3dcc59dfa86f1a5bcc1b645654850dd7a817e134050bf6783c0e
+Description: Boost conversion module
+Status: install ok installed
+
+Package: boost-array
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-headers, boost-throw-exception
+Architecture: x64-android
+Multi-Arch: same
+Abi: c43c56d41344ece7e41637a045f22ad0c06c819c10763990ad23fc1ce8454c82
+Description: Boost array module
+Status: install ok installed
+
+Package: boost-range
+Version: 1.92.0
+Depends: boost-array, boost-assert, boost-cmake, boost-concept-check, boost-config, boost-container-hash, boost-conversion, boost-core, boost-detail, boost-headers, boost-iterator, boost-mpl, boost-optional, boost-preprocessor, boost-regex, boost-tuple, boost-type-traits, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: 87332fd3a00e0c8165c4f6d5603d8d5f41dd1aebb3bdb5d20407deec96af29f0
+Description: Boost range module
+Status: install ok installed
+
+Package: boost-bind
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-core, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: b98ee9739825b00630f352adc60e7fc583530c7db0662fc6ce3b4d2211ddcd4b
+Description: Boost bind module
+Status: install ok installed
+
+Package: boost-function
+Version: 1.92.0
+Depends: boost-assert, boost-bind, boost-cmake, boost-config, boost-core, boost-headers, boost-throw-exception
+Architecture: x64-android
+Multi-Arch: same
+Abi: fdc4259ca31e429c7401888167ba07eea8a2ee614ecc76a3cac2a80e21ceebb1
+Description: Boost function module
+Status: install ok installed
+
+Package: boost-exception
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-core, boost-headers, boost-smart-ptr, boost-throw-exception, boost-tuple, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: 74f9508d0c4b613a2dac393346b6fbad126ea48144ac8125cf32c5193a5e6b55
+Description: Boost exception module
+Status: install ok installed
+
+Package: boost-algorithm
+Version: 1.92.0
+Depends: boost-array, boost-assert, boost-bind, boost-cmake, boost-concept-check, boost-config, boost-core, boost-exception, boost-function, boost-headers, boost-iterator, boost-mpl, boost-range, boost-regex, boost-throw-exception, boost-tuple, boost-type-traits, boost-unordered
+Architecture: x64-android
+Multi-Arch: same
+Abi: 5276c5ba408e20c12e38fecb2e90e09e023b6270a28682db82c11977e3d32007
+Description: Boost algorithm module
+Status: install ok installed
+
+Package: boost-foreach
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-core, boost-headers, boost-iterator, boost-mpl, boost-range, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: bbe5d80b39765f94e0b8abd950baa39ad991045b5e25f0d5e9a409138a358fcb
+Description: Boost foreach module
+Status: install ok installed
+
+Package: boost-format
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-core, boost-headers, boost-optional, boost-smart-ptr, boost-throw-exception, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: 71988f8c927c3c8eb2798048558b2a822e49f7b5f8d881701c90a7a1dec072fd
+Description: Boost format module
+Status: install ok installed
+
+Package: boost-variant2
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-headers, boost-mp11
+Architecture: x64-android
+Multi-Arch: same
+Abi: b5b1e951ac513b548c9f6dec095ef72f31c71d4b31133083955911feb3626077
+Description: Boost variant2 module
+Status: install ok installed
+
+Package: boost-type-index
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-container-hash, boost-headers, boost-throw-exception
+Architecture: x64-android
+Multi-Arch: same
+Abi: cdffa444ed197fc1873d888032db697b0646feeb8ff818d4ce6964b32c7a7599
+Description: Boost type_index module
+Status: install ok installed
+
+Package: boost-static-assert
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 9e0568ff9f13e82cb8d121165ebdfd01ceee1b50ca7c1067b3f37dcc7b793c79
+Description: Boost static_assert module
+Status: install ok installed
+
+Package: boost-integer
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-core, boost-headers, boost-throw-exception, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: 6ca45fb5f94450cbedbff9c5d5a99e73a6abe83023a4f819f449df98b467be74
+Description: Boost integer module
+Status: install ok installed
+
+Package: boost-variant
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-container-hash, boost-core, boost-detail, boost-headers, boost-integer, boost-mpl, boost-preprocessor, boost-static-assert, boost-throw-exception, boost-type-index, boost-type-traits, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: 76a575072be3e1dabb660a301b549db0b8d26bd8a6f093504eee3f3e95525b08
+Description: Boost variant module
+Status: install ok installed
+
+Package: boost-tokenizer
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-core, boost-headers, boost-iterator, boost-throw-exception, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: 80965c35a74e75530a8a9b43bfcac44bc27822b19d354381d15adb0a1e6650c4
+Description: Boost tokenizer module
+Status: install ok installed
+
+Package: boost-winapi
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers, boost-predef
+Architecture: x64-android
+Multi-Arch: same
+Abi: b10989c1ff9463cd613b1eb54d60b0ce0a0340290b4fdfe809a7098fd6b78062
+Description: Boost winapi module
+Status: install ok installed
+
+Package: boost-compat
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-headers, boost-throw-exception
+Architecture: x64-android
+Multi-Arch: same
+Abi: f5078b95b9de41f932752c61b92c4907adb321b3da2eee5154485da9c09ffcb7
+Description: Boost compat module
+Status: install ok installed
+
+Package: boost-system
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-compat, boost-config, boost-headers, boost-mp11, boost-throw-exception, boost-variant2, boost-winapi
+Architecture: x64-android
+Multi-Arch: same
+Abi: 1ad877e316f0a9096ad2322174c19804142d94766c4d8d7b86322ac434cc37d9
+Description: Boost system module
+Status: install ok installed
+
+Package: boost-move
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 6590158cf822f3a655ca2af82326252abb7d92a68da31416f028597a6195d267
+Description: Boost move module
+Status: install ok installed
+
+Package: boost-numeric-conversion
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-conversion, boost-core, boost-headers, boost-mpl, boost-preprocessor, boost-throw-exception, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: bd8abdedb3f034d4e2c2d55fe72ced86599c8ade41d9cfae5f9aa7dfb05ff557
+Description: Boost numeric_conversion module
+Status: install ok installed
+
+Package: boost-intrusive
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-headers, boost-move
+Architecture: x64-android
+Multi-Arch: same
+Abi: d1c25417fa273b39a0af1751125433344900897cc1d00adfd3c1cff82089097f
+Description: Boost intrusive module
+Status: install ok installed
+
+Package: boost-container
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-headers, boost-intrusive, boost-move
+Architecture: x64-android
+Multi-Arch: same
+Abi: d7fb55e45027c52ed1c2d500cac6f808793bda1d537e9e19d7a5fb40ae9317a1
+Description: Boost container module
+Status: install ok installed
+
+Package: boost-lexical-cast
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-container, boost-core, boost-headers, boost-throw-exception
+Architecture: x64-android
+Multi-Arch: same
+Abi: bfdcb98aa8d315b20eb702749ceb25ff9b7adef6b67a51e7399ec0632454d3eb
+Description: Boost lexical_cast module
+Status: install ok installed
+
+Package: boost-date-time
+Version: 1.92.0
+Depends: boost-algorithm, boost-assert, boost-cmake, boost-config, boost-core, boost-headers, boost-io, boost-lexical-cast, boost-numeric-conversion, boost-range, boost-smart-ptr, boost-static-assert, boost-throw-exception, boost-tokenizer, boost-type-traits, boost-utility, boost-winapi
+Architecture: x64-android
+Multi-Arch: same
+Abi: 4bd0f1f02bdda0bc688a6d6fbcc5d1b0f90f6b3219332e9132b5433745e7ddd1
+Description: Boost date_time module
+Status: install ok installed
+
+Package: boost-ratio
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 5f2b04feaf2c6ab7596413ca26ab08aea69869cc48c605d81046470c92c74270
+Description: Boost ratio module
+Status: install ok installed
+
+Package: boost-chrono
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-core, boost-headers, boost-integer, boost-move, boost-mpl, boost-predef, boost-ratio, boost-system, boost-throw-exception, boost-type-traits, boost-typeof, boost-utility, boost-winapi
+Architecture: x64-android
+Multi-Arch: same
+Abi: f59a89f3e659b9af696dd8f8c0810d7167b64df306a6d4a8fb3f2d038e631830
+Description: Boost chrono module
+Status: install ok installed
+
+Package: boost-align
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-core, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 4acabc0ddc9b92dcd00a0a269051ee46a96cb1eb3458b31746773e70ff2c8629
+Description: Boost align module
+Status: install ok installed
+
+Package: boost-atomic
+Version: 1.92.0
+Depends: boost-align, boost-assert, boost-cmake, boost-config, boost-headers, boost-predef, boost-preprocessor, boost-type-traits, boost-winapi
+Architecture: x64-android
+Multi-Arch: same
+Abi: 5c2a4b34d37d10885e7778dd63207e0bb5a396b03186cae2fa3109d8794b1468
+Description: Boost atomic module
+Status: install ok installed
+
+Package: boost-thread
+Version: 1.92.0
+Depends: boost-assert, boost-atomic, boost-bind, boost-chrono, boost-cmake, boost-concept-check, boost-config, boost-container, boost-container-hash, boost-core, boost-date-time, boost-exception, boost-function, boost-headers, boost-io, boost-move, boost-optional, boost-predef, boost-preprocessor, boost-smart-ptr, boost-system, boost-throw-exception, boost-tuple, boost-type-traits, boost-utility, boost-winapi
+Architecture: x64-android
+Multi-Arch: same
+Abi: 8022a6e0377ca18d17dc73fb2ac8687188ee7b8227e7ccbad0bfc3647ac30ad7
+Description: Boost thread module
+Status: install ok installed
+
+Package: boost-proto
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-core, boost-fusion, boost-headers, boost-mpl, boost-preprocessor, boost-range, boost-type-traits, boost-typeof, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: a016cff10a4184fd9cc813026c81ce4181e4d5f7076029ec66271a2c8705bfff
+Description: Boost proto module
+Status: install ok installed
+
+Package: boost-pool
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-headers, boost-integer, boost-throw-exception, boost-type-traits, boost-winapi
+Architecture: x64-android
+Multi-Arch: same
+Abi: 96ff2bb8b89b06da2db3e6f8288867070e1202f907d86a7c4141427aa930db6f
+Description: Boost pool module
+Status: install ok installed
+
+Package: boost-phoenix
+Version: 1.92.0
+Depends: boost-assert, boost-bind, boost-cmake, boost-config, boost-core, boost-function, boost-fusion, boost-headers, boost-mpl, boost-predef, boost-preprocessor, boost-proto, boost-range, boost-smart-ptr, boost-type-traits, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: 71888553f067016cd639acc400c0f4a42280029d1ec4c23074f7c769f79b7d55
+Description: Boost phoenix module
+Status: install ok installed
+
+Package: boost-endian
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 1c20d104f31b8c38c1e655059c8f5af059aed0015ca2e6f1ec3b70addb9bc28b
+Description: Boost endian module
+Status: install ok installed
+
+Package: boost-spirit
+Version: 1.92.0
+Depends: boost-array, boost-assert, boost-cmake, boost-config, boost-core, boost-endian, boost-function, boost-function-types, boost-fusion, boost-headers, boost-integer, boost-io, boost-iterator, boost-move, boost-mpl, boost-optional, boost-phoenix, boost-pool, boost-preprocessor, boost-proto, boost-range, boost-regex, boost-smart-ptr, boost-static-assert, boost-thread, boost-throw-exception, boost-type-traits, boost-typeof, boost-unordered, boost-utility, boost-variant
+Architecture: x64-android
+Multi-Arch: same
+Abi: 2346758a0fd1c3753f834925c09c08e2b05bead7e9d17b699655188cbfd31ff7
+Description: Boost spirit module
+Status: install ok installed
+
+Package: boost-serialization
+Version: 1.92.0
+Depends: boost-array, boost-assert, boost-cmake, boost-config, boost-core, boost-detail, boost-function, boost-headers, boost-integer, boost-io, boost-iterator, boost-move, boost-mp11, boost-mpl, boost-optional, boost-predef, boost-preprocessor, boost-smart-ptr, boost-spirit, boost-static-assert, boost-throw-exception, boost-type-traits, boost-utility, boost-variant, boost-variant2
+Architecture: x64-android
+Multi-Arch: same
+Abi: 6b8cacac602e9ff2b3f587b0a85fe85f078bde66879f4ad0169461280e955ff9
+Description: Boost serialization module
+Status: install ok installed
+
+Package: boost-rational
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-core, boost-headers, boost-integer, boost-throw-exception, boost-type-traits, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: 6b0609075dcdbc8a7ec138ddcfdd042ca183ff349ef3d6a29cec21e6451a45d4
+Description: Boost rational module
+Status: install ok installed
+
+Package: boost-qvm
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 17151ceebc767ad6e34062cf8dbc1cb260d1e7eb92fea15c19796bffd1218ad7
+Description: Boost qvm module
+Status: install ok installed
+
+Package: boost-any
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-headers, boost-throw-exception, boost-type-index
+Architecture: x64-android
+Multi-Arch: same
+Abi: b9ac23b04ab2af73aa459655c9c1c429c0baf9318407c9aae1a894b34153db89
+Description: Boost any module
+Status: install ok installed
+
+Package: boost-program-options
+Version: 1.92.0
+Depends: boost-any, boost-bind, boost-cmake, boost-config, boost-core, boost-detail, boost-function, boost-headers, boost-iterator, boost-lexical-cast, boost-smart-ptr, boost-static-assert, boost-throw-exception, boost-tokenizer, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: c7d7cf2b4d68bbb93332723c92bd385d9871e235288960ee357c84f626c873dd
+Description: Boost program_options module
+Status: install ok installed
+
+Package: boost-polygon
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 5b65be86fbe0435b5f82d1d5dce8766a9f25b93100916a9d117bb87371fc42ae
+Description: Boost polygon module
+Status: install ok installed
+
+Package: boost-dynamic-bitset
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-container-hash, boost-core, boost-headers, boost-throw-exception
+Architecture: x64-android
+Multi-Arch: same
+Abi: 686568907f76527abde9b17c6b8945d3268f72be380adfa1ff0f2caad3880a25
+Description: Boost dynamic_bitset module
+Status: install ok installed
+
+Package: boost-random
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-core, boost-dynamic-bitset, boost-headers, boost-integer, boost-io, boost-system, boost-throw-exception, boost-type-traits, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: e0ea0101224e8c8db7c99a355fea5ae3eb2c021118bf417562f26ee87b35f004
+Description: Boost random module
+Status: install ok installed
+
+Package: boost-math
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-concept-check, boost-config, boost-core, boost-headers, boost-integer, boost-lexical-cast, boost-predef, boost-random, boost-throw-exception
+Architecture: x64-android
+Multi-Arch: same
+Abi: 97f16568dfd36fd632d87c7e6dfd914cbad3f7ab0dfc89dd92bda37d6a6caf6c
+Description: Boost math module
+Status: install ok installed
+
+Package: boost-multiprecision
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-core, boost-headers, boost-integer, boost-lexical-cast, boost-math, boost-predef, boost-random, boost-throw-exception
+Architecture: x64-android
+Multi-Arch: same
+Abi: 8e6051221c13d4df8755e7f854b586d942d68e59bc7190ab1d0323f0fe6ca01d
+Description: Boost multiprecision module
+Status: install ok installed
+
+Package: boost-xpressive
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-config, boost-conversion, boost-core, boost-exception, boost-fusion, boost-headers, boost-integer, boost-iterator, boost-lexical-cast, boost-mpl, boost-numeric-conversion, boost-optional, boost-preprocessor, boost-proto, boost-range, boost-smart-ptr, boost-spirit, boost-throw-exception, boost-type-traits, boost-typeof, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: 66c8ff061f4fedc55d44c6384c195a7320f8224765617e480f44d38df66cb237
+Description: Boost xpressive module
+Status: install ok installed
+
+Package: boost-tti
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-function-types, boost-headers, boost-mpl, boost-preprocessor, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: 35a5da6fb395ae502d8492d099e568ed80f85b6ba0a0486a76922ba0b350e218
+Description: Boost tti module
+Status: install ok installed
+
+Package: boost-multi-index
+Version: 1.92.0
+Depends: boost-assert, boost-bind, boost-cmake, boost-config, boost-container-hash, boost-core, boost-headers, boost-integer, boost-mp11, boost-preprocessor, boost-smart-ptr, boost-throw-exception, boost-tuple, boost-type-traits, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: bbeadda628669c8c649aa0ad842dee2348c4ad26e4dbc1d94838b03acf4d9c85
+Description: Boost multi_index module
+Status: install ok installed
+
+Package: boost-property-tree
+Version: 1.92.0
+Depends: boost-any, boost-assert, boost-bind, boost-cmake, boost-config, boost-core, boost-headers, boost-iterator, boost-mpl, boost-multi-index, boost-optional, boost-range, boost-serialization, boost-throw-exception, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: da75112a3d73461b78672129bb408d7b142419eaaf52c7d1e5eb08bf1955f029
+Description: Boost property_tree module
+Status: install ok installed
+
+Package: boost-property-map
+Version: 1.92.0
+Depends: boost-any, boost-assert, boost-cmake, boost-concept-check, boost-config, boost-core, boost-function, boost-headers, boost-iterator, boost-lexical-cast, boost-mpl, boost-smart-ptr, boost-throw-exception, boost-type-index, boost-type-traits, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: 4123bc32a4ba09f4ee1fc00a5ee139aba8a2c92cfe52cba336f166ad952061a4
+Description: Boost property_map module
+Status: install ok installed
+
+Package: boost-parameter
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-core, boost-function, boost-fusion, boost-headers, boost-mp11, boost-mpl, boost-optional, boost-preprocessor, boost-type-traits, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: 2dfb88f5640080ab7a56227021611feb3ce3f836cd49990f2b052ed508f06842
+Description: Boost parameter module
+Status: install ok installed
+
+Package: boost-lambda
+Version: 1.92.0
+Depends: boost-bind, boost-cmake, boost-config, boost-core, boost-detail, boost-headers, boost-iterator, boost-mpl, boost-preprocessor, boost-tuple, boost-type-traits, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: 7395f19972c0b34fcfbcc09fe6e867932ae8507aebf40605d9c10a57ce474cc2
+Description: Boost lambda module
+Status: install ok installed
+
+Package: boost-bimap
+Version: 1.92.0
+Depends: boost-cmake, boost-concept-check, boost-config, boost-container-hash, boost-core, boost-headers, boost-iterator, boost-lambda, boost-mp11, boost-mpl, boost-multi-index, boost-preprocessor, boost-throw-exception, boost-type-traits, boost-utility
+Architecture: x64-android
+Multi-Arch: same
+Abi: 00970fca0d80e29e3d201d27e8872a9007e9ae4d3a3931df3074ca30a7cd67ad
+Description: Boost bimap module
+Status: install ok installed
+
+Package: boost-graph
+Version: 1.92.0
+Depends: boost-algorithm, boost-any, boost-array, boost-assert, boost-bimap, boost-cmake, boost-concept-check, boost-config, boost-container-hash, boost-conversion, boost-core, boost-detail, boost-foreach, boost-function, boost-headers, boost-integer, boost-iterator, boost-lexical-cast, boost-math, boost-move, boost-mpl, boost-multi-index, boost-multiprecision, boost-numeric-conversion, boost-optional, boost-parameter, boost-preprocessor, boost-property-map, boost-property-tree, boost-random, boost-range, boost-regex, boost-serialization, boost-smart-ptr, boost-spirit, boost-static-assert, boost-throw-exception, boost-tti, boost-tuple, boost-type-traits, boost-typeof, boost-unordered, boost-utility, boost-xpressive
+Architecture: x64-android
+Multi-Arch: same
+Abi: e974cdd6f14eadafdcfe43bf4d25cd27bdfd00903d2272aa8e08bca4bbfbed55
+Description: Boost graph module
+Status: install ok installed
+
+Package: boost-crc
+Version: 1.92.0
+Depends: boost-cmake, boost-config, boost-headers
+Architecture: x64-android
+Multi-Arch: same
+Abi: 6326a3ea5f5b741238fc0c0bd9a714a218fb2750dc32fa4fc40a3fb7dba167f8
+Description: Boost crc module
+Status: install ok installed
+
+Package: boost-geometry
+Version: 1.92.0
+Depends: boost-algorithm, boost-any, boost-array, boost-assert, boost-cmake, boost-concept-check, boost-config, boost-container, boost-core, boost-crc, boost-function-types, boost-fusion, boost-graph, boost-headers, boost-iterator, boost-lexical-cast, boost-math, boost-mpl, boost-multiprecision, boost-numeric-conversion, boost-polygon, boost-program-options, boost-qvm, boost-range, boost-rational, boost-serialization, boost-static-assert, boost-thread, boost-throw-exception, boost-tokenizer, boost-tuple, boost-variant, boost-variant2
+Architecture: x64-android
+Multi-Arch: same
+Abi: bc1cfb912f19d94af25a19c3365aa876331009c982716e5ad55dde894d98ae33
+Description: Boost geometry module
+Status: install ok installed
+
+Package: boost-heap
+Version: 1.92.0
+Depends: boost-assert, boost-cmake, boost-concept-check, boost-config, boost-core, boost-headers, boost-intrusive, boost-iterator, boost-parameter, boost-throw-exception, boost-type-traits
+Architecture: x64-android
+Multi-Arch: same
+Abi: 78999277de6de1d7cc49dd58fa6902a570fe6aa7da9e23da01f4b602f3f96151
+Description: Boost heap module
+Status: install ok installed
+
+Package: lz4
+Version: 1.10.0
+Depends: vcpkg-cmake:x64-linux, vcpkg-cmake-config:x64-linux
+Architecture: x64-android
+Multi-Arch: same
+Abi: be8eaaeca8c34343e624145e38f464c15c8bd9c2707594df9e75a8b0e684a785
+Description: Lossless compression algorithm, providing compression speed at 400 MB/s per core.
+Status: install ok installed
+
+Package: utf8-range
+Version: 6.33.4
+Depends: abseil, vcpkg-cmake:x64-linux, vcpkg-cmake-config:x64-linux
+Architecture: x64-android
+Multi-Arch: same
+Abi: adf313096c7664687243fba226825030cc84dc18347070c31a5da00f465bcd41
+Description: Fast UTF-8 validation with Range algorithm (NEON+SSE4+AVX2)
+Status: install ok installed
+
+Package: abseil
+Version: 20260107.1
+Port-Version: 3
+Depends: vcpkg-cmake, vcpkg-cmake-config
+Architecture: x64-linux
+Multi-Arch: same
+Abi: 96895f49296e3a0be9e7b345ffc8789f8d4878902d2174e7c144a8740377f883
+Description: Abseil is an open-source collection of C++ library code designed to augment the C++ standard library. The Abseil library code is collected from Google's own C++ code base, has been extensively tested and used in production, and is the same code we depend on in our daily coding lives.
+    In some cases, Abseil provides pieces missing from the C++ standard; in others, Abseil provides alternatives to the standard for special needs we've found through usage in the Google code base. We denote those cases clearly within the library code we provide you.
+    Abseil is not meant to be a competitor to the standard library; we've just found that many of these utilities serve a purpose within our code base, and we now want to provide those resources to the C++ community as a whole.
+Status: install ok installed
+
+Package: utf8-range
+Version: 6.33.4
+Depends: abseil, vcpkg-cmake, vcpkg-cmake-config
+Architecture: x64-linux
+Multi-Arch: same
+Abi: d19bcd4d19ca3d3df330e7cd98577fd7e6bb8ab098aebd7a9cf7b38b9fe07969
+Description: Fast UTF-8 validation with Range algorithm (NEON+SSE4+AVX2)
+Status: install ok installed
+
+Package: protobuf
+Version: 6.33.4
+Port-Version: 2
+Depends: abseil, utf8-range, vcpkg-cmake, vcpkg-cmake-config
+Architecture: x64-linux
+Multi-Arch: same
+Abi: bea94ebe103ff28537b84adbdc2a6a7b6978e41c8d06367ddde32613925e2045
+Description: Google's language-neutral, platform-neutral, extensible mechanism for serializing structured data.
+Status: install ok installed
+
+Package: protobuf
+Version: 6.33.4
+Port-Version: 2
+Depends: abseil, protobuf:x64-linux, utf8-range, vcpkg-cmake:x64-linux, vcpkg-cmake-config:x64-linux
+Architecture: x64-android
+Multi-Arch: same
+Abi: b7be45c6d3b0c7caf1256d513ce06e579451b111db681f1ff2c4036ed88ce305
+Description: Google's language-neutral, platform-neutral, extensible mechanism for serializing structured data.
+Status: install ok installed
+
+Package: rapidjson
+Version: 2025-02-26
+Port-Version: 1
+Depends: vcpkg-cmake:x64-linux, vcpkg-cmake-config:x64-linux
+Architecture: x64-android
+Multi-Arch: same
+Abi: f75e63612bf204ce2bdba9c8707a599e719966b6a85063d30e00af65b1374f75
+Description: A fast JSON parser/generator for C++ with both SAX/DOM style API <http://rapidjson.org/>
+Status: install ok installed
+
