@@ -17,9 +17,13 @@ x86_64 1a6cc12183a09183fb34c6295d2196fb5c7fc544d39d7832e3c8563bb0a7ff0e.
 
 ## Fase 3: acquisire il pacchetto già collaudato (una sola volta)
 
-Il repository contiene la procedura ma NON i binari finché l'utente non
-li acquisisce e pubblica. Il nuovo default fallisce esplicitamente se il
-bundle è assente o non coincide con SHA256SUMS; niente fallback silenzioso.
+Il bundle è stato pubblicato sul ramo valhalla-next (c3acf650). 214 file
+verificati più manifest, 6/6 test. Build autonoma, hash JNI e avvisi APK,
+ELF 10/10, zipalign 16 KiB, installazione e funzionamento confermati.
+I comandi di acquisizione sotto sono solo per riprodurre il pacchetto in
+un checkout senza bundle; non sovrascrivere quello pubblicato. Il default
+fallisce esplicitamente se il bundle è assente o non coincide con
+SHA256SUMS; niente fallback silenzioso.
 Il pacchetto Maven è in third_party/valhalla-next/maven, versione
 0.6.6-moto-abbd278e, con POM del pilot. Non si rigenera l'AAR né si
 ricompila il motore. Sono inclusi gli avvisi di wrapper, Valhalla,

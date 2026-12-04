@@ -11,7 +11,7 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 - [x] Implementazione hint canonici Photon, gating Next offline, fallback limitato, target stradali separati; test JVM scritti, non eseguiti.
 - [x] Pilot Android: build/installazione e diagnostica 9/9 richieste, 14/14 hint, due tappe e BERTino.
 - [ ] Fallback su Samsung, percorso senza hint, arrivo/tappe, ricalcoli e regressioni su strada.
-- [ ] Bundle Maven congelato: script, manifest, audit Gradle/CI predisposti; acquisizione AAR/POM e avvisi reali, revisione e push utente ancora necessari. Verifica build senza variabili locali e audit APK.
+- [x] Bundle Maven congelato pubblicato: 214 file verificati, 6/6 test, build senza Maven locale, hash APK e avvisi, ELF 10/10, zipalign 16 KiB, installazione e funzionamento confermati dall'utente.
 - [ ] CI finale e merge solo autorizzati; nessuna modifica Photon abbreviazioni, BERTino, MotoPack o ESP32. Vedi [procedura](VALHALLA_NEXT.md).
 
 ## P0 — Consolidamento offline-ai
@@ -31,6 +31,7 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 
 - [x] Explorer 2.0 e DNA V2 implementati, varietà itinerari confermata.
 - [x] Meteo facoltativo per tutte le anteprime in NewUI e offline-ai, icone Explorer confermate.
+- [ ] Correzione anteprima percorsi/tour su valhalla-next: pannello unico scorrevole, varianti in testa, meteo compatto in dialogo, CTA fissa; verificare build e layout su dispositivo anche con meteo caricato e font grandi.
 - [ ] Test meteo singolo, circolare, tappe, salvato, online e lungo; orari, cache, aereo, dati parziali/confronto; nessuna richiesta durante guida. Soglie indicative, non garanzia.
 - [ ] Confrontare profili Curve/Panorami/Touring con/senza DNA V2, qualità tratti, fondo, ampiezza/corsie, tappe obbligatorie, salvataggio/ripresa, assenza DEM e prestazioni. Calibrare MotoScore su dati reali.
 - [ ] Migliorare passi, belvedere, turismo e soste; interesse turistico non equivale a panorama visibile. Dedup e accessi reali, non centroidi. Valutare inventario tracktype, motorcycle/conditional, maxspeed conditional, hazard, traffic_calming, barriere, passaggi a livello; copertura prima di usare, tag mancanti sconosciuti.
