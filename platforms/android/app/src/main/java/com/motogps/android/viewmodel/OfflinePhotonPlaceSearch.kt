@@ -594,7 +594,8 @@ internal object OfflinePhotonPlaceSearch {
         ).filter { it.isNotBlank() }.distinct().joinToString(", ")
         val area = listOf(place.city, place.region, "Italia")
             .filter { it.isNotBlank() }.distinct().joinToString(", ")
-        PlaceSearchResult(place.name, address, area, place.lat, place.lon)
+        PlaceSearchResult(place.name, address, area, place.lat, place.lon,
+            photonStreetHint = PhotonStreetHint.offline(place.kind, place.name, place.street, place.house))
     }
 }
 

@@ -1,5 +1,8 @@
 # Moto Chat GPS — stato operativo del progetto
 
+### Valhalla Next — integrazione Street-name hint — 04/12/2026
+Utente conferma build Android con test unitari, SHA256 esatti delle due .so nell'APK, audit ELF 10/10 (zero LOAD invalidi), zipalign 16 KiB e collaudo Samsung senza hint «tutto perfetto». Nessun benchmark comparativo. Integrati metadato canonico Photon limitato a street/house, persistenza opzionale nei tour, hint solo con build Next offline (100 m/0,6), origin GPS esclusa, retry selettivo su original_index, verifica match/score e shape reale, retry senza hint per errore nativo, massimo due tentativi per chiamata. Guardie esistenti 300 m/traghetti applicate a ogni risposta; rifiuto retry non confermato. Snap hint entro 100 m, continuità tappa arrivo/partenza entro 10 m. Coordinate originali immutate; per hint validi solo target GPS di raggiungimento e marker BLE seguono endpoint verificato, soglie arrivo 40 m/tappa 60 m invariate. Gestione preview/avvio, Explorer, ricalcolo/skip e tour; scarto ricalcolo se indice tappa cambiato. Nessuna modifica al motore ufficiale, server online, ranking Photon, BERTino, MotoPack o firmware. Test JVM aggiunti, NON eseguiti; build locale unica da fare con opt-in, audit e prova su dispositivo, nessuna CI né merge.
+
 ### Valhalla Next — 04/12/2026
 Branch sperimentale separato da valhalla `33c2d8a`; display-adapter08 resta indipendente. Photon abbreviazioni accantonate dall'utente, nessun cambio Photon/BERTino/Road DNA/MotoPack/ESP32.
 - WSL: Valhalla `abbd278e78696df3ddb40388db770369ba7d7d19` (versione stampata 3.9.3). Grafo Italia V6 originale, TAR 1.802.874.880 byte, 1580 tile. Auto Cuneo→Mondovì 27,164 km/1652,491 s; moto curve 3 28,131 km/2077,769 s. Warning traffic.tar atteso senza traffico live.

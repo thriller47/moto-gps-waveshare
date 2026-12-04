@@ -72,3 +72,31 @@ disponibile. Solo dopo esito positivo si introdurrà l'hint, con fallback selett
 per gli indici rifiutati, verifica delle geometrie e mantenimento delle protezioni.
 Il fallback upstream conserva il nome errato nella manovra di arrivo: non
 considerarlo un fallback applicativo completo.
+
+## Fase 2 — Street-name hint
+
+Il pilot senza hint è stato confermato dall'utente, inclusi hash e audit 16 KiB.
+Con la proprietà motoValhallaNextRepo attiva la nuova build abilita automaticamente
+hint offline per soli risultati Photon di tipo strada/civico (nome canonico, non
+query o indirizzo formattato); nessun hint sul GPS, POI, città o server HTTP.
+Raggio 100 m, score minimo 0,6, guardia generale 300 m invariata. Si verifica
+original_index, street_matched, score e endpoint reali; al massimo un retry,
+conservando gli hint confermati. Errore motore: retry senza hint. Un secondo
+risultato non confermato non viene accettato. Per le tappe entrambi gli endpoint
+sono entro 100 m e tra loro entro 10 m. Il rilevamento arrivo e tappe mantiene
+40/60 m ma usa l'accesso stradale solo se l'hint è stato validato. Il nome e
+le coordinate originali restano nel piano; dati legacy senza hint compatibili.
+Diagnostica VALHALLA_STREET_HINT contiene conteggi/indici, non nomi o coordinate.
+
+Da PowerShell, con le librerie già preparate:
+
+~~~powershell
+$env:ORG_GRADLE_PROJECT_motoValhallaNextRepo = 'C:\MotoGPS\valhalla-next-maven'
+moto-android valhalla-next -BuildOnly
+~~~
+
+Ripetere audit hash/ELF/zipalign e installazione in-place. Verificare indirizzi
+reali cercati a mano e via voce, tappa e arrivo, ricalcolo e skip, tour salvati,
+POI/città senza hint, assenza di traghetti, fallback e rollback. Per audit ELF
+usare python3 da WSL se Python Windows non è disponibile. Nessun CI o merge
+prima del collaudo esplicito; test JVM e compilazione ancora da eseguire.

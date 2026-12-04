@@ -67,6 +67,7 @@ internal object SavedCircularTourStore {
         .put("area", place.displayArea)
         .put("lat", place.latitude)
         .put("lon", place.longitude)
+        .apply { place.photonStreetHint?.let { put("photonStreetHint", it) } }
 
     private fun point(obj: JSONObject): PlaceSearchResult {
         val lat = obj.getDouble("lat")
@@ -74,7 +75,8 @@ internal object SavedCircularTourStore {
         require(lat.isFinite() && lon.isFinite() &&
             lat in -90.0..90.0 && lon in -180.0..180.0)
         return PlaceSearchResult(obj.optString("name"), obj.optString("address"),
-            obj.optString("area"), lat, lon)
+            obj.optString("area"), lat, lon,
+            photonStreetHint = PhotonStreetHint.clean(obj.optString("photonStreetHint", "")))
     }
 
     private fun toJson(tour: SavedCircularTour): JSONObject {

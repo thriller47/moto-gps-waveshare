@@ -41,6 +41,7 @@ android {
         versionCode = motoVersionCode
         versionName = "1.0.$motoVersionCode"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "VALHALLA_STREET_HINT", motoValhallaNext.toString())
 
         if (motoValhallaNext) {
             // Both native replacements are verified; do not mix engines across ABIs.
@@ -56,6 +57,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     signingConfigs {

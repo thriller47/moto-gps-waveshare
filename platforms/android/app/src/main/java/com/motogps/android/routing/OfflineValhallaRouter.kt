@@ -1,6 +1,8 @@
 package com.motogps.android.routing
 
 import android.content.Context
+import com.motogps.android.BuildConfig
+import com.motogps.android.diagnostics.DiagnosticLog
 import com.valhalla.valhalla.Valhalla
 import com.valhalla.valhalla.config.ValhallaConfigFactory
 import com.valhalla.valhalla.config.ValhallaConfigManager
@@ -56,6 +58,7 @@ internal object OfflineValhallaRouter {
         preferences: RoutePreferences = RoutePreferences(),
         waypoints: List<Pair<Double, Double>> = emptyList(),
         strictBearing: Boolean = false,
+        streetHints: List<String?> = emptyList(),
     ): JSONObject? {
         val tiles = tileFile(context)
         if (!tiles.isFile || tiles.length() == 0L) return null
@@ -93,13 +96,17 @@ internal object OfflineValhallaRouter {
             .put("elevation_interval", 30)
             .put("directions_options", JSONObject().put("units", "kilometers").put("language", "it-IT"))
         ValhallaRouteLocations.suppressUnsupportedAlternates(preferences.applyTo(request))
-        val raw = requireNotNull(engine).routeRaw(request.toString())
-        val response = JSONObject(raw)
-        ValhallaRouteValidation.requireValid(response,
-            listOf(originLat to originLon) + waypoints + (destinationLat to destinationLon),
-            preferences.avoidFerries)
+        val actor = requireNotNull(engine)
+        val requested = listOf(originLat to originLon) + waypoints + (destinationLat to destinationLon)
+        val result = StreetHintRouting.route(request,
+            if (BuildConfig.VALHALLA_STREET_HINT) streetHints else emptyList(),
+            requested, preferences.avoidFerries,
+            calculate = { JSONObject(actor.routeRaw(it.toString())) },
+            diagnostic = { DiagnosticLog.event("VALHALLA_STREET_HINT", it) })
         return ValhallaRouteAdapter.toMotoRoute(
-            response, originLat, originLon, destinationLat, destinationLon)
+            result.response, originLat, originLon, destinationLat, destinationLon).also {
+                StreetHintRouting.writeTargets(it.getJSONObject("route"), result.targets)
+            }
     }
 
     /** Diagnostic only: reuse the already loaded graph, never rematch via map_snap. */
