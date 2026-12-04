@@ -9,6 +9,40 @@ function Assert-MotoScriptSyntax {
         throw ("Invalid PowerShell syntax in " + $Name + ": " + (($errors | ForEach-Object { $_.Message }) -join '; '))
     }
 }
+$start = '# BEGIN MOTO GPS BUILD COMMANDS'
+$end = '# END MOTO GPS BUILD COMMANDS'
+$block = @'
+# BEGIN MOTO GPS BUILD COMMANDS
+function moto-android {
+    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-android.ps1') @args
+}
+function moto-esp32 {
+    param(
+        [Parameter(Mandatory=$true,Position=0)][string]$Branch,
+        [Parameter(Position=1)][ValidatePattern('^COM[1-9][0-9]*$')][string]$Port = 'COM3',
+        [switch]$BuildOnly,
+        [ValidateSet('30','40')][string]$QspiMHz = '30',
+        [ValidateSet('1','10')][string]$QueueDepth = '10',
+        [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
+        [ValidateSet('Grid','Dense')][string]$BenchScene = 'Grid',
+        [ValidateSet('Off','On')][string]$ShortRoadSimplify = 'Off'
+    )
+    $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BenchScene', $BenchScene, '-ShortRoadSimplify', $ShortRoadSimplify)
+    # Omission lets the installed script choose the target branch default.
+    if ($PSBoundParameters.ContainsKey('BufferRows')) { $launcherArgs += @('-BufferRows', $BufferRows) }
+    if ($BuildOnly) { $launcherArgs += '-BuildOnly' }
+    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-esp32-start.cmd') @launcherArgs
+}
+function moto-motopack {
+    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-motopack.ps1') @args
+}
+function moto-simulator {
+    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-simulator.ps1') @args
+}
+# END MOTO GPS BUILD COMMANDS
+'@
+Assert-MotoScriptSyntax $block 'Moto GPS profile block'
+
 # Validate all source scripts before replacing any installed launcher.
 foreach ($name in @('moto-android.ps1','moto-esp32.ps1','moto-motopack.ps1','moto-simulator.ps1')) {
     Assert-MotoScriptSyntax (Get-Content -Raw -LiteralPath (Join-Path $root $name)) $name
@@ -39,26 +73,6 @@ if (Test-Path -LiteralPath $profilePath) {
     $existing = [string](Get-Content -Raw -LiteralPath $profilePath)
     Copy-Item -LiteralPath $profilePath -Destination ($profilePath + '.moto-backup.' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 }
-$start = '# BEGIN MOTO GPS BUILD COMMANDS'
-$end = '# END MOTO GPS BUILD COMMANDS'
-$block = @'
-# BEGIN MOTO GPS BUILD COMMANDS
-function moto-android {
-    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-android.ps1') @args
-}
-function moto-esp32 {
-    param(
-        [Parameter(Mandatory=$true,Position=0)][string]$Branch,
-        [Parameter(Position=1)][ValidatePattern('^COM[1-9][0-9]*
-function moto-motopack {
-    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-motopack.ps1') @args
-}
-function moto-simulator {
-    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-simulator.ps1') @args
-}
-# END MOTO GPS BUILD COMMANDS
-'@
-Assert-MotoScriptSyntax $block 'Moto GPS profile block'
 $pattern = '(?ms)^' + [regex]::Escape($start) + '\r?\n.*?^' + [regex]::Escape($end) + '[ \t]*\r?$'
 if ($existing.Contains($start) -or $existing.Contains($end)) {
     if ([regex]::Matches($existing,$pattern).Count -ne 1) { throw 'Existing profile block is incomplete or duplicated. Inspect profile.' }
@@ -66,36 +80,6 @@ if ($existing.Contains($start) -or $existing.Contains($end)) {
 } else {
     $existing = $existing.TrimEnd() + [Environment]::NewLine + [Environment]::NewLine + $block
 }
-Set-Content -LiteralPath $profilePath -Value $existing -Encoding UTF8
-Write-Host 'Installed. Open a new Windows PowerShell, then use moto-android NewUI or moto-esp32 NewUI or moto-motopack NewUI or moto-simulator NewUI.'
-)][string]$Port = 'COM3',
-        [switch]$BuildOnly,
-        [ValidateSet('30','40')][string]$QspiMHz = '30',
-        [ValidateSet('1','10')][string]$QueueDepth = '10',
-        [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
-        [ValidateSet('Grid','Dense')][string]$BenchScene = 'Grid',
-        [ValidateSet('Off','On')][string]$ShortRoadSimplify = 'Off'
-    )
-    $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BenchScene', $BenchScene, '-ShortRoadSimplify', $ShortRoadSimplify)
-    # Omission lets the installed script choose the target branch default.
-    if ($PSBoundParameters.ContainsKey('BufferRows')) { $launcherArgs += @('-BufferRows', $BufferRows) }
-    if ($BuildOnly) { $launcherArgs += '-BuildOnly' }
-    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-esp32-start.cmd') @launcherArgs
-}
-function moto-motopack {
-    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-motopack.ps1') @args
-}
-function moto-simulator {
-    & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-simulator.ps1') @args
-}
-# END MOTO GPS BUILD COMMANDS
-'@
-$pattern = '(?ms)^' + [regex]::Escape($start) + '\r?\n.*?^' + [regex]::Escape($end) + '[ \t]*\r?$'
-if ($existing.Contains($start) -or $existing.Contains($end)) {
-    if ([regex]::Matches($existing,$pattern).Count -ne 1) { throw 'Existing profile block is incomplete or duplicated. Inspect profile.' }
-    $existing = [regex]::Replace($existing,$pattern,[System.Text.RegularExpressions.MatchEvaluator]{param($match) $block})
-} else {
-    $existing = $existing.TrimEnd() + [Environment]::NewLine + [Environment]::NewLine + $block
-}
+Assert-MotoScriptSyntax $existing 'Merged PowerShell profile'
 Set-Content -LiteralPath $profilePath -Value $existing -Encoding UTF8
 Write-Host 'Installed. Open a new Windows PowerShell, then use moto-android NewUI or moto-esp32 NewUI or moto-motopack NewUI or moto-simulator NewUI.'

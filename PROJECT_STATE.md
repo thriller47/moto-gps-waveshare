@@ -68,6 +68,8 @@ SRAM24 minimo 7 KiB e riconnessione richiesta manualmente: scartato, non attribu
 
 ## 3. Launcher e build
 
+**Correzione launcher 04/12:** installer precedente non parsabile (blocco here-string del profilo duplicato/troncato al pattern COM). Ricostruito dal file integro c2a9fd2, parametri identici a moto-esp32.ps1; validazione blocco prima delle copie e profilo risultante prima del salvataggio. Verifica strutturale GitHub, parser PowerShell e installazione da confermare sul PC. Nessuna modifica firmware.
+
 Il launcher globale è installato fuori dal checkout in LOCALAPPDATA; aggiornare con monitor chiuso e checkout già sul branch sperimentale:
 ```powershell
 cd C:\MotoGPS\moto-gps-waveshare
