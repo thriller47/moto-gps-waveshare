@@ -4,6 +4,13 @@
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
 
+## P0 — Valhalla Next (ramo separato)
+- [x] WSL abbd278e: grafo V6, auto/moto, locate A/B/C/D, route A–E, anello e fallback selettivo sperimentale.
+- [x] Build native ARM64/x86_64 utente, strip, JNI, LOAD 16 KiB.
+- [ ] Preparare AAR locale, verificare dipendenze, APK ELF/zipalign, hash, collaudare motore senza hint.
+- [ ] Solo dopo collaudo: integrare street originale affidabile Photon per indirizzi/tappe, gestione original_index e retry limitato senza hint rifiutati, protezioni invarianti; test errori, nomi simili, offline/online, anelli/waypoint, ricalcoli e tempi.
+- [ ] CI finale e merge solo autorizzati; nessuna modifica Photon abbreviazioni, BERTino, MotoPack o ESP32. Vedi [procedura](VALHALLA_NEXT.md).
+
 ## P0 — Consolidamento offline-ai
 
 - [x] Gemma locale, STT Android/fallback audio, diagnostica JSON.

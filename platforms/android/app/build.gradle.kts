@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
 }
 
+// A separately staged local Maven AAR, never a competing JNI library.
+val motoValhallaNext = providers.gradleProperty("motoValhallaNextRepo").orNull
+    ?.isNotBlank() == true
+val motoValhallaMobileVersion = if (motoValhallaNext) "0.6.6-moto-abbd278e" else "0.6.6"
+
 // The CI run number is monotonically increasing across builds in this repo.
 // Keep the applicationId unchanged so Android sees a regular app update.
 val motoVersionCode = System.getenv("MOTO_GPS_VERSION_CODE")
@@ -36,6 +41,11 @@ android {
         versionCode = motoVersionCode
         versionName = "1.0.$motoVersionCode"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        if (motoValhallaNext) {
+            // Both native replacements are verified; do not mix engines across ABIs.
+            ndk { abiFilters.addAll(listOf("arm64-v8a", "x86_64")) }
+        }
 
         externalNativeBuild {
             cmake {
@@ -108,7 +118,7 @@ dependencies {
     implementation("org.json:json:20231013")
     implementation("org.osmdroid:osmdroid-android:6.1.18")
     // Newer upstream prebuilt wrapper (NDK 29 build); must pass APK ELF audit.
-    implementation("io.github.rallista:valhalla-mobile:0.6.6")
+    implementation("io.github.rallista:valhalla-mobile:$motoValhallaMobileVersion")
     implementation("io.github.rallista:valhalla-models:0.5.2")
     implementation("io.github.rallista:valhalla-models-config:0.5.2")
     implementation("com.stadiamaps:osrm-openapi:0.0.10")
