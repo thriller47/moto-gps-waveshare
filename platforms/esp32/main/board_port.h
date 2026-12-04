@@ -23,7 +23,7 @@ enum {
  * A real implementation must:
  * - initialize LVGL exactly once;
  * - create one display matching MOTO_UI_CANVAS_WIDTH x
- *   MOTO_UI_CANVAS_HEIGHT using LV_COLOR_FORMAT_RGB565;
+ *   MOTO_UI_CANVAS_HEIGHT using RGB565 (native or swapped byte order);
  * - attach the physical panel flush callback and compatible draw buffers;
  * - provide LVGL's millisecond tick;
  * - run lv_timer_handler from one board-owned FreeRTOS task; and
@@ -31,7 +31,11 @@ enum {
  *
  * It must not contain route parsing, navigation, rerouting, or UI layout logic.
  */
-esp_err_t board_port_init(void);
+esp_err_t board_port_init(void);  // Native RGB565 for non-navigation callers.
+// GPS-only init; selects the validated byte order before the first refresh.
+esp_err_t board_port_init_navigation(void);
+// Expected GPS format for the consumed runtime profile (after init).
+lv_color_format_t board_port_navigation_color_format(void);
 // Test profile survives one controlled software reboot only.
 bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced, bool core1, bool te_off, bool stationary_bench, bool dual_core, bool fine_dirty, bool compact_dirty, bool automatic_bench);
 void board_port_service_display_profile(void);

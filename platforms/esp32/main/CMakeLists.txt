@@ -223,21 +223,29 @@ elseif(MOTO_ESP_BENCH_SCENE STREQUAL "REPLAY")
 endif()
 message(STATUS "Moto benchmark scene: ${MOTO_ESP_BENCH_SCENE}")
 
-# I: only change the LVGL display's native byte order before the first
-# refresh, during the one-shot private replay. Do not change global
-# LV_COLOR_FORMAT_DEFAULT, shared assets or the Web/native simulator.
-option(MOTO_ESP_SWAPPED_REPLAY "Render directly into RGB565_SWAPPED during automatic replay" OFF)
-if(MOTO_ESP_SWAPPED_REPLAY)
-    if(NOT MOTO_ESP_BENCH_SCENE STREQUAL "REPLAY" OR NOT MOTO_ESP_FLUSH_PROFILE
-       OR MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_RGB565_FAST_BLEND_RETEST
-       OR NOT MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "PSRAM320"
-       OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10"
-       OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0")
-        message(FATAL_ERROR "Swapped replay requires Replay, FlushProfile ON, RasterProfile OFF, reference blend, PSRAM320, QSPI30, queue10")
-    endif()
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_SWAPPED_REPLAY=1)
+# J: select byte order for GPS display initialization, before first refresh.
+# AUTO promotes the validated I format only on the tested build profile.
+# New cache key intentionally ignores the historical replay-only option.
+set(MOTO_ESP_SWAPPED_RGB565 "AUTO" CACHE STRING "GPS display RGB565 byte order (AUTO, ON or OFF)")
+set_property(CACHE MOTO_ESP_SWAPPED_RGB565 PROPERTY STRINGS AUTO ON OFF)
+if(NOT MOTO_ESP_SWAPPED_RGB565 MATCHES "^(AUTO|ON|OFF)$")
+    message(FATAL_ERROR "MOTO_ESP_SWAPPED_RGB565 must be AUTO, ON or OFF")
 endif()
-message(STATUS "Moto RGB565 swapped replay: ${MOTO_ESP_SWAPPED_REPLAY}")
+set(moto_swapped_supported ON)
+if(MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_RGB565_FAST_BLEND_RETEST
+   OR NOT MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "PSRAM320"
+   OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10"
+   OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0")
+    set(moto_swapped_supported OFF)
+endif()
+set(moto_swapped_enabled OFF)
+if(MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON" AND NOT moto_swapped_supported)
+    message(FATAL_ERROR "Swapped RGB565 requires RasterProfile OFF, reference blend, PSRAM320, QSPI30, queue10")
+elseif(NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "OFF" AND moto_swapped_supported)
+    set(moto_swapped_enabled ON)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_SWAPPED_RGB565=1)
+endif()
+message(STATUS "Moto GPS RGB565 swapped: ${MOTO_ESP_SWAPPED_RGB565} (build enabled=${moto_swapped_enabled}; runtime profile checked at boot)")
 if(MOTO_ESP_RASTER_PROFILE)
     target_sources(${COMPONENT_LIB} PRIVATE "moto_raster_profile.cpp")
 endif()

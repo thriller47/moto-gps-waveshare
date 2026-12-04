@@ -7,11 +7,11 @@
 #if defined(MOTO_ESP_FLUSH_PROFILE)
 #include "moto_flush_profile.h"
 #endif
-#if defined(MOTO_ESP_SWAPPED_REPLAY) && (!LV_USE_DRAW_SW || !LV_DRAW_SW_SUPPORT_RGB565_SWAPPED || !LV_DRAW_SW_SUPPORT_RGB565)
-#error "Test I requires both upstream software RGB565 blend destinations"
+#if defined(MOTO_ESP_SWAPPED_RGB565) && (!LV_USE_DRAW_SW || !LV_DRAW_SW_SUPPORT_RGB565_SWAPPED || !LV_DRAW_SW_SUPPORT_RGB565)
+#error "Swapped GPS display requires both upstream software RGB565 blend destinations"
 #endif
-#if defined(MOTO_ESP_SWAPPED_REPLAY) && defined(LV_COLOR_16_SWAP) && LV_COLOR_16_SWAP
-#error "Legacy LV_COLOR_16_SWAP would double-swap the experimental buffer"
+#if defined(MOTO_ESP_SWAPPED_RGB565) && defined(LV_COLOR_16_SWAP) && LV_COLOR_16_SWAP
+#error "Legacy LV_COLOR_16_SWAP would double-swap the GPS buffer"
 #endif
 // Pinned LVGL 9.6: inspect both registered draw buffers before refresh.
 #include "../../../third_party/lvgl/src/display/lv_display_private.h"
@@ -1237,7 +1237,17 @@ extern "C" void board_port_benchmark_phase(int phase) {
   benchmark_phase.store(phase, std::memory_order_relaxed);
 }
 
-extern "C" esp_err_t board_port_init(void) {
+extern "C" lv_color_format_t board_port_navigation_color_format(void) {
+#if defined(MOTO_ESP_SWAPPED_RGB565)
+  if (display_profile_te_off && display_profile_mhz == 30 &&
+      display_profile_dual_core) {
+    return LV_COLOR_FORMAT_RGB565_SWAPPED;
+  }
+#endif
+  return LV_COLOR_FORMAT_RGB565;
+}
+
+static esp_err_t board_port_init_impl(bool navigation) {
   if (display != nullptr) {
     return ESP_OK;
   }
@@ -1458,20 +1468,20 @@ extern "C" esp_err_t board_port_init(void) {
   // LVGL 9.6 set_color_format updates the layer and both draw-buffer
   // headers. The adapter's partial bridge caches bytes/pixel (unchanged)
   // and checks the live display format before its conditional byte swap.
-  lv_color_format_t expected_format = LV_COLOR_FORMAT_RGB565;
-#if defined(MOTO_ESP_SWAPPED_REPLAY)
-  if (display_profile_auto_bench && display_profile_te_off &&
-      display_profile_mhz == 30 && display_profile_dual_core) {
+  const lv_color_format_t expected_format = navigation
+      ? board_port_navigation_color_format() : LV_COLOR_FORMAT_RGB565;
+  if (expected_format == LV_COLOR_FORMAT_RGB565_SWAPPED) {
     if (lv_display_get_color_format(display) != LV_COLOR_FORMAT_RGB565 ||
         lv_display_get_render_mode(display) != LV_DISPLAY_RENDER_MODE_PARTIAL ||
         lv_color_format_get_size(LV_COLOR_FORMAT_RGB565_SWAPPED) != 2U) {
-      ESP_LOGE(kTag, "SWAPPED_REPLAY incompatible registered display");
+      ESP_LOGE(kTag, "SWAPPED_RGB565 incompatible registered display");
       return ESP_ERR_INVALID_STATE;
     }
-    expected_format = LV_COLOR_FORMAT_RGB565_SWAPPED;
     lv_display_set_color_format(display, expected_format);
-  } else if (display_profile_auto_bench) {
-    ESP_LOGW(kTag, "SWAPPED_REPLAY inactive: requires TE OFF, QSPI30 and dual core");
+  }
+#if defined(MOTO_ESP_SWAPPED_RGB565)
+  else if (navigation) {
+    ESP_LOGW(kTag, "SWAPPED_RGB565 inactive: requires TE OFF, QSPI30 and dual core");
   }
 #endif
   ESP_LOGI(kTag, "LVGL_DISPLAY_FORMAT requested=%s actual=%s format=%d",
@@ -1633,6 +1643,14 @@ extern "C" esp_err_t board_port_init(void) {
       static_cast<unsigned>(kDrawBufferHeight),
       MOTO_ESP_LCD_QUEUE_DEPTH);
   return ESP_OK;
+}
+
+extern "C" esp_err_t board_port_init(void) {
+  return board_port_init_impl(false);
+}
+
+extern "C" esp_err_t board_port_init_navigation(void) {
+  return board_port_init_impl(true);
 }
 
 extern "C" lv_display_t* board_port_get_display(void) { return display; }

@@ -125,19 +125,33 @@ G (commit c59a924) scartato: 18,46 FPS TX/render contro 27,28 F (−32,33%), TX 
 Dopo il pull, reinstallare il launcher e riaprire PowerShell. Usare lo stesso ZIP locale originale e lo stesso intervallo del test F:
 
 ~~~powershell
-moto-esp32 display-adapter08 COM4 -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa(9).zip" -ReplayMode Standard -FlushProfile On
+moto-esp32 display-adapter08 COM4 -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa(9).zip" -ReplayMode Standard -FlushProfile On -SwappedRGB565 Off
 ~~~
 
 Android: benchmark automatico ON, **TE OFF**, QSPI30, dual core ON, da fermo. Stesso hash e53f4130..., 120s. RasterProfile Off. Nuovo log LVGL_FLUSH_PROFILE mode=on; BENCH_FLUSH_PROFILE con flush_us, swap_us/px, panel_us/bytes, cache_us/bytes e contatori; BENCH_DISPLAY conserva DMA wait. Cache è inclusa in panel, non sommarla due volte. Panel time non equivale a completamento DMA. Controllare errori e coverage: swap/panel calls=flushes, bytes=2*swap_px, cache_calls>0, unpaired/error=0, stessa fixture, eventi656/656, BENCH_DONE e handshake. Il profiler non modifica i sorgenti vendor; costo aggiuntivo da misurare. Build e collaudo H riusciti (commit 427606e). Per disabilitare usare -FlushProfile Off (default). Non usare firmware profilato per guida.
 
-### ESP32 — test I RGB565_SWAPPED (solo replay)
+### ESP32 — test I RGB565_SWAPPED (storico) e J navigazione normale
 H completato: 27,21 FPS, swap4,336ms/frame (69,79% flush), cache1,419ms, 0 error/unpaired. Dopo pull, reinstallazione launcher e riapertura PowerShell:
 
 ~~~powershell
 moto-esp32 display-adapter08 COM4 -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa(9).zip" -ReplayMode Standard -FlushProfile On -SwappedRGB565 On
 ~~~
 
-Android: benchmark automatico ON, TE OFF, QSPI30, dual core ON, da fermo. Stesso hash F/H, 120s. Controllare LVGL_DISPLAY_FORMAT actual=RGB565_SWAPPED e BENCH_FLUSH_PROFILE swap_calls=0/swap_px=0/swap_us=0, panel_calls=flushes, cache_calls>0, error/unpaired=0. Valutare render/FPS/heap, colori, AA, font, icone/trasparenze e artefatti. Non assumere miglioramento né identità pixel. Al reboot deve tornare actual=RGB565 e BLE pronto. -SwappedRGB565 Off (default) torna H se FlushProfile On. Config condivisa e asset non modificati. Build e hardware I non ancora verificati, non usare per guida.
+Android: benchmark automatico ON, TE OFF, QSPI30, dual core ON, da fermo. Stesso hash F/H, 120s. Controllare LVGL_DISPLAY_FORMAT actual=RGB565_SWAPPED e BENCH_FLUSH_PROFILE swap_calls=0/swap_px=0/swap_us=0, panel_calls=flushes, cache_calls>0, error/unpaired=0. Valutare render/FPS/heap, colori, AA, font, icone/trasparenze e artefatti. Non assumere miglioramento né identità pixel. In I (commit fc36a9d) il reboot tornava RGB565; test riuscito, 30,23 FPS (+11,10% H), swap zero, grafica confermata. Non usare per guida firmware profilato o con fixture privata. Config condivisa e asset non modificati.
+
+J consolida il formato GPS normale prima del primo refresh. Reinstallare il launcher dopo il pull e riaprire PowerShell. Per il collaudo normale, senza replay né profiler:
+
+~~~powershell
+moto-esp32 display-adapter08 COM4
+~~~
+
+Default `-SwappedRGB565 Auto`: RGB565_SWAPPED su PSRAM320, QSPI30, coda10, reference blend, RasterProfile Off e runtime TE OFF/dual core. `On` rifiuta build incompatibili; runtime alternativo torna nativo. Radio sempre RGB565. Verificare boot/splash, colori e touch, BLE, pausa caffè, standby/spegnimento e navigazione reale; refresh resta25ms. Reboot GPS normale compatibile mantiene RGB565_SWAPPED. Per rollback esplicito (anche dopo un precedente Auto/On):
+
+~~~powershell
+moto-esp32 display-adapter08 COM4 -SwappedRGB565 Off
+~~~
+
+Per misurare J senza profiler, stesso ZIP e stesso hash del test I, Replay Standard con `-FlushProfile Off` (default); mai distribuire il binario con fixture privata. `-SwappedRGB565 Off -FlushProfile On` riproduce H. J implementato, non ancora compilato/collaudato.
 
 ### ESP32 — storico esperimenti display (branch `display-performance-lvgl96`, 03–04/12/2026)
 

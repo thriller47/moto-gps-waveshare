@@ -12,7 +12,7 @@ param(
     [ValidateSet('Quick','Standard','Full')][string]$ReplayMode = 'Standard',
     [ValidateRange(-1,86400)][int]$ReplayStartSec = -1,
     [ValidateSet('Off','On')][string]$FlushProfile = 'Off',
-    [ValidateSet('Off','On')][string]$SwappedRGB565 = 'Off'
+    [ValidateSet('Auto','Off','On')][string]$SwappedRGB565 = 'Auto'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -126,14 +126,22 @@ try {
         # Old experimental branches: never reuse an enabled cached trial.
         $buildArgs += '-DMOTO_ESP_SHORT_ROAD_SIMPLIFY=OFF'
     }
-    if ($cmakeSource.Contains('MOTO_ESP_SWAPPED_REPLAY')) {
-        $buildArgs += "-DMOTO_ESP_SWAPPED_REPLAY=$($SwappedRGB565.ToUpperInvariant())"
-        Write-Host "RGB565 swapped replay: $SwappedRGB565"
-    } elseif ($SwappedRGB565 -ne 'Off') {
-        throw 'This branch does not support swapped RGB565 replay.'
-    }
-    if ($SwappedRGB565 -eq 'On' -and ($BenchScene -ne 'Replay' -or $FlushProfile -ne 'On' -or $RasterProfile -ne 'Off' -or $BufferRows -ne '320' -or $QspiMHz -ne '30' -or $QueueDepth -ne '10')) {
-        throw 'Swapped RGB565 requires Replay, FlushProfile On, RasterProfile Off, BufferRows320, QSPI30 and queue10.'
+    if ($cmakeSource.Contains('MOTO_ESP_SWAPPED_RGB565')) {
+        if ($SwappedRGB565 -eq 'On' -and ($RasterProfile -ne 'Off' -or $BufferRows -ne '320' -or $QspiMHz -ne '30' -or $QueueDepth -ne '10')) {
+            throw 'Swapped RGB565 requires RasterProfile Off, BufferRows320, QSPI30 and queue10.'
+        }
+        $buildArgs += "-DMOTO_ESP_SWAPPED_RGB565=$($SwappedRGB565.ToUpperInvariant())"
+        Write-Host "GPS RGB565 swapped: $SwappedRGB565"
+    } elseif ($cmakeSource.Contains('MOTO_ESP_SWAPPED_REPLAY')) {
+        # Historical I branch: Auto retains its original OFF default.
+        $legacySwap = if ($SwappedRGB565 -eq 'On') { 'ON' } else { 'OFF' }
+        if ($legacySwap -eq 'ON' -and ($BenchScene -ne 'Replay' -or $FlushProfile -ne 'On' -or $RasterProfile -ne 'Off' -or $BufferRows -ne '320' -or $QspiMHz -ne '30' -or $QueueDepth -ne '10')) {
+            throw 'Historical swapped replay requires Replay, FlushProfile On, RasterProfile Off, BufferRows320, QSPI30 and queue10.'
+        }
+        $buildArgs += "-DMOTO_ESP_SWAPPED_REPLAY=$legacySwap"
+        Write-Host "Historical RGB565 swapped replay: $legacySwap"
+    } elseif ($SwappedRGB565 -eq 'On') {
+        throw 'This branch does not support swapped RGB565.'
     }
     if ($cmakeSource.Contains('MOTO_ESP_FLUSH_PROFILE')) {
         $buildArgs += "-DMOTO_ESP_FLUSH_PROFILE=$($FlushProfile.ToUpperInvariant())"

@@ -356,7 +356,7 @@ extern "C" void app_main(void) {
   ESP_LOGI(kTag, "BOOT_DIAG stage=display_init_start internal=%lu largest=%lu",
            static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
            static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
-  const esp_err_t init_result = board_port_init();
+  const esp_err_t init_result = board_port_init_navigation();
   ESP_LOGI(kTag, "BOOT_DIAG stage=display_init_done err=%s internal=%lu",
            esp_err_to_name(init_result),
            static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
@@ -385,12 +385,7 @@ extern "C" void app_main(void) {
     return;
   }
 
-  lv_color_format_t expected_format = LV_COLOR_FORMAT_RGB565;
-#if defined(MOTO_ESP_SWAPPED_REPLAY)
-  if (board_port_display_profile_auto_bench() && board_port_display_profile_te_off() &&
-      board_port_display_profile_mhz() == 30 && board_port_display_profile_dual_core())
-    expected_format = LV_COLOR_FORMAT_RGB565_SWAPPED;
-#endif
+  const lv_color_format_t expected_format = board_port_navigation_color_format();
   if (lv_display_get_horizontal_resolution(display) != MOTO_DISPLAY_WIDTH ||
       lv_display_get_vertical_resolution(display) != MOTO_DISPLAY_HEIGHT ||
       lv_display_get_color_format(display) != expected_format) {
