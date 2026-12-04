@@ -83,6 +83,8 @@ jobs:
             android:
               - '.github/workflows/project-build.yml'
               - 'platforms/android/**'
+              - 'third_party/valhalla-next/**'
+              - 'scripts/diagnostics/valhalla_next_bundle.py'
               # Explicitly list shared modules relevant to Android instead of
               # negating nav_ui: dorny/paths-filter uses OR (some) matching,
               # so a lone negative pattern also matches unrelated files.
@@ -263,6 +265,9 @@ jobs:
       - name: Verify frozen BERTino assets
         run: python3 scripts/offline_nlu/verify_android_bundle.py
 
+      - name: Verify frozen Valhalla Next bundle
+        run: python3 scripts/diagnostics/valhalla_next_bundle.py verify
+
       - name: Build Android app
         env:
           MOTO_GPS_VERSION_CODE: ${{ github.run_number }}
@@ -277,6 +282,7 @@ jobs:
           apk="platforms/android/app/build/outputs/apk/debug/app-debug.apk"
           python3 scripts/offline_nlu/verify_android_bundle.py --apk "$apk"
           python3 scripts/diagnostics/check_android_16k_elf.py "$apk"
+          python3 scripts/diagnostics/valhalla_next_bundle.py verify --apk "$apk"
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           zipalign=$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -name zipalign -type f | sort -V | tail -n 1)
           if [[ -z "$zipalign" || ! -x "$zipalign" ]]; then

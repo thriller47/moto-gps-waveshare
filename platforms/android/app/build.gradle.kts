@@ -3,9 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
 }
 
-// A separately staged local Maven AAR, never a competing JNI library.
-val motoValhallaNext = providers.gradleProperty("motoValhallaNextRepo").orNull
-    ?.isNotBlank() == true
+// Frozen repository bundle by default; official engine only on explicit rollback.
+val motoValhallaNext = !(providers.gradleProperty("motoValhallaOfficial")
+    .orNull?.toBooleanStrict() ?: false)
 val motoValhallaMobileVersion = if (motoValhallaNext) "0.6.6-moto-abbd278e" else "0.6.6"
 
 // The CI run number is monotonically increasing across builds in this repo.
@@ -53,6 +53,10 @@ android {
                 cppFlags += "-std=c++17"
             }
         }
+    }
+
+    if (motoValhallaNext) {
+        sourceSets.getByName("main").assets.srcDir(rootProject.file("../../third_party/valhalla-next/assets"))
     }
 
     buildFeatures {

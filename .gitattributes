@@ -13,3 +13,6 @@ docs/technical-proposal/** -text -whitespace
 
 # Keep Bash scripts executable by Linux/WSL even when checked out on Windows.
 *.sh text eol=lf
+
+# Frozen Valhalla Next Maven artifact, notices and checksum manifest.
+/third_party/valhalla-next/** -text -whitespace

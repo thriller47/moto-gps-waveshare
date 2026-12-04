@@ -9,7 +9,9 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 - [x] Build native ARM64/x86_64 utente, strip, JNI, LOAD 16 KiB.
 - [x] AAR locale, APK ELF/zipalign, hash e collaudo utente motore senza hint.
 - [x] Implementazione hint canonici Photon, gating Next offline, fallback limitato, target stradali separati; test JVM scritti, non eseguiti.
-- [ ] Build/test locali, audit APK, collaudo hint, errori, nomi simili, offline/online, anelli/waypoint, ricalcoli, arrivo/tappe e tempi.
+- [x] Pilot Android: build/installazione e diagnostica 9/9 richieste, 14/14 hint, due tappe e BERTino.
+- [ ] Fallback su Samsung, percorso senza hint, arrivo/tappe, ricalcoli e regressioni su strada.
+- [ ] Bundle Maven congelato: script, manifest, audit Gradle/CI predisposti; acquisizione AAR/POM e avvisi reali, revisione e push utente ancora necessari. Verifica build senza variabili locali e audit APK.
 - [ ] CI finale e merge solo autorizzati; nessuna modifica Photon abbreviazioni, BERTino, MotoPack o ESP32. Vedi [procedura](VALHALLA_NEXT.md).
 
 ## P0 — Consolidamento offline-ai
