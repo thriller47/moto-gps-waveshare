@@ -151,6 +151,13 @@ class PhoneNavBridge {
   int auto_bench_phase_ = -1;
   std::uint64_t auto_bench_start_ms_ = 0;
   void update_auto_benchmark();
+#if defined(MOTO_ESP_BENCH_REPLAY)
+  void update_replay_benchmark();
+  std::uint32_t replay_cursor_ = 0;
+  std::uint32_t replay_max_late_ms_ = 0;
+  std::uint32_t replay_late_over_100_ = 0;
+  std::uint32_t replay_max_batch_ = 0;
+#endif
 #endif
   MotionHeadingFusion heading_fusion_;
   float last_anchored_phone_heading_deg_ = -1.0F;

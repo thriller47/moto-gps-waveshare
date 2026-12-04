@@ -5,9 +5,12 @@ param(
     [ValidateSet('30','40')][string]$QspiMHz = '30',
     [ValidateSet('1','10')][string]$QueueDepth = '10',
     [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
-    [ValidateSet('Grid','Dense')][string]$BenchScene = 'Grid',
+    [ValidateSet('Grid','Dense','Replay')][string]$BenchScene = 'Grid',
     [ValidateSet('Off','On')][string]$RasterProfile = 'Off',
-    [ValidateSet('Off','On')][string]$ShortBands = 'Off'
+    [ValidateSet('Off','On')][string]$ShortBands = 'Off',
+    [string]$ReplayFile = '',
+    [ValidateSet('Quick','Standard','Full')][string]$ReplayMode = 'Standard',
+    [ValidateRange(-1,86400)][int]$ReplayStartSec = -1
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -59,6 +62,14 @@ try {
         }
         Write-Host "Selected serial port: $Port"
     }
+    if ($BenchScene -eq 'Replay') {
+        if (-not $ReplayFile -or -not (Test-Path -LiteralPath $ReplayFile -PathType Leaf)) {
+            throw 'Replay requires -ReplayFile pointing to the original diagnostics ZIP or JSONL.'
+        }
+        $ReplayFile = (Resolve-Path -LiteralPath $ReplayFile).Path
+    } elseif ($ReplayFile -or $ReplayMode -ne 'Standard' -or $ReplayStartSec -ne -1) {
+        throw 'Replay options require -BenchScene Replay.'
+    }
     Update-MotoRepository $Branch $PSScriptRoot
     Set-Location platforms/esp32
     Invoke-Checked idf.py @('--version')
@@ -94,6 +105,14 @@ try {
     $complexSceneSupported = $cmakeSource.Contains('MOTO_ESP_BENCH_SCENE')
     if ($complexSceneSupported -and -not $PSBoundParameters.ContainsKey('BufferRows')) {
         $BufferRows = '320'
+    }
+    if ($BenchScene -eq 'Replay') {
+        if (-not $cmakeSource.Contains('MOTO_ESP_BENCH_REPLAY')) {
+            throw 'This branch does not support real GPS replay.'
+        }
+        # The source path is resolved before changing checkout or directory.
+        # The generated header is confined to the ignored IDF build folder.
+        Invoke-Checked python @('../../scripts/diagnostics/prepare_esp_replay.py', $ReplayFile, 'build/moto_replay.generated.hpp', '--mode', $ReplayMode, '--start-sec', "$ReplayStartSec")
     }
     if ($complexSceneSupported) {
         $buildArgs += "-DMOTO_ESP_BENCH_SCENE=$($BenchScene.ToUpperInvariant())"

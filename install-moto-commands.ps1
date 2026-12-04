@@ -24,11 +24,17 @@ function moto-esp32 {
         [ValidateSet('30','40')][string]$QspiMHz = '30',
         [ValidateSet('1','10')][string]$QueueDepth = '10',
         [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
-        [ValidateSet('Grid','Dense')][string]$BenchScene = 'Grid',
+        [ValidateSet('Grid','Dense','Replay')][string]$BenchScene = 'Grid',
         [ValidateSet('Off','On')][string]$RasterProfile = 'Off',
-        [ValidateSet('Off','On')][string]$ShortBands = 'Off'
+        [ValidateSet('Off','On')][string]$ShortBands = 'Off',
+        [string]$ReplayFile = '',
+        [ValidateSet('Quick','Standard','Full')][string]$ReplayMode = 'Standard',
+        [ValidateRange(-1,86400)][int]$ReplayStartSec = -1
     )
     $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BenchScene', $BenchScene, '-RasterProfile', $RasterProfile, '-ShortBands', $ShortBands)
+    if ($ReplayFile) { $launcherArgs += @('-ReplayFile', $ReplayFile) }
+    if ($PSBoundParameters.ContainsKey('ReplayMode')) { $launcherArgs += @('-ReplayMode', $ReplayMode) }
+    if ($PSBoundParameters.ContainsKey('ReplayStartSec')) { $launcherArgs += @('-ReplayStartSec', "$ReplayStartSec") }
     # Omission lets the installed script choose the target branch default.
     if ($PSBoundParameters.ContainsKey('BufferRows')) { $launcherArgs += @('-BufferRows', $BufferRows) }
     if ($BuildOnly) { $launcherArgs += '-BuildOnly' }

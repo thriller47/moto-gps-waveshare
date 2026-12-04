@@ -15,6 +15,9 @@
 #include "esp_heap_caps.h"
 #include "esp_system.h"
 #include "auto_benchmark_policy.hpp"
+#if defined(MOTO_ESP_BENCH_REPLAY)
+#include "moto_replay.generated.hpp"
+#endif
 #include "freertos/idf_additions.h"
 #include "sdkconfig.h"
 #endif
@@ -276,6 +279,162 @@ void PhoneNavBridge::on_imu_sample(float heading_rate_dps,
 }
 
 #ifdef ESP_PLATFORM
+#if defined(MOTO_ESP_BENCH_REPLAY)
+void PhoneNavBridge::update_replay_benchmark() {
+  using namespace moto_road_replay;
+  using namespace moto::nav;
+  // Same one-shot boot token, motion task, display metrics and renderer as
+  // Dense. No live IMU/BLE input; no JSON parse or serial I/O in measurement.
+  constexpr int done_phase = moto_auto_benchmark::kPhaseCount;
+  static_assert(events_count > 0 && duration_ms > 0 && duration_ms <= 1800000,
+                "Invalid replay fixture duration");
+  static_assert(sizeof(points) + sizeof(spans) + sizeof(routes) + sizeof(scenes) +
+                sizeof(snapshots) + sizeof(events) <= 1024U * 1024U,
+                "Replay fixture exceeds XIP memory budget");
+  const auto now = monotonic_ms();
+  if (auto_bench_phase_ == done_phase) {
+    if (now - auto_bench_start_ms_ >= 1500U) {
+      ESP_LOGI(kTag, "BENCH_DONE phases=1 replay=1; rebooting normal profile");
+      esp_restart();
+    }
+    return;
+  }
+  if (auto_bench_phase_ < 0) {
+    if (!board_port_lock(250)) return;
+    board_port_benchmark_phase(0);
+    board_port_unlock();
+    ESP_LOGI(kTag, "REPLAY_BEGIN mode=%s hash=%s source_start_ms=%lu duration_ms=%lu events=%lu snapshots=%lu routes=%lu scenes=%lu fixture_bytes=%u",
+        mode, hash, static_cast<unsigned long>(source_start_ms),
+        static_cast<unsigned long>(duration_ms), static_cast<unsigned long>(events_count),
+        static_cast<unsigned long>(snapshots_count), static_cast<unsigned long>(routes_count),
+        static_cast<unsigned long>(scenes_count),
+        static_cast<unsigned>(sizeof(points) + sizeof(spans) + sizeof(routes) +
+                              sizeof(scenes) + sizeof(snapshots) + sizeof(events)));
+    auto_bench_start_ms_ = monotonic_ms();
+    {
+      const std::lock_guard<std::mutex> lock(state_mutex_);
+      auto_bench_phase_ = 0;
+      ui_phone_connection_ = MOTO_UI_PHONE_ONLINE;
+    }
+  }
+  const auto elapsed = monotonic_ms() - auto_bench_start_ms_;
+  const auto due_ms = std::min<std::uint64_t>(elapsed, duration_ms);
+  bool navigation = false;
+  bool motion = false;
+  std::uint32_t batch = 0;
+  {
+    const std::lock_guard<std::mutex> lock(state_mutex_);
+    auto& target = snapshot_;
+    while (replay_cursor_ < events_count && events[replay_cursor_].ms <= due_ms) {
+      const auto& e = events[replay_cursor_++];
+      ++batch;
+      const auto late = static_cast<std::uint32_t>(elapsed - e.ms);
+      replay_max_late_ms_ = std::max(replay_max_late_ms_, late);
+      if (late > 100) ++replay_late_over_100_;
+      if (e.kind == 0) {
+        const auto& r = routes[e.index];
+        // Atomic completed route window, equivalent to the geometry assembly
+        // result. Preserve the recorded origin (not raw GPS lat/lon).
+        geometry_.complete = true;
+        geometry_.active = false;
+        geometry_.route_token = r.token;
+        geometry_.route_generation = r.generation;
+        geometry_.point_count = static_cast<std::uint16_t>(r.count);
+        geometry_.waypoint_marker_count = 0; // not in replay-v1 route events
+        geometry_.origin = {r.lat / 1000000.0, r.lon / 1000000.0};
+        for (std::uint32_t i = 0; i < r.count; ++i) {
+          const auto& p = points[r.first + i];
+          geometry_.points[i] = {p.lat / 1000000.0, p.lon / 1000000.0};
+        }
+        ++geometry_sequence_;
+        apply_geometry_locked(target);
+        // Production geometry waits for its matching snapshot to redraw.
+      } else if (e.kind == 1) {
+        const auto& s = scenes[e.index];
+        for (std::uint32_t i = 0; i < s.points; ++i) {
+          const auto& p = points[s.first_point + i];
+          target.road_context_points[i] = {p.lat / 1000000.0, p.lon / 1000000.0};
+        }
+        for (std::uint32_t i = 0; i < s.spans; ++i) {
+          const auto& p = spans[s.first_span + i];
+          target.road_context_polylines[i] = {
+              p.first, p.count, static_cast<RoadContextClass>(p.road_class)};
+        }
+        target.road_context_point_count = static_cast<std::uint8_t>(s.points);
+        target.road_context_polyline_count = static_cast<std::uint8_t>(s.spans);
+        target.has_road_context = s.spans != 0;
+        target.map_scene_revision = s.revision;
+        navigation = true;
+      } else if (e.kind == 2) {
+        const auto& s = snapshots[e.index];
+        target.state = static_cast<NavState>(s.state);
+        target.network = static_cast<NetworkState>(s.network);
+        target.has_destination = target.state != NavState::Idle &&
+                                 target.state != NavState::Acquiring;
+        // v1 records accepted GPS coordinates but not the complete BLE flags.
+        target.has_usable_fix = true;
+        target.gnss_stale = false;
+        target.position = {s.lat, s.lon};
+        target.heading_deg = s.heading; // recorded phone heading, not live gyro
+        target.speed_mps = s.speed;
+        target.horizontal_accuracy_m = s.accuracy;
+        target.speed_limit_kph = s.limit;
+        target.remaining_distance_m = s.remaining;
+        target.total_distance_m = s.total;
+        target.route_progress_m = s.progress;
+        target.remaining_duration_s = s.duration;
+        target.has_next_maneuver = s.has_turn != 0;
+        target.next_maneuver = {};
+        target.next_maneuver.type = static_cast<ManeuverType>(s.maneuver);
+        target.next_maneuver.roundabout_exit = s.exit;
+        target.next_maneuver.route_offset_m = static_cast<double>(s.progress) + s.turn;
+        target.distance_to_next_maneuver_m = target.has_next_maneuver ? s.turn : 0;
+        target.now_ms = monotonic_ms();
+        target.last_fix_ms = target.now_ms;
+        char id[20]{};
+        std::snprintf(id, sizeof(id), "ble-%08lx", static_cast<unsigned long>(s.token));
+        target.route_id = id;
+        target.route_generation = s.generation;
+        apply_geometry_locked(target);
+        if (target.state == NavState::Idle || target.state == NavState::Arrived) {
+          waypoint_pending_index_ = waypoint_pending_total_ = 0;
+          waypoint_clear_pending_ = true;
+        }
+        navigation = true;
+      } else if (e.kind == 3) {
+        waypoint_pending_index_ = static_cast<std::uint8_t>(e.index >> 8);
+        waypoint_pending_total_ = static_cast<std::uint8_t>(e.index & 255U);
+        navigation = true;
+      }
+    }
+    motion = target.state == NavState::Navigating && target.has_route_view;
+  }
+  replay_max_batch_ = std::max(replay_max_batch_, batch);
+  if (elapsed >= duration_ms) {
+    // Close after all events have been submitted. The measured wall time
+    // includes any final lock delay; never extend the recorded timeline.
+    if (!board_port_lock(250)) return;
+    board_port_benchmark_phase(-1);
+    board_port_unlock();
+    const auto actual_ms = monotonic_ms() - auto_bench_start_ms_;
+    ESP_LOGI(kTag, "REPLAY_DONE hash=%s planned_ms=%lu actual_ms=%llu events=%lu/%lu max_late_ms=%lu late_over_100ms=%lu max_batch=%lu",
+        hash, static_cast<unsigned long>(duration_ms), static_cast<unsigned long long>(actual_ms),
+        static_cast<unsigned long>(replay_cursor_), static_cast<unsigned long>(events_count),
+        static_cast<unsigned long>(replay_max_late_ms_), static_cast<unsigned long>(replay_late_over_100_),
+        static_cast<unsigned long>(replay_max_batch_));
+    {
+      const std::lock_guard<std::mutex> lock(state_mutex_);
+      auto_bench_phase_ = done_phase;
+    }
+    auto_bench_start_ms_ = monotonic_ms();
+    request_render(RenderNavigation); // closes BENCH_NAV before reboot
+    return;
+  }
+  if (navigation) request_render(RenderNavigation);
+  else if (motion) request_render(RenderMotion);
+}
+#endif
+
 void PhoneNavBridge::update_auto_benchmark() {
   using namespace moto_auto_benchmark;
 #if defined(MOTO_ESP_BENCH_DENSE)
@@ -385,7 +544,11 @@ void PhoneNavBridge::update_auto_benchmark() {
 void PhoneNavBridge::update_motion_tick() {
 #ifdef ESP_PLATFORM
   if (board_port_display_profile_auto_bench()) {
+#if defined(MOTO_ESP_BENCH_REPLAY)
+    update_replay_benchmark();
+#else
     update_auto_benchmark();
+#endif
     return;
   }
 #endif
@@ -1151,7 +1314,13 @@ void PhoneNavBridge::render_pending() {
   if (bench_phase >= moto_auto_benchmark::kPhaseCount) return;
   const bool bench_measuring = bench_phase >= 0;
   const auto bench_projection_start = bench_measuring ? esp_timer_get_time() : 0;
-  if (bench_measuring) presenter_.set_benchmark_zoom(moto_auto_benchmark::phases[bench_phase].zoom);
+  if (bench_measuring) {
+#if defined(MOTO_ESP_BENCH_REPLAY)
+    presenter_.set_benchmark_zoom(0.0); // real contextual zoom, not Dense's forced scale
+#else
+    presenter_.set_benchmark_zoom(moto_auto_benchmark::phases[bench_phase].zoom);
+#endif
+  }
 #endif
   // Projection is the expensive part of a motion frame (hundreds of map
   // points and trigonometry), but it does not call LVGL. Keep it outside the
@@ -1340,7 +1509,12 @@ void PhoneNavBridge::run_renderer() {
           speed_mps = snapshot_.speed_mps;
           heading_deg = snapshot_.heading_deg;
         }
-        const std::uint32_t period = (board_port_display_profile_stationary_bench() || board_port_display_profile_auto_bench())
+        const bool force_moving_period = board_port_display_profile_stationary_bench()
+#if !defined(MOTO_ESP_BENCH_REPLAY)
+            || board_port_display_profile_auto_bench()
+#endif
+            ;
+        const std::uint32_t period = force_moving_period
             ? moto::nav::kMovingMotionPeriodMs
             : moto::nav::motion_render_period_ms(speed_mps, last_heading_deg, heading_deg);
         const std::uint32_t wait = moto::nav::remaining_motion_wait_ms(

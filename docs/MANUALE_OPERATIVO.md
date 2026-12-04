@@ -99,6 +99,25 @@ moto-esp32 display-performance-lvgl96 COM4
 
 Il rollback usa BSP 3.0.0/adapter 0.6.4, buffer320 e opzioni Grid/Off/Off. Nessuna guida con firmware sperimentale non collaudato. TE asincrona e misure flush rinviate al primo benchmark.
 
+### ESP32 — benchmark reale privato (display-adapter08)
+
+Copiare sul PC lo ZIP originale della diagnostica completa del viaggio (oppure il singolo motogps-replay.jsonl). Non aggiungerlo al repository. Dopo il pull e reinstallazione launcher, riaprire PowerShell e usare, sostituendo il percorso con quello reale:
+
+~~~powershell
+moto-esp32 display-adapter08 COM4 -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa(9).zip" -ReplayMode Standard
+~~~
+
+Quick = 30 s, Standard = 120 s, Full = intera navigazione riproducibile (max30min, budget fixture1MiB); auto selezione di un unico segmento continuo, a tempo originale. -ReplayStartSec consente un offset in secondi nel file; il primo snapshot valido successivo determina lo start effettivo. Il converter Python genera in build/moto_replay.generated.hpp e stampa MOTO_REPLAY con hash, intervallo e conteggi. Lo ZIP deve contenere un unico motogps-replay.jsonl (estrarre la parte desiderata se multiparte). Confrontare solo lo stesso hash. Il file generato e il firmware contengono coordinate private; non pubblicarli. Il normale build Grid/Dense non include la fixture.
+
+Dopo il flash avviare benchmark automatico Android TE OFF da fermo (come Dense). REPLAY_BEGIN, BENCH_DISPLAY/ROADS/ROAD_WORK/NAV/CORE fase0, REPLAY_DONE con eventi applicati/previsti, max_late_ms e late_over_100ms, BENCH_DONE e reboot normale. La fase misurata è 30/120s più eventuale chiusura lock; non conta compilazione/boot. Riproduzione al livello snapshot/route/scene/waypoint, non Android routing, BLE reale o gyro; normale predictor e zoom automatico. Il carico flash/XIP può variare con fixture, misurare heap. Non accelerare la traccia; se lateness alta non considerare il test valido. Non guidare durante test; per togliere i dati dal firmware ricompilare Grid (non costituisce cancellazione sicura di eventuali residui flash).
+
+Test convertitore senza flash:
+~~~powershell
+python -m unittest discover -s scripts/diagnostics -p test_prepare_esp_replay.py
+~~~
+
+Nessuna nuova pipeline TE abilitata. Collaudo replay e parser launcher ancora da verificare.
+
 ### ESP32 — storico esperimenti display (branch `display-performance-lvgl96`, 03–04/12/2026)
 
 Il comando globale installato in LOCALAPPDATA usa una copia degli script: dopo il pull **reinstallare** i launcher dal branch di lavoro, poi chiudere e riaprire PowerShell. Non serve aprire CMD ESP-IDF. Da un checkout già sul branch sperimentale, con monitor seriale chiuso:

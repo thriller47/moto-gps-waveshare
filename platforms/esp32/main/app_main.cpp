@@ -473,9 +473,14 @@ extern "C" void app_main(void) {
     ESP_LOGI(kTag, "BOOT_DIAG stage=ble_advertising_requested");
   }
 
-  // The explicitly selected one-shot benchmark is the only synthetic route.
-  if (board_port_display_profile_auto_bench())
+  // One-shot diagnostic only. Normal reboot never plays a recorded route.
+  if (board_port_display_profile_auto_bench()) {
+#if defined(MOTO_ESP_BENCH_REPLAY)
+    ESP_LOGW(kTag, "BENCH_AUTO private recorded route; BLE advertising disabled; DO NOT RIDE");
+#else
     ESP_LOGW(kTag, "BENCH_AUTO synthetic route; BLE advertising disabled; DO NOT RIDE");
+#endif
+  }
   // Maintain 40 Hz motion interpolation and low-rate BLE diagnostics.
   if (xTaskCreate(motion_tick_task, "moto_motion", 6'144, &phone_bridge, 2,
                   nullptr) != pdPASS) {
