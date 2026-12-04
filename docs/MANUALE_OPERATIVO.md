@@ -77,7 +77,29 @@ Solo la prima volta o dopo modifiche agli script, da PowerShell Windows:
 
 Chiudere e riaprire PowerShell. L'installer controlla la sintassi PowerShell dei quattro launcher prima di copiarli e dei due script con percorso riscritto prima di salvarli; in caso di errore interrompe l'installazione. L'installer salva il profilo precedente, aggiorna il proprio blocco senza duplicarlo e conserva il comando moto. Copia i launcher in LOCALAPPDATA. Non modifica la policy di esecuzione; se bloccata, vedere §4.C.
 
-### ESP32 — esperimenti display (branch `display-performance-lvgl96`, 03/12/2026)
+### ESP32 — migrazione adapter 0.8.0 (branch `display-adapter08`, 04/12/2026)
+
+Nuovo ramo da a3cc261, BSP 3.0.1 e adapter 0.8.0 esatti via manifest; LVGL 9.6.0 ed ESP-IDF 5.5.6 invariati. Fasce corte D scartate (-4,36% FPS) e rimosse sul nuovo ramo. Il launcher del test D è già compatibile: con monitor chiuso e COM corretta, eseguire:
+
+~~~powershell
+moto-esp32 display-adapter08 COM4 -BenchScene Dense -RasterProfile Off
+~~~
+
+Il launcher scarica il ramo e lo seleziona, esegue reconfigure/build/flash/monitor; non serve creare manualmente un branch locale né reinstallare il launcher già aggiornato. In caso di launcher globale obsoleto, da root del checkout del test D usare:
+
+~~~powershell
+.\moto-esp32-start.cmd display-adapter08 COM4 -BenchScene Dense -RasterProfile Off
+~~~
+
+Prima verifica: output risoluzione dipendenze, BSP 3.0.1/adapter 0.8.0 effettivi, LVGL_VERSION 9.6.0, LVGL_ADAPTER_BASELINE (versioni richieste), 2 buffer PSRAM 320 righe, QSPI30/coda10, splash, colori e touch. Il vendor TE rimane disattivato; probe/gate custom su GPIO13 invariato. Avviare da Android benchmark automatico TE OFF a dispositivo fermo, conservare log fino a BENCH_DONE, reboot e BLE handshake. Riferimento Dense A senza profiler: 21,39/21,12/21,18/24,25/31,74 FPS. Se il solver non trova le versioni o il build fallisce, conservare log; non modificare manifest del produttore o cancellare cache/flash alla cieca. Nessun test nativo/CI o collaudo hardware del nuovo stack ancora eseguito. Rollback:
+
+~~~powershell
+moto-esp32 display-performance-lvgl96 COM4
+~~~
+
+Il rollback usa BSP 3.0.0/adapter 0.6.4, buffer320 e opzioni Grid/Off/Off. Nessuna guida con firmware sperimentale non collaudato. TE asincrona e misure flush rinviate al primo benchmark.
+
+### ESP32 — storico esperimenti display (branch `display-performance-lvgl96`, 03–04/12/2026)
 
 Il comando globale installato in LOCALAPPDATA usa una copia degli script: dopo il pull **reinstallare** i launcher dal branch di lavoro, poi chiudere e riaprire PowerShell. Non serve aprire CMD ESP-IDF. Da un checkout già sul branch sperimentale, con monitor seriale chiuso:
 
@@ -110,13 +132,7 @@ moto-esp32 display-performance-lvgl96 COM4 -BenchScene Dense -RasterProfile On
 
 Avviare il benchmark automatico Android TE OFF. Conservare log completo fino a BENCH_DONE e reboot; verificare LVGL_RASTER_PROFILE mode=sampled, BENCH_PHASE scene=dense-v1 e BENCH_RASTER per core + BENCH_DISPATCH per fase. Profilo campiona circa 1/8 delle linee e aggiunge overhead; confrontare con Dense OFF già misurato oppure ripetere con -RasterProfile Off. I cicli includono preemption, line_cycles comprende mask/rgb; non sommarli e non interpretare empty come attesa certa da dipendenze. I pixel sono l'area elaborata, non quelli effettivamente modificati. Grid preserva grid-v1; Dense non è un replay GPS. Dopo il test ripristinare il default (Grid/Off) con moto-esp32 display-performance-lvgl96 COM4. Le opzioni sono compile-time: il reboot automatico non elimina gli hook. Non usare build di profilazione in guida. Test C completato con overhead medio osservato -1,85% FPS; minimo SRAM 29 KiB.
 
-A/B D fasce corte: eseguire a dispositivo fermo, dopo reinstallazione launcher e riapertura PowerShell:
-
-~~~powershell
-moto-esp32 display-performance-lvgl96 COM4 -BenchScene Dense -RasterProfile On -ShortBands On
-~~~
-
-Confrontare con C (ShortBands Off, RasterProfile On). Verificare LVGL_SHORT_BANDS mode=on height=16 setup_px=256 max_extent=96, BENCH_ROAD_WORK band_calls, BENCH_RASTER mask_px normalizzati per frame e campionamento, BENCH_DISPATCH e FPS. Solo diagonali grigie prima non suddivise; fasce 32/64/96 e rotta inalterate. Soglia 256 pixel/task sperimentale, non calibrata. Test RGB565 nativi aggiunti ma non eseguiti; identità visiva e memoria da verificare. Se positivo, ripetere con RasterProfile Off. Il comando senza opzioni ripristina Grid, profiler OFF e ShortBands OFF. Non usare build sperimentale in guida.
+A/B D fasce corte: concluso e scartato, -4,36% FPS medio relativo contro C. Il flag ShortBands On è disponibile soltanto sul ramo storico per riproducibilità, non sul nuovo display-adapter08. Minimo SRAM 29 KiB e handshake BLE riusciti; pixel identity non verificata. Il nuovo ramo ripristina le fasce adattive 32/64/96 originali.
 
 Rollback al riferimento precedente:
 

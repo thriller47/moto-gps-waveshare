@@ -1052,18 +1052,6 @@ void test_adaptive_road_band_policy() {
   }
 }
 
-void test_short_road_band_policy() {
-  using namespace moto_road_band;
-  CHECK(prefer_short(20, 20, 74, 74, 16, 16, 78, 78, 6.0F));
-  CHECK(prefer_short(74, 20, 20, 74, 16, 16, 78, 78, 6.0F));
-  CHECK(prefer_short(74, 74, 20, 20, 16, 16, 78, 78, 6.0F));
-  CHECK(!prefer_short(20, 20, 74, 20, 16, 16, 78, 24, 6.0F));
-  CHECK(!prefer_short(20, 20, 20, 74, 16, 16, 24, 78, 6.0F));
-  CHECK(!prefer_short(20, 20, 30, 30, 16, 16, 34, 34, 6.0F));
-  CHECK(!prefer_short(20, 20, 174, 174, 16, 16, 178, 178, 6.0F));
-  CHECK(!prefer_short(20, 20, 74, 74, 16, 20, 78, 35, 6.0F));
-}
-
 void test_diagonal_map_pixels_are_independent_of_partial_buffer_height() {
   moto_nav_ui_set_reduce_motion(1);
   moto_nav_ui_set_phone_connection(MOTO_UI_PHONE_ONLINE);
@@ -1143,40 +1131,6 @@ void test_diagonal_map_pixels_are_independent_of_partial_buffer_height() {
   CHECK(moto_nav_ui_native_dependency_clip_count() > 0);
   moto_nav_ui_set_road_cache_enabled(1);
   CHECK(draw_with_buffer(short_buffer) == moved);
-  moto_nav_ui_set_road_dependency_clip_enabled(0);
-  moto_nav_ui_set_adaptive_road_bands(0);
-
-  // Explicit previously-unsplit diagonals: both slopes, crossing strokes,
-  // endpoint caps, multiple road widths and partial buffer edges. Compare
-  // actual RGB565 frame with the proven adaptive reference.
-  state.road_point_count = 8;
-  state.road_polyline_count = 4;
-  state.map_scene_revision += 1;
-  state.road_points[0] = {135, 155};
-  state.road_points[1] = {189, 209};
-  state.road_points[2] = {189, 155};
-  state.road_points[3] = {135, 209};
-  state.road_points[4] = {188, 208};
-  state.road_points[5] = {242, 262};
-  state.road_points[6] = {250, 248};
-  state.road_points[7] = {196, 194};
-  for(unsigned i = 0; i < 4; ++i) {
-    state.road_polylines[i] = {static_cast<std::uint8_t>(i * 2), 2,
-                              static_cast<std::uint8_t>(i + 1)};
-  }
-  moto_nav_ui_set_state(&state);
-  moto_nav_ui_set_road_cache_enabled(0);
-  moto_nav_ui_set_adaptive_road_bands(1);
-  moto_nav_ui_set_road_dependency_clip_enabled(1);
-  const auto short_diagonal_reference = draw_with_buffer(tall_buffer);
-  moto_nav_ui_set_short_road_bands(1);
-  CHECK(draw_with_buffer(tall_buffer) == short_diagonal_reference);
-  CHECK(moto_nav_ui_native_short_band_count() > 0);
-  CHECK(draw_with_buffer(esp_buffer) == short_diagonal_reference);
-  CHECK(draw_with_buffer(short_buffer) == short_diagonal_reference);
-  moto_nav_ui_set_road_cache_enabled(1);
-  CHECK(draw_with_buffer(tall_buffer) == short_diagonal_reference);
-  moto_nav_ui_set_short_road_bands(0);
   moto_nav_ui_set_road_dependency_clip_enabled(0);
   moto_nav_ui_set_adaptive_road_bands(0);
 }
@@ -1317,7 +1271,6 @@ int main(int argc, char **argv) {
   moto_nav_ui_set_fine_dirty_tiles(0);
 #endif
   test_adaptive_road_band_policy();
-  test_short_road_band_policy();
   test_diagonal_map_pixels_are_independent_of_partial_buffer_height();
   test_single_road_renderer_scene_boundaries_and_class_changes();
   test_offscreen_road_culling_preserves_visible_pixels();

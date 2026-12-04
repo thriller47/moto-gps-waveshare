@@ -225,19 +225,6 @@ bool adaptive_road_bands = false;
 #endif
 
 #if defined(ESP_PLATFORM)
-#if defined(MOTO_ESP_SHORT_ROAD_BANDS)
-constexpr bool short_road_bands = true;
-#else
-constexpr bool short_road_bands = false;
-#endif
-#elif defined(__EMSCRIPTEN__)
-constexpr bool short_road_bands = false;
-#else
-bool short_road_bands = false;
-std::uint32_t native_short_band_segments = 0;
-#endif
-
-#if defined(ESP_PLATFORM)
 #if defined(MOTO_ESP_ROAD_DEPENDENCY_CLIP)
 constexpr bool road_dependency_clip_enabled = true;
 #else
@@ -348,38 +335,24 @@ void draw_map_line(lv_layer_t *layer, const lv_draw_line_dsc_t &line,
     const float dy = prepared ? 0.0F : static_cast<float>(line.p2.y - line.p1.y);
     const bool simple = prepared ? !prepared->band_candidate :
         (std::abs(dy) <= reference_band_height || std::abs(dx) <= moto_road_cache::kBandMinDx);
-    const bool reference_unsplit = simple || visible.y2 - visible.y1 < reference_band_height;
-    const float padding = static_cast<float>(line.width) + 2.0F;
-    const bool use_short = road && adaptive_road_bands && short_road_bands &&
-        reference_unsplit &&
-        moto_road_band::prefer_short(line.p1.x, line.p1.y, line.p2.x, line.p2.y,
-                                    visible.x1, visible.y1, visible.x2, visible.y2,
-                                    padding);
-    if(reference_unsplit && !use_short) {
+    if(simple || visible.y2 - visible.y1 < reference_band_height) {
         UI_PERF(if(road) ++ui_perf.road_line_calls);
         lv_draw_line(layer, &line);
         return;
     }
-#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
-    if(use_short) ++native_short_band_segments;
-#endif
 
     // LVGL masks every pixel in a diagonal's bounding rectangle, including
     // the empty space beside a long thin street. Narrow that rectangle per
     // non-overlapping band. Keep the original endpoints so antialiasing and
     // round caps remain identical, including where adjacent bands meet.
-    // Cached short segments do not have a precomputed slope. Derive it
-    // from the original endpoints only when the new path is selected.
-    const float slope = use_short
-        ? static_cast<float>(line.p2.x - line.p1.x) / static_cast<float>(line.p2.y - line.p1.y)
-        : (prepared ? prepared->slope : dx / dy);
+    const float slope = prepared ? prepared->slope : dx / dy;
+    const float padding = static_cast<float>(line.width) + 2.0F;
     // Only gray-road tasks change in this experiment. Keep the selected
     // route and its shadow on the proven 32px path for an isolated A/B.
-    const int32_t band_height = use_short ? moto_road_band::kShortHeight
-        : (road && adaptive_road_bands
-            ? moto_road_band::choose(visible.y2 - visible.y1 + 1,
-                                     visible.x2 - visible.x1 + 1, slope, padding)
-            : reference_band_height);
+    const int32_t band_height = road && adaptive_road_bands
+        ? moto_road_band::choose(visible.y2 - visible.y1 + 1,
+                                 visible.x2 - visible.x1 + 1, slope, padding)
+        : reference_band_height;
     const float minimum_y = static_cast<float>(std::min(line.p1.y, line.p2.y));
     const float maximum_y = static_cast<float>(std::max(line.p1.y, line.p2.y));
     for(int32_t y = visible.y1; y <= visible.y2; y += band_height) {
@@ -2157,24 +2130,6 @@ extern "C" void moto_nav_ui_set_adaptive_road_bands(uint8_t enabled) {
     if(ui.nav_roads_layer != nullptr) lv_obj_invalidate(ui.nav_roads_layer);
 #else
     (void)enabled;
-#endif
-}
-
-extern "C" void moto_nav_ui_set_short_road_bands(uint8_t enabled) {
-#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
-    short_road_bands = enabled != 0;
-    native_short_band_segments = 0;
-    if(ui.nav_roads_layer != nullptr) lv_obj_invalidate(ui.nav_roads_layer);
-#else
-    (void)enabled;
-#endif
-}
-
-extern "C" uint32_t moto_nav_ui_native_short_band_count(void) {
-#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
-    return native_short_band_segments;
-#else
-    return 0;
 #endif
 }
 

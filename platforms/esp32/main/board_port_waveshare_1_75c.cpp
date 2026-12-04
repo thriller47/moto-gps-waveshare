@@ -43,7 +43,7 @@ extern "C" int moto_rgb565_fast_selftest(void);
 
 namespace {
 constexpr char kTag[] = "board_waveshare";
-// Match esp_lvgl_adapter 0.6.4 defaults, including optional zeroed callbacks.
+// Adapter 0.8.0 retains the 0.6.4 defaults used here, including zeroed callbacks.
 // Avoid partial aggregate initialization in the vendor convenience macros.
 esp_lv_adapter_config_t default_adapter_config() {
   return {
@@ -1255,6 +1255,9 @@ extern "C" esp_err_t board_port_init(void) {
                 LVGL_VERSION_PATCH == 0, "experimental branch requires LVGL 9.6.0");
   ESP_LOGI(kTag, "LVGL_VERSION %d.%d.%d", LVGL_VERSION_MAJOR,
            LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
+  // Version strings describe the manifest pins; inspect the IDF resolved
+  // dependency list/lock for the actual downloaded components.
+  ESP_LOGI(kTag, "LVGL_ADAPTER_BASELINE adapter_requested=0.8.0 bsp_requested=3.0.1 vendor_te=disabled custom_te_probe=enabled");
 #if LV_DRAW_SW_COMPLEX
   // Check the linked entry point, rather than merely the compile flag.
   // This is a placement experiment, NOT a cache-disabled/ISR-safe path:
@@ -1279,11 +1282,6 @@ extern "C" esp_err_t board_port_init(void) {
   ESP_LOGI(kTag, "LVGL_DRAW_CONFIG os=%d software_workers=%d stack_bytes=%u",
            static_cast<int>(LV_USE_OS), static_cast<int>(LV_DRAW_SW_DRAW_UNIT_CNT),
            static_cast<unsigned>(LV_DRAW_THREAD_STACK_SIZE));
-#if defined(MOTO_ESP_SHORT_ROAD_BANDS)
-  ESP_LOGI(kTag, "LVGL_SHORT_BANDS mode=on height=16 setup_px=256 max_extent=96 previously_unsplit=1");
-#else
-  ESP_LOGI(kTag, "LVGL_SHORT_BANDS mode=off");
-#endif
 #if defined(MOTO_ESP_ADAPTIVE_ROAD_BANDS)
   ESP_LOGI(kTag, "LVGL_ROAD_BANDS mode=adaptive heights=32,64,96 setup_px=4096");
 #else
@@ -1386,7 +1384,9 @@ extern "C" esp_err_t board_port_init(void) {
               ESP_LV_ADAPTER_DISPLAY_PROFILE_SPI_WITH_PSRAM_DEFAULT_CONFIG(
                   MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT, ESP_LV_ADAPTER_ROTATE_0)
           },
-          .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_DEFAULT,
+          // Keep the existing partial-buffer path for the first A/B.
+          // The custom TE probe/gate remains the only owner of GPIO13.
+          .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_NONE,
           .te_sync = {
               .gpio_num = -1,
               .time_tvdl_ms = 0,
@@ -1396,6 +1396,9 @@ extern "C" esp_err_t board_port_init(void) {
               .bits_per_pixel = 0,
               .intr_type = GPIO_INTR_DISABLE,
               .refresh_window_percent = 0,
+              .pipeline = ESP_LV_ADAPTER_TE_PIPELINE_SYNC_FULL,
+              .bounce_buffer_enabled = false,
+              .bounce_buffer_rows = 0,
           },
       };
   display_config.profile.buffer_height = kDrawBufferHeight;
@@ -1533,7 +1536,7 @@ extern "C" esp_err_t board_port_init(void) {
   }
   ESP_RETURN_ON_ERROR(esp_lv_adapter_start(), kTag,
                       "LVGL worker task could not start");
-  // Adapter 0.6.4 creates a task named "lvgl". IDF's public extension
+  // Adapter 0.8.0 still creates a task named "lvgl". IDF's public extension
   // provides its stack base; confirm placement rather than assuming it.
   TaskHandle_t dispatcher = xTaskGetHandle("lvgl");
   const auto *dispatcher_stack = dispatcher ? pxTaskGetStackStart(dispatcher) : nullptr;

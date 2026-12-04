@@ -142,17 +142,6 @@ if(MOTO_ESP_ADAPTIVE_ROAD_BANDS)
         MOTO_ESP_ADAPTIVE_ROAD_BANDS=1)
 endif()
 
-# Separate A/B for previously unsplit short gray diagonals. Do not
-# change the validated 32/64/96 selector, route, or vendor AA.
-option(MOTO_ESP_SHORT_ROAD_BANDS
-    "Try 16px bands for profitable previously unsplit gray diagonals" OFF)
-if(MOTO_ESP_SHORT_ROAD_BANDS)
-    if(NOT MOTO_ESP_ADAPTIVE_ROAD_BANDS)
-        message(FATAL_ERROR "Short road bands require adaptive road bands")
-    endif()
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_SHORT_ROAD_BANDS=1)
-endif()
-
 # Narrow ONLY the scheduling footprint of clipped gray-road band tasks.
 # Retain the original LVGL line descriptor and pixel clip.
 option(MOTO_ESP_ROAD_DEPENDENCY_CLIP

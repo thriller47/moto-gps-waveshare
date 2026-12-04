@@ -6,10 +6,9 @@ get_filename_component(MOTO_REPOSITORY_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." AB
 set(MOTO_LVGL_COMPONENT_DIR "${MOTO_REPOSITORY_ROOT}/third_party/lvgl")
 set(MOTO_LV_CONF_PATH "${MOTO_REPOSITORY_ROOT}/config/lv_conf.h")
 
-# esp_lvgl_adapter 0.6.4 cannot discover the version of an override_path LVGL
-# component during ESP-IDF's early requirements pass.  The component supports
-# LVGL_VERSION as its explicit, inherited override; keep it pinned to the same
-# checkout declared in main/idf_component.yml.
+# Adapter 0.8.0 supports local LVGL discovery and the explicit LVGL_VERSION
+# override. Keep the existing override during this isolated migration so the
+# early requirements pass and actual bridge select the pinned LVGL 9.6 checkout.
 set(ENV{LVGL_VERSION} "9.6.0")
 
 if(NOT EXISTS "${MOTO_LVGL_COMPONENT_DIR}/CMakeLists.txt")
