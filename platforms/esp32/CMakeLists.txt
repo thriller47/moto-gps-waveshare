@@ -127,6 +127,11 @@ endif()
 
 set(PROJECT_VER "0.2.1")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+# L5C: expose the existing fair-priority policy before component registration.
+# ON preserves K3 (worker0 capped at NAV priority 2); OFF restores the
+# original upstream priority 3, without changing the shim or scheduler.
+option(MOTO_ESP_DRAW0_FAIR_PRIORITY
+    "Run CPU0 software draw worker at navigation task priority" ON)
 project(moto_gps_esp32)
 
 # Keep the known upstream warning about the legacy expansion budget visible
@@ -283,8 +288,6 @@ if(MOTO_ESP_PARALLEL_DRAW)
     # A/B: share CPU0 fairly with moto_ui_render (priority 2). Keep
     # CPU1 at LVGL's original priority. No changes to BLE, IMU, dispatcher,
     # tick frequency, locks or renderer geometry.
-    option(MOTO_ESP_DRAW0_FAIR_PRIORITY
-        "Run CPU0 software draw worker at navigation task priority" ON)
     if(MOTO_ESP_DRAW0_FAIR_PRIORITY)
         set(moto_draw0_fair_priority 1)
     else()

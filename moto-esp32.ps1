@@ -18,7 +18,8 @@ param(
     [ValidateSet('Off','On')][string]$IramBlend = 'Off',
     [ValidateSet('Off','On')][string]$IramLine = 'Off',
     [ValidateSet('1','2')][string]$DrawTiles = '1',
-    [ValidateSet('0','1')][string]$NavCore = '0'
+    [ValidateSet('0','1')][string]$NavCore = '0',
+    [ValidateSet('2','3')][string]$Draw0Priority = '2'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -127,6 +128,20 @@ try {
         Write-Host "Benchmark scene: $BenchScene"
     } elseif ($BenchScene -ne 'Grid') {
         throw 'This branch does not support complex scene A/B parameters.'
+    }
+    # L5C: top-level option is mirrored by main's isolation guard.
+    if ($cmakeSource.Contains('L5C requires Tile1')) {
+        if ($Draw0Priority -eq '3' -and ($NavCore -ne '0' -or $DrawTiles -ne '1' -or $IramLine -ne 'Off' -or $IramBlend -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'L5C Draw0Priority 3 requires NavCore 0, DrawTiles 1, original swapped RGB565, L2/L3/L4 and profilers Off.'
+        }
+        $fairPriority = if ($Draw0Priority -eq '2') { 'ON' } else { 'OFF' }
+        $buildArgs += "-DMOTO_ESP_DRAW0_FAIR_PRIORITY=$fairPriority"
+        Write-Host "CPU0 draw worker priority policy: $Draw0Priority"
+    } elseif ($Draw0Priority -ne '2') {
+        throw 'This branch does not support Draw0Priority.'
+    } elseif ((Get-Content CMakeLists.txt -Raw).Contains('MOTO_ESP_DRAW0_FAIR_PRIORITY')) {
+        # Restore the historical default even when switching to K3.
+        $buildArgs += '-DMOTO_ESP_DRAW0_FAIR_PRIORITY=ON'
     }
     if ($cmakeSource.Contains('MOTO_ESP_NAV_PRODUCER_CORE')) {
         if ($NavCore -eq '1' -and ($DrawTiles -ne '1' -or $IramLine -ne 'Off' -or $IramBlend -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {

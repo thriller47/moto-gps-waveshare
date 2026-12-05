@@ -324,6 +324,20 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
     MOTO_ESP_NAV_PRODUCER_CORE=${MOTO_ESP_NAV_PRODUCER_CORE})
 message(STATUS "Moto NAV producer core (dual-core profile): ${MOTO_ESP_NAV_PRODUCER_CORE}")
 
+# L5C uses the pre-existing OSAL shim's original worker priority, not a
+# new scheduling algorithm. Disallow stacking with other experiments.
+if(NOT MOTO_ESP_DRAW0_FAIR_PRIORITY)
+    if(NOT MOTO_ESP_PARALLEL_DRAW OR NOT moto_swapped_enabled
+       OR NOT MOTO_ESP_LVGL_DRAW_TILES STREQUAL "1"
+       OR NOT MOTO_ESP_NAV_PRODUCER_CORE STREQUAL "0"
+       OR MOTO_ESP_ROUND_ROAD_CULL OR MOTO_ESP_SWAPPED_MASK16
+       OR MOTO_ESP_IRAM_SWAPPED_FILL OR MOTO_ESP_IRAM_LINE_SKEW
+       OR MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_FLUSH_PROFILE
+       OR MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+        message(FATAL_ERROR "L5C requires Tile1, NavCore 0, original swapped parallel draw and L2/L3/L4/profilers OFF")
+    endif()
+endif()
+
 # Keep 5s FreeRTOS runtime telemetry enabled for the upcoming LVGL tuning.
 # Requires sdkconfig.perf.defaults in addition to sdkconfig.defaults.
 option(MOTO_ESP_PERF_TELEMETRY_EXPERIMENT
