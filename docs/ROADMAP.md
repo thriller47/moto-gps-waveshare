@@ -1,6 +1,6 @@
 # Moto Chat GPS — Roadmap operativa
 
-**Aggiornata:** 5 dicembre 2026 · **Stabile:** `valhalla` · **Ramo attuale:** `integration-valhalla-display` · **Test permanente:** `NewUI`.
+**Aggiornata:** 5 dicembre 2026 · **Stabile:** `valhalla` · **Ramo attuale:** `valhalla` · **Test permanente:** `NewUI`.
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
 
@@ -13,7 +13,7 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 - [x] Test 05/12: 5/5 richieste, 7/7 hint, skip tappa, due ricalcoli e arrivo offline.
 - [ ] Fallback su Samsung, percorso senza hint nella stessa sessione, arrivo naturale tappa e regressioni residue.
 - [x] Bundle Maven congelato pubblicato: 214 file verificati, 6/6 test, build senza Maven locale, hash APK e avvisi, ELF 10/10, zipalign 16 KiB, installazione e funzionamento confermati dall'utente.
-- [ ] CI completa Native/Android/ESP32 sul ramo integrato; merge in valhalla autorizzato solo con tutti e tre verdi; nessuna modifica Photon abbreviazioni, BERTino o MotoPack. Vedi [procedura](VALHALLA_NEXT.md).
+- [x] CI Native/Android/ESP32 tutti verdi (run 47500642041, `7fc83955`); PR #81 integrata in `valhalla` (`cbf08b7`), tree identico. Nessuna modifica Photon abbreviazioni, BERTino o MotoPack. Vedi [procedura](VALHALLA_NEXT.md).
 
 ## P0 — Display performance LVGL 9.6 (sessione 04/12)
 
@@ -110,6 +110,6 @@ Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core,
 
 ## Regole
 
-Valhalla unica baseline stabile, NewUI permanente, integration-valhalla-display attuale, display-adapter08 riferimento collaudato, display-performance-lvgl96 riferimento pre-migrazione. Solo GitHub, controllo HEAD, commit intermedi [skip ci], una build/CI consolidata quando autorizzata, nessuna build per documentazione. Nessun merge senza consenso. Collaudi utente non sostituiscono CI e viceversa. Non riproporre come novità quanto già implementato.
+Valhalla unica baseline stabile, NewUI permanente, integration-valhalla-display riferimento CI integrato, display-adapter08 riferimento collaudato, display-performance-lvgl96 riferimento pre-migrazione. Solo GitHub, controllo HEAD, commit intermedi [skip ci], una build/CI consolidata quando autorizzata, nessuna build per documentazione. Nessun merge senza consenso. Collaudi utente non sostituiscono CI e viceversa. Non riproporre come novità quanto già implementato.
 
 Riferimenti storici: [roadmap 21/11](archive/ROADMAP_2026-11-21.md), [Road DNA design](ROAD_DNA_DESIGN.md), [fonti dati](ROAD_DNA_DATA_SOURCES.md), [review Photon](PHOTON_ROAD_DNA_REVIEW.md).
