@@ -1234,6 +1234,39 @@ extern "C" void board_port_benchmark_phase(int phase) {
         static_cast<unsigned long>(w.line_calls), static_cast<unsigned long>(w.band_calls),
         static_cast<unsigned long>(w.dependency_clips), static_cast<unsigned long>(w.round_culls));
   }
+  // L8A: benchmark boundary only. The caller owns the LVGL lock and
+  // refresh has drained draw tasks. Upstream lv_mem_monitor_core walks
+  // TLSF pools without its own mutex; never call from a live draw worker.
+  // Take the sample after the previous phase's elapsed time was captured
+  // and before the next phase's display timing starts.
+  if (display_profile_auto_bench && (previous >= 0 || phase >= 0)) {
+    const auto sample_start = esp_timer_get_time();
+    lv_mem_monitor_t pool{};
+    lv_mem_monitor(&pool);
+    multi_heap_info_t internal{}, dma{}, psram{};
+    heap_caps_get_info(&internal, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    heap_caps_get_info(&dma, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    heap_caps_get_info(&psram, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    // Basis points retain sub-percent changes lost by integer frag_pct.
+    const unsigned frag_bp = pool.free_size && pool.free_biggest_size <= pool.free_size
+        ? static_cast<unsigned>(10000ULL * (pool.free_size - pool.free_biggest_size) / pool.free_size)
+        : 0U;
+    const auto sample_us = esp_timer_get_time() - sample_start;
+    ESP_LOGI(kTag, "BENCH_MEMORY phase=%d next=%d total=%u free=%u largest=%u free_cnt=%u used_cnt=%u max_used=%u used_pct=%u frag_pct=%u frag_bp=%u sample_us=%lld",
+        previous, phase, static_cast<unsigned>(pool.total_size),
+        static_cast<unsigned>(pool.free_size), static_cast<unsigned>(pool.free_biggest_size),
+        static_cast<unsigned>(pool.free_cnt), static_cast<unsigned>(pool.used_cnt),
+        static_cast<unsigned>(pool.max_used), static_cast<unsigned>(pool.used_pct),
+        static_cast<unsigned>(pool.frag_pct), frag_bp, static_cast<long long>(sample_us));
+    ESP_LOGI(kTag, "BENCH_HEAP phase=%d next=%d internal_free=%u internal_largest=%u internal_min=%u internal_free_blocks=%u dma_free=%u dma_largest=%u dma_min=%u dma_free_blocks=%u psram_free=%u psram_largest=%u psram_min=%u psram_free_blocks=%u",
+        previous, phase, static_cast<unsigned>(internal.total_free_bytes),
+        static_cast<unsigned>(internal.largest_free_block), static_cast<unsigned>(internal.minimum_free_bytes),
+        static_cast<unsigned>(internal.free_blocks), static_cast<unsigned>(dma.total_free_bytes),
+        static_cast<unsigned>(dma.largest_free_block), static_cast<unsigned>(dma.minimum_free_bytes),
+        static_cast<unsigned>(dma.free_blocks), static_cast<unsigned>(psram.total_free_bytes),
+        static_cast<unsigned>(psram.largest_free_block), static_cast<unsigned>(psram.minimum_free_bytes),
+        static_cast<unsigned>(psram.free_blocks));
+  }
   benchmark_display = {};
   benchmark_roads = {};
   benchmark_road_work = {};
