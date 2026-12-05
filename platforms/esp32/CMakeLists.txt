@@ -47,6 +47,15 @@ if(MOTO_ESP_RGB565_FAST_BLEND_RETEST)
     add_compile_definitions(MOTO_ESP_RGB565_FAST_BLEND=1)
 endif()
 
+# L3 is independent of the historical native RGB565/PIE experiment.
+option(MOTO_ESP_SWAPPED_MASK16 "Retest exact wide swapped masked fill" OFF)
+if(MOTO_ESP_SWAPPED_MASK16)
+    if(MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+        message(FATAL_ERROR "L3 cannot be combined with native RGB565 fast blend")
+    endif()
+    add_compile_definitions(MOTO_ESP_SWAPPED_MASK16=1)
+endif()
+
 # Memory-placement A/B step 1: reduce ONLY the initial internal LVGL pool.
 # All ESP translation units must see the same LV_MEM_SIZE via lv_conf.h.
 set(MOTO_ESP_LVGL_POOL_KIB "16" CACHE STRING "Initial internal LVGL pool (16, 32 or 64 KiB)")
@@ -69,7 +78,7 @@ endif()
 # implementations and the IRAM mask placement unchanged.
 option(MOTO_ESP_RASTER_PROFILE "Sample software line/mask/RGB565 and dispatcher cost" OFF)
 if(MOTO_ESP_RASTER_PROFILE)
-    if(NOT MOTO_ESP_PARALLEL_DRAW OR MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+    if(NOT MOTO_ESP_PARALLEL_DRAW OR MOTO_ESP_RGB565_FAST_BLEND_RETEST OR MOTO_ESP_SWAPPED_MASK16)
         message(FATAL_ERROR "Raster profiling requires reference RGB565 and parallel draw")
     endif()
     add_compile_definitions(MOTO_ESP_RASTER_PROFILE=1)
@@ -79,8 +88,8 @@ endif()
 # driver are remapped; no vendor source edits or global linker wrapping.
 option(MOTO_ESP_FLUSH_PROFILE "Measure RGB565 swap, panel submission and SPI cache sync" OFF)
 if(MOTO_ESP_FLUSH_PROFILE)
-    if(MOTO_ESP_RASTER_PROFILE)
-        message(FATAL_ERROR "Run flush and raster profiling separately")
+    if(MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_SWAPPED_MASK16)
+        message(FATAL_ERROR "Run flush, raster and L3 separately")
     endif()
     add_compile_definitions(MOTO_ESP_FLUSH_PROFILE=1)
 endif()
@@ -190,6 +199,21 @@ if(MOTO_ESP_FLUSH_PROFILE)
     set_property(SOURCE "${moto_spi_tu}" TARGET_DIRECTORY ${moto_spi_lib}
         APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_flush_spi_hooks.h")
     message(STATUS "Moto flush profile: adapter RGB565/panel + SPI cache writeback call sites, benchmark only")
+endif()
+
+if(MOTO_ESP_SWAPPED_MASK16)
+    if(NOT CONFIG_IDF_TARGET_ESP32S3 OR NOT CONFIG_LV_DRAW_SW_SUPPORT_RGB565_SWAPPED)
+        message(FATAL_ERROR "L3 requires ESP32-S3 swapped RGB565")
+    endif()
+    set(moto_swapped_tu "${MOTO_LVGL_COMPONENT_DIR}/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c")
+    file(READ "${moto_swapped_tu}" moto_swapped_source)
+    string(FIND "${moto_swapped_source}" "LV_RESULT_INVALID == LV_DRAW_SW_COLOR_BLEND_TO_RGB565_SWAPPED_WITH_MASK(dsc)" moto_swapped_hook)
+    if(moto_swapped_hook LESS 0)
+        message(FATAL_ERROR "Pinned LVGL swapped masked fill hook changed")
+    endif()
+    set_property(SOURCE "${moto_swapped_tu}" TARGET_DIRECTORY ${moto_lvgl_target}
+        APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_swapped_mask_hooks.h")
+    target_sources(${moto_lvgl_target} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/moto_swapped_mask.c")
 endif()
 
 if(MOTO_ESP_RGB565_FAST_BLEND_RETEST)

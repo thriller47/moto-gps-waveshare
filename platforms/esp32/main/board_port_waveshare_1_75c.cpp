@@ -46,6 +46,9 @@
 #include "freertos/task.h"
 #include "freertos/idf_additions.h"
 #include "sdkconfig.h"
+#if defined(MOTO_ESP_SWAPPED_MASK16)
+extern "C" int moto_swapped_mask_selftest(void);
+#endif
 #if defined(MOTO_ESP_RGB565_FAST_BLEND)
 extern "C" int moto_rgb565_fast_selftest(void);
 #endif
@@ -1370,6 +1373,17 @@ static esp_err_t board_port_init_impl(bool navigation) {
   }
 #else
   ESP_LOGI(kTag, "LVGL_RGB565_FAST mode=reference");
+#endif
+
+#if defined(MOTO_ESP_SWAPPED_MASK16)
+  const int swapped_cases = moto_swapped_mask_selftest();
+  if (swapped_cases > 0) {
+    ESP_LOGI(kTag, "LVGL_SWAPPED_MASK16 selftest=PASS cases=%d mode=wide_mask16", swapped_cases);
+  } else {
+    ESP_LOGW(kTag, "LVGL_SWAPPED_MASK16 selftest=FAIL case=%d mode=reference", -swapped_cases);
+  }
+#else
+  ESP_LOGI(kTag, "LVGL_SWAPPED_MASK16 mode=reference");
 #endif
 
   // Before the extra pool is attached, this monitor measures only the

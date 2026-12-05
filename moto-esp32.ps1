@@ -13,7 +13,8 @@ param(
     [ValidateRange(-1,86400)][int]$ReplayStartSec = -1,
     [ValidateSet('Off','On')][string]$FlushProfile = 'Off',
     [ValidateSet('Auto','Off','On')][string]$SwappedRGB565 = 'Auto',
-    [ValidateSet('Off','On')][string]$RoundRoadCull = 'Off'
+    [ValidateSet('Off','On')][string]$RoundRoadCull = 'Off',
+    [ValidateSet('Off','On')][string]$SwappedMask16 = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -122,6 +123,15 @@ try {
         Write-Host "Benchmark scene: $BenchScene"
     } elseif ($BenchScene -ne 'Grid') {
         throw 'This branch does not support complex scene A/B parameters.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_SWAPPED_MASK16')) {
+        if ($SwappedMask16 -eq 'On' -and ($RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'SwappedMask16 requires swapped RGB565, RoundRoadCull Off and both profilers Off.'
+        }
+        $buildArgs += "-DMOTO_ESP_SWAPPED_MASK16=$($SwappedMask16.ToUpperInvariant())"
+        Write-Host "Swapped mask16: $SwappedMask16"
+    } elseif ($SwappedMask16 -ne 'Off') {
+        throw 'This branch does not support SwappedMask16.'
     }
     if ($cmakeSource.Contains('MOTO_ESP_ROUND_ROAD_CULL')) {
         $buildArgs += "-DMOTO_ESP_ROUND_ROAD_CULL=$($RoundRoadCull.ToUpperInvariant())"
