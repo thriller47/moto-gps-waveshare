@@ -132,13 +132,19 @@ bool PhoneNavBridge::start_renderer() {
   ESP_LOGI(kTag, "Before renderer: internal free=%lu largest=%lu",
            static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
            static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
+  // L5B: affinity only. Alternate (non-dual-core) profiles stay unpinned.
+#ifndef MOTO_ESP_NAV_PRODUCER_CORE
+#define MOTO_ESP_NAV_PRODUCER_CORE 0
+#endif
+  static_assert(MOTO_ESP_NAV_PRODUCER_CORE == 0 || MOTO_ESP_NAV_PRODUCER_CORE == 1,
+                "supported NAV producer core");
+  const BaseType_t render_core = board_port_display_profile_dual_core()
+      ? MOTO_ESP_NAV_PRODUCER_CORE : tskNO_AFFINITY;
 #if CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
-  const BaseType_t render_core = board_port_display_profile_dual_core() ? 0 : tskNO_AFFINITY;
   const BaseType_t created_ok = xTaskCreatePinnedToCoreWithCaps(
       render_task, "moto_ui_render", 8'192, this, 2, &created, render_core,
       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #else
-  const BaseType_t render_core = board_port_display_profile_dual_core() ? 0 : tskNO_AFFINITY;
   const BaseType_t created_ok = xTaskCreatePinnedToCore(
       render_task, "moto_ui_render", 8'192, this, 2, &created, render_core);
 #endif
@@ -160,7 +166,7 @@ bool PhoneNavBridge::start_renderer() {
            "internal"
 #endif
   );
-  ESP_LOGI(kTag, "NAV_RENDER_AFFINITY requested_core=%d dual_core=%d",
+  ESP_LOGI(kTag, "NAV_RENDER_AFFINITY requested_core=%d dual_core=%d priority=2",
            static_cast<int>(render_core), board_port_display_profile_dual_core());
   render_task_handle_.store(created, std::memory_order_release);
   // Also covers a render request submitted between task creation and handle
@@ -1489,6 +1495,11 @@ bool PhoneNavBridge::render_pending() {
 
 #ifdef ESP_PLATFORM
 void PhoneNavBridge::render_task(void* context) {
+  // One observation at task entry, no hot-loop instrumentation. For the
+  // unpinned alternate profile this is only the initial executing core.
+  ESP_LOGI(kTag, "NAV_RENDER_STARTED actual_core=%d priority=%u",
+           static_cast<int>(xPortGetCoreID()),
+           static_cast<unsigned>(uxTaskPriorityGet(nullptr)));
   static_cast<PhoneNavBridge*>(context)->run_renderer();
 }
 

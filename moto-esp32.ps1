@@ -17,7 +17,8 @@ param(
     [ValidateSet('Off','On')][string]$SwappedMask16 = 'Off',
     [ValidateSet('Off','On')][string]$IramBlend = 'Off',
     [ValidateSet('Off','On')][string]$IramLine = 'Off',
-    [ValidateSet('1','2')][string]$DrawTiles = '1'
+    [ValidateSet('1','2')][string]$DrawTiles = '1',
+    [ValidateSet('0','1')][string]$NavCore = '0'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -126,6 +127,16 @@ try {
         Write-Host "Benchmark scene: $BenchScene"
     } elseif ($BenchScene -ne 'Grid') {
         throw 'This branch does not support complex scene A/B parameters.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_NAV_PRODUCER_CORE')) {
+        if ($NavCore -eq '1' -and ($DrawTiles -ne '1' -or $IramLine -ne 'Off' -or $IramBlend -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'L5B NavCore 1 requires DrawTiles 1, original swapped RGB565, L2/L3/L4 Off and profilers Off.'
+        }
+        # Explicit default also resets a previous experiment's CMake cache.
+        $buildArgs += "-DMOTO_ESP_NAV_PRODUCER_CORE=$NavCore"
+        Write-Host "NAV producer core (dual-core profile): $NavCore"
+    } elseif ($NavCore -ne '0') {
+        throw 'This branch does not support NavCore.'
     }
     if ($cmakeSource.Contains('MOTO_ESP_LVGL_DRAW_TILES')) {
         if ($DrawTiles -eq '2' -and ($IramLine -ne 'Off' -or $IramBlend -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {

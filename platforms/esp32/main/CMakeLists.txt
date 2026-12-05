@@ -303,6 +303,27 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE
     MOTO_ESP_LVGL_DRAW_TILES=${MOTO_ESP_LVGL_DRAW_TILES})
 message(STATUS "Moto LVGL internal draw tiles: ${MOTO_ESP_LVGL_DRAW_TILES}")
 
+# L5B: change only the NAV producer's pinned core in the dual-core profile.
+# Preserve priority 2, the stack, renderer lifecycle and unpinned fallback.
+set(MOTO_ESP_NAV_PRODUCER_CORE "0" CACHE STRING "NAV producer core in dual-core profile (0 or 1)")
+set_property(CACHE MOTO_ESP_NAV_PRODUCER_CORE PROPERTY STRINGS 0 1)
+if(NOT MOTO_ESP_NAV_PRODUCER_CORE MATCHES "^[01]$")
+    message(FATAL_ERROR "MOTO_ESP_NAV_PRODUCER_CORE must be 0 or 1")
+endif()
+if(MOTO_ESP_NAV_PRODUCER_CORE STREQUAL "1")
+    if(NOT MOTO_ESP_PARALLEL_DRAW OR NOT moto_swapped_enabled
+       OR NOT MOTO_ESP_LVGL_DRAW_TILES STREQUAL "1"
+       OR MOTO_ESP_ROUND_ROAD_CULL OR MOTO_ESP_SWAPPED_MASK16
+       OR MOTO_ESP_IRAM_SWAPPED_FILL OR MOTO_ESP_IRAM_LINE_SKEW
+       OR MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_FLUSH_PROFILE
+       OR MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+        message(FATAL_ERROR "L5B requires the Tile1 swapped parallel reference; disable L2/L3/L4 and profilers")
+    endif()
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    MOTO_ESP_NAV_PRODUCER_CORE=${MOTO_ESP_NAV_PRODUCER_CORE})
+message(STATUS "Moto NAV producer core (dual-core profile): ${MOTO_ESP_NAV_PRODUCER_CORE}")
+
 # Keep 5s FreeRTOS runtime telemetry enabled for the upcoming LVGL tuning.
 # Requires sdkconfig.perf.defaults in addition to sdkconfig.defaults.
 option(MOTO_ESP_PERF_TELEMETRY_EXPERIMENT
