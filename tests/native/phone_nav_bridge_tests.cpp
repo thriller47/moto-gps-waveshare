@@ -324,7 +324,7 @@ void test_ble_submission_never_waits_for_lvgl_and_retries_latest_state() {
 
   // Only the render consumer attempts LVGL. Failure keeps the dirty bit and
   // the producer remains completely decoupled from that unavailable lock.
-  pump(bridge);
+  CHECK(!bridge.render_pending_for_test());
   CHECK(moto::test::phone_nav_bridge_board_lock_count() == 1);
   CHECK(moto::test::phone_nav_bridge_apply_count() == 0);
 
@@ -336,11 +336,13 @@ void test_ble_submission_never_waits_for_lvgl_and_retries_latest_state() {
   CHECK(moto::test::phone_nav_bridge_board_lock_count() == 1);
 
   moto::test::phone_nav_bridge_set_board_lock_available(true);
-  pump(bridge);
+  CHECK(bridge.render_pending_for_test());
   CHECK(moto::test::phone_nav_bridge_apply_count() == 1);
   CHECK(moto::test::phone_nav_bridge_last_road_name() == "保留的最新状态");
   CHECK(moto::test::phone_nav_bridge_last_maneuver() ==
         MOTO_MANEUVER_RIGHT);
+  CHECK(!bridge.render_pending_for_test());
+  CHECK(moto::test::phone_nav_bridge_apply_count() == 1);
 }
 
 void test_phone_connection_lifecycle_reaches_the_ui() {

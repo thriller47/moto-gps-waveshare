@@ -33,7 +33,7 @@ class PhoneNavBridge {
 #ifndef ESP_PLATFORM
   // Deterministic pump for native tests. Production firmware always uses the
   // task created by start_renderer().
-  void render_pending_for_test();
+  bool render_pending_for_test();
 #endif
   void on_link_state(bool active);
   bool has_ever_connected() const noexcept {
@@ -91,7 +91,8 @@ class PhoneNavBridge {
   void present_navigation();
   void present_motion();
   void request_render(std::uint32_t flags) noexcept;
-  void render_pending();
+  // True only when a pending map update actually reached LVGL.
+  bool render_pending();
 #ifdef ESP_PLATFORM
   static void render_task(void* context);
   void run_renderer();

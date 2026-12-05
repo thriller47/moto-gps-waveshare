@@ -252,6 +252,31 @@ void test_motion_render_pacing_policy() {
   CHECK(remaining_motion_wait_ms(1000, 1024, 25) == 1U);
   CHECK(remaining_motion_wait_ms(1000, 1025, 25) == 0U);
   CHECK(remaining_motion_wait_ms(0, 1000, 250) == 0U);
+
+  moto::nav::MotionRenderPacingClock clock;
+  CHECK(clock.wait_ms(1000, 25) == 0U);
+  CHECK(clock.wait_ms(1000, 250) == 0U);
+  clock.record_result(true, 1000, 1018, 90.0F);
+  // 18 ms preparation/lock/apply consumes part of the 25 ms slot.
+  CHECK(clock.wait_ms(1018, 25) == 7U);
+  CHECK(clock.wait_ms(1024, 25) == 1U);
+  CHECK(clock.wait_ms(1025, 25) == 0U);
+  // Idle remains completion-to-start, not a higher-power stationary loop.
+  CHECK(clock.wait_ms(1018, 250) == 250U);
+  CHECK(clock.wait_ms(1267, 250) == 1U);
+  CHECK(clock.wait_ms(1268, 250) == 0U);
+  // A failed lock or empty request cannot shift timestamps or heading.
+  clock.record_result(false, 1025, 1275, 180.0F);
+  CHECK(clock.last_heading_deg() == 90.0F);
+  CHECK(clock.wait_ms(1275, 25) == 0U);
+  CHECK(clock.wait_ms(1275, 250) == 0U);
+  // Slow successful apply: no extra 25 ms gap and no catch-up burst.
+  clock.record_result(true, 1300, 1345, 95.0F);
+  CHECK(clock.wait_ms(1345, 25) == 0U);
+  CHECK(clock.last_heading_deg() == 95.0F);
+  clock.record_result(true, 1345, 1350, 96.0F);
+  CHECK(clock.wait_ms(1350, 25) == 20U);
+  CHECK(clock.wait_ms(100, 25) == 0U);
 }
 
 constexpr int kWidth = MOTO_UI_CANVAS_WIDTH;

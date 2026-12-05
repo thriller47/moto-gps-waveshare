@@ -171,8 +171,8 @@ bool PhoneNavBridge::start_renderer() {
 }
 
 #ifndef ESP_PLATFORM
-void PhoneNavBridge::render_pending_for_test() {
-  render_pending();
+bool PhoneNavBridge::render_pending_for_test() {
+  return render_pending();
 }
 #endif
 
@@ -1224,11 +1224,11 @@ void PhoneNavBridge::request_render(std::uint32_t flags) noexcept {
 #endif
 }
 
-void PhoneNavBridge::render_pending() {
+bool PhoneNavBridge::render_pending() {
   const std::uint32_t requested =
       pending_render_flags_.exchange(0, std::memory_order_acq_rel);
   if (requested == 0U) {
-    return;
+    return false;
   }
 
   const bool navigation = (requested & RenderNavigation) != 0U;
@@ -1311,7 +1311,7 @@ void PhoneNavBridge::render_pending() {
     nav_bench_projection = nav_bench_proj_max = nav_bench_lock_max = nav_bench_apply_max = 0;
     nav_bench_count = nav_bench_timeouts = 0;
   }
-  if (bench_phase >= moto_auto_benchmark::kPhaseCount) return;
+  if (bench_phase >= moto_auto_benchmark::kPhaseCount) return false;
   const bool bench_measuring = bench_phase >= 0;
   const auto bench_projection_start = bench_measuring ? esp_timer_get_time() : 0;
   if (bench_measuring) {
@@ -1401,7 +1401,7 @@ void PhoneNavBridge::render_pending() {
     vTaskDelay(pdMS_TO_TICKS(10));
 #endif
     request_render(requested);
-    return;
+    return false;
   }
 #if defined(ESP_PLATFORM) && (defined(MOTO_ESP_CURVE_ZOOM_EXPERIMENT) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT))
   const std::uint64_t lock_done_us =
@@ -1484,6 +1484,7 @@ void PhoneNavBridge::render_pending() {
     lvgl_apply_max_us = 0;
   }
 #endif
+  return navigation || motion;
 }
 
 #ifdef ESP_PLATFORM
@@ -1493,8 +1494,7 @@ void PhoneNavBridge::render_task(void* context) {
 
 void PhoneNavBridge::run_renderer() {
   // Motion-only requests are paced; critical BLE updates must remain immediate.
-  std::uint64_t last_map_apply_ms = 0;
-  float last_heading_deg = 0.0F;
+  moto::nav::MotionRenderPacingClock pacing;
   while (true) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     while (true) {
@@ -1516,9 +1516,8 @@ void PhoneNavBridge::run_renderer() {
             ;
         const std::uint32_t period = force_moving_period
             ? moto::nav::kMovingMotionPeriodMs
-            : moto::nav::motion_render_period_ms(speed_mps, last_heading_deg, heading_deg);
-        const std::uint32_t wait = moto::nav::remaining_motion_wait_ms(
-            last_map_apply_ms, monotonic_ms(), period);
+            : moto::nav::motion_render_period_ms(speed_mps, pacing.last_heading_deg(), heading_deg);
+        const std::uint32_t wait = pacing.wait_ms(monotonic_ms(), period);
         if (wait > 0U) {
           // Keep the motion flag pending. A critical navigation notification
           // interrupts this wait and will bypass the motion throttle.
@@ -1527,12 +1526,14 @@ void PhoneNavBridge::run_renderer() {
           continue;
         }
       }
-      const bool updates_map =
-          (pending & (RenderNavigation | RenderMotion)) != 0U;
-      render_pending();
-      if (updates_map) {
-        last_map_apply_ms = monotonic_ms();
-        last_heading_deg = render_snapshot_.heading_deg;
+      // Capture the start of preparation/lock/apply, but only publish that
+      // timestamp after a successful update. Critical navigation requests
+      // still bypass the wait above and refresh the same pacing clock.
+      const auto start_ms = monotonic_ms();
+      const bool applied = render_pending();
+      if (applied) {
+        pacing.record_result(true, start_ms, monotonic_ms(),
+                             render_snapshot_.heading_deg);
       }
     }
   }

@@ -38,4 +38,32 @@ inline std::uint32_t remaining_motion_wait_ms(std::uint64_t last_render_ms,
      now_ms - last_render_ms >= period_ms) return 0;
   return static_cast<std::uint32_t>(period_ms - (now_ms - last_render_ms));
 }
+// The moving period is start-to-start, not completion-to-start. Keep the
+// idle throttle completion-based so stationary power behaviour is unchanged.
+// Only a successful UI apply advances either clock. A timeout/retry or an
+// empty request must not consume a motion slot or change the applied heading.
+class MotionRenderPacingClock {
+ public:
+  std::uint32_t wait_ms(std::uint64_t now_ms, std::uint32_t period_ms) const {
+    const auto reference = period_ms == kIdleMotionPeriodMs
+        ? last_complete_ms_ : last_start_ms_;
+    return remaining_motion_wait_ms(reference, now_ms, period_ms);
+  }
+
+  float last_heading_deg() const { return last_heading_deg_; }
+
+  void record_result(bool applied, std::uint64_t start_ms,
+                     std::uint64_t complete_ms, float heading_deg) {
+    if (!applied) return;
+    last_start_ms_ = start_ms;
+    last_complete_ms_ = complete_ms;
+    last_heading_deg_ = heading_deg;
+  }
+
+ private:
+  std::uint64_t last_start_ms_ = 0;
+  std::uint64_t last_complete_ms_ = 0;
+  float last_heading_deg_ = 0.0F;
+};
+
 }  // namespace moto::nav
