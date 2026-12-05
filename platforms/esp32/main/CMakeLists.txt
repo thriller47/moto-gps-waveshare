@@ -264,8 +264,14 @@ endif()
 if(MOTO_ESP_SWAPPED_MASK16 AND (NOT moto_swapped_enabled OR MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_PARALLEL_DRAW))
     message(FATAL_ERROR "L3 requires swapped RGB565, parallel draw and RoundRoadCull OFF")
 endif()
-if(MOTO_ESP_IRAM_SWAPPED_FILL AND (NOT moto_swapped_enabled OR MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_PARALLEL_DRAW))
-    message(FATAL_ERROR "L4A requires swapped RGB565, parallel draw and RoundRoadCull OFF")
+# L6 explicitly permits the two measured candidates together. All other
+# L4A requirements (including masks, original blend and profiler guards
+# in top-level CMake) remain unchanged.
+if(MOTO_ESP_IRAM_SWAPPED_FILL AND (NOT moto_swapped_enabled OR NOT MOTO_ESP_PARALLEL_DRAW))
+    message(FATAL_ERROR "L4A/L6 requires swapped RGB565 and parallel draw")
+endif()
+if(MOTO_ESP_IRAM_SWAPPED_FILL AND MOTO_ESP_ROUND_ROAD_CULL)
+    message(STATUS "Moto L6: combined round-road culling + IRAM swapped fill")
 endif()
 if(MOTO_ESP_IRAM_LINE_SKEW AND (NOT moto_swapped_enabled OR MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_PARALLEL_DRAW))
     message(FATAL_ERROR "L4B requires swapped RGB565, parallel draw and RoundRoadCull OFF")

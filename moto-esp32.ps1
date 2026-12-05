@@ -173,8 +173,17 @@ try {
         throw 'This branch does not support IramLine.'
     }
     if ($cmakeSource.Contains('MOTO_ESP_IRAM_SWAPPED_FILL')) {
-        if ($IramBlend -eq 'On' -and ($SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
-            throw 'IramBlend requires original swapped RGB565, SwappedMask16 Off, RoundRoadCull Off and profilers Off.'
+        if ($IramBlend -eq 'On' -and ($SwappedMask16 -ne 'Off' -or $IramLine -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'IramBlend requires original swapped RGB565, SwappedMask16/IramLine Off and profilers Off.'
+        }
+        if ($IramBlend -eq 'On' -and $RoundRoadCull -eq 'On') {
+            if (-not $cmakeSource.Contains('Moto L6: combined round-road culling + IRAM swapped fill')) {
+                throw 'This branch does not support the L6 combination.'
+            }
+            if ($DrawTiles -ne '1' -or $NavCore -ne '0' -or $Draw0Priority -ne '2') {
+                throw 'L6 requires DrawTiles 1, NavCore 0 and Draw0Priority 2.'
+            }
+            Write-Host 'L6: combined round-road culling + IRAM swapped fill'
         }
         $buildArgs += "-DMOTO_ESP_IRAM_SWAPPED_FILL=$($IramBlend.ToUpperInvariant())"
         Write-Host "IRAM swapped fill: $IramBlend"
