@@ -344,6 +344,21 @@ if(NOT MOTO_ESP_DRAW0_FAIR_PRIORITY)
     endif()
 endif()
 
+# L7A is deliberately based on the measured L6 combination.
+if(MOTO_ESP_LVGL_OPT STREQUAL "O3")
+    if(NOT moto_swapped_enabled OR NOT MOTO_ESP_PARALLEL_DRAW
+       OR NOT MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_IRAM_SWAPPED_FILL
+       OR NOT MOTO_ESP_IRAM_MASKS OR NOT MOTO_ESP_DRAW0_FAIR_PRIORITY
+       OR NOT MOTO_ESP_LVGL_DRAW_TILES STREQUAL "1"
+       OR NOT MOTO_ESP_NAV_PRODUCER_CORE STREQUAL "0"
+       OR NOT MOTO_ESP_LVGL_POOL_KIB STREQUAL "16"
+       OR MOTO_ESP_IRAM_LINE_SKEW OR MOTO_ESP_SWAPPED_MASK16
+       OR MOTO_ESP_RGB565_FAST_BLEND_RETEST
+       OR MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_FLUSH_PROFILE)
+        message(FATAL_ERROR "L7A requires the complete L6 reference configuration")
+    endif()
+endif()
+
 # Keep 5s FreeRTOS runtime telemetry enabled for the upcoming LVGL tuning.
 # Requires sdkconfig.perf.defaults in addition to sdkconfig.defaults.
 option(MOTO_ESP_PERF_TELEMETRY_EXPERIMENT

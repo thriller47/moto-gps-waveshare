@@ -19,7 +19,8 @@ param(
     [ValidateSet('Off','On')][string]$IramLine = 'Off',
     [ValidateSet('1','2')][string]$DrawTiles = '1',
     [ValidateSet('0','1')][string]$NavCore = '0',
-    [ValidateSet('2','3')][string]$Draw0Priority = '2'
+    [ValidateSet('2','3')][string]$Draw0Priority = '2',
+    [ValidateSet('O2','O3')][string]$LvglOpt = 'O2'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -128,6 +129,17 @@ try {
         Write-Host "Benchmark scene: $BenchScene"
     } elseif ($BenchScene -ne 'Grid') {
         throw 'This branch does not support complex scene A/B parameters.'
+    }
+    $l7Supported = $cmakeSource.Contains('L7A requires the complete L6 reference configuration')
+    if ($l7Supported) {
+        if ($LvglOpt -eq 'O3' -and ($RoundRoadCull -ne 'On' -or $IramBlend -ne 'On' -or $SwappedRGB565 -ne 'On' -or $DrawTiles -ne '1' -or $NavCore -ne '0' -or $Draw0Priority -ne '2' -or $IramLine -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off')) {
+            throw 'L7A LvglOpt O3 requires L6: SwappedRGB565 On, RoundRoadCull On, IramBlend On, Tile1, NavCore 0, Draw0Priority 2 and other experiments Off.'
+        }
+        # Explicit default clears the previous O3 experiment from the cache.
+        $buildArgs += "-DMOTO_ESP_LVGL_OPT=$LvglOpt"
+        Write-Host "LVGL optimization: $LvglOpt"
+    } elseif ($LvglOpt -ne 'O2') {
+        throw 'This branch does not support LvglOpt.'
     }
     # L5C: top-level option is mirrored by main's isolation guard.
     if ($cmakeSource.Contains('L5C requires Tile1')) {
@@ -259,13 +271,21 @@ try {
     foreach ($setting in $required) {
         if ($actual -cnotcontains $setting) { throw "Kconfig did not enable $setting; inspect sdkconfig before building." }
     }
+    # Verify generated commands before spending time building the experiment.
+    $verifyL7 = $l7Supported -and ($LvglOpt -eq 'O3' -or $PSBoundParameters.ContainsKey('LvglOpt')) -and $RoundRoadCull -eq 'On' -and $IramBlend -eq 'On'
+    if ($verifyL7) {
+        Invoke-Checked python @('../../scripts/diagnostics/check_esp_lvgl_opt.py', 'build/compile_commands.json', '--mode', $LvglOpt)
+    }
     Invoke-Checked idf.py ($buildArgs + @('build'))
-    if ($cmakeSource.Contains('MOTO_ESP_IRAM_LINE_SKEW') -and $PSBoundParameters.ContainsKey('IramLine')) {
+    if ($verifyL7) {
+        Invoke-Checked python @('../../scripts/diagnostics/check_esp_lvgl_opt.py', 'build/compile_commands.json', '--mode', $LvglOpt, '--elf', 'build/moto_gps_esp32.elf')
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_IRAM_LINE_SKEW') -and $PSBoundParameters.ContainsKey('IramLine') -and -not $verifyL7) {
         # Verify the optimized public function, section and size.
         # Fail before flashing if the linker/optimizer changed the experiment.
         Invoke-Checked python @('../../scripts/diagnostics/check_esp_iram_line.py', 'build/moto_gps_esp32.elf', '--mode', $IramLine)
     }
-    if (($cmakeSource.Contains('MOTO_ESP_IRAM_SWAPPED_FILL') -and $PSBoundParameters.ContainsKey('IramBlend')) -or
+    if ($verifyL7 -or ($cmakeSource.Contains('MOTO_ESP_IRAM_SWAPPED_FILL') -and $PSBoundParameters.ContainsKey('IramBlend')) -or
         ($cmakeSource.Contains('MOTO_ESP_IRAM_LINE_SKEW') -and $PSBoundParameters.ContainsKey('IramLine'))) {
         Invoke-Checked idf.py @('size')
     }

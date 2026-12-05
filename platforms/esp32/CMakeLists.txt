@@ -132,6 +132,12 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 # original upstream priority 3, without changing the shim or scheduler.
 option(MOTO_ESP_DRAW0_FAIR_PRIORITY
     "Run CPU0 software draw worker at navigation task priority" ON)
+# L7A: opt-in compiler experiment on the LVGL component only.
+set(MOTO_ESP_LVGL_OPT "O2" CACHE STRING "LVGL optimization experiment (O2 or O3)")
+set_property(CACHE MOTO_ESP_LVGL_OPT PROPERTY STRINGS O2 O3)
+if(NOT MOTO_ESP_LVGL_OPT MATCHES "^O[23]$")
+    message(FATAL_ERROR "MOTO_ESP_LVGL_OPT must be O2 or O3")
+endif()
 project(moto_gps_esp32)
 
 # Keep the known upstream warning about the legacy expansion budget visible
@@ -139,6 +145,17 @@ project(moto_gps_esp32)
 # our configurable initial internal + 2 MiB PSRAM pools. All other translation units keep
 # ESP-IDF's warning-as-error policy; no change to vendor sources or allocator.
 idf_component_get_property(moto_lvgl_target lvgl COMPONENT_LIB)
+if(MOTO_ESP_LVGL_OPT STREQUAL "O3")
+    if(NOT CONFIG_COMPILER_OPTIMIZATION_PERF OR NOT CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_ENABLE)
+        message(FATAL_ERROR "L7A requires the original ESP-IDF performance optimization and assertions enabled")
+    endif()
+    # Append only to the pinned LVGL component, not IDF global flags or
+    # consumers of its headers. The launcher checks the effective last -O
+    # in compile_commands.json rather than assuming flag order.
+    target_compile_options(${moto_lvgl_target} PRIVATE
+        "$<$<COMPILE_LANGUAGE:C,CXX>:-O3>")
+endif()
+message(STATUS "Moto LVGL optimization: ${MOTO_ESP_LVGL_OPT} (O2 = inherited IDF performance baseline)")
 set(moto_lvgl_tlsf "${MOTO_LVGL_COMPONENT_DIR}/src/stdlib/builtin/lv_tlsf.c")
 if(NOT EXISTS "${moto_lvgl_tlsf}")
     message(FATAL_ERROR "Pinned LVGL TLSF source missing")
