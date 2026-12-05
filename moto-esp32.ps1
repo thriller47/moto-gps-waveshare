@@ -127,8 +127,9 @@ try {
         $buildArgs += '-DMOTO_ESP_SHORT_ROAD_SIMPLIFY=OFF'
     }
     if ($cmakeSource.Contains('MOTO_ESP_SWAPPED_RGB565')) {
-        if ($SwappedRGB565 -eq 'On' -and ($RasterProfile -ne 'Off' -or $BufferRows -ne '320' -or $QspiMHz -ne '30' -or $QueueDepth -ne '10')) {
-            throw 'Swapped RGB565 requires RasterProfile Off, BufferRows320, QSPI30 and queue10.'
+        $rasterSupportsSwapped = $cmakeSource.Contains('RasterProfile supports both byte orders (L1)')
+        if ($SwappedRGB565 -eq 'On' -and (($RasterProfile -ne 'Off' -and -not $rasterSupportsSwapped) -or $BufferRows -ne '320' -or $QspiMHz -ne '30' -or $QueueDepth -ne '10')) {
+            throw 'Swapped RGB565 requires compatible raster profiler (or RasterProfile Off), BufferRows320, QSPI30 and queue10.'
         }
         $buildArgs += "-DMOTO_ESP_SWAPPED_RGB565=$($SwappedRGB565.ToUpperInvariant())"
         Write-Host "GPS RGB565 swapped: $SwappedRGB565"

@@ -128,6 +128,18 @@ if(MOTO_ESP_IRAM_MASKS)
 endif()
 
 if(MOTO_ESP_RASTER_PROFILE)
+    # L1: validate both byte-order implementations and exact fill call sites.
+    # No aliases in the implementations themselves and no altered pixel math.
+    if(NOT CONFIG_LV_DRAW_SW_SUPPORT_RGB565 OR NOT CONFIG_LV_DRAW_SW_SUPPORT_RGB565_SWAPPED)
+        message(FATAL_ERROR "Raster profiling requires native and swapped RGB565 support")
+    endif()
+    set(moto_profile_blend_tu "${MOTO_LVGL_COMPONENT_DIR}/src/draw/sw/blend/lv_draw_sw_blend.c")
+    file(READ "${moto_profile_blend_tu}" moto_profile_blend_source)
+    string(FIND "${moto_profile_blend_source}" "lv_draw_sw_blend_color_to_rgb565(fill_dsc);" moto_profile_native_site)
+    string(FIND "${moto_profile_blend_source}" "lv_draw_sw_blend_color_to_rgb565_swapped(fill_dsc);" moto_profile_swapped_site)
+    if(moto_profile_native_site LESS 0 OR moto_profile_swapped_site LESS 0)
+        message(FATAL_ERROR "Raster profile RGB565 fill call sites changed")
+    endif()
     # Include real declarations before remapping ONLY calls from these
     # three TUs. In particular do not remap the address checked at boot
     # or the implementation of the IRAM mask function itself.

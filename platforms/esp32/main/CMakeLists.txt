@@ -232,7 +232,8 @@ if(NOT MOTO_ESP_SWAPPED_RGB565 MATCHES "^(AUTO|ON|OFF)$")
     message(FATAL_ERROR "MOTO_ESP_SWAPPED_RGB565 must be AUTO, ON or OFF")
 endif()
 set(moto_swapped_supported ON)
-if(MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_RGB565_FAST_BLEND_RETEST
+# RasterProfile supports both byte orders (L1); keep all other J guards.
+if(MOTO_ESP_RGB565_FAST_BLEND_RETEST
    OR NOT MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "PSRAM320"
    OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10"
    OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0")
@@ -240,7 +241,7 @@ if(MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_RGB565_FAST_BLEND_RETEST
 endif()
 set(moto_swapped_enabled OFF)
 if(MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON" AND NOT moto_swapped_supported)
-    message(FATAL_ERROR "Swapped RGB565 requires RasterProfile OFF, reference blend, PSRAM320, QSPI30, queue10")
+    message(FATAL_ERROR "Swapped RGB565 requires reference blend, PSRAM320, QSPI30, queue10")
 elseif(NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "OFF" AND moto_swapped_supported)
     set(moto_swapped_enabled ON)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_SWAPPED_RGB565=1)
