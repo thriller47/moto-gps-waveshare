@@ -545,6 +545,16 @@ esp_err_t initialize_hidden_panel(std::size_t maximum_transfer_size,
   const bool l8d_active = display_profile_auto_bench && display_profile_te_off &&
                           display_profile_dual_core && display_profile_mhz == 30;
   const int requested_bus_mhz = l8d_active ? 40 : 30;
+#if defined(MOTO_ESP_L8E4_QSPI40)
+  // Fail closed: the clock and priority experiments must share the same gate.
+  // gdma_priority_active is only true after successful priority setup here.
+  if (l8d_active != gdma_priority_active) {
+    ESP_LOGE(kTag, "L8E4 clock/priority gate mismatch");
+    return ESP_ERR_INVALID_STATE;
+  }
+  ESP_LOGI(kTag, "L8E4_QSPI40 active=%d requested_mhz=%d tx_priority=%d",
+      l8d_active, requested_bus_mhz, gdma_priority_active ? 5 : 0);
+#endif
   ESP_LOGI(kTag, "L8D_QSPI40 active=%d requested_mhz=%d", l8d_active, requested_bus_mhz);
 #else
   const int requested_bus_mhz = MOTO_ESP_LCD_CLOCK_OVERRIDE != 0

@@ -164,9 +164,11 @@ try {
         throw 'This branch does not support DmaStaging.'
     }
     if ($cmakeSource.Contains('L8E3 requires L8B direct DMA')) {
-        if ($GdmaTxPriority -ne '0' -and ($LvglPool -ne 'Psram' -or $DmaStaging -ne 'Off' -or $QspiMHz -ne '30' -or $SwappedRGB565 -ne 'On' -or $QueueDepth -ne '10')) {
-            throw 'L8E3 GdmaTxPriority 5 requires L8B direct DMA, QSPI30, SwappedRGB565 On and QueueDepth10.'
+        $l8e4Clock = $cmakeSource.Contains('MOTO_ESP_L8E4_QSPI40') -and $QspiMHz -eq '40'
+        if ($GdmaTxPriority -ne '0' -and ($LvglPool -ne 'Psram' -or $DmaStaging -ne 'Off' -or ($QspiMHz -ne '30' -and -not $l8e4Clock) -or $SwappedRGB565 -ne 'On' -or $QueueDepth -ne '10')) {
+            throw 'L8E3 GdmaTxPriority 5 requires L8B direct DMA, QSPI30 (or isolated L8E4 QSPI40), SwappedRGB565 On and QueueDepth10.'
         }
+        if ($l8e4Clock -and $GdmaTxPriority -eq '5') { Write-Host 'L8E4: QSPI40 + GDMA TX5 only during automatic benchmark; normal boot QSPI30/default priority.' }
         $buildArgs += "-DMOTO_ESP_GDMA_TX_PRIORITY=$GdmaTxPriority"
         Write-Host "LCD GDMA TX priority: $GdmaTxPriority (5 only during automatic benchmark)"
     } elseif ($GdmaTxPriority -ne '0') {

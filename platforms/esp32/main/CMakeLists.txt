@@ -392,14 +392,18 @@ endif()
 if(NOT MOTO_ESP_GDMA_TX_PRIORITY STREQUAL "0")
     if(NOT MOTO_ESP_LVGL_SINGLE_PSRAM
        OR MOTO_ESP_LCD_STAGING
-       OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0"
+       OR (NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0" AND NOT moto_l8d_clock)
        OR NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON"
        OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10")
-        message(FATAL_ERROR "L8E3 requires L8B direct DMA, QSPI30, swapped ON and queue10")
+        message(FATAL_ERROR "L8E3 requires L8B direct DMA, QSPI30 (or isolated L8E4 QSPI40), swapped ON and queue10")
     endif()
     target_sources(${COMPONENT_LIB} PRIVATE "moto_lcd_gdma_priority.c")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_GDMA_TX_PRIORITY=5)
     message(STATUS "L8E3: LCD GDMA TX priority 5 only during automatic TE-OFF benchmark")
+    if(moto_l8d_clock)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_L8E4_QSPI40=1)
+        message(STATUS "L8E4: QSPI40 plus LCD GDMA TX priority5 only in automatic benchmark")
+    endif()
 endif()
 
 # L7A is deliberately based on the measured L6 combination.

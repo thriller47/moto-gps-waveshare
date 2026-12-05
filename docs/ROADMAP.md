@@ -50,7 +50,10 @@ Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core,
 - [x] **L8D — QSPI40 retest**: fallito prima del Dense, DMA TX underflow/ESP_ERR_INVALID_STATE anche con SRAM recuperata. Rollback30.
 - [x] **L8E1 — Clock reale**: IDF LCD_SPI_CLOCK actual_khz26666 per 30MHz richiesti, boot/BLE OK; DMA burst32 e underflow PSRAM verificati nel sorgente.
 - [x] **L8E2 — Trasferimento SRAM staging**: Dense completato, no underflow/timeout, FPS28,704→18,448 (-35,73%), flush~22ms/frame (riciclo~18ms/frame); scartato, DmaStaging Off.
-- [ ] **L8E3 — Priorità GDMA TX**: GdmaTxPriority 0/5, solo L8B direct/queue10/QSPI30 automatico TE OFF, IDF5.5.6 private API isolata, nessun accesso registri globali. Dense30 A/B poi eventuale 40 autorizzato.
+- [x] **L8E3 — Priorità GDMA TX**: Dense30 28,718 vs28,704 FPS (+0,049%), heap invariato, no underflow/NAV timeout; un errore adapter lock non attribuito. Non promuovere.
+- [ ] **L8E4 — QSPI40 + GDMA TX5**: implementato solo automatico TE OFF, L8B direct/queue10, normal reboot30/default; test a banco, underflow possibile, rollback30/priority0.
+- [ ] **L8E5 — TE ISR OFF**: esperimento separato a QSPI30, disarmo solo GPIO13 dopo probe stabile, preservare touch e servizio globale.
+- [ ] **L8E6 — Timeout lock LVGL**: attribuire task e timeout al fallimento, senza overhead significativo sul percorso riuscito; distinguere NAV da batteria/power/altri chiamanti.
 - [ ] **M — Cache writeback**: valutare solo con evidenza, nessuna rimozione sync; costo residuo misurato I 1,1525ms/frame.
 - [ ] **Alternativa swap (sospesa; solo fallback nativo)**: leggere implementazione upstream prima di riscriverla (potrebbe già essere SWAR). Microbenchmark 16/32 bit SWAR, eventuale 64 bit solo con prova; allineamento, aliasing e code dispari. IRAM solo dopo bilancio memoria; non rimuovere cache sync.
 - [ ] **TE ISR OFF**: valutare disarmo dopo probe quando TE OFF e non paced, mantenere riattivazione/probe/reset diagnostica e modalità TE ON/early_te; ANYEDGE fino a 120 interrupt/s teorici, non 60 context switch garantiti. Confrontare FPS/jitter, stabilità e consumi.
