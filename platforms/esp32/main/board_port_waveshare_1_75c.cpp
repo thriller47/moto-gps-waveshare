@@ -49,6 +49,9 @@
 #include "freertos/task.h"
 #include "freertos/idf_additions.h"
 #include "sdkconfig.h"
+#if defined(MOTO_ESP_GDMA_TX_PRIORITY)
+extern "C" esp_err_t moto_lcd_gdma_raise_tx_priority(spi_host_device_t host);
+#endif
 #if defined(MOTO_ESP_LCD_STAGING)
 extern "C" esp_err_t moto_lcd_staging_begin(spi_host_device_t host);
 extern "C" void moto_lcd_staging_phase(int previous, int next);
@@ -517,6 +520,17 @@ esp_err_t initialize_hidden_panel(std::size_t maximum_transfer_size,
   ESP_RETURN_ON_ERROR(
       spi_bus_initialize(BSP_LCD_SPI_NUM, &bus_config, SPI_DMA_CH_AUTO), kTag,
       "CO5300 QSPI bus initialization failed");
+
+#if defined(MOTO_ESP_GDMA_TX_PRIORITY)
+  const bool gdma_priority_active = display_profile_auto_bench && display_profile_te_off &&
+                                    display_profile_dual_core && display_profile_mhz == 30;
+  if (gdma_priority_active) {
+    ESP_RETURN_ON_ERROR(moto_lcd_gdma_raise_tx_priority(BSP_LCD_SPI_NUM), kTag,
+                        "L8E3 LCD TX GDMA priority failed");
+  } else {
+    ESP_LOGI(kTag, "L8E3_GDMA active=0 priority=default");
+  }
+#endif
 
   esp_lcd_panel_io_spi_config_t io_config{};
   io_config.cs_gpio_num = static_cast<gpio_num_t>(BSP_LCD_CS);

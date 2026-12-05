@@ -22,7 +22,8 @@ param(
     [ValidateSet('2','3')][string]$Draw0Priority = '2',
     [ValidateSet('O2','O3')][string]$LvglOpt = 'O2',
     [ValidateSet('Split','Psram')][string]$LvglPool = 'Split',
-    [ValidateSet('Off','On')][string]$DmaStaging = 'Off'
+    [ValidateSet('Off','On')][string]$DmaStaging = 'Off',
+    [ValidateSet('0','5')][string]$GdmaTxPriority = '0'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -161,6 +162,15 @@ try {
         Write-Host "DMA staging: $DmaStaging (On uses queue2 only during automatic benchmark)"
     } elseif ($DmaStaging -ne 'Off') {
         throw 'This branch does not support DmaStaging.'
+    }
+    if ($cmakeSource.Contains('L8E3 requires L8B direct DMA')) {
+        if ($GdmaTxPriority -ne '0' -and ($LvglPool -ne 'Psram' -or $DmaStaging -ne 'Off' -or $QspiMHz -ne '30' -or $SwappedRGB565 -ne 'On' -or $QueueDepth -ne '10')) {
+            throw 'L8E3 GdmaTxPriority 5 requires L8B direct DMA, QSPI30, SwappedRGB565 On and QueueDepth10.'
+        }
+        $buildArgs += "-DMOTO_ESP_GDMA_TX_PRIORITY=$GdmaTxPriority"
+        Write-Host "LCD GDMA TX priority: $GdmaTxPriority (5 only during automatic benchmark)"
+    } elseif ($GdmaTxPriority -ne '0') {
+        throw 'This branch does not support GdmaTxPriority.'
     }
     # L5C: top-level option is mirrored by main's isolation guard.
     if ($cmakeSource.Contains('L5C requires Tile1')) {

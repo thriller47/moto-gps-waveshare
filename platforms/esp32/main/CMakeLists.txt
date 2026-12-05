@@ -56,6 +56,7 @@ idf_component_register(
         esp_driver_gpio
         esp_driver_i2c
         esp_driver_i2s
+        esp_driver_spi
         esp_codec_dev
         esp_audio_codec
         esp_http_client
@@ -379,6 +380,26 @@ if(MOTO_ESP_LCD_STAGING)
         message(FATAL_ERROR "L8E2 requires L8B, QSPI30, explicit swapped ON and baseline queue10")
     endif()
     message(STATUS "L8E2: automatic TE-OFF benchmark only, 2 x 4096B SRAM, staged queue2; normal boot direct queue10")
+endif()
+
+# L8E3: raise only the initialized LCD SPI bus TX GDMA channel priority.
+# Private IDF API isolated in a C translation unit, version checked there.
+set(MOTO_ESP_GDMA_TX_PRIORITY "0" CACHE STRING "L8E3 LCD GDMA TX priority (0 or 5)")
+set_property(CACHE MOTO_ESP_GDMA_TX_PRIORITY PROPERTY STRINGS 0 5)
+if(NOT MOTO_ESP_GDMA_TX_PRIORITY MATCHES "^(0|5)$")
+    message(FATAL_ERROR "MOTO_ESP_GDMA_TX_PRIORITY must be 0 or 5")
+endif()
+if(NOT MOTO_ESP_GDMA_TX_PRIORITY STREQUAL "0")
+    if(NOT MOTO_ESP_LVGL_SINGLE_PSRAM
+       OR MOTO_ESP_LCD_STAGING
+       OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0"
+       OR NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON"
+       OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10")
+        message(FATAL_ERROR "L8E3 requires L8B direct DMA, QSPI30, swapped ON and queue10")
+    endif()
+    target_sources(${COMPONENT_LIB} PRIVATE "moto_lcd_gdma_priority.c")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_GDMA_TX_PRIORITY=5)
+    message(STATUS "L8E3: LCD GDMA TX priority 5 only during automatic TE-OFF benchmark")
 endif()
 
 # L7A is deliberately based on the measured L6 combination.
