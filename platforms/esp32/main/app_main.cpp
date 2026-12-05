@@ -91,7 +91,7 @@ void motion_tick_task(void* context) {
   static_assert(CONFIG_LV_DEF_REFR_PERIOD == period_ms,
                 "sdkconfig refresh and motion cadence must match");
   static_assert(CONFIG_FREERTOS_HZ == 1000,
-                "K2 requires the existing 1 ms FreeRTOS tick");
+                "Motion pacing requires the existing 1 ms FreeRTOS tick");
   ESP_LOGI("moto_motion", "MOTION_CADENCE period_ms=%u lvgl_refresh_ms=%u tick_hz=%u idle_ms=%u",
            static_cast<unsigned>(period_ms),
            static_cast<unsigned>(LV_DEF_REFR_PERIOD),

@@ -243,12 +243,12 @@ void test_motion_render_pacing_policy() {
   using moto::nav::remaining_motion_wait_ms;
   CHECK(motion_render_period_ms(0.0F, 90.0F, 90.5F) == 250U);
   CHECK(motion_render_period_ms(0.49F, 359.0F, 0.0F) == 250U);
-  CHECK(motion_render_period_ms(0.0F, 90.0F, 92.0F) == 20U);
-  CHECK(motion_render_period_ms(0.5F, 90.0F, 90.0F) == 20U);
-  CHECK(motion_render_period_ms(20.0F, 90.0F, 90.0F) == 20U);
+  CHECK(motion_render_period_ms(0.0F, 90.0F, 92.0F) == 16U);
+  CHECK(motion_render_period_ms(0.5F, 90.0F, 90.0F) == 16U);
+  CHECK(motion_render_period_ms(20.0F, 90.0F, 90.0F) == 16U);
   CHECK(remaining_motion_wait_ms(1000, 1100, 250) == 150U);
   CHECK(remaining_motion_wait_ms(1000, 1250, 250) == 0U);
-  CHECK(motion_render_period_ms(0.0F, 359.0F, 1.0F) == 20U);
+  CHECK(motion_render_period_ms(0.0F, 359.0F, 1.0F) == 16U);
   CHECK(remaining_motion_wait_ms(1000, 1024, 25) == 1U);
   CHECK(remaining_motion_wait_ms(1000, 1025, 25) == 0U);
   CHECK(remaining_motion_wait_ms(0, 1000, 250) == 0U);
@@ -256,6 +256,7 @@ void test_motion_render_pacing_policy() {
   moto::nav::MotionRenderPacingClock clock;
   CHECK(clock.wait_ms(1000, 25) == 0U);
   CHECK(clock.wait_ms(1000, 20) == 0U);
+  CHECK(clock.wait_ms(1000, 16) == 0U);
   CHECK(clock.wait_ms(1000, 250) == 0U);
   clock.record_result(true, 1000, 1018, 90.0F);
   // 18 ms preparation/lock/apply consumes part of the 25 ms slot.
@@ -263,9 +264,11 @@ void test_motion_render_pacing_policy() {
   CHECK(clock.wait_ms(1024, 25) == 1U);
   CHECK(clock.wait_ms(1025, 25) == 0U);
   // K2: the same work leaves only 2 ms of the 20 ms moving slot.
-  CHECK(clock.wait_ms(1018, moto::nav::kMovingMotionPeriodMs) == 2U);
-  CHECK(clock.wait_ms(1019, moto::nav::kMovingMotionPeriodMs) == 1U);
-  CHECK(clock.wait_ms(1020, moto::nav::kMovingMotionPeriodMs) == 0U);
+  CHECK(clock.wait_ms(1018, 20) == 2U);
+  CHECK(clock.wait_ms(1019, 20) == 1U);
+  CHECK(clock.wait_ms(1020, 20) == 0U);
+  // K3: 18 ms work already exhausts a 16 ms slot.
+  CHECK(clock.wait_ms(1018, moto::nav::kMovingMotionPeriodMs) == 0U);
   // Idle remains completion-to-start, not a higher-power stationary loop.
   CHECK(clock.wait_ms(1018, 250) == 250U);
   CHECK(clock.wait_ms(1267, 250) == 1U);
@@ -275,6 +278,7 @@ void test_motion_render_pacing_policy() {
   CHECK(clock.last_heading_deg() == 90.0F);
   CHECK(clock.wait_ms(1275, 25) == 0U);
   CHECK(clock.wait_ms(1275, 20) == 0U);
+  CHECK(clock.wait_ms(1275, 16) == 0U);
   CHECK(clock.wait_ms(1275, 250) == 0U);
   // Slow successful apply: no extra 25 ms gap and no catch-up burst.
   clock.record_result(true, 1300, 1345, 95.0F);
@@ -283,6 +287,9 @@ void test_motion_render_pacing_policy() {
   clock.record_result(true, 1345, 1350, 96.0F);
   CHECK(clock.wait_ms(1350, 25) == 20U);
   CHECK(clock.wait_ms(1350, 20) == 15U);
+  CHECK(clock.wait_ms(1350, moto::nav::kMovingMotionPeriodMs) == 11U);
+  CHECK(clock.wait_ms(1360, moto::nav::kMovingMotionPeriodMs) == 1U);
+  CHECK(clock.wait_ms(1361, moto::nav::kMovingMotionPeriodMs) == 0U);
   CHECK(clock.wait_ms(100, 25) == 0U);
 }
 

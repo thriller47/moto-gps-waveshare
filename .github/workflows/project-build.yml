@@ -367,7 +367,7 @@ jobs:
           grep -Fxq 'MOTO_ESP_BENCH_SCENE:STRING=GRID' "$cache"
           grep -Fxq 'MOTO_ESP_RASTER_PROFILE:BOOL=OFF' "$cache"
           grep -Fxq 'MOTO_ESP_FLUSH_PROFILE:BOOL=OFF' "$cache"
-          grep -Fxq 'CONFIG_LV_DEF_REFR_PERIOD=20' platforms/esp32/sdkconfig
+          grep -Fxq 'CONFIG_LV_DEF_REFR_PERIOD=16' platforms/esp32/sdkconfig
 
       - name: Rename output binary
         run: |

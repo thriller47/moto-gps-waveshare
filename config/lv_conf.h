@@ -14,10 +14,10 @@
 #ifdef LV_ASSERT_HANDLER_INCLUDE
 #undef LV_ASSERT_HANDLER_INCLUDE
 #endif
-/* Keep ESP32 LVGL and map-motion cadence aligned. The K2 experiment
+/* Keep ESP32 LVGL and map-motion cadence aligned. The K3 experiment
  * changes only ESP32; native and WebAssembly retain their 25 ms refresh. */
 #if defined(ESP_PLATFORM)
-#define LV_DEF_REFR_PERIOD 20
+#define LV_DEF_REFR_PERIOD 16
 #else
 #define LV_DEF_REFR_PERIOD 25
 #endif
