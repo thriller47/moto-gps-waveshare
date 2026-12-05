@@ -45,7 +45,9 @@ Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core,
 - [ ] **L7A — Compiler LVGL O3**: implementato LvglOpt O2/O3 default O2, solo componente LVGL, L6 invariato, verifica compile_commands/ELF/size preflash, asserzioni ON, nessun fast-math. Dense A/B, replay se positivo, heap/stack e qualità.
 - [ ] **L7B — Compiler renderer MotoGPS O3**: solo dopo L7A, confronto separato e test numerici.
 - [ ] **L8A — Frammentazione TLSF**: lv_mem_monitor sotto lock fuori timing, free/contiguo/frag/max_used, heap IDF per capability; warning expand non è frammentazione.
-- [ ] **L8B — Pool unico PSRAM**: valutare LV_MEM_POOL_ALLOC e rimozione compatibile macro deprecata, recupero SRAM vs costo accessi; dopo misura L8A, preservare host/WASM e rollback.
+- [ ] **L8B — Pool unico PSRAM**: Dense riuscito, SRAM min25.088→41.464B, DMA min17.356→33.732B, FPS28,918→28,704, lock max119,223ms; replay30/radio/standby pendenti.
+- [ ] **L8C — Riduzione pool**: solo dopo replay e verifica schermate; non combinare con clock.
+- [ ] **L8D — QSPI40 retest**: solo L8B/L6 O2, automatico TE OFF a banco; normal reboot30, confronto Dense e replay30→40, nessuna promozione senza stabilità.
 - [ ] **M — Cache writeback**: valutare solo con evidenza, nessuna rimozione sync; costo residuo misurato I 1,1525ms/frame.
 - [ ] **Alternativa swap (sospesa; solo fallback nativo)**: leggere implementazione upstream prima di riscriverla (potrebbe già essere SWAR). Microbenchmark 16/32 bit SWAR, eventuale 64 bit solo con prova; allineamento, aliasing e code dispari. IRAM solo dopo bilancio memoria; non rimuovere cache sync.
 - [ ] **TE ISR OFF**: valutare disarmo dopo probe quando TE OFF e non paced, mantenere riattivazione/probe/reset diagnostica e modalità TE ON/early_te; ANYEDGE fino a 120 interrupt/s teorici, non 60 context switch garantiti. Confrontare FPS/jitter, stabilità e consumi.
@@ -63,7 +65,7 @@ Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core,
 
 ### Vincoli, rollback e collaudo
 
-- Non ripetere QSPI40/60 (instabili), PSRAM240 (regressione), PSRAM466 (nessun beneficio nelle fasi confrontabili, log incompleto) o SRAM24 (-17,45%, minimo 7 KiB); SRAM48/64 sospesi per memoria. PSRAM120 rollback esplicito. Riprendere 466 solo se misure reali dimostrano area dinamica >320 e costo split rilevante.
+- QSPI40 storicamente instabile: unica eccezione L8D a banco con L8B; non ripetere QSPI60 (instabile), PSRAM240 (regressione), PSRAM466 (nessun beneficio nelle fasi confrontabili, log incompleto) o SRAM24 (-17,45%, minimo 7 KiB); SRAM48/64 sospesi per memoria. PSRAM120 rollback esplicito. Riprendere 466 solo se misure reali dimostrano area dinamica >320 e costo split rilevante.
 - Benchmark GRID e DENSE a moto ferma, stesse fasi/zoom/velocità angolare, log completi BENCH_DONE, profilo identico salvo variabile in esame; confrontare FPS, p95/max intervallo, gap/prep/render/flush/DMA/lock, task, heap minimo e largest, handshake BLE/reboot. Aggiungere scenario avanzamento, aggiornamenti contesto e replay BLE per rappresentatività; test su strada solo con build consolidata e sicura. Nessuna guida con build sintetica.
 - Baseline invariata fino a risultato positivo ripetibile, rollback per regressioni visive, BLE, latenza, memoria o stabilità. Non sommare percentuali dei cicli nested o dei core paralleli come tempo frame; nessuna stima consultiva equivale a risultato misurato.
 - Solo GitHub, commit intermedi [skip ci], build/CI consolidata quando autorizzata; nessun merge senza consenso.

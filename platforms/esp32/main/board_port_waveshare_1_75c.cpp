@@ -519,8 +519,18 @@ esp_err_t initialize_hidden_panel(std::size_t maximum_transfer_size,
   io_config.spi_mode = 0;
   // Keep the BLE/RTC profile token unchanged for an isolated clock A/B.
   static_assert(MOTO_ESP_LCD_CLOCK_OVERRIDE == 0 || MOTO_ESP_LCD_CLOCK_OVERRIDE == 40);
+#if defined(MOTO_ESP_L8D_QSPI40)
+  // Never carry the unvalidated clock into normal navigation or radio.
+  // Only the existing one-shot automatic benchmark token can select 40.
+  static_assert(MOTO_ESP_LCD_CLOCK_OVERRIDE == 40);
+  const bool l8d_active = display_profile_auto_bench && display_profile_te_off &&
+                          display_profile_dual_core && display_profile_mhz == 30;
+  const int requested_bus_mhz = l8d_active ? 40 : 30;
+  ESP_LOGI(kTag, "L8D_QSPI40 active=%d requested_mhz=%d", l8d_active, requested_bus_mhz);
+#else
   const int requested_bus_mhz = MOTO_ESP_LCD_CLOCK_OVERRIDE != 0
       ? MOTO_ESP_LCD_CLOCK_OVERRIDE : static_cast<int>(display_profile_mhz);
+#endif
   io_config.pclk_hz = requested_bus_mhz * 1'000'000;
   ESP_LOGI(kTag, "LCD_QSPI requested_mhz=%d profile_mhz=%u override=%d queue=%d max_transfer_bytes=%u",
       requested_bus_mhz, static_cast<unsigned>(display_profile_mhz),

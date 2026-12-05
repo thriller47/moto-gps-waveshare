@@ -246,17 +246,28 @@ set_property(CACHE MOTO_ESP_SWAPPED_RGB565 PROPERTY STRINGS AUTO ON OFF)
 if(NOT MOTO_ESP_SWAPPED_RGB565 MATCHES "^(AUTO|ON|OFF)$")
     message(FATAL_ERROR "MOTO_ESP_SWAPPED_RGB565 must be AUTO, ON or OFF")
 endif()
+# L8D: only the L8B single-pool configuration may retest swapped QSPI40.
+# The later L8B guard still requires every L6 O2 setting.
+set(moto_l8d_clock OFF)
+if(MOTO_ESP_LVGL_SINGLE_PSRAM AND MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "40")
+    if(NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON")
+        message(FATAL_ERROR "L8D requires explicit SwappedRGB565 ON")
+    endif()
+    set(moto_l8d_clock ON)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_L8D_QSPI40=1)
+    message(STATUS "L8D: QSPI40 only for automatic TE-OFF dual-core benchmark; normal boot QSPI30")
+endif()
 set(moto_swapped_supported ON)
 # RasterProfile supports both byte orders (L1); keep all other J guards.
 if(MOTO_ESP_RGB565_FAST_BLEND_RETEST
    OR NOT MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "PSRAM320"
    OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10"
-   OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0")
+   OR (NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0" AND NOT moto_l8d_clock))
     set(moto_swapped_supported OFF)
 endif()
 set(moto_swapped_enabled OFF)
 if(MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON" AND NOT moto_swapped_supported)
-    message(FATAL_ERROR "Swapped RGB565 requires reference blend, PSRAM320, QSPI30, queue10")
+    message(FATAL_ERROR "Swapped RGB565 requires reference blend, PSRAM320, queue10 and QSPI30 (except isolated L8D)")
 elseif(NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "OFF" AND moto_swapped_supported)
     set(moto_swapped_enabled ON)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_SWAPPED_RGB565=1)

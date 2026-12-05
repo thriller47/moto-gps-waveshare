@@ -234,9 +234,12 @@ try {
     }
     if ($cmakeSource.Contains('MOTO_ESP_SWAPPED_RGB565')) {
         $rasterSupportsSwapped = $cmakeSource.Contains('RasterProfile supports both byte orders (L1)')
-        if ($SwappedRGB565 -eq 'On' -and (($RasterProfile -ne 'Off' -and -not $rasterSupportsSwapped) -or $BufferRows -ne '320' -or $QspiMHz -ne '30' -or $QueueDepth -ne '10')) {
-            throw 'Swapped RGB565 requires compatible raster profiler (or RasterProfile Off), BufferRows320, QSPI30 and queue10.'
+        $l8dClock = $cmakeSource.Contains('L8D requires explicit SwappedRGB565 ON') -and $LvglPool -eq 'Psram' -and $QspiMHz -eq '40'
+        if ($l8dClock -and $SwappedRGB565 -ne 'On') { throw 'L8D requires explicit SwappedRGB565 On.' }
+        if ($SwappedRGB565 -eq 'On' -and (($RasterProfile -ne 'Off' -and -not $rasterSupportsSwapped) -or $BufferRows -ne '320' -or ($QspiMHz -ne '30' -and -not $l8dClock) -or $QueueDepth -ne '10')) {
+            throw 'Swapped RGB565 requires compatible raster profiler (or RasterProfile Off), BufferRows320, queue10 and QSPI30 (except isolated L8D).'
         }
+        if ($l8dClock) { Write-Host 'L8D: 40 MHz only in automatic TE-OFF dual-core benchmark; normal boot 30 MHz.' }
         $buildArgs += "-DMOTO_ESP_SWAPPED_RGB565=$($SwappedRGB565.ToUpperInvariant())"
         Write-Host "GPS RGB565 swapped: $SwappedRGB565"
     } elseif ($cmakeSource.Contains('MOTO_ESP_SWAPPED_REPLAY')) {
