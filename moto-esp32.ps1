@@ -23,7 +23,8 @@ param(
     [ValidateSet('O2','O3')][string]$LvglOpt = 'O2',
     [ValidateSet('Split','Psram')][string]$LvglPool = 'Split',
     [ValidateSet('Off','On')][string]$DmaStaging = 'Off',
-    [ValidateSet('0','5')][string]$GdmaTxPriority = '0'
+    [ValidateSet('0','5')][string]$GdmaTxPriority = '0',
+    [ValidateSet('Off','On')][string]$TeIrqDisarm = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -173,6 +174,15 @@ try {
         Write-Host "LCD GDMA TX priority: $GdmaTxPriority (5 only during automatic benchmark)"
     } elseif ($GdmaTxPriority -ne '0') {
         throw 'This branch does not support GdmaTxPriority.'
+    }
+    if ($cmakeSource.Contains('L8E5 requires L8B direct DMA')) {
+        if ($TeIrqDisarm -eq 'On' -and ($LvglPool -ne 'Psram' -or $DmaStaging -ne 'Off' -or $GdmaTxPriority -ne '0' -or $QspiMHz -ne '30' -or $SwappedRGB565 -ne 'On' -or $QueueDepth -ne '10')) {
+            throw 'L8E5 TeIrqDisarm On requires L8B direct DMA, QSPI30, default GDMA, SwappedRGB565 On and QueueDepth10.'
+        }
+        $buildArgs += "-DMOTO_ESP_TE_IRQ_DISARM=$($TeIrqDisarm.ToUpperInvariant())"
+        Write-Host "TE IRQ disarm: $TeIrqDisarm (automatic TE-OFF non-paced benchmark only)"
+    } elseif ($TeIrqDisarm -ne 'Off') {
+        throw 'This branch does not support TeIrqDisarm.'
     }
     # L5C: top-level option is mirrored by main's isolation guard.
     if ($cmakeSource.Contains('L5C requires Tile1')) {

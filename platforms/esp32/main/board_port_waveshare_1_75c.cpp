@@ -209,11 +209,24 @@ struct TeSyncState {
   bool gate_enabled = false;
   bool gate_permanently_disabled = false;
   bool wait_first_flush = false;
+#if defined(MOTO_ESP_TE_IRQ_DISARM)
+  bool irq_disarmed = false;
+  std::uint32_t disarm_edge_count = 0;
+#endif
 };
 
 portMUX_TYPE te_sync_lock = portMUX_INITIALIZER_UNLOCKED;
 TeSyncState te_sync_state{};
 SemaphoreHandle_t te_active_edge_sem = nullptr;
+
+#if defined(MOTO_ESP_TE_IRQ_DISARM)
+bool te_irq_disarm_requested() {
+  // Profiles are immutable for this boot; selecting another profile reboots.
+  return display_profile_auto_bench && display_profile_te_off &&
+         !display_profile_paced && display_profile_dual_core &&
+         display_profile_mhz == 30;
+}
+#endif
 
 // LVGL worker only. No ISR scheduling or additional timer/task.
 int64_t pacing_last_edge_us = 0;
@@ -300,7 +313,11 @@ void display_timing_event(lv_event_t* event) {
     int64_t edge_us = 0;
     uint32_t period_us = 0;
     portENTER_CRITICAL(&te_sync_lock);
-    if (te_sync_state.probe_stable) {
+    if (te_sync_state.probe_stable
+#if defined(MOTO_ESP_TE_IRQ_DISARM)
+        && !te_sync_state.irq_disarmed
+#endif
+    ) {
       edge_us = te_sync_state.last_active_edge_us;
       period_us = te_sync_state.estimated_period_us;
     }
@@ -955,7 +972,35 @@ void display_te_event(lv_event_t* event) {
                active_level != 0 ? "rising" : "falling",
                gate_enabled_for_lock ? "enabled" : "not enabled");
       if (display_profile_te_off) {
-        ESP_LOGI(kTag, "TE wait disabled by diagnostic profile; probe remains active");
+#if defined(MOTO_ESP_TE_IRQ_DISARM)
+        if (te_irq_disarm_requested() && !gate_enabled_for_lock) {
+          // Task context, outside te_sync_lock: do not uninstall the shared
+          // GPIO ISR service or touch the CST9217 pin/handler. Keep the TE
+          // semaphore alive for any in-flight ISR; the next boot re-arms TE.
+          const esp_err_t err = gpio_intr_disable(kLcdTeGpio);
+          std::uint32_t edges = 0;
+          if (err == ESP_OK) {
+            portENTER_CRITICAL(&te_sync_lock);
+            te_sync_state.irq_disarmed = true;
+            te_sync_state.disarm_edge_count = te_sync_state.edge_count;
+            edges = te_sync_state.edge_count;
+            portEXIT_CRITICAL(&te_sync_lock);
+            // Do not mix startup phase samples with stale TE timestamps.
+            // Other timing counters and the original callbacks stay intact.
+            display_timing.phase_total_us = 0;
+            display_timing.phase_count = 0;
+            ESP_LOGI(kTag, "L8E5_TE_IRQ active=1 disarmed=1 gpio=%d edges=%lu period_us=%lu pulse_us=%lu result=ESP_OK",
+                static_cast<int>(kLcdTeGpio), static_cast<unsigned long>(edges),
+                static_cast<unsigned long>(period_us), static_cast<unsigned long>(pulse_us));
+          } else {
+            ESP_LOGE(kTag, "L8E5_TE_IRQ active=1 disarmed=0 gpio=%d result=%s; probe remains active",
+                static_cast<int>(kLcdTeGpio), esp_err_to_name(err));
+          }
+        } else
+#endif
+        {
+          ESP_LOGI(kTag, "TE wait disabled by diagnostic profile; probe remains active");
+        }
       } else if (!gate_enabled_for_lock) {
         ESP_LOGW(kTag,
                  "TE period leaves insufficient margin for the 25 ms "
@@ -1119,6 +1164,10 @@ esp_err_t initialize_te_probe(lv_display_t* target_display) {
   ESP_LOGI(kTag,
            "CO5300 TE probe armed on GPIO%d (ANYEDGE; starts after reveal)",
            static_cast<int>(kLcdTeGpio));
+#if defined(MOTO_ESP_TE_IRQ_DISARM)
+  ESP_LOGI(kTag, "L8E5_TE_IRQ active=%d disarmed=0 gpio=%d waiting_for_probe=%d",
+      te_irq_disarm_requested(), static_cast<int>(kLcdTeGpio), te_irq_disarm_requested());
+#endif
   return ESP_OK;
 }
 
@@ -1316,6 +1365,22 @@ extern "C" void board_port_benchmark_phase(int phase) {
   }
 #if defined(MOTO_ESP_LCD_STAGING)
   if (lcd_staging_active) moto_lcd_staging_phase(previous, phase);
+#endif
+#if defined(MOTO_ESP_TE_IRQ_DISARM)
+  if (te_irq_disarm_requested()) {
+    // Counts remain live in the ISR; do not artificially freeze the counter.
+    // The normal case is identical edge counts at all benchmark boundaries.
+    bool disarmed = false;
+    std::uint32_t edges = 0, at_disarm = 0;
+    portENTER_CRITICAL(&te_sync_lock);
+    disarmed = te_sync_state.irq_disarmed;
+    edges = te_sync_state.edge_count;
+    at_disarm = te_sync_state.disarm_edge_count;
+    portEXIT_CRITICAL(&te_sync_lock);
+    ESP_LOGI(kTag, "BENCH_TE_IRQ phase=%d next=%d disarmed=%d edges=%lu at_disarm=%lu",
+        previous, phase, disarmed, static_cast<unsigned long>(edges),
+        static_cast<unsigned long>(at_disarm));
+  }
 #endif
   // L8A: benchmark boundary only. The caller owns the LVGL lock and
   // refresh has drained draw tasks. Upstream lv_mem_monitor_core walks

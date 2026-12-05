@@ -42,9 +42,11 @@ function moto-esp32 {
         [ValidateSet('O2','O3')][string]$LvglOpt = 'O2',
         [ValidateSet('Split','Psram')][string]$LvglPool = 'Split',
         [ValidateSet('Off','On')][string]$DmaStaging = 'Off',
-        [ValidateSet('0','5')][string]$GdmaTxPriority = '0'
+        [ValidateSet('0','5')][string]$GdmaTxPriority = '0',
+        [ValidateSet('Off','On')][string]$TeIrqDisarm = 'Off'
     )
     $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BenchScene', $BenchScene, '-RasterProfile', $RasterProfile, '-ShortBands', $ShortBands)
+    if ($PSBoundParameters.ContainsKey('TeIrqDisarm')) { $launcherArgs += @('-TeIrqDisarm', $TeIrqDisarm) }
     if ($PSBoundParameters.ContainsKey('GdmaTxPriority')) { $launcherArgs += @('-GdmaTxPriority', $GdmaTxPriority) }
     if ($PSBoundParameters.ContainsKey('DmaStaging')) { $launcherArgs += @('-DmaStaging', $DmaStaging) }
     if ($PSBoundParameters.ContainsKey('LvglPool')) { $launcherArgs += @('-LvglPool', $LvglPool) }
