@@ -1,8 +1,19 @@
 # Moto Chat GPS — Roadmap operativa
 
-**Aggiornata:** 4 dicembre 2026 · **Stabile:** `valhalla` · **Ramo attuale:** `display-adapter08` · **Test permanente:** `NewUI`.
+**Aggiornata:** 5 dicembre 2026 · **Stabile:** `valhalla` · **Ramo attuale:** `integration-valhalla-display` · **Test permanente:** `NewUI`.
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
+
+## P0 — Valhalla Next e integrazione
+- [x] WSL abbd278e: grafo V6, auto/moto, locate A/B/C/D, route A–E, anello e fallback selettivo sperimentale.
+- [x] Build native ARM64/x86_64 utente, strip, JNI, LOAD 16 KiB.
+- [x] AAR locale, APK ELF/zipalign, hash e collaudo utente motore senza hint.
+- [x] Implementazione hint canonici Photon, gating Next offline, fallback limitato, target stradali separati; test JVM scritti, non eseguiti.
+- [x] Pilot Android: build/installazione e diagnostica 9/9 richieste, 14/14 hint, due tappe e BERTino.
+- [x] Test 05/12: 5/5 richieste, 7/7 hint, skip tappa, due ricalcoli e arrivo offline.
+- [ ] Fallback su Samsung, percorso senza hint nella stessa sessione, arrivo naturale tappa e regressioni residue.
+- [x] Bundle Maven congelato pubblicato: 214 file verificati, 6/6 test, build senza Maven locale, hash APK e avvisi, ELF 10/10, zipalign 16 KiB, installazione e funzionamento confermati dall'utente.
+- [ ] CI completa Native/Android/ESP32 sul ramo integrato; merge in valhalla autorizzato solo con tutti e tre verdi; nessuna modifica Photon abbreviazioni, BERTino o MotoPack. Vedi [procedura](VALHALLA_NEXT.md).
 
 ## P0 — Display performance LVGL 9.6 (sessione 04/12)
 
@@ -17,7 +28,8 @@ Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core,
 - [ ] **Pacing timestamp**: distinguere inizio preparazione/attesa lock da ultimo apply riuscito; evitare attesa artificiale dopo render_pending, non contare timeout come apply. Prima 25 ms con riferimento anticipato, poi 20 e 16 ms; allineare controllo on_imu_sample, motion_tick_task e periodo refresh effettivo (anche lv_conf.h), senza alterare campionamento IMU, dt reale, idle 250 ms e bypass degli eventi critici. Misurare lock, prep, gap, intervalli, coalescing, latenza e carico.
 - [x] **H — Flush profiling**: 27.21 FPS vs27.28 F (−0.26%), 6764 flush/swap/panel, 0 error/unpaired; flush6.212ms/frame di cui swap4.336ms (69.79%), cache1.419ms (22.84%), panel esclusa cache0.363ms, residuo0.095ms. 656/656, min26KiB, reboot/BLE OK.
 - [x] **I — RGB565_SWAPPED**: 30,23 FPS (+11,10% H), flush1,585ms/frame (−74,48%), swap=0, 7288 flush/panel, zero error/unpaired, min26KiB, replay/BLE/reboot OK; grafica confermata. Storico fc36a9d; reboot normale RGB565 in I.
-- [ ] **J — RGB565_SWAPPED GPS normale**: implementato default Auto sul profilo validato, Off rollback, radio/profili alternativi nativi, profiler OFF, refresh25ms. Verificare build, grafica/splash/touch, BLE, pausa caffè, power, navigazione reale e replay non profilato. Nessun merge.
+- [x] **J — RGB565_SWAPPED GPS normale**: default Auto sul profilo validato, Off rollback, radio/profili alternativi nativi, profiler OFF, refresh25ms. Build e test su strada 05/12: buona fluidità, nessun tearing, rotonde/svolte OK. FPS su strada non misurati.
+- [ ] Touch/splash, pausa caffè, power, replay non profilato e misure FPS/flush; K solo separatamente dopo CI/merge.
 - [ ] **K — Refresh/pacing**: dopo J, stesso replay A/B, riferimento 25ms poi 20/16ms secondo analisi pacing; non confondere tetto con FPS effettivi.
 - [ ] **L — Scene dense**: profilare raster e culling conservativo, preservare qualità.
 - [ ] **M — Cache writeback**: valutare solo con evidenza, nessuna rimozione sync; costo residuo misurato I 1,1525ms/frame.
@@ -59,6 +71,7 @@ Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core,
 
 - [x] Explorer 2.0 e DNA V2 implementati, varietà itinerari confermata.
 - [x] Meteo facoltativo per tutte le anteprime in NewUI e offline-ai, icone Explorer confermate.
+- [ ] Correzione anteprima percorsi/tour: pannello unico scorrevole, varianti in testa, meteo compatto, CTA fissa; verificare layout su dispositivo.
 - [ ] Test meteo singolo, circolare, tappe, salvato, online e lungo; orari, cache, aereo, dati parziali/confronto; nessuna richiesta durante guida. Soglie indicative, non garanzia.
 - [ ] Confrontare profili Curve/Panorami/Touring con/senza DNA V2, qualità tratti, fondo, ampiezza/corsie, tappe obbligatorie, salvataggio/ripresa, assenza DEM e prestazioni. Calibrare MotoScore su dati reali.
 - [ ] Migliorare passi, belvedere, turismo e soste; interesse turistico non equivale a panorama visibile. Dedup e accessi reali, non centroidi. Valutare inventario tracktype, motorcycle/conditional, maxspeed conditional, hazard, traffic_calming, barriere, passaggi a livello; copertura prima di usare, tag mancanti sconosciuti.
@@ -97,6 +110,6 @@ Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core,
 
 ## Regole
 
-Valhalla unica baseline stabile, NewUI permanente, display-adapter08 attuale, display-performance-lvgl96 riferimento pre-migrazione. Solo GitHub, controllo HEAD, commit intermedi [skip ci], una build/CI consolidata quando autorizzata, nessuna build per documentazione. Nessun merge senza consenso. Collaudi utente non sostituiscono CI e viceversa. Non riproporre come novità quanto già implementato.
+Valhalla unica baseline stabile, NewUI permanente, integration-valhalla-display attuale, display-adapter08 riferimento collaudato, display-performance-lvgl96 riferimento pre-migrazione. Solo GitHub, controllo HEAD, commit intermedi [skip ci], una build/CI consolidata quando autorizzata, nessuna build per documentazione. Nessun merge senza consenso. Collaudi utente non sostituiscono CI e viceversa. Non riproporre come novità quanto già implementato.
 
 Riferimenti storici: [roadmap 21/11](archive/ROADMAP_2026-11-21.md), [Road DNA design](ROAD_DNA_DESIGN.md), [fonti dati](ROAD_DNA_DATA_SOURCES.md), [review Photon](PHOTON_ROAD_DNA_REVIEW.md).

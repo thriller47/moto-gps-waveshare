@@ -72,33 +72,17 @@ internal fun rememberRouteWeather(options: List<RouteOption>): RouteWeatherUiSta
     return state
 }
 
+/** Compact preview entry point; all controls and consent stay in the dialog. */
 @Composable
-internal fun RouteWeatherPreview(state: RouteWeatherUiState) {
+internal fun RouteWeatherAction(state: RouteWeatherUiState) {
     if (state.plans.isEmpty()) return
     var open by remember(state) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { state.load(state.forecast != null || state.error) },
-                enabled = !state.loading && state.valid, modifier = Modifier.weight(1f)) {
-                Text(if (state.forecast == null) "Carica meteo" else "Aggiorna meteo")
-            }
-            OutlinedButton(onClick = { open = true }, modifier = Modifier.weight(1f)) {
-                Text("Dettagli meteo")
-            }
+    TextButton(onClick = { open = true }) {
+        if (state.loading) {
+            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Spacer(Modifier.width(6.dp))
         }
-        if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (!state.valid || state.error)
-            Text("Meteo non disponibile · itinerari invariati", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error)
-        state.forecast?.let {
-            Text("Partenza " + weatherTime(state.departure) + " · " +
-                (if (it.cached) "Cache " else "Meteo ") + weatherTime(it.fetchedAt),
-                style = MaterialTheme.typography.labelSmall, color = MotoChatColors.TextMuted)
-        }
-        if (state.forecast == null && !state.loading)
-            Text("Carica meteo invia le coordinate campionate a Open-Meteo.",
-                style = MaterialTheme.typography.labelSmall, color = MotoChatColors.TextMuted)
+        Text(if (!state.valid || state.error) "Meteo n.d." else "Meteo")
     }
     if (open) RouteWeatherDialog(state) { open = false }
 }

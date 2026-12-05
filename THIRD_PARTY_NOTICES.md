@@ -5,7 +5,7 @@
 | Componente | Impiego | Licenza / fonte |
 | --- | --- | --- |
 | **BERTino / MotoNLU V7.2** | Modello italiano fine-tuned, ONNX INT8 e vocabolario | MIT dichiarata nel [model card alla revisione fissata](https://huggingface.co/indigo-ai/BERTino/tree/90742427dedadb84c393de607c0d66785b59ef51); [attribuzione e licenza incluse negli asset](platforms/android/app/src/main/assets/motonlu/LICENSE.txt) |
-| **Valhalla** | Routing offline e tool Mjolnir per grafi V5 | MIT — [valhalla/valhalla](https://github.com/valhalla/valhalla) |
+| **Valhalla / Valhalla Mobile Next** | Routing offline (grafo V6), wrapper 0.6.6 e motore abbd278e | MIT — [motore fissato](https://github.com/valhalla/valhalla/tree/abbd278e78696df3ddb40388db770369ba7d7d19), [wrapper 0.6.6](https://github.com/Rallista/valhalla-mobile/tree/0.6.6); licenze originali e avvisi delle dipendenze native nel bundle `third_party/valhalla-next/assets/valhalla-next-licenses/`, inclusi nell'APK Next. Vedi [procedura e provenienza](docs/VALHALLA_NEXT.md). |
 | **Photon** | Ricerca di destinazioni; dump JSONL per SQLite offline v2 | Apache License 2.0 — [komoot/photon](https://github.com/komoot/photon) |
 | **OpenStreetMap** | MotoMap, grafi Valhalla, dati Photon, fixture e derivati | ODbL 1.0, **© OpenStreetMap contributors** — [attribuzione](https://www.openstreetmap.org/copyright), [licenza](https://opendatacommons.org/licenses/odbl/1-0/) |
 | **LVGL** | UI grafica; submodule `third_party/lvgl` | MIT; `third_party/lvgl/LICENCE.txt`, [LICENSES/LVGL-MIT.txt](LICENSES/LVGL-MIT.txt) |

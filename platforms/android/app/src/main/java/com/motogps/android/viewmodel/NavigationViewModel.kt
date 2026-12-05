@@ -44,6 +44,7 @@ import com.motogps.android.routing.ValhallaGraphImporter
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.routing.RouteStyle
 import com.motogps.android.routing.ValhallaTurnGuidance
+import com.motogps.android.routing.StreetHintRouting
 import com.motogps.android.routing.ValhallaRouteLocations
 import com.motogps.android.routing.ValhallaAccessMismatch
 import com.motogps.android.routing.CircularTourPlanner
@@ -74,7 +75,9 @@ data class PlaceSearchResult(
     val searchSource: String = "",
     val photonKind: String = "",
     val photonScope: String = "",
-    val photonStreetAddress: Boolean = false
+    val photonStreetAddress: Boolean = false,
+    // Canonical Photon road metadata only; never inferred from the displayed address.
+    val photonStreetHint: String? = null
 ) {
     val distanceLabel: String
         get() = distanceMeters?.takeIf { it.isFinite() && it >= 0 }?.let {
@@ -309,6 +312,26 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     val waypointSearchError: StateFlow<String?> = _waypointSearchError
     private var waypointSearchJob: Job? = null
     private var activeWaypoints: List<PlaceSearchResult> = emptyList()
+    private var activeStreetStops: Map<Int, Pair<Double, Double>> = emptyMap()
+    private var activeStreetDestination: Pair<Double, Double>? = null
+
+    // Keep the selected address immutable; only validated route access points
+    // replace the GPS reach target and BLE marker for matched hints.
+    private fun reachedPoint(index: Int, place: PlaceSearchResult): Pair<Double, Double> =
+        activeStreetStops[index] ?: (place.latitude to place.longitude)
+
+    private fun updateStreetTargets(targets: Map<Int, Pair<Double, Double>>) {
+        val pendingCount = activeWaypoints.size - nextWaypointIndex
+        activeStreetStops = targets.filterKeys { it in 1..pendingCount }
+            .mapKeys { nextWaypointIndex + it.key - 1 }
+        val destination = targets[pendingCount + 1]
+        if (destination != activeStreetDestination) arrivalDetector.reset()
+        activeStreetDestination = destination
+    }
+
+    private fun markerPlace(place: PlaceSearchResult, point: Pair<Double, Double>?): PlaceSearchResult =
+        if (point == null) place else place.copy(latitude = point.first,
+            longitude = point.second, photonStreetHint = null)
     private var nextWaypointIndex = 0
     private val _nextWaypointToSkip = MutableStateFlow<PlaceSearchResult?>(null)
     val nextWaypointToSkip: StateFlow<PlaceSearchResult?> = _nextWaypointToSkip
@@ -1323,7 +1346,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         // (yellow). Both use the same snapped green route window; only the
         // former can appear even on an itinerary without intermediate stops.
         val markers = WaypointMarkerWindow.visible(
-            window, activeWaypoints.drop(nextWaypointIndex), activeDestination)
+            window, activeWaypoints.drop(nextWaypointIndex).mapIndexed { i, stop ->
+                markerPlace(stop, activeStreetStops[nextWaypointIndex + i])
+            }, activeDestination?.let { markerPlace(it, activeStreetDestination) })
         bleManager.sendRouteGeometry(window.copy(waypointMarkers = markers))
         val endpoint = route.points.lastOrNull()
         val endMeters = endpoint?.let {
@@ -1588,7 +1613,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         currentCoroutineContext().ensureActive()
                         val option = try {
                             val response = OfflineValhallaRouter.route(context, lat, lon, lat, lon,
-                                preferences = preferences, waypoints = stops.map { it.latitude to it.longitude })
+                                preferences = preferences, waypoints = stops.map { it.latitude to it.longitude },
+                                streetHints = stops.map { it.photonStreetHint } + listOf(null))
                                 ?: continue
                             val route = response.getJSONObject("route")
                             val distance = route.getLong("total_distance_m")
@@ -2350,7 +2376,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private data class PlannedNavigation(
         val snapshot: MotoBLENavigationSnapshot,
         val geometry: MotoBLERouteGeometry?,
-        val turnPlan: ValhallaTurnGuidance.Plan
+        val turnPlan: ValhallaTurnGuidance.Plan,
+        val streetTargets: Map<Int, Pair<Double, Double>>
     )
 
     fun startNavigation(place: PlaceSearchResult) {
@@ -2388,7 +2415,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             _errorMessage.value = null
 
             try {
-                val (snapshot, geometry, guidance) = withContext(Dispatchers.IO) {
+                val (snapshot, geometry, guidance, streetTargets) = withContext(Dispatchers.IO) {
                     performRoutingWithGeometry(place)
                 }
                 if (sessionId != navigationSessionId) return@launch
@@ -2405,6 +2432,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     resumed.destination.longitude == place.longitude)
                     resumed.completedStops else 0
                 resumeOriginSession = null
+                updateStreetTargets(streetTargets)
                 publishPendingWaypoint()
                 if (place.displayArea == "Tour circolare") {
                     // Persist before the first BLE frame, so a sudden app
@@ -2606,7 +2634,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         rerouteJob?.cancel()
         rerouteJob = viewModelScope.launch {
             try {
-                val (snapshot, geometry, guidance) = withContext(Dispatchers.IO) {
+                val (snapshot, geometry, guidance, streetTargets) = withContext(Dispatchers.IO) {
                     performRoutingWithGeometry(destination, isReroute = true,
                         pendingOverride = remaining)
                 }
@@ -2634,6 +2662,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     lastTourCheckpointMillis = SystemClock.elapsedRealtime()
                 }
                 activeWaypoints = revised
+                updateStreetTargets(streetTargets)
                 publishPendingWaypoint()
                 currentSnapshot = snapshot
                 currentGeometry = geometry
@@ -2687,6 +2716,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         rerouteInProgress = false
         activeDestination = null
         activeWaypoints = emptyList()
+        activeStreetStops = emptyMap()
+        activeStreetDestination = null
         nextWaypointIndex = 0
         publishPendingWaypoint()
         waypointNoticeIndex = 0
@@ -2899,7 +2930,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
         if (_isNavigating.value && !_hasArrived.value && activeDestination != null) {
             val reachedIndex = ValhallaRouteLocations.nextIndex(
-                nextWaypointIndex, activeWaypoints.map { it.latitude to it.longitude },
+                nextWaypointIndex, activeWaypoints.mapIndexed { i, stop -> reachedPoint(i, stop) },
                 latitude, longitude)
             if (reachedIndex != nextWaypointIndex) {
                 nextWaypointIndex = reachedIndex
@@ -2916,8 +2947,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 }
             }
             val destination = requireNotNull(activeDestination)
+            val endpoint = activeStreetDestination ?: (destination.latitude to destination.longitude)
             val distanceToEnd = calculateDistanceMeters(
-                latitude, longitude, destination.latitude, destination.longitude)
+                latitude, longitude, endpoint.first, endpoint.second)
             // Avoid recomputing the entire remaining geometry while far away.
             val remainingRoadMeters = if (distanceToEnd <= 50.0 &&
                 nextWaypointIndex >= activeWaypoints.size) {
@@ -3692,13 +3724,16 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         offRouteFirstFixMs = 0L
         rerouteInProgress = true
         val sessionId = navigationSessionId
+        val requestedStopIndex = nextWaypointIndex
         rerouteJob?.cancel()
         rerouteJob = viewModelScope.launch {
             try {
-                val (snapshot, geometry, guidance) = withContext(Dispatchers.IO) {
+                val (snapshot, geometry, guidance, streetTargets) = withContext(Dispatchers.IO) {
                     performRoutingWithGeometry(dest, isReroute = true)
                 }
-                if (sessionId != navigationSessionId || _hasArrived.value || !_isNavigating.value) return@launch
+                if (sessionId != navigationSessionId || _hasArrived.value || !_isNavigating.value ||
+                    requestedStopIndex != nextWaypointIndex) return@launch
+                updateStreetTargets(streetTargets)
                 currentSnapshot = snapshot
                 currentGeometry = geometry
                 turnPlan = guidance
@@ -3781,7 +3816,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 val result = OfflineValhallaRouter.route(
                     context, originLat, originLon, place.latitude, place.longitude,
                     isReroute, bearing, preferences,
-                    waypoints.map { it.latitude to it.longitude }, strictBearing)
+                    waypoints.map { it.latitude to it.longitude }, strictBearing,
+                    streetHints = waypoints.map { it.photonStreetHint } + place.photonStreetHint)
                 if (result != null) {
                     DiagnosticLog.event("ROUTING_HYBRID","provider=offline validated=true")
                     Log.i("NavigationVM", "Routing: Valhalla offline")
@@ -3916,7 +3952,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             result, originLat, originLon, place)
         return PlannedNavigation(
             snapshot, geometry,
-            ValhallaTurnGuidance.fromRoute(result.getJSONObject("route")))
+            ValhallaTurnGuidance.fromRoute(result.getJSONObject("route")),
+            StreetHintRouting.readTargets(result.getJSONObject("route"), pending.size + 1))
     }
 
     private fun parseMotoRouteResponse(

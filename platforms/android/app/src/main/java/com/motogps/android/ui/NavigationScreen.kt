@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -3508,11 +3509,21 @@ fun NavigationScreen(
 
                 HorizontalDivider()
 
+                // A single scroll owner for preview content. Fixed controls
+                // must not consume the height of a nested weighted route list.
+                val previewScroll = rememberScrollState()
+                LaunchedEffect(routePreview, isNavigating) {
+                    previewScroll.scrollTo(0)
+                }
+                val routeWeather = rememberRouteWeather(
+                    if (isLoading || isNavigating) emptyList() else routeOptions
+                )
                 Column(
                     modifier = Modifier.weight(1f).fillMaxWidth()
                         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                         .background(MotoChatColors.Surface)
-                        .padding(top = 8.dp)
+                        .verticalScroll(previewScroll)
+                        .padding(top = 8.dp, bottom = 8.dp)
                 ) {
                     if (isDownloadingMap) {
                         MapDownloadProgressBox(
@@ -3520,6 +3531,232 @@ fun NavigationScreen(
                             downloadProgress = downloadProgress,
                             onCancelDownload = onCancelDownload
                         )
+                    }
+
+                    if (isNavigating) {
+                        if (!hasArrived && nextWaypointToSkip != null) {
+                            var confirmSkip by remember(nextWaypointToSkip) {
+                                mutableStateOf(false)
+                            }
+                            OutlinedButton(
+                                onClick = { confirmSkip = true },
+                                enabled = !isLoading,
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Text("Salta prossima tappa")
+                            }
+                            if (confirmSkip) {
+                                AlertDialog(
+                                    modifier = Modifier.fillMaxWidth(0.94f),
+                                    properties = DialogProperties(usePlatformDefaultWidth = false),
+                                    containerColor = MotoChatColors.Surface,
+                                    shape = RoundedCornerShape(24.dp),
+                                    tonalElevation = 0.dp,
+                                    onDismissRequest = { confirmSkip = false },
+                                    title = { Text("Saltare questa tappa?") },
+                                    text = {
+                                        Text("Saltare \"${nextWaypointToSkip.name}\"? " +
+                                            "Valhalla ricalcolerà il percorso verso la tappa " +
+                                            "successiva o la destinazione finale. " +
+                                            "Le altre tappe resteranno anche nei percorsi non circolari.")
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = {
+                                            confirmSkip = false
+                                            onSkipNextWaypoint()
+                                        }) { Text("Salta tappa") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { confirmSkip = false }) {
+                                            Text("Annulla")
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        if (routePreview.displayArea == "Tour circolare" && !hasArrived) {
+                            OutlinedButton(
+                                onClick = onPauseTour,
+                                enabled = !isLoading,
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Default.Check, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Pausa tour (riprendi più tardi)")
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("VARIANTI DI PERCORSO",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MotoChatColors.TextMuted)
+                            Text(
+                                routingSource ?: if (isLoading) "Calcolo Valhalla"
+                                    else "Valhalla non disponibile",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MotoChatColors.Green
+                            )
+                        }
+                        if (!isLoading && !isNavigating) {
+                            RouteWeatherAction(routeWeather)
+                        }
+                    }
+
+                    if (isLoading) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    } else if (routeOptions.isNotEmpty()) {
+                        routeOptions.forEachIndexed { index, option ->
+                            val isSelected = index == selectedRouteIndex
+                            val mins = option.durationSeconds / 60
+                            val km = String.format("%.1f", option.distanceMeters / 1000.0)
+                            Surface(
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 5.dp)
+                                    .selectable(selected = isSelected, onClick = { onRouteOptionSelect(index) }),
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (isSelected) MotoChatColors.GreenSoft
+                                    else MotoChatColors.SurfaceRaised,
+                                border = BorderStroke(
+                                    if (isSelected) 1.5.dp else 1.dp,
+                                    if (isSelected) MotoChatColors.Green else MotoChatColors.Outline
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(option.name,
+                                            modifier = Modifier.weight(1f),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MotoChatColors.Text)
+                                        if (isSelected) {
+                                            Spacer(Modifier.width(8.dp))
+                                            Icon(Icons.Default.Check,
+                                                contentDescription = "Selezionato",
+                                                tint = MotoChatColors.Green)
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("$mins min",
+                                            style = MaterialTheme.typography.headlineSmall)
+                                        Text("$km km",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MotoChatColors.TextMuted)
+                                    }
+                                    if (option.exceedsAiDuration) {
+                                        Text("Durata stimata superiore al limite richiesto di ${option.aiMaxDurationMin} min (senza soste).",
+                                            style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Warning)
+                                    }
+                                    val metrics = option.explorerMetrics
+                                    if (metrics != null) {
+                                        Text("MotoScore indicativo: ${metrics.score}/100",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MotoChatColors.Green)
+                                        Text("${metrics.curves} curve · ${metrics.hairpins} tornanti stimati" +
+                                            " · ripetizioni ~${metrics.repeatedPercent}%",
+                                            style = MaterialTheme.typography.bodySmall)
+                                        Text("Dislivello: " + (metrics.ascentMeters?.let { "+$it m" } ?: "n.d.") +
+                                            " · Luoghi vicini: " + (metrics.touristPlaces?.toString() ?: "n.d."),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MotoChatColors.TextMuted)
+                                    } else if (isSelected && selectedTerrain != null) {
+                                        Text("Road DNA · " + selectedTerrain.curves.index +
+                                            " · " + selectedTerrain.curves.total +
+                                            " curve stimate",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MotoChatColors.Green)
+                                    }
+                                    routeWeather.profiles.getOrNull(index)?.let { profile ->
+                                        RouteWeatherIndicators(profile, index == routeWeather.best)
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                routePreviewError ?: if (valhallaInstalledBytes == 0L)
+                                    "Nessun grafo Valhalla installato. Il pacchetto .motomap.zip mostra le strade sull'ESP32, ma non calcola itinerari."
+                                else "Nessun percorso stradale calcolato. Controlla che la destinazione sia coperta dal grafo Valhalla.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Text(
+                                "I marcatori sulla mappa indicano solo partenza e destinazione: non sono un itinerario.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (valhallaInstalledBytes == 0L) {
+                                OutlinedButton(onClick = { showOfflineDialog = true }) {
+                                    Text("Installa grafo Valhalla")
+                                }
+                            }
+                            if (routeAccessIssue != null && !isNavigating) {
+                                val issue = routeAccessIssue
+                                Text(
+                                    if (issue.waypointIndex == null) "Destinazione: ${issue.target.name}"
+                                    else "Tappa ${issue.waypointIndex + 1}: ${issue.target.name}",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MotoChatColors.Text
+                                )
+                                issue.roadCandidate?.let { candidate ->
+                                    Text("Punto stradale proposto sulla mappa, a circa ${candidate.distanceToAreaMeters} m. " +
+                                        "Non è un parcheggio né un ingresso verificato. Controlla prima di confermare.",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    Button(onClick = { onConfirmRouteAccess(true, null) },
+                                        enabled = !isLoading,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                                        Text("Conferma punto stradale")
+                                    }
+                                }
+                                OutlinedButton(onClick = onSearchRouteAccesses,
+                                    enabled = geoapifyConfigured && !roadDnaAreaAccessLoading && !isLoading,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                    Text("Cerca parcheggi / accessi online")
+                                }
+                                if (!geoapifyConfigured) Text("Configura Geoapify in API Road DNA per cercare accessi online.",
+                                    style = MaterialTheme.typography.bodySmall)
+                                if (roadDnaAreaAccessLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                roadDnaAreaAccessError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                roadDnaAreaAccesses.take(6).forEach { access ->
+                                    OutlinedButton(onClick = { onConfirmRouteAccess(false, access) },
+                                        enabled = !isLoading,
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                        Text("Conferma ${access.name} · ${access.distanceMeters} m")
+                                    }
+                                }
+                                Text("La tappa originale non verrà sostituita senza conferma. Valhalla verificherà l'intero percorso.",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            OutlinedButton(onClick = { onRouteSelected(routePreview) }) {
+                                Text(if (routePreviewError?.startsWith("Explorer:") == true)
+                                    "Calcola tour singolo (anche online)" else "Riprova calcolo percorso")
+                            }
+                        }
                     }
 
                     if (routePreview.displayArea == "Tour circolare" && !isNavigating) {
@@ -3599,228 +3836,12 @@ fun NavigationScreen(
                         Text("Road DNA · Guida e luoghi", style = MaterialTheme.typography.labelMedium)
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("VARIANTI DI PERCORSO",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MotoChatColors.TextMuted)
-                        Text(
-                            routingSource ?: if (isLoading) "Calcolo Valhalla"
-                                else "Valhalla non disponibile",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MotoChatColors.Green,
-                            maxLines = 1
-                        )
-                    }
+                }
 
-                    if (isLoading) {
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
-                    } else if (routeOptions.isNotEmpty()) {
-                        val routeWeather = rememberRouteWeather(if (isNavigating) emptyList() else routeOptions)
-                        RouteWeatherPreview(routeWeather)
-                        LazyColumn(modifier = Modifier.weight(1f)) {
-                            itemsIndexed(routeOptions) { index, option ->
-                                val isSelected = index == selectedRouteIndex
-                                val mins = option.durationSeconds / 60
-                                val km = String.format("%.1f", option.distanceMeters / 1000.0)
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 5.dp)
-                                        .clickable { onRouteOptionSelect(index) },
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = if (isSelected) MotoChatColors.GreenSoft
-                                        else MotoChatColors.SurfaceRaised,
-                                    border = BorderStroke(
-                                        if (isSelected) 1.5.dp else 1.dp,
-                                        if (isSelected) MotoChatColors.Green else MotoChatColors.Outline
-                                    )
-                                ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(option.name,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MotoChatColors.Text)
-                                            if (isSelected) {
-                                                Icon(Icons.Default.Check,
-                                                    contentDescription = "Selezionato",
-                                                    tint = MotoChatColors.Green)
-                                            }
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text("$mins min",
-                                                style = MaterialTheme.typography.headlineSmall)
-                                            Text("$km km",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MotoChatColors.TextMuted)
-                                        }
-                                        if (option.exceedsAiDuration) {
-                                            Text("Durata stimata superiore al limite richiesto di ${option.aiMaxDurationMin} min (senza soste).",
-                                                style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Warning)
-                                        }
-                                        val metrics = option.explorerMetrics
-                                        if (metrics != null) {
-                                            Text("MotoScore indicativo: ${metrics.score}/100",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MotoChatColors.Green)
-                                            Text("${metrics.curves} curve · ${metrics.hairpins} tornanti stimati" +
-                                                " · ripetizioni ~${metrics.repeatedPercent}%",
-                                                style = MaterialTheme.typography.bodySmall)
-                                            Text("Dislivello: " + (metrics.ascentMeters?.let { "+$it m" } ?: "n.d.") +
-                                                " · Luoghi vicini: " + (metrics.touristPlaces?.toString() ?: "n.d."),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MotoChatColors.TextMuted)
-                                        } else if (isSelected && selectedTerrain != null) {
-                                            Text("Road DNA · " + selectedTerrain.curves.index +
-                                                " · " + selectedTerrain.curves.total +
-                                                " curve stimate",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MotoChatColors.Green)
-                                        }
-                                        routeWeather.profiles.getOrNull(index)?.let { profile ->
-                                            RouteWeatherIndicators(profile, index == routeWeather.best)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                routePreviewError ?: if (valhallaInstalledBytes == 0L)
-                                    "Nessun grafo Valhalla installato. Il pacchetto .motomap.zip mostra le strade sull'ESP32, ma non calcola itinerari."
-                                else "Nessun percorso stradale calcolato. Controlla che la destinazione sia coperta dal grafo Valhalla.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                            Text(
-                                "I marcatori sulla mappa indicano solo partenza e destinazione: non sono un itinerario.",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            if (valhallaInstalledBytes == 0L) {
-                                OutlinedButton(onClick = { showOfflineDialog = true }) {
-                                    Text("Installa grafo Valhalla")
-                                }
-                            }
-                            if (routeAccessIssue != null && !isNavigating) {
-                                val issue = routeAccessIssue
-                                Text(
-                                    if (issue.waypointIndex == null) "Destinazione: ${issue.target.name}"
-                                    else "Tappa ${issue.waypointIndex + 1}: ${issue.target.name}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MotoChatColors.Text
-                                )
-                                issue.roadCandidate?.let { candidate ->
-                                    Text("Punto stradale proposto sulla mappa, a circa ${candidate.distanceToAreaMeters} m. " +
-                                        "Non è un parcheggio né un ingresso verificato. Controlla prima di confermare.",
-                                        style = MaterialTheme.typography.bodySmall)
-                                    Button(onClick = { onConfirmRouteAccess(true, null) },
-                                        enabled = !isLoading,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                                        Text("Conferma punto stradale")
-                                    }
-                                }
-                                OutlinedButton(onClick = onSearchRouteAccesses,
-                                    enabled = geoapifyConfigured && !roadDnaAreaAccessLoading && !isLoading,
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                                    Text("Cerca parcheggi / accessi online")
-                                }
-                                if (!geoapifyConfigured) Text("Configura Geoapify in API Road DNA per cercare accessi online.",
-                                    style = MaterialTheme.typography.bodySmall)
-                                if (roadDnaAreaAccessLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                roadDnaAreaAccessError?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                                roadDnaAreaAccesses.take(6).forEach { access ->
-                                    OutlinedButton(onClick = { onConfirmRouteAccess(false, access) },
-                                        enabled = !isLoading,
-                                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                                        Text("Conferma ${access.name} · ${access.distanceMeters} m")
-                                    }
-                                }
-                                Text("La tappa originale non verrà sostituita senza conferma. Valhalla verificherà l'intero percorso.",
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
-                            OutlinedButton(onClick = { onRouteSelected(routePreview) }) {
-                                Text(if (routePreviewError?.startsWith("Explorer:") == true)
-                                    "Calcola tour singolo (anche online)" else "Riprova calcolo percorso")
-                            }
-                        }
-                    }
-
+                // Reserve the primary action before sharing remaining height
+                // between the map and scrollable details.
+                Column(Modifier.fillMaxWidth().background(MotoChatColors.Surface)) {
                     if (isNavigating) {
-                        if (!hasArrived && nextWaypointToSkip != null) {
-                            var confirmSkip by remember(nextWaypointToSkip) {
-                                mutableStateOf(false)
-                            }
-                            OutlinedButton(
-                                onClick = { confirmSkip = true },
-                                enabled = !isLoading,
-                                modifier = Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    .heightIn(min = 48.dp)
-                            ) {
-                                Text("Salta prossima tappa")
-                            }
-                            if (confirmSkip) {
-                                AlertDialog(
-                                    modifier = Modifier.fillMaxWidth(0.94f),
-                                    properties = DialogProperties(usePlatformDefaultWidth = false),
-                                    containerColor = MotoChatColors.Surface,
-                                    shape = RoundedCornerShape(24.dp),
-                                    tonalElevation = 0.dp,
-                                    onDismissRequest = { confirmSkip = false },
-                                    title = { Text("Saltare questa tappa?") },
-                                    text = {
-                                        Text("Saltare \"${nextWaypointToSkip.name}\"? " +
-                                            "Valhalla ricalcolerà il percorso verso la tappa " +
-                                            "successiva o la destinazione finale. " +
-                                            "Le altre tappe resteranno anche nei percorsi non circolari.")
-                                    },
-                                    confirmButton = {
-                                        TextButton(onClick = {
-                                            confirmSkip = false
-                                            onSkipNextWaypoint()
-                                        }) { Text("Salta tappa") }
-                                    },
-                                    dismissButton = {
-                                        TextButton(onClick = { confirmSkip = false }) {
-                                            Text("Annulla")
-                                        }
-                                    }
-                                )
-                            }
-                        }
-                        if (routePreview.displayArea == "Tour circolare" && !hasArrived) {
-                            OutlinedButton(
-                                onClick = onPauseTour,
-                                enabled = !isLoading,
-                                modifier = Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    .heightIn(min = 48.dp)
-                            ) {
-                                Icon(Icons.Default.Check, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Pausa tour (riprendi più tardi)")
-                            }
-                        }
                         Button(
                             onClick = onStopNavigation,
                             colors = ButtonDefaults.buttonColors(

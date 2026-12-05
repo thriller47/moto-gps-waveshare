@@ -28,6 +28,15 @@ class TourSessionStoreTest {
         assertTrue(restored.preferences.avoidHighways)
     }
 
+    @Test fun pendingStreetHintSurvivesCheckpoint() {
+        val address = work.copy(photonStreetHint = "Via Roma")
+        val session = TourSession(home, listOf(address, lake), 0,
+            RoutePreferences(), 45.0, 9.0, 555L, paused = true)
+        val restored = TourSessionStore.decode(TourSessionStore.encode(session))
+        assertEquals(session, restored)
+        assertEquals("Via Roma", restored.pendingStops.first().photonStreetHint)
+    }
+
     @Test fun interruptedSessionIsRecoverableWithoutSkippingStops() {
         val active = TourSession(home, listOf(work, lake), 0,
             RoutePreferences(), 45.001, 9.001, 555L, paused = false)

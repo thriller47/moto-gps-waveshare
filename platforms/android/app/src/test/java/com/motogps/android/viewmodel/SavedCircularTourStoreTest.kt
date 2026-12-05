@@ -27,6 +27,15 @@ class SavedCircularTourStoreTest {
         assertEquals("Lago", restored.single().via.last().name)
     }
 
+    @Test fun canonicalStreetSurvivesSavingWithoutChangingCoordinates() {
+        val stop = PlaceSearchResult("Via Roma 12", "Via Roma 12", "Cuneo", 44.1, 7.1,
+            photonStreetHint = "Via Roma")
+        val tour = SavedCircularTour("hint", "Anello", 44.0 to 7.0, 100, 0,
+            listOf(stop), listOf(stop), RoutePreferences())
+        assertEquals(listOf(tour), SavedCircularTourStore.decode(
+            SavedCircularTourStore.encode(listOf(tour))))
+    }
+
     @Test fun invalidRecordsAreIgnoredButOtherToursSurvive() {
         val tour = SavedCircularTour("ok", "Anello", 45.0 to 9.0,
             100, 0, emptyList(), emptyList(), RoutePreferences())
