@@ -12,7 +12,8 @@ param(
     [ValidateSet('Quick','Standard','Full')][string]$ReplayMode = 'Standard',
     [ValidateRange(-1,86400)][int]$ReplayStartSec = -1,
     [ValidateSet('Off','On')][string]$FlushProfile = 'Off',
-    [ValidateSet('Auto','Off','On')][string]$SwappedRGB565 = 'Auto'
+    [ValidateSet('Auto','Off','On')][string]$SwappedRGB565 = 'Auto',
+    [ValidateSet('Off','On')][string]$RoundRoadCull = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -121,6 +122,12 @@ try {
         Write-Host "Benchmark scene: $BenchScene"
     } elseif ($BenchScene -ne 'Grid') {
         throw 'This branch does not support complex scene A/B parameters.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_ROUND_ROAD_CULL')) {
+        $buildArgs += "-DMOTO_ESP_ROUND_ROAD_CULL=$($RoundRoadCull.ToUpperInvariant())"
+        Write-Host "Round road culling: $RoundRoadCull"
+    } elseif ($RoundRoadCull -ne 'Off') {
+        throw 'This branch does not support round road culling.'
     }
     if ($cmakeSource.Contains('MOTO_ESP_SHORT_ROAD_SIMPLIFY')) {
         # Old experimental branches: never reuse an enabled cached trial.

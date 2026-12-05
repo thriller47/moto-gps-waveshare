@@ -135,6 +135,13 @@ if(NOT MOTO_ESP_ROAD_CACHE_RETEST)
         MOTO_ESP_ROAD_CACHE_DISABLED=1)
 endif()
 
+# L2: optional physical panel culling, gray roads only. Off is the safe
+# baseline; explicit launcher selection also clears old CMake cache values.
+option(MOTO_ESP_ROUND_ROAD_CULL "Cull gray segments wholly outside padded round panel" OFF)
+if(MOTO_ESP_ROUND_ROAD_CULL)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_ROUND_ROAD_CULL=1)
+endif()
+
 # Isolate adaptive gray-road band sizing from the other experiments.
 option(MOTO_ESP_ADAPTIVE_ROAD_BANDS
     "Choose 32/64/96px diagonal gray-road bands using a cost heuristic" ON)

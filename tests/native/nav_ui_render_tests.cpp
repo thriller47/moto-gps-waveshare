@@ -117,6 +117,44 @@ void test_segment_clip_conserves_endpoints_and_caps() {
   // Disconnected spans are never joined by the clip test.
 }
 
+void test_round_panel_segment_culling() {
+  using moto_road_segment_clip::outside_round_panel;
+  CHECK(outside_round_panel({0, 0}, {45, 5}, 5));
+  CHECK(outside_round_panel({465, 0}, {430, 10}, 5));
+  CHECK(!outside_round_panel({0, 0}, {465, 465}, 5));
+  CHECK(!outside_round_panel({-100, 233}, {600, 233}, 5));
+  CHECK(!outside_round_panel({-100, 0}, {600, 0}, 5));
+  CHECK(outside_round_panel({0, 100}, {100, 0}, 5));
+  CHECK(!outside_round_panel({0, 120}, {120, 0}, 5));
+  CHECK(outside_round_panel({0, 0}, {0, 0}, 5));
+  CHECK(!outside_round_panel({233, 233}, {233, 233}, 5));
+  CHECK(!outside_round_panel({static_cast<lv_value_precise_t>(-40000), 0},
+                             {static_cast<lv_value_precise_t>(-40000), 1}, 5));
+  CHECK(!outside_round_panel({0, 0}, {45, 5}, 0));
+  // Verify every rejection against independent double-precision closest
+  // point calculation over bounded projected coordinates.
+  std::uint32_t rng = 0x7f4a7c15U;
+  const auto next = [&]() {
+    rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+    return static_cast<lv_value_precise_t>(static_cast<int>(rng % 1601U) - 600);
+  };
+  unsigned rejected = 0;
+  for(unsigned n = 0; n < 10000; ++n) {
+    const lv_point_precise_t a{next(), next()}, b{next(), next()};
+    const int width = 2 + n % 5;
+    if(!outside_round_panel(a, b, width)) continue;
+    ++rejected;
+    const double ax = a.x - 232.5, ay = a.y - 232.5;
+    const double dx = b.x - a.x, dy = b.y - a.y;
+    const double len2 = dx * dx + dy * dy;
+    const double t = len2 == 0 ? 0 : std::clamp(-(ax * dx + ay * dy) / len2, 0.0, 1.0);
+    const double x = ax + t * dx, y = ay + t * dy;
+    const double radius = 240.0 + width + 4.0;
+    CHECK(x * x + y * y > radius * radius);
+  }
+  CHECK(rejected > 0);
+}
+
 void test_prepared_road_cache() {
   using namespace moto_road_cache;
   std::uint32_t random = 0x7539ac21U;
@@ -1226,6 +1264,64 @@ void test_single_road_renderer_scene_boundaries_and_class_changes() {
   CHECK(capture().hash == separated.hash);
 }
 
+// Round-panel culling may change invisible square corners ONLY.
+void test_round_panel_culling_preserves_disk_pixels() {
+  moto_nav_ui_set_reduce_motion(1);
+  moto_nav_ui_set_phone_connection(MOTO_UI_PHONE_ONLINE);
+  auto state = base_state();
+  fill_route(state, 12);
+  state.road_point_count = 12;
+  state.road_polyline_count = 4;
+  // Off-disk first segment followed by a visible crossing: cap semantics.
+  state.road_points[0] = {0, 0};
+  state.road_points[1] = {40, 12};
+  state.road_points[2] = {140, 110};
+  state.road_points[3] = {465, 270};
+  state.road_points[4] = {465, 0};
+  state.road_points[5] = {420, 12};
+  state.road_points[6] = {380, 100};
+  state.road_points[7] = {210, 170};
+  // Both endpoints outside the disk, crossing it and grazing the top.
+  state.road_points[8] = {-20, 8};
+  state.road_points[9] = {486, 8};
+  state.road_points[10] = {-30, 230};
+  state.road_points[11] = {500, 60};
+  state.road_polylines[0] = {0, 4, 1};
+  state.road_polylines[1] = {4, 4, 4};
+  state.road_polylines[2] = {8, 2, 2};
+  state.road_polylines[3] = {10, 2, 3};
+  state.map_scene_revision = 631;
+  moto_nav_ui_set_state(&state);
+  pump(260);
+  auto *display = lv_display_get_default();
+  const auto redraw = [display]() {
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(display);
+    return shadow_frame;
+  };
+  for(int cache = 0; cache <= 1; ++cache) {
+    moto_nav_ui_set_road_cache_enabled(cache);
+    moto_nav_ui_set_round_road_cull_enabled(0);
+    const auto before = redraw();
+    moto_nav_ui_set_round_road_cull_enabled(1);
+    const auto after = redraw();
+    CHECK(moto_nav_ui_native_round_road_cull_count() > 0);
+    // HUD may hide some culled corners even in the square framebuffer.
+    // The nonzero cull counter above proves the path was exercised.
+    for(int y = 0; y < kHeight; ++y) {
+      for(int x = 0; x < kWidth; ++x) {
+        const double dx = x - 232.5, dy = y - 232.5;
+        if(dx * dx + dy * dy > 240.0 * 240.0) continue;
+        const auto i = (static_cast<std::size_t>(y) * kWidth + x) * (LV_COLOR_DEPTH / 8);
+        CHECK(std::memcmp(before.data() + i, after.data() + i, LV_COLOR_DEPTH / 8) == 0);
+      }
+    }
+    moto_nav_ui_set_round_road_cull_enabled(0);
+    CHECK(redraw() == before);
+  }
+  moto_nav_ui_set_road_cache_enabled(1);
+}
+
 // Excluding a street wholly outside the viewport must not change visible
 // pixels. This also exercises the per-span bounds fast path and scene updates.
 void test_offscreen_road_culling_preserves_visible_pixels() {
@@ -1278,6 +1374,7 @@ int main(int argc, char **argv) {
   test_route_start_visual_trim();
   test_gray_road_simplification_preserves_junctions();
   test_segment_clip_conserves_endpoints_and_caps();
+  test_round_panel_segment_culling();
   test_prepared_road_cache();
   test_dirty_tile_policy();
   test_motion_render_pacing_policy();
@@ -1313,6 +1410,7 @@ int main(int argc, char **argv) {
   test_diagonal_map_pixels_are_independent_of_partial_buffer_height();
   test_single_road_renderer_scene_boundaries_and_class_changes();
   test_offscreen_road_culling_preserves_visible_pixels();
+  test_round_panel_culling_preserves_disk_pixels();
 
   // Terminal screens run last: they tear the full UI down.
   moto_nav_ui_show_boot_screen();
