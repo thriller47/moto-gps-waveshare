@@ -24,7 +24,9 @@ param(
     [ValidateSet('Split','Psram')][string]$LvglPool = 'Split',
     [ValidateSet('Off','On')][string]$DmaStaging = 'Off',
     [ValidateSet('0','5')][string]$GdmaTxPriority = '0',
-    [ValidateSet('Off','On')][string]$TeIrqDisarm = 'Off'
+    [ValidateSet('Off','On')][string]$TeIrqDisarm = 'Off',
+    [ValidateSet('Off','On')][string]$LockDiag = 'Off',
+    [ValidateSet('Off','On')][string]$GpioIsrReuse = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -183,6 +185,13 @@ try {
         Write-Host "TE IRQ disarm: $TeIrqDisarm (automatic TE-OFF non-paced benchmark only)"
     } elseif ($TeIrqDisarm -ne 'Off') {
         throw 'This branch does not support TeIrqDisarm.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_LOCK_DIAG') -and $cmakeSource.Contains('MOTO_ESP_GPIO_ISR_REUSE')) {
+        $buildArgs += "-DMOTO_ESP_LOCK_DIAG=$($LockDiag.ToUpperInvariant())"
+        $buildArgs += "-DMOTO_ESP_GPIO_ISR_REUSE=$($GpioIsrReuse.ToUpperInvariant())"
+        Write-Host "L8E6 lock diagnostics: $LockDiag; GPIO ISR reuse: $GpioIsrReuse"
+    } elseif ($LockDiag -ne 'Off' -or $GpioIsrReuse -ne 'Off') {
+        throw 'This branch does not support LockDiag or GpioIsrReuse.'
     }
     # L5C: top-level option is mirrored by main's isolation guard.
     if ($cmakeSource.Contains('L5C requires Tile1')) {

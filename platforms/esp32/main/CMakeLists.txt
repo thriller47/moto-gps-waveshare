@@ -422,6 +422,18 @@ if(MOTO_ESP_TE_IRQ_DISARM)
     message(STATUS "L8E5: disarm only TE GPIO after stable probe, automatic TE-OFF non-paced benchmark")
 endif()
 
+# L8E6: independent diagnostics and GPIO initialization ownership.
+option(MOTO_ESP_LOCK_DIAG "L8E6A log failed board LVGL lock acquisitions" OFF)
+option(MOTO_ESP_GPIO_ISR_REUSE "L8E6B register TE after the touch-owned ISR service" OFF)
+if(MOTO_ESP_LOCK_DIAG)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_LOCK_DIAG=1)
+    message(STATUS "L8E6A: board LVGL lock failure attribution enabled")
+endif()
+if(MOTO_ESP_GPIO_ISR_REUSE)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_GPIO_ISR_REUSE=1)
+    message(STATUS "L8E6B: touch first, reuse GPIO ISR service for TE")
+endif()
+
 # L7A is deliberately based on the measured L6 combination.
 if(MOTO_ESP_LVGL_OPT STREQUAL "O3")
     if(NOT moto_swapped_enabled OR NOT MOTO_ESP_PARALLEL_DRAW

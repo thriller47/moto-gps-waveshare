@@ -43,9 +43,13 @@ function moto-esp32 {
         [ValidateSet('Split','Psram')][string]$LvglPool = 'Split',
         [ValidateSet('Off','On')][string]$DmaStaging = 'Off',
         [ValidateSet('0','5')][string]$GdmaTxPriority = '0',
-        [ValidateSet('Off','On')][string]$TeIrqDisarm = 'Off'
+        [ValidateSet('Off','On')][string]$TeIrqDisarm = 'Off',
+        [ValidateSet('Off','On')][string]$LockDiag = 'Off',
+        [ValidateSet('Off','On')][string]$GpioIsrReuse = 'Off'
     )
     $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BenchScene', $BenchScene, '-RasterProfile', $RasterProfile, '-ShortBands', $ShortBands)
+    if ($PSBoundParameters.ContainsKey('LockDiag')) { $launcherArgs += @('-LockDiag', $LockDiag) }
+    if ($PSBoundParameters.ContainsKey('GpioIsrReuse')) { $launcherArgs += @('-GpioIsrReuse', $GpioIsrReuse) }
     if ($PSBoundParameters.ContainsKey('TeIrqDisarm')) { $launcherArgs += @('-TeIrqDisarm', $TeIrqDisarm) }
     if ($PSBoundParameters.ContainsKey('GdmaTxPriority')) { $launcherArgs += @('-GdmaTxPriority', $GdmaTxPriority) }
     if ($PSBoundParameters.ContainsKey('DmaStaging')) { $launcherArgs += @('-DmaStaging', $DmaStaging) }

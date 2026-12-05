@@ -1110,7 +1110,7 @@ void display_te_event(lv_event_t* event) {
   }
 }
 
-esp_err_t initialize_te_probe(lv_display_t* target_display) {
+esp_err_t initialize_te_probe(lv_display_t* target_display, bool reuse_gpio_service = false) {
   te_active_edge_sem = xSemaphoreCreateBinary();
   if (te_active_edge_sem == nullptr) {
     ESP_LOGE(kTag, "CO5300 TE semaphore allocation failed");
@@ -1130,12 +1130,16 @@ esp_err_t initialize_te_probe(lv_display_t* target_display) {
     return result;
   }
 
-  result = gpio_install_isr_service(ESP_INTR_FLAG_LOWMED);
-  if (result != ESP_OK && result != ESP_ERR_INVALID_STATE) {
-    vSemaphoreDelete(te_active_edge_sem);
-    te_active_edge_sem = nullptr;
-    return result;
+  if (!reuse_gpio_service) {
+    result = gpio_install_isr_service(ESP_INTR_FLAG_LOWMED);
+    if (result != ESP_OK && result != ESP_ERR_INVALID_STATE) {
+      vSemaphoreDelete(te_active_edge_sem);
+      te_active_edge_sem = nullptr;
+      return result;
+    }
   }
+  // With L8E6B, successful IRQ-mode touch registration owns the service.
+  // Never uninstall it or swallow a genuine handler registration failure.
   result = gpio_isr_handler_add(kLcdTeGpio, lcd_te_gpio_isr, nullptr);
   if (result != ESP_OK) {
     vSemaphoreDelete(te_active_edge_sem);
@@ -1440,6 +1444,9 @@ static esp_err_t board_port_init_impl(bool navigation) {
     return ESP_OK;
   }
   consume_display_profile();
+#if defined(MOTO_ESP_LOCK_DIAG)
+  ESP_LOGI(kTag, "L8E6_LOCK_DIAG enabled=1 scope=board_port_lock");
+#endif
   moto_nav_ui_set_fine_dirty_tiles(display_profile_compact_dirty ? 2 : (display_profile_fine_dirty ? 1 : 0));
 
   static_assert(MOTO_DISPLAY_WIDTH == BSP_LCD_H_RES,
@@ -1821,8 +1828,10 @@ static esp_err_t board_port_init_impl(bool navigation) {
   ESP_RETURN_ON_ERROR(
       esp_lv_adapter_set_area_rounder_cb(display, round_draw_area, nullptr),
       kTag, "CO5300 area rounder registration failed");
+#if !defined(MOTO_ESP_GPIO_ISR_REUSE)
   ESP_RETURN_ON_ERROR(initialize_te_probe(display), kTag,
                       "CO5300 TE probe initialization failed");
+#endif
 
   bsp_display_cfg_t touch_board_config = {
       .lv_adapter_cfg = default_adapter_config(),
@@ -1837,6 +1846,10 @@ static esp_err_t board_port_init_impl(bool navigation) {
   esp_lcd_touch_handle_t touch = nullptr;
   ESP_RETURN_ON_ERROR(bsp_touch_new(&touch_board_config, &touch), kTag,
                       "official Waveshare CST9217 initialization failed");
+#if defined(MOTO_ESP_GPIO_ISR_REUSE)
+  ESP_RETURN_ON_FALSE(touch != nullptr && touch->config.int_gpio_num != kLcdTeGpio,
+                      ESP_ERR_INVALID_STATE, kTag, "L8E6B invalid touch handle or TE pin conflict");
+#endif
   const esp_lv_adapter_touch_config_t touch_config =
       {
           .disp = display,
@@ -1849,6 +1862,18 @@ static esp_err_t board_port_init_impl(bool navigation) {
     ESP_LOGE(kTag, "LVGL could not register the CST9217 touch device");
     return ESP_FAIL;
   }
+#if defined(MOTO_ESP_GPIO_ISR_REUSE)
+  // Adapter 0.8.0 delegates IRQ registration to esp_lcd_touch. Only
+  // reuse its service if the touch really has a registered callback.
+  const bool touch_irq_registered = touch->config.int_gpio_num != GPIO_NUM_NC &&
+                                    touch->config.interrupt_callback != nullptr;
+  ESP_LOGI(kTag, "L8E6_GPIO touch_gpio=%d te_gpio=%d service=%s",
+      static_cast<int>(touch->config.int_gpio_num), static_cast<int>(kLcdTeGpio),
+      touch_irq_registered ? "reuse_touch" : "install_for_te");
+  ESP_RETURN_ON_ERROR(initialize_te_probe(display, touch_irq_registered), kTag,
+                      "L8E6B CO5300 TE probe initialization failed");
+  ESP_LOGI(kTag, "L8E6_GPIO TE handler registered result=ESP_OK");
+#endif
   ESP_RETURN_ON_ERROR(initialize_power_control(), kTag,
                       "PWR/AXP2101 control initialization failed");
 
@@ -1972,7 +1997,23 @@ extern "C" bool board_port_lock(uint32_t timeout_ms) {
   if (display == nullptr) {
     return false;
   }
+#if defined(MOTO_ESP_LOCK_DIAG)
+  // Task context only. One timestamp on the successful path; do not
+  // change timeouts, retry policy, ownership, or log successful locks.
+  const int64_t start_us = esp_timer_get_time();
+  const esp_err_t result = bsp_display_lock(timeout_ms);
+  if (result != ESP_OK) {
+    const int64_t elapsed_us = esp_timer_get_time() - start_us;
+    const char* task_name = pcTaskGetName(nullptr);
+    ESP_LOGW(kTag, "L8E6_LOCK_FAIL task=%s core=%d timeout_ms=%lu waited_us=%lld phase=%d err=%s",
+        task_name ? task_name : "unknown", static_cast<int>(xPortGetCoreID()),
+        static_cast<unsigned long>(timeout_ms), static_cast<long long>(elapsed_us),
+        benchmark_phase.load(std::memory_order_relaxed), esp_err_to_name(result));
+  }
+  return result == ESP_OK;
+#else
   return bsp_display_lock(timeout_ms) == ESP_OK;
+#endif
 }
 
 extern "C" void board_port_unlock(void) {

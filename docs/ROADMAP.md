@@ -52,8 +52,9 @@ Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core,
 - [x] **L8E2 — Trasferimento SRAM staging**: Dense completato, no underflow/timeout, FPS28,704→18,448 (-35,73%), flush~22ms/frame (riciclo~18ms/frame); scartato, DmaStaging Off.
 - [x] **L8E3 — Priorità GDMA TX**: Dense30 28,718 vs28,704 FPS (+0,049%), heap invariato, no underflow/NAV timeout; un errore adapter lock non attribuito. Non promuovere.
 - [x] **L8E4 — QSPI40 + GDMA TX5**: utente riferisce fallimento, log assente; rollback30/priority0, non ripetere senza nuova evidenza.
-- [ ] **L8E5 — TE ISR OFF**: implementato TeIrqDisarm On (default Off), L8B direct30/GDMA0, automatico TE OFF/non paced; disarmo GPIO13 solo dopo probe stabile, touch/servizio/semaforo invariati; BENCH_TE_IRQ verifica fronti, phase_us non disponibile, Dense/reboot/BLE da testare.
-- [ ] **L8E6 — Timeout lock LVGL**: attribuire task e timeout al fallimento, senza overhead significativo sul percorso riuscito; distinguere NAV da batteria/power/altri chiamanti.
+- [x] **L8E5 — TE ISR OFF**: Dense disarmed1 edges22 costante, FPS28,740 (+0,125% vs L8B), lock max79,467 vs119,223ms, timeout0/underflow0, heap invariato, reboot/BLE OK; candidato, replay/strada/consumi pendenti.
+- [ ] **L8E6A — Timeout lock LVGL**: LockDiag On log task/core/timeout/attesa/phase/err solo su fallimento board_port_lock; scope non include adapter interno. Test A.
+- [ ] **L8E6B — GPIO ISR ownership**: GpioIsrReuse On registra prima touch, poi handler TE riusando servizio se touch IRQ callback presente; niente log suppression/uninstall. Test B, touch/TE ON/2TE/standby/radio.
 - [ ] **M — Cache writeback**: valutare solo con evidenza, nessuna rimozione sync; costo residuo misurato I 1,1525ms/frame.
 - [ ] **Alternativa swap (sospesa; solo fallback nativo)**: leggere implementazione upstream prima di riscriverla (potrebbe già essere SWAR). Microbenchmark 16/32 bit SWAR, eventuale 64 bit solo con prova; allineamento, aliasing e code dispari. IRAM solo dopo bilancio memoria; non rimuovere cache sync.
 - [ ] **TE ISR OFF**: valutare disarmo dopo probe quando TE OFF e non paced, mantenere riattivazione/probe/reset diagnostica e modalità TE ON/early_te; ANYEDGE fino a 120 interrupt/s teorici, non 60 context switch garantiti. Confrontare FPS/jitter, stabilità e consumi.
