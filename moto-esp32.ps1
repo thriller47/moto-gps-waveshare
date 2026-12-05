@@ -15,7 +15,8 @@ param(
     [ValidateSet('Auto','Off','On')][string]$SwappedRGB565 = 'Auto',
     [ValidateSet('Off','On')][string]$RoundRoadCull = 'Off',
     [ValidateSet('Off','On')][string]$SwappedMask16 = 'Off',
-    [ValidateSet('Off','On')][string]$IramBlend = 'Off'
+    [ValidateSet('Off','On')][string]$IramBlend = 'Off',
+    [ValidateSet('Off','On')][string]$IramLine = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -125,6 +126,15 @@ try {
     } elseif ($BenchScene -ne 'Grid') {
         throw 'This branch does not support complex scene A/B parameters.'
     }
+    if ($cmakeSource.Contains('MOTO_ESP_IRAM_LINE_SKEW')) {
+        if ($IramLine -eq 'On' -and ($IramBlend -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'IramLine requires IramBlend Off, original swapped RGB565, RoundRoadCull Off and profilers Off.'
+        }
+        $buildArgs += "-DMOTO_ESP_IRAM_LINE_SKEW=$($IramLine.ToUpperInvariant())"
+        Write-Host "IRAM diagonal rasterizer: $IramLine"
+    } elseif ($IramLine -ne 'Off') {
+        throw 'This branch does not support IramLine.'
+    }
     if ($cmakeSource.Contains('MOTO_ESP_IRAM_SWAPPED_FILL')) {
         if ($IramBlend -eq 'On' -and ($SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
             throw 'IramBlend requires original swapped RGB565, SwappedMask16 Off, RoundRoadCull Off and profilers Off.'
@@ -204,8 +214,13 @@ try {
         if ($actual -cnotcontains $setting) { throw "Kconfig did not enable $setting; inspect sdkconfig before building." }
     }
     Invoke-Checked idf.py ($buildArgs + @('build'))
-    if ($cmakeSource.Contains('MOTO_ESP_IRAM_SWAPPED_FILL') -and $PSBoundParameters.ContainsKey('IramBlend')) {
-        # Compare actual linked static memory in both L4A builds.
+    if ($cmakeSource.Contains('MOTO_ESP_IRAM_LINE_SKEW') -and $PSBoundParameters.ContainsKey('IramLine')) {
+        # Static function: verify the exact linked symbol, section and size.
+        # Fail before flashing if the linker/optimizer changed the experiment.
+        Invoke-Checked python @('../../scripts/diagnostics/check_esp_iram_line.py', 'build/moto_gps_esp32.elf', '--mode', $IramLine)
+    }
+    if (($cmakeSource.Contains('MOTO_ESP_IRAM_SWAPPED_FILL') -and $PSBoundParameters.ContainsKey('IramBlend')) -or
+        ($cmakeSource.Contains('MOTO_ESP_IRAM_LINE_SKEW') -and $PSBoundParameters.ContainsKey('IramLine'))) {
         Invoke-Checked idf.py @('size')
     }
     if (-not $BuildOnly) {

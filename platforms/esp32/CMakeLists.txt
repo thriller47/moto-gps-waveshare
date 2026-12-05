@@ -84,11 +84,21 @@ if(MOTO_ESP_IRAM_SWAPPED_FILL)
     add_compile_definitions(MOTO_ESP_IRAM_SWAPPED_FILL=1)
 endif()
 
+# L4B: independent of L4A. Keep the original algorithm and the existing
+# IRAM mask annotation, without forcing a different inlining policy.
+option(MOTO_ESP_IRAM_LINE_SKEW "Place only the original diagonal line rasterizer in IRAM" OFF)
+if(MOTO_ESP_IRAM_LINE_SKEW)
+    if(MOTO_ESP_IRAM_SWAPPED_FILL OR MOTO_ESP_SWAPPED_MASK16 OR MOTO_ESP_RGB565_FAST_BLEND_RETEST OR NOT MOTO_ESP_IRAM_MASKS)
+        message(FATAL_ERROR "L4B requires L4A OFF, original blending and existing IRAM masks")
+    endif()
+    add_compile_definitions(MOTO_ESP_IRAM_LINE_SKEW=1)
+endif()
+
 # Opt-in serial raster profiling. Scoped call-site shims leave the vendor
 # implementations and the IRAM mask placement unchanged.
 option(MOTO_ESP_RASTER_PROFILE "Sample software line/mask/RGB565 and dispatcher cost" OFF)
 if(MOTO_ESP_RASTER_PROFILE)
-    if(NOT MOTO_ESP_PARALLEL_DRAW OR MOTO_ESP_RGB565_FAST_BLEND_RETEST OR MOTO_ESP_SWAPPED_MASK16 OR MOTO_ESP_IRAM_SWAPPED_FILL)
+    if(NOT MOTO_ESP_PARALLEL_DRAW OR MOTO_ESP_RGB565_FAST_BLEND_RETEST OR MOTO_ESP_SWAPPED_MASK16 OR MOTO_ESP_IRAM_SWAPPED_FILL OR MOTO_ESP_IRAM_LINE_SKEW)
         message(FATAL_ERROR "Raster profiling requires reference RGB565 and parallel draw")
     endif()
     add_compile_definitions(MOTO_ESP_RASTER_PROFILE=1)
@@ -98,8 +108,8 @@ endif()
 # driver are remapped; no vendor source edits or global linker wrapping.
 option(MOTO_ESP_FLUSH_PROFILE "Measure RGB565 swap, panel submission and SPI cache sync" OFF)
 if(MOTO_ESP_FLUSH_PROFILE)
-    if(MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_SWAPPED_MASK16 OR MOTO_ESP_IRAM_SWAPPED_FILL)
-        message(FATAL_ERROR "Run flush, raster, L3 and L4A separately")
+    if(MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_SWAPPED_MASK16 OR MOTO_ESP_IRAM_SWAPPED_FILL OR MOTO_ESP_IRAM_LINE_SKEW)
+        message(FATAL_ERROR "Run flush, raster, L3, L4A and L4B separately")
     endif()
     add_compile_definitions(MOTO_ESP_FLUSH_PROFILE=1)
 endif()
@@ -209,6 +219,19 @@ if(MOTO_ESP_FLUSH_PROFILE)
     set_property(SOURCE "${moto_spi_tu}" TARGET_DIRECTORY ${moto_spi_lib}
         APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_flush_spi_hooks.h")
     message(STATUS "Moto flush profile: adapter RGB565/panel + SPI cache writeback call sites, benchmark only")
+endif()
+
+if(MOTO_ESP_IRAM_LINE_SKEW)
+    if(NOT CONFIG_IDF_TARGET_ESP32S3 OR NOT CONFIG_LV_DRAW_SW_COMPLEX OR NOT CONFIG_LV_DRAW_SW_SUPPORT_RGB565_SWAPPED)
+        message(FATAL_ERROR "L4B requires ESP32-S3 complex software draw with swapped RGB565")
+    endif()
+    set(moto_l4b_tu "${MOTO_LVGL_COMPONENT_DIR}/src/draw/sw/lv_draw_sw_line.c")
+    file(READ "${moto_l4b_tu}" moto_l4b_source)
+    string(FIND "${moto_l4b_source}" "static void LV_ATTRIBUTE_FAST_MEM draw_line_skew(" moto_l4b_symbol)
+    if(moto_l4b_symbol LESS 0)
+        message(FATAL_ERROR "L4B pinned diagonal rasterizer changed")
+    endif()
+    message(STATUS "Moto L4B: request IRAM placement of draw_line_skew only; verify linked ELF")
 endif()
 
 if(MOTO_ESP_IRAM_SWAPPED_FILL)

@@ -1,0 +1,6 @@
+# L4B: move only the original diagonal line rasterizer.
+# Keep horizontal/vertical rasterizers, dispatcher and blend mapped.
+[mapping:moto_iram_line_skew]
+archive: liblvgl.a
+entries:
+    lv_draw_sw_line:draw_line_skew (noflash_text)

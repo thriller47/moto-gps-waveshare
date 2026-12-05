@@ -19,6 +19,9 @@ set(moto_l4_ldfragments "")
 if(MOTO_ESP_IRAM_SWAPPED_FILL)
     list(APPEND moto_l4_ldfragments "moto_iram_swapped_fill.lf")
 endif()
+if(MOTO_ESP_IRAM_LINE_SKEW)
+    list(APPEND moto_l4_ldfragments "moto_iram_line_skew.lf")
+endif()
 idf_component_register(
     LDFRAGMENTS ${moto_l4_ldfragments}
     SRCS
@@ -263,6 +266,9 @@ if(MOTO_ESP_SWAPPED_MASK16 AND (NOT moto_swapped_enabled OR MOTO_ESP_ROUND_ROAD_
 endif()
 if(MOTO_ESP_IRAM_SWAPPED_FILL AND (NOT moto_swapped_enabled OR MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_PARALLEL_DRAW))
     message(FATAL_ERROR "L4A requires swapped RGB565, parallel draw and RoundRoadCull OFF")
+endif()
+if(MOTO_ESP_IRAM_LINE_SKEW AND (NOT moto_swapped_enabled OR MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_PARALLEL_DRAW))
+    message(FATAL_ERROR "L4B requires swapped RGB565, parallel draw and RoundRoadCull OFF")
 endif()
 # MOTO_ESP_SWAPPED_MASK16 is defined in the top-level CMake for L3.
 message(STATUS "Moto GPS RGB565 swapped: ${MOTO_ESP_SWAPPED_RGB565} (build enabled=${moto_swapped_enabled}; runtime profile checked at boot)")

@@ -1341,6 +1341,13 @@ static esp_err_t board_port_init_impl(bool navigation) {
 #elif defined(MOTO_ESP_IRAM_SWAPPED_FILL)
 #error "L4A requires LVGL software swapped RGB565"
 #endif
+  // draw_line_skew has static linkage; the launcher checks its exact
+  // linked ELF symbol/section before flashing. This is a request log only.
+#if defined(MOTO_ESP_IRAM_LINE_SKEW)
+  ESP_LOGI(kTag, "LVGL_IRAM_LINE_SKEW requested=IRAM verification=external_ELF");
+#else
+  ESP_LOGI(kTag, "LVGL_IRAM_LINE_SKEW requested=reference verification=external_ELF");
+#endif
   ESP_LOGI(kTag, "LVGL_DRAW_CONFIG os=%d software_workers=%d stack_bytes=%u",
            static_cast<int>(LV_USE_OS), static_cast<int>(LV_DRAW_SW_DRAW_UNIT_CNT),
            static_cast<unsigned>(LV_DRAW_THREAD_STACK_SIZE));
