@@ -30,8 +30,9 @@ Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core,
 - [x] **I — RGB565_SWAPPED**: 30,23 FPS (+11,10% H), flush1,585ms/frame (−74,48%), swap=0, 7288 flush/panel, zero error/unpaired, min26KiB, replay/BLE/reboot OK; grafica confermata. Storico fc36a9d; reboot normale RGB565 in I.
 - [x] **J — RGB565_SWAPPED GPS normale**: default Auto sul profilo validato, Off rollback, radio/profili alternativi nativi, profiler OFF, refresh25ms. Build e test su strada 05/12: buona fluidità, nessun tearing, rotonde/svolte OK. FPS su strada non misurati.
 - [ ] Touch/splash, pausa caffè, power, replay non profilato e misure FPS/flush; K solo separatamente dopo CI/merge.
-- [ ] **K1 — Pacing 25 ms**: implementato sul ramo display-pacing-k: inizio ultimo apply riuscito per moving, fine per idle, nessun avanzamento dopo timeout; test aggiunti non eseguiti. A/B stessa fixture Standard, profiler OFF, prima valhalla poi K1. Valutare lock, FPS/jitter, memoria, BENCH_DONE e BLE.
-- [ ] **K2/K3 — Refresh 20/16 ms**: soltanto dopo valutazione K1; allineare clock motion e LVGL effettivo, senza cambiare IMU e idle. Non confondere tetto con FPS effettivi.
+- [x] **K1 — Pacing 25 ms**: build e A/B stesso replay riusciti (J 30,34 FPS/26,75 Hz NAV, K1 30,74 FPS/30,95 Hz NAV; over34 29,18→25,98%, lock max 65,819→96,244 ms, 0 timeout, SRAM min26KiB). Singola run per config, strada e CI non eseguite. Conservato per K2.
+- [ ] **K2 — Refresh 20 ms**: implementato, clock motion/IMU presentation gate/LVGL ESP32 e sdkconfig allineati; host/Web 25 ms, tick1000/idle250/IMU125Hz invariati. Build, test policy e A/B con K1 ancora da verificare. Controllare over34 comune, lock, FPS, NAV Hz, CPU e memoria, reboot/BLE.
+- [ ] **K3 — Refresh 16 ms**: solo dopo valutazione K2; non confondere tetto con FPS effettivi.
 - [ ] **L — Scene dense**: profilare raster e culling conservativo, preservare qualità.
 - [ ] **M — Cache writeback**: valutare solo con evidenza, nessuna rimozione sync; costo residuo misurato I 1,1525ms/frame.
 - [ ] **Alternativa swap (sospesa; solo fallback nativo)**: leggere implementazione upstream prima di riscriverla (potrebbe già essere SWAR). Microbenchmark 16/32 bit SWAR, eventuale 64 bit solo con prova; allineamento, aliasing e code dispari. IRAM solo dopo bilancio memoria; non rimuovere cache sync.

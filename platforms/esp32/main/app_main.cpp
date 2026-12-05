@@ -19,6 +19,7 @@
 #include "moto_nav_presenter.hpp"
 #include "moto_nav_ui.h"
 #include "motion_heading_sensor.h"
+#include "motion_render_pacing.h"
 #include "moto_diagnostics.h"
 #include "phone_nav_bridge.h"
 #include "moto_perf_telemetry.h"
@@ -84,6 +85,18 @@ void update_motion_heading(float heading_rate_dps, std::uint64_t sample_ms,
 }
 
 void motion_tick_task(void* context) {
+  constexpr auto period_ms = moto::nav::kMovingMotionPeriodMs;
+  static_assert(LV_DEF_REFR_PERIOD == period_ms,
+                "LVGL refresh and motion cadence must match");
+  static_assert(CONFIG_LV_DEF_REFR_PERIOD == period_ms,
+                "sdkconfig refresh and motion cadence must match");
+  static_assert(CONFIG_FREERTOS_HZ == 1000,
+                "K2 requires the existing 1 ms FreeRTOS tick");
+  ESP_LOGI("moto_motion", "MOTION_CADENCE period_ms=%u lvgl_refresh_ms=%u tick_hz=%u idle_ms=%u",
+           static_cast<unsigned>(period_ms),
+           static_cast<unsigned>(LV_DEF_REFR_PERIOD),
+           static_cast<unsigned>(CONFIG_FREERTOS_HZ),
+           static_cast<unsigned>(moto::nav::kIdleMotionPeriodMs));
   auto* bridge = static_cast<PhoneNavBridge*>(context);
   TickType_t last_wake_time = xTaskGetTickCount();
   while (true) {
@@ -99,9 +112,8 @@ void motion_tick_task(void* context) {
     // A maximum of one small diagnostic BLE batch/second, only when
     // explicitly enabled by Android. OFF does no work and never writes flash.
     bridge->service_diagnostics(now_ms);
-    // Match the display and route interpolation at 40 Hz. Keeping all three
-    // clocks phase-compatible avoids periodic long frame gaps.
-    vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(25));
+    // Match the nominal display refresh and motion projection cadence.
+    vTaskDelayUntil(&last_wake_time, pdMS_TO_TICKS(period_ms));
   }
 }
 

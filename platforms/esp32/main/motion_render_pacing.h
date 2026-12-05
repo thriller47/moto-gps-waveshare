@@ -7,7 +7,7 @@
 // Only IMU/motion renders are throttled. Navigation, route, scene, connection,
 // media, and waypoint events bypass this policy.
 namespace moto::nav {
-constexpr std::uint32_t kMovingMotionPeriodMs = 25;   // at most 40 Hz; display/TE can coalesce
+constexpr std::uint32_t kMovingMotionPeriodMs = 20;   // nominal 50 Hz; display/TE can coalesce
 constexpr std::uint32_t kIdleMotionPeriodMs = 250;     // at most 4 Hz
 constexpr float kIdleSpeedThresholdMps = 0.5F;
 constexpr float kIdleHeadingDeltaDeg = 1.5F;

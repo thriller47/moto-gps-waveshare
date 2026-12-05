@@ -14,9 +14,13 @@
 #ifdef LV_ASSERT_HANDLER_INCLUDE
 #undef LV_ASSERT_HANDLER_INCLUDE
 #endif
-/* This definition overrides CONFIG_LV_DEF_REFR_PERIOD on ESP32 as well.
- * Match the shared map-motion timer; do not silently cap a 40 Hz UI at 30 Hz. */
+/* Keep ESP32 LVGL and map-motion cadence aligned. The K2 experiment
+ * changes only ESP32; native and WebAssembly retain their 25 ms refresh. */
+#if defined(ESP_PLATFORM)
+#define LV_DEF_REFR_PERIOD 20
+#else
 #define LV_DEF_REFR_PERIOD 25
+#endif
 #define LV_DPI_DEF 130
 
 #define LV_USE_LOG 1

@@ -263,15 +263,15 @@ void PhoneNavBridge::on_imu_sample(float heading_rate_dps,
       return;
     }
     snapshot_.heading_deg = heading_fusion_.heading_deg();
-    // The QMI8658 runs at 125 Hz. Reproject at the display's unified 40 Hz
-    // cadence; requests still coalesce if one physical refresh runs long.
+    // Keep QMI8658 at 125 Hz; only the presentation request cadence changes.
+    // Preserve the nominal phase rather than rounding each interval to an
+    // integer number of IMU samples. Pending requests still coalesce.
+    constexpr auto period_ms = moto::nav::kMovingMotionPeriodMs;
     if (sample_ms >= last_motion_present_ms_ &&
-        sample_ms - last_motion_present_ms_ >= 25 &&
+        sample_ms - last_motion_present_ms_ >= period_ms &&
         snapshot_.has_route_view) {
-      // Preserve the 25 ms phase. Setting this to sample_ms quantizes every
-      // interval to four 8 ms samples (32 ms), silently reducing 40 to 31 Hz.
       last_motion_present_ms_ +=
-          ((sample_ms - last_motion_present_ms_) / 25U) * 25U;
+          ((sample_ms - last_motion_present_ms_) / period_ms) * period_ms;
       should_present = true;
     }
   }
@@ -447,7 +447,7 @@ void PhoneNavBridge::update_auto_benchmark() {
   constexpr int road_count = kDenseRoadCount;
   constexpr int point_count = road_count * vertices_per_road;
   const auto now = monotonic_ms();
-  // This method is owned by the existing 25ms motion task.
+  // This method is owned by the motion clock task.
   if (auto_bench_phase_ == kPhaseCount) {
     if (now - auto_bench_start_ms_ >= 1500U) {
       ESP_LOGI(kTag, "BENCH_DONE phases=%d; rebooting normal profile", kPhaseCount);
@@ -558,7 +558,7 @@ void PhoneNavBridge::update_motion_tick() {
     motion = snapshot_.state == moto::nav::NavState::Navigating &&
              snapshot_.has_route_view;
   }
-  // The 25 ms tick must remain: it advances the real phone route smoothly
+  // The periodic motion tick advances the real phone route smoothly
   // even when no new QMI8658 heading event arrives.
   if (motion) present_motion();
 }
@@ -596,8 +596,8 @@ void PhoneNavBridge::service_diagnostics(std::uint64_t now_ms) {
     }
   }
 #endif
-  // Called only by the low-priority 25 ms motion clock; no work from BLE RX or
-  // from the 40 Hz display renderer. No send or allocation when OFF.
+  // Called only by the low-priority motion clock; no work from BLE RX or
+  // from the display renderer. No send or allocation when OFF.
   // OFF/disconnection also discards an unsent previous-session batch.
   if (moto_diag_mode() == 0) {
     pending_diagnostic_batch_.records.clear();
@@ -1268,7 +1268,7 @@ bool PhoneNavBridge::render_pending() {
     #endif
     if (navigation) {
       // Geometry and strings are refreshed only for a real navigation update.
-      // At IMU cadence (up to 40 Hz), snapshot_ changes heading only; avoid
+      // At motion cadence, snapshot_ changes heading only; avoid
       // copying the heavy road/building/route arrays on every motion tick.
       render_snapshot_ = snapshot_;
       render_geometry_sequence_ = geometry_sequence_;
