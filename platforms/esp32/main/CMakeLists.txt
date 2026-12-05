@@ -287,8 +287,21 @@ set_property(CACHE MOTO_ESP_LVGL_DRAW_TILES PROPERTY STRINGS 1 2)
 if(NOT MOTO_ESP_LVGL_DRAW_TILES MATCHES "^[12]$")
     message(FATAL_ERROR "MOTO_ESP_LVGL_DRAW_TILES must be 1 or 2")
 endif()
+# L5A: isolate LVGL's own tile partition from prior L experiments.
+# Default 1 is unchanged; two workers, road bands, priorities and buffers
+# remain the same. Profilers can be revisited in a separate experiment.
+if(MOTO_ESP_LVGL_DRAW_TILES STREQUAL "2")
+    if(NOT MOTO_ESP_PARALLEL_DRAW OR NOT moto_swapped_enabled
+       OR MOTO_ESP_ROUND_ROAD_CULL OR MOTO_ESP_SWAPPED_MASK16
+       OR MOTO_ESP_IRAM_SWAPPED_FILL OR MOTO_ESP_IRAM_LINE_SKEW
+       OR MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_FLUSH_PROFILE
+       OR MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+        message(FATAL_ERROR "L5A Tile2 requires the K3 swapped parallel reference; disable L2/L3/L4 and profilers")
+    endif()
+endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     MOTO_ESP_LVGL_DRAW_TILES=${MOTO_ESP_LVGL_DRAW_TILES})
+message(STATUS "Moto LVGL internal draw tiles: ${MOTO_ESP_LVGL_DRAW_TILES}")
 
 # Keep 5s FreeRTOS runtime telemetry enabled for the upcoming LVGL tuning.
 # Requires sdkconfig.perf.defaults in addition to sdkconfig.defaults.

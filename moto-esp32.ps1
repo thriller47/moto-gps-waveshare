@@ -16,7 +16,8 @@ param(
     [ValidateSet('Off','On')][string]$RoundRoadCull = 'Off',
     [ValidateSet('Off','On')][string]$SwappedMask16 = 'Off',
     [ValidateSet('Off','On')][string]$IramBlend = 'Off',
-    [ValidateSet('Off','On')][string]$IramLine = 'Off'
+    [ValidateSet('Off','On')][string]$IramLine = 'Off',
+    [ValidateSet('1','2')][string]$DrawTiles = '1'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -125,6 +126,16 @@ try {
         Write-Host "Benchmark scene: $BenchScene"
     } elseif ($BenchScene -ne 'Grid') {
         throw 'This branch does not support complex scene A/B parameters.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_LVGL_DRAW_TILES')) {
+        if ($DrawTiles -eq '2' -and ($IramLine -ne 'Off' -or $IramBlend -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'L5A DrawTiles 2 requires original swapped RGB565, L2/L3/L4 Off and profilers Off.'
+        }
+        # Explicit even when omitted: never inherit Tile2 from CMake cache.
+        $buildArgs += "-DMOTO_ESP_LVGL_DRAW_TILES=$DrawTiles"
+        Write-Host "LVGL internal draw tiles: $DrawTiles"
+    } elseif ($DrawTiles -ne '1') {
+        throw 'This branch does not support DrawTiles.'
     }
     if ($cmakeSource.Contains('MOTO_ESP_IRAM_LINE_SKEW')) {
         if ($IramLine -eq 'On' -and ($IramBlend -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {

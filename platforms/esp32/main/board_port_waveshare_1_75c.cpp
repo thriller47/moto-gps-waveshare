@@ -1585,10 +1585,10 @@ static esp_err_t board_port_init_impl(bool navigation) {
            static_cast<unsigned>(heap_caps_get_largest_free_block(dma_caps)),
            static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
-  // LVGL 9.6 defaults to as many internal horizontal draw tiles as
-  // software workers. Keep both workers, but avoid duplicating the road
-  // draw callback for each tile. Independent tasks may still run in parallel.
-  // Set before the adapter starts the timer worker; no concurrent refresh.
+  // L5A: compare 1 vs 2 maximum internal LVGL horizontal tiles, not
+  // the dirty-map grid or DMA buffers. More independent draw layers can
+  // help scheduling but may duplicate callbacks/tasks. Set before the
+  // adapter starts the timer worker; no concurrent refresh.
   static_assert(MOTO_ESP_LVGL_DRAW_TILES == 1 || MOTO_ESP_LVGL_DRAW_TILES == 2,
                 "supported LVGL internal tile counts");
   const auto original_draw_tiles = lv_display_get_tile_cnt(display);
@@ -1599,6 +1599,11 @@ static esp_err_t board_port_init_impl(bool navigation) {
            static_cast<unsigned>(original_draw_tiles),
            static_cast<unsigned>(lv_display_get_tile_cnt(display)),
            static_cast<unsigned>(LV_DRAW_SW_DRAW_UNIT_CNT));
+  if (lv_display_get_tile_cnt(display) != draw_tiles ||
+      (MOTO_ESP_LVGL_DRAW_TILES == 2 && LV_DRAW_SW_DRAW_UNIT_CNT != 2)) {
+    ESP_LOGE(kTag, "LVGL internal tile/worker configuration mismatch");
+    return ESP_ERR_INVALID_STATE;
+  }
   ESP_RETURN_ON_ERROR(
       esp_lv_adapter_set_area_rounder_cb(display, round_draw_area, nullptr),
       kTag, "CO5300 area rounder registration failed");
