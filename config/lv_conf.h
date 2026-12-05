@@ -47,7 +47,25 @@
  * Do not replace LV_MEM_SIZE with the combined capacity: that would
  * allocate the entire pool in internal BSS.
  */
-#if defined(ESP_PLATFORM) && defined(MOTO_ESP_LVGL_POOL_KIB)
+#if defined(ESP_PLATFORM) && defined(MOTO_ESP_LVGL_SINGLE_PSRAM)
+#include <stddef.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+void *moto_lvgl_preallocated_pool(size_t bytes);
+#ifdef __cplusplus
+}
+#endif
+#ifdef LV_MEM_POOL_EXPAND_SIZE
+#undef LV_MEM_POOL_EXPAND_SIZE
+#endif
+#ifdef LV_MEM_ADR
+#undef LV_MEM_ADR
+#endif
+#define LV_MEM_ADR 0
+#define LV_MEM_SIZE (2064U * 1024U)
+#define LV_MEM_POOL_ALLOC(bytes) moto_lvgl_preallocated_pool(bytes)
+#elif defined(ESP_PLATFORM) && defined(MOTO_ESP_LVGL_POOL_KIB)
 #if MOTO_ESP_LVGL_POOL_KIB != 16 && MOTO_ESP_LVGL_POOL_KIB != 32 && MOTO_ESP_LVGL_POOL_KIB != 64
 #error "Unsupported initial LVGL pool size"
 #endif
@@ -55,7 +73,9 @@
 #else
 #define LV_MEM_SIZE (64U * 1024U)
 #endif
+#if !defined(ESP_PLATFORM) || !defined(MOTO_ESP_LVGL_SINGLE_PSRAM)
 #define LV_MEM_POOL_EXPAND_SIZE (2U * 1024U * 1024U)
+#endif
 #define LV_USE_STDLIB_STRING LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_SPRINTF LV_STDLIB_BUILTIN
 

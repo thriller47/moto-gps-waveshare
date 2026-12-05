@@ -344,6 +344,21 @@ if(NOT MOTO_ESP_DRAW0_FAIR_PRIORITY)
     endif()
 endif()
 
+# L8B isolates placement with the measured L6 O2 configuration.
+if(MOTO_ESP_LVGL_SINGLE_PSRAM)
+    if(NOT MOTO_ESP_LVGL_OPT STREQUAL "O2"
+       OR NOT moto_swapped_enabled OR NOT MOTO_ESP_PARALLEL_DRAW
+       OR NOT MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_IRAM_SWAPPED_FILL
+       OR NOT MOTO_ESP_IRAM_MASKS OR NOT MOTO_ESP_DRAW0_FAIR_PRIORITY
+       OR NOT MOTO_ESP_LVGL_DRAW_TILES STREQUAL "1"
+       OR NOT MOTO_ESP_NAV_PRODUCER_CORE STREQUAL "0"
+       OR MOTO_ESP_IRAM_LINE_SKEW OR MOTO_ESP_SWAPPED_MASK16
+       OR MOTO_ESP_RGB565_FAST_BLEND_RETEST
+       OR MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_FLUSH_PROFILE)
+        message(FATAL_ERROR "L8B requires the complete L6 O2 reference configuration")
+    endif()
+endif()
+
 # L7A is deliberately based on the measured L6 combination.
 if(MOTO_ESP_LVGL_OPT STREQUAL "O3")
     if(NOT moto_swapped_enabled OR NOT MOTO_ESP_PARALLEL_DRAW

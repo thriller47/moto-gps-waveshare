@@ -64,7 +64,16 @@ if(NOT MOTO_ESP_LVGL_POOL_KIB MATCHES "^(16|32|64)$")
     message(FATAL_ERROR "MOTO_ESP_LVGL_POOL_KIB must be 16, 32 or 64")
 endif()
 add_compile_definitions(MOTO_ESP_LVGL_POOL_KIB=${MOTO_ESP_LVGL_POOL_KIB})
-message(STATUS "Moto LVGL: initial internal pool ${MOTO_ESP_LVGL_POOL_KIB} KiB; extra PSRAM pool unchanged")
+option(MOTO_ESP_LVGL_SINGLE_PSRAM "L8B single 2064 KiB LVGL PSRAM pool" OFF)
+if(MOTO_ESP_LVGL_SINGLE_PSRAM)
+    if(NOT MOTO_ESP_LVGL_POOL_KIB STREQUAL "16")
+        message(FATAL_ERROR "L8B requires the 16 KiB baseline")
+    endif()
+    add_compile_definitions(MOTO_ESP_LVGL_SINGLE_PSRAM=1)
+    message(STATUS "Moto LVGL: single 2064 KiB PSRAM pool")
+else()
+    message(STATUS "Moto LVGL: initial internal pool ${MOTO_ESP_LVGL_POOL_KIB} KiB; extra PSRAM pool unchanged")
+endif()
 
 # Step 5: use the upstream fast-memory annotation ONLY in the mask TU.
 # Do not enable the global LVGL IRAM Kconfig option: its footprint is much

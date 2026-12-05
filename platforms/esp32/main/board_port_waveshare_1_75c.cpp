@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdlib>
 #include <cstdint>
 
 #include "bsp/display.h"
@@ -132,9 +133,17 @@ static_assert(kDrawBufferHeight == 24 || kDrawBufferHeight == 120 ||
 static_assert(kDrawBufferHeight % 2 == 0, "CO5300 requires even row counts");
 static_assert(kDrawBuffersUsePsram || kDrawBufferHeight == 24,
               "Only 24-row buffers may use internal SRAM");
+#if defined(MOTO_ESP_LVGL_SINGLE_PSRAM)
+static_assert(LV_MEM_SIZE == 2064U * 1024U && LV_MEM_ADR == 0,
+              "L8B requires one dynamically supplied PSRAM pool");
+#ifdef LV_MEM_POOL_EXPAND_SIZE
+#error "L8B must not define the legacy expansion budget"
+#endif
+#else
 constexpr std::size_t kLvglExtraPoolBytes = 2U * 1024U * 1024U;
 static_assert(kLvglExtraPoolBytes <= LV_MEM_POOL_EXPAND_SIZE,
               "LVGL TLSF must support the board's extra PSRAM pool");
+#endif
 constexpr gpio_num_t kPowerButtonGpio = GPIO_NUM_3;
 // J3 pin 11 in Waveshare's public schematic connects the CO5300 TE output
 // directly to ESP32-S3 GPIO13.  DCS 0x35 (sent below) enables a short vertical
@@ -164,7 +173,12 @@ lv_display_t* display = nullptr;
 esp_lcd_panel_handle_t panel = nullptr;
 i2c_master_dev_handle_t pmic = nullptr;
 bool display_revealed = false;
+#if defined(MOTO_ESP_LVGL_SINGLE_PSRAM)
+void* lvgl_single_pool_storage = nullptr;
+bool lvgl_single_pool_claimed = false;
+#else
 void* lvgl_extra_pool_storage = nullptr;
+#endif
 
 struct TeSyncState {
   std::int64_t last_edge_us = 0;
@@ -1154,6 +1168,20 @@ esp_err_t initialize_power_control() {
 }
 }  // namespace
 
+#if defined(MOTO_ESP_LVGL_SINGLE_PSRAM)
+// Upstream LVGL does not handle a null return from LV_MEM_POOL_ALLOC.
+// Reserve before adapter init; never silently fall back to another heap.
+// Lifetime is the entire boot (GPS/radio mode switches reboot).
+extern "C" void* moto_lvgl_preallocated_pool(size_t bytes) {
+  if (bytes != LV_MEM_SIZE || !lvgl_single_pool_storage || lvgl_single_pool_claimed) {
+    ESP_LOGE(kTag, "Unexpected LVGL single pool request");
+    std::abort();
+  }
+  lvgl_single_pool_claimed = true;
+  return lvgl_single_pool_storage;
+}
+#endif
+
 extern "C" bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced, bool core1, bool te_off, bool stationary_bench, bool dual_core, bool fine_dirty, bool compact_dirty, bool automatic_bench) {
 #if !defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT)
   if (fine_dirty || compact_dirty) return false;
@@ -1429,8 +1457,39 @@ static esp_err_t board_port_init_impl(bool navigation) {
            static_cast<unsigned>(heap_caps_get_free_size(dma_caps)),
            static_cast<unsigned>(heap_caps_get_largest_free_block(dma_caps)),
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+#if defined(MOTO_ESP_LVGL_SINGLE_PSRAM)
+  if (lvgl_single_pool_storage != nullptr) {
+    ESP_LOGE(kTag, "LVGL single pool already reserved; reboot required");
+    return ESP_ERR_INVALID_STATE;
+  }
+  lvgl_single_pool_storage = heap_caps_malloc(LV_MEM_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!lvgl_single_pool_storage) {
+    ESP_LOGE(kTag, "Cannot reserve LVGL single PSRAM pool");
+    return ESP_ERR_NO_MEM;
+  }
+  const auto* pool_begin = static_cast<const uint8_t*>(lvgl_single_pool_storage);
+  if (!esp_ptr_external_ram(pool_begin) || !esp_ptr_external_ram(pool_begin + LV_MEM_SIZE - 1)) {
+    heap_caps_free(lvgl_single_pool_storage);
+    lvgl_single_pool_storage = nullptr;
+    return ESP_ERR_INVALID_STATE;
+  }
+#endif
   ESP_RETURN_ON_ERROR(esp_lv_adapter_init(&adapter_config), kTag,
                       "LVGL adapter initialization failed");
+#if defined(MOTO_ESP_LVGL_SINGLE_PSRAM)
+  if (!lvgl_single_pool_claimed) {
+    ESP_LOGE(kTag, "LVGL single pool hook was not called");
+    return ESP_ERR_INVALID_STATE;
+  }
+  void* probe = lv_malloc(32);
+  if (!probe) return ESP_ERR_NO_MEM;
+  const bool probe_external = esp_ptr_external_ram(probe);
+  lv_free(probe);
+  if (!probe_external) return ESP_ERR_INVALID_STATE;
+  ESP_LOGI(kTag, "LVGL_POOL mode=single_psram bytes=%u allocation_probe=PSRAM", static_cast<unsigned>(LV_MEM_SIZE));
+#else
+  ESP_LOGI(kTag, "LVGL_POOL mode=split");
+#endif
 #if defined(MOTO_ESP_PARALLEL_DRAW)
   // The shim creates the two named tasks during lv_init(). LVGL ignores
   // lv_thread_init failure, so verify they actually exist before refreshing.
@@ -1480,6 +1539,7 @@ static esp_err_t board_port_init_impl(bool navigation) {
   // Do not register a display or refresh until the extra pool is attached.
   static_assert(LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN,
                 "Review the LVGL pool setup after changing allocators");
+#if !defined(MOTO_ESP_LVGL_SINGLE_PSRAM)
   lvgl_extra_pool_storage = heap_caps_malloc(
       kLvglExtraPoolBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   if (lvgl_extra_pool_storage == nullptr ||
@@ -1491,6 +1551,7 @@ static esp_err_t board_port_init_impl(bool navigation) {
   }
   ESP_LOGI(kTag, "LVGL intermediate-layer pool: %u KiB PSRAM",
            static_cast<unsigned>(kLvglExtraPoolBytes / 1024U));
+#endif
   lv_mem_monitor_t pool_after{};
   lv_mem_monitor(&pool_after);
   ESP_LOGI(kTag, "LVGL_MEMORY stage=combined_pool total=%u free=%u largest=%u internal_free=%u internal_largest=%u dma_free=%u dma_largest=%u psram_free=%u",

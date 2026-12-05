@@ -39,9 +39,11 @@ function moto-esp32 {
         [ValidateSet('1','2')][string]$DrawTiles = '1',
         [ValidateSet('0','1')][string]$NavCore = '0',
         [ValidateSet('2','3')][string]$Draw0Priority = '2',
-        [ValidateSet('O2','O3')][string]$LvglOpt = 'O2'
+        [ValidateSet('O2','O3')][string]$LvglOpt = 'O2',
+        [ValidateSet('Split','Psram')][string]$LvglPool = 'Split'
     )
     $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BenchScene', $BenchScene, '-RasterProfile', $RasterProfile, '-ShortBands', $ShortBands)
+    if ($PSBoundParameters.ContainsKey('LvglPool')) { $launcherArgs += @('-LvglPool', $LvglPool) }
     if ($PSBoundParameters.ContainsKey('LvglOpt')) { $launcherArgs += @('-LvglOpt', $LvglOpt) }
     if ($PSBoundParameters.ContainsKey('Draw0Priority')) { $launcherArgs += @('-Draw0Priority', $Draw0Priority) }
     if ($PSBoundParameters.ContainsKey('NavCore')) { $launcherArgs += @('-NavCore', $NavCore) }

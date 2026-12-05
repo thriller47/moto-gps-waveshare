@@ -20,7 +20,8 @@ param(
     [ValidateSet('1','2')][string]$DrawTiles = '1',
     [ValidateSet('0','1')][string]$NavCore = '0',
     [ValidateSet('2','3')][string]$Draw0Priority = '2',
-    [ValidateSet('O2','O3')][string]$LvglOpt = 'O2'
+    [ValidateSet('O2','O3')][string]$LvglOpt = 'O2',
+    [ValidateSet('Split','Psram')][string]$LvglPool = 'Split'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -140,6 +141,16 @@ try {
         Write-Host "LVGL optimization: $LvglOpt"
     } elseif ($LvglOpt -ne 'O2') {
         throw 'This branch does not support LvglOpt.'
+    }
+    if ($cmakeSource.Contains('L8B requires the complete L6 O2 reference configuration')) {
+        if ($LvglPool -eq 'Psram' -and ($LvglOpt -ne 'O2' -or $RoundRoadCull -ne 'On' -or $IramBlend -ne 'On' -or $SwappedRGB565 -ne 'On' -or $DrawTiles -ne '1' -or $NavCore -ne '0' -or $Draw0Priority -ne '2' -or $IramLine -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off')) {
+            throw 'L8B LvglPool Psram requires the L6 O2 reference configuration.'
+        }
+        $poolMode = if ($LvglPool -eq 'Psram') { 'ON' } else { 'OFF' }
+        $buildArgs += "-DMOTO_ESP_LVGL_SINGLE_PSRAM=$poolMode"
+        Write-Host "LVGL pool: $LvglPool"
+    } elseif ($LvglPool -ne 'Split') {
+        throw 'This branch does not support LvglPool.'
     }
     # L5C: top-level option is mirrored by main's isolation guard.
     if ($cmakeSource.Contains('L5C requires Tile1')) {
