@@ -75,6 +75,15 @@ else()
     message(STATUS "Moto LVGL: initial internal pool ${MOTO_ESP_LVGL_POOL_KIB} KiB; extra PSRAM pool unchanged")
 endif()
 
+# L8E2: stage color data only during one-shot automatic benchmarks.
+option(MOTO_ESP_LCD_STAGING "L8E2 two 4096-byte internal DMA staging buffers" OFF)
+if(MOTO_ESP_LCD_STAGING)
+    if(NOT MOTO_ESP_LVGL_SINGLE_PSRAM)
+        message(FATAL_ERROR "L8E2 requires L8B single PSRAM pool")
+    endif()
+    add_compile_definitions(MOTO_ESP_LCD_STAGING=1)
+endif()
+
 # Step 5: use the upstream fast-memory annotation ONLY in the mask TU.
 # Do not enable the global LVGL IRAM Kconfig option: its footprint is much
 # larger and would prevent a meaningful isolated A/B comparison.
@@ -162,6 +171,23 @@ if(MOTO_ESP_LVGL_SINGLE_PSRAM)
     string(FIND "${moto_lcd_spi_source}" "spi_bus_add_device((spi_host_device_t)bus, &devcfg, &spi_panel_io->spi_dev)" moto_l8e_site)
     if(moto_l8e_site EQUAL -1)
         message(FATAL_ERROR "L8E: LCD SPI device creation changed; inspect IDF")
+    endif()
+    if(MOTO_ESP_LCD_STAGING)
+        # Reuse the pinned driver's descriptor recycling, CS continuation,
+        # and final-chunk-only callback, not a second panel driver.
+        foreach(moto_site IN ITEMS
+                "spi_bus_get_max_transaction_len((spi_host_device_t)bus, &max_trans_bytes)"
+                "spi_device_queue_trans(spi_panel_io->spi_dev, &lcd_trans->base, portMAX_DELAY)"
+                "spi_device_get_trans_result(spi_panel_io->spi_dev, &spi_trans, portMAX_DELAY)"
+                "spi_panel_io->num_trans_inflight < spi_panel_io->queue_size"
+                "lcd_trans->flags.en_trans_done_cb = 1"
+                "chunk_size = spi_panel_io->spi_trans_max_bytes"
+                "lcd_trans->base.flags |= SPI_TRANS_CS_KEEP_ACTIVE")
+            string(FIND "${moto_lcd_spi_source}" "${moto_site}" moto_l8e_site)
+            if(moto_l8e_site EQUAL -1)
+                message(FATAL_ERROR "L8E2: LCD SPI staging call site changed: ${moto_site}")
+            endif()
+        endforeach()
     endif()
     set_property(SOURCE "${moto_lcd_spi_tu}" TARGET_DIRECTORY ${moto_lcd_lib}
         APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_lcd_clock_probe.h")

@@ -21,7 +21,8 @@ param(
     [ValidateSet('0','1')][string]$NavCore = '0',
     [ValidateSet('2','3')][string]$Draw0Priority = '2',
     [ValidateSet('O2','O3')][string]$LvglOpt = 'O2',
-    [ValidateSet('Split','Psram')][string]$LvglPool = 'Split'
+    [ValidateSet('Split','Psram')][string]$LvglPool = 'Split',
+    [ValidateSet('Off','On')][string]$DmaStaging = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -151,6 +152,15 @@ try {
         Write-Host "LVGL pool: $LvglPool"
     } elseif ($LvglPool -ne 'Split') {
         throw 'This branch does not support LvglPool.'
+    }
+    if ($cmakeSource.Contains('L8E2 requires L8B, QSPI30')) {
+        if ($DmaStaging -eq 'On' -and ($LvglPool -ne 'Psram' -or $QspiMHz -ne '30' -or $SwappedRGB565 -ne 'On' -or $QueueDepth -ne '10')) {
+            throw 'L8E2 DmaStaging On requires L8B, QSPI30, SwappedRGB565 On and baseline QueueDepth10.'
+        }
+        $buildArgs += "-DMOTO_ESP_LCD_STAGING=$($DmaStaging.ToUpperInvariant())"
+        Write-Host "DMA staging: $DmaStaging (On uses queue2 only during automatic benchmark)"
+    } elseif ($DmaStaging -ne 'Off') {
+        throw 'This branch does not support DmaStaging.'
     }
     # L5C: top-level option is mirrored by main's isolation guard.
     if ($cmakeSource.Contains('L5C requires Tile1')) {

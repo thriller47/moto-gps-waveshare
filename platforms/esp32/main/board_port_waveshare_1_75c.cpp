@@ -49,6 +49,10 @@
 #include "freertos/task.h"
 #include "freertos/idf_additions.h"
 #include "sdkconfig.h"
+#if defined(MOTO_ESP_LCD_STAGING)
+extern "C" esp_err_t moto_lcd_staging_begin(spi_host_device_t host);
+extern "C" void moto_lcd_staging_phase(int previous, int next);
+#endif
 #if defined(MOTO_ESP_SWAPPED_MASK16)
 extern "C" int moto_swapped_mask_selftest(void);
 #endif
@@ -92,6 +96,7 @@ bool display_profile_dual_core = true;
 bool display_profile_fine_dirty = false;
 bool display_profile_compact_dirty = false;
 bool display_profile_auto_bench = false;
+bool lcd_staging_active = false;
 std::atomic<uint32_t> pending_display_profile{0};
 void consume_display_profile() {
   const uint32_t token = moto::display_profile::boot_profile(
@@ -532,11 +537,24 @@ esp_err_t initialize_hidden_panel(std::size_t maximum_transfer_size,
       ? MOTO_ESP_LCD_CLOCK_OVERRIDE : static_cast<int>(display_profile_mhz);
 #endif
   io_config.pclk_hz = requested_bus_mhz * 1'000'000;
+#if defined(MOTO_ESP_LCD_STAGING)
+  lcd_staging_active = display_profile_auto_bench && display_profile_te_off &&
+                       display_profile_dual_core && display_profile_mhz == 30;
+  if (lcd_staging_active) {
+    ESP_RETURN_ON_ERROR(moto_lcd_staging_begin(BSP_LCD_SPI_NUM), kTag,
+                        "L8E2 SRAM staging reservation failed");
+  }
+  ESP_LOGI(kTag, "L8E2_STAGING active=%d mode=%s queue=%d",
+      lcd_staging_active, lcd_staging_active ? "sram_pingpong" : "direct",
+      lcd_staging_active ? 2 : MOTO_ESP_LCD_QUEUE_DEPTH);
+#endif
+  // Two descriptors match the two staged buffers; the upstream driver
+  // recycles a descriptor before queuing a third chunk.
+  io_config.trans_queue_depth = lcd_staging_active ? 2 : MOTO_ESP_LCD_QUEUE_DEPTH;
   ESP_LOGI(kTag, "LCD_QSPI requested_mhz=%d profile_mhz=%u override=%d queue=%d max_transfer_bytes=%u",
       requested_bus_mhz, static_cast<unsigned>(display_profile_mhz),
-      MOTO_ESP_LCD_CLOCK_OVERRIDE, MOTO_ESP_LCD_QUEUE_DEPTH,
+      MOTO_ESP_LCD_CLOCK_OVERRIDE, static_cast<int>(io_config.trans_queue_depth),
       static_cast<unsigned>(maximum_transfer_size));
-  io_config.trans_queue_depth = MOTO_ESP_LCD_QUEUE_DEPTH;
   io_config.lcd_cmd_bits = 32;
   io_config.lcd_param_bits = 8;
   io_config.flags.quad_mode = true;
@@ -1272,6 +1290,9 @@ extern "C" void board_port_benchmark_phase(int phase) {
         static_cast<unsigned long>(w.line_calls), static_cast<unsigned long>(w.band_calls),
         static_cast<unsigned long>(w.dependency_clips), static_cast<unsigned long>(w.round_culls));
   }
+#if defined(MOTO_ESP_LCD_STAGING)
+  if (lcd_staging_active) moto_lcd_staging_phase(previous, phase);
+#endif
   // L8A: benchmark boundary only. The caller owns the LVGL lock and
   // refresh has drained draw tasks. Upstream lv_mem_monitor_core walks
   // TLSF pools without its own mutex; never call from a live draw worker.
@@ -1811,12 +1832,13 @@ static esp_err_t board_port_init_impl(bool navigation) {
   ESP_LOGI(
       kTag,
       "CO5300 + CST9217 ready at %dx%d %s (dual %s %u-row buffers, "
-      "direct DMA, QSPI queue depth %d)",
+      "%s DMA, QSPI queue depth %d)",
       MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT,
       expected_format == LV_COLOR_FORMAT_RGB565_SWAPPED ? "RGB565_SWAPPED" : "RGB565",
       kDrawBuffersUsePsram ? "PSRAM" : "internal SRAM",
       static_cast<unsigned>(kDrawBufferHeight),
-      MOTO_ESP_LCD_QUEUE_DEPTH);
+      lcd_staging_active ? "SRAM staged" : "direct",
+      lcd_staging_active ? 2 : MOTO_ESP_LCD_QUEUE_DEPTH);
   return ESP_OK;
 }
 

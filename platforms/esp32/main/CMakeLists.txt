@@ -370,6 +370,17 @@ if(MOTO_ESP_LVGL_SINGLE_PSRAM)
     endif()
 endif()
 
+# L8E2 first proves staging at the existing clock, not a new QSPI40 trial.
+if(MOTO_ESP_LCD_STAGING)
+    if(NOT MOTO_ESP_LVGL_SINGLE_PSRAM
+       OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0"
+       OR NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON"
+       OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10")
+        message(FATAL_ERROR "L8E2 requires L8B, QSPI30, explicit swapped ON and baseline queue10")
+    endif()
+    message(STATUS "L8E2: automatic TE-OFF benchmark only, 2 x 4096B SRAM, staged queue2; normal boot direct queue10")
+endif()
+
 # L7A is deliberately based on the measured L6 combination.
 if(MOTO_ESP_LVGL_OPT STREQUAL "O3")
     if(NOT moto_swapped_enabled OR NOT MOTO_ESP_PARALLEL_DRAW

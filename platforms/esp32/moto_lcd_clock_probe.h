@@ -1,6 +1,9 @@
 #pragma once
 #include "driver/spi_master.h"
 #include "esp_log.h"
+#if defined(MOTO_ESP_LCD_STAGING)
+#include "moto_lcd_staging_hooks.h"
+#endif
 
 /* Included only by the IDF LCD SPI panel IO TU, after the API declaration.
  * Never log per transaction or change the device configuration/result. */
@@ -10,6 +13,9 @@ static inline esp_err_t moto_lcd_clock_probe_add_device(
 {
     esp_err_t result = spi_bus_add_device(host, config, device);
     if (result == ESP_OK) {
+#if defined(MOTO_ESP_LCD_STAGING)
+        moto_lcd_staging_bind(host, config, *device);
+#endif
         int actual_khz = 0;
         esp_err_t probe = spi_device_get_actual_freq(*device, &actual_khz);
         ESP_LOGI("moto_lcd_clock",
