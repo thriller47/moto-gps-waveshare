@@ -122,6 +122,7 @@ class PhoneNavBridge {
   std::uint32_t phone_session_id_ = 0;
   std::uint64_t speed_alert_received_ms_ = 0;
   std::uint16_t next_command_id_ = 1;
+  std::atomic<bool> display_profile_query_pending_{false};
   bool link_active_ = false;
   std::atomic<bool> power_ever_connected_{false};
   std::atomic<bool> power_connected_{false};
@@ -146,6 +147,17 @@ class PhoneNavBridge {
   std::atomic<std::uint32_t> pending_render_flags_{0};
 #ifdef ESP_PLATFORM
   std::atomic<TaskHandle_t> render_task_handle_{nullptr};
+  // Motion clock owns phase time; state_mutex_ protects phase and snapshot.
+  int auto_bench_phase_ = -1;
+  std::uint64_t auto_bench_start_ms_ = 0;
+  void update_auto_benchmark();
+#if defined(MOTO_ESP_BENCH_REPLAY)
+  void update_replay_benchmark();
+  std::uint32_t replay_cursor_ = 0;
+  std::uint32_t replay_max_late_ms_ = 0;
+  std::uint32_t replay_late_over_100_ = 0;
+  std::uint32_t replay_max_batch_ = 0;
+#endif
 #endif
   MotionHeadingFusion heading_fusion_;
   float last_anchored_phone_heading_deg_ = -1.0F;

@@ -22,6 +22,79 @@ class MotoBLEProtocolCodecTest {
     }
 
     @Test
+    fun displayProfileCommandRoundTripAndValidation() {
+        for (mhz in listOf(30, 40, 60, 80)) {
+            for (early in listOf(false, true)) {
+                val frame = codec.nativeEncodeDisplayProfile(handle, mhz, early).single()
+                assertEquals(MotoBLEProtocolCodec.MSG_DEVICE_COMMAND, frame[2])
+                val command = codec.nativePushDeviceFrame(handle, frame, 1000).command!!
+                assertEquals(MotoBLEProtocolCodec.COMMAND_DISPLAY_APPLY, command.kind)
+                assertEquals(0, command.page)
+                assertEquals(mhz, command.x)
+                assertEquals(if (early) 1 else 0, command.y)
+            }
+        }
+        val query = codec.nativePushDeviceFrame(handle,
+            codec.nativeEncodeDisplayProfile(handle).single(), 1000).command!!
+        assertEquals(MotoBLEProtocolCodec.COMMAND_DISPLAY_QUERY, query.kind)
+        assertEquals(0, query.x)
+        assertEquals(0, query.y)
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 50).isEmpty())
+        for (early in listOf(false, true)) {
+            val frame = codec.nativeEncodeDisplayProfile(handle, 30, early, true).single()
+            val command = codec.nativePushDeviceFrame(handle, frame, 1000).command!!
+            assertEquals(30, command.x)
+            assertEquals(if (early) 3 else 2, command.y)
+        }
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 40, false, true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, paced = true).isEmpty())
+        val isolatedFrame = codec.nativeEncodeDisplayProfile(handle, 30, false, false, true, true).single()
+        val isolated = codec.nativePushDeviceFrame(handle, isolatedFrame, 1000).command!!
+        assertEquals(30, isolated.x)
+        assertEquals(12, isolated.y)
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 30, paced = true, teOff = true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 40, core1 = true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, teOff = true).isEmpty())
+        val bench = codec.nativePushDeviceFrame(handle,
+            codec.nativeEncodeDisplayProfile(handle, 30, stationaryBench = true).single(), 1000).command!!
+        assertEquals(30, bench.x)
+        assertEquals(16, bench.y)
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 40, stationaryBench = true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, stationaryBench = true).isEmpty())
+        val dual = codec.nativePushDeviceFrame(handle,
+            codec.nativeEncodeDisplayProfile(handle, 30, core1 = true, stationaryBench = true,
+                dualCore = true).single(), 1000).command!!
+        assertEquals(30, dual.x)
+        assertEquals(52, dual.y)
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 30, dualCore = true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 40, core1 = true, dualCore = true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, dualCore = true).isEmpty())
+        val fine = codec.nativePushDeviceFrame(handle,
+            codec.nativeEncodeDisplayProfile(handle, 30, core1 = true, stationaryBench = true,
+                dualCore = true, fineDirtyTiles = true).single(), 1000).command!!
+        assertEquals(30, fine.x)
+        assertEquals(116, fine.y)
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 40, fineDirtyTiles = true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, fineDirtyTiles = true).isEmpty())
+        val compact = codec.nativePushDeviceFrame(handle,
+            codec.nativeEncodeDisplayProfile(handle, 30, core1 = true, stationaryBench = true,
+                dualCore = true, fineDirtyTiles = true, compactDirtyTiles = true).single(), 1000).command!!
+        assertEquals(30, compact.x)
+        assertEquals(244, compact.y)
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 30, compactDirtyTiles = true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 40, fineDirtyTiles = true, compactDirtyTiles = true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, fineDirtyTiles = true, compactDirtyTiles = true).isEmpty())
+        val auto = codec.nativePushDeviceFrame(handle,
+            codec.nativeEncodeDisplayProfile(handle, 30, core1 = true, teOff = true,
+                dualCore = true, autoBenchmark = true).single(), 1000).command!!
+        assertEquals(30, auto.x)
+        assertEquals(300, auto.y)
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 30, stationaryBench = true, autoBenchmark = true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, 40, autoBenchmark = true).isEmpty())
+        assertTrue(codec.nativeEncodeDisplayProfile(handle, autoBenchmark = true).isEmpty())
+    }
+
+    @Test
     fun coffeePowerPolicyUsesOptionalMessageWithoutModifyingHeartbeat() {
         for (minutes in listOf(1, 10, 30)) {
             val frames = codec.nativeEncodePowerPolicy(handle, minutes)

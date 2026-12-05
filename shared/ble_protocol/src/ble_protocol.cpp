@@ -264,6 +264,9 @@ bool valid_command_kind(DeviceCommandKind kind) {
     case DeviceCommandKind::MusicLike:
     case DeviceCommandKind::StartOta:
     case DeviceCommandKind::SkipNextWaypoint:
+    case DeviceCommandKind::DisplayProfileApply:
+    case DeviceCommandKind::DisplayProfileQuery:
+    case DeviceCommandKind::DisplayProfileStatus:
       return true;
   }
   return false;
@@ -505,6 +508,19 @@ Error validate(const DeviceCommand& value) {
   if (!valid_command_kind(value.kind) || !valid_display_page(value.page)) {
     return Error::InvalidEnum;
   }
+  if (value.kind == DeviceCommandKind::DisplayProfileApply ||
+      value.kind == DeviceCommandKind::DisplayProfileStatus) {
+    if (value.page != DisplayPage::Navigation ||
+        (value.x != 30 && value.x != 40 && value.x != 60 && value.x != 80) ||
+        value.y > 511 || ((value.y & 510U) != 0 && value.x != 30) ||
+        ((value.y & 32U) != 0 && (value.y & 4U) == 0) ||
+        ((value.y & 128U) != 0 && (value.y & 64U) == 0) ||
+        (value.y & 272U) == 272U ||
+        (value.y & 10U) == 10U) return Error::OutOfRange;
+  }
+  if (value.kind == DeviceCommandKind::DisplayProfileQuery &&
+      (value.page != DisplayPage::Navigation || value.x != 0 || value.y != 0))
+    return Error::OutOfRange;
   return value.command_id == 0 ? Error::OutOfRange : Error::None;
 }
 

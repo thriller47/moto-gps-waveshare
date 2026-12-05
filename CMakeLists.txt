@@ -12,6 +12,7 @@ option(MOTO_BUILD_TESTS "Build native navigation-core tests" ON)
 set(LV_BUILD_CONF_PATH "${CMAKE_CURRENT_SOURCE_DIR}/config/lv_conf.h" CACHE PATH "LVGL configuration" FORCE)
 set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "Do not build LVGL demos" FORCE)
 set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "Do not build LVGL examples" FORCE)
+set(CONFIG_LV_USE_THORVG OFF CACHE BOOL "No vector animation engine in the navigation target" FORCE)
 set(CONFIG_LV_USE_THORVG_INTERNAL OFF CACHE BOOL "No vector animation engine in the navigation target" FORCE)
 
 add_subdirectory(shared/coordinates EXCLUDE_FROM_ALL)

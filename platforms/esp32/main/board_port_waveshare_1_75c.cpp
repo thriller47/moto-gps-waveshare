@@ -1,6 +1,23 @@
 #include "board_port.h"
 #include "moto_nav_ui.h"
+#include "display_profile_policy.hpp"
+#if defined(MOTO_ESP_RASTER_PROFILE)
+#include "moto_raster_profile.h"
+#endif
+#if defined(MOTO_ESP_FLUSH_PROFILE)
+#include "moto_flush_profile.h"
+#endif
+#if defined(MOTO_ESP_SWAPPED_RGB565) && (!LV_USE_DRAW_SW || !LV_DRAW_SW_SUPPORT_RGB565_SWAPPED || !LV_DRAW_SW_SUPPORT_RGB565)
+#error "Swapped GPS display requires both upstream software RGB565 blend destinations"
+#endif
+#if defined(MOTO_ESP_SWAPPED_RGB565) && defined(LV_COLOR_16_SWAP) && LV_COLOR_16_SWAP
+#error "Legacy LV_COLOR_16_SWAP would double-swap the GPS buffer"
+#endif
+// Pinned LVGL 9.6: inspect both registered draw buffers before refresh.
+#include "../../../third_party/lvgl/src/display/lv_display_private.h"
+#include "../../../third_party/lvgl/src/draw/sw/lv_draw_sw_mask.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -14,6 +31,7 @@
 #include "esp_check.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
 #include "esp_intr_alloc.h"
 #include "esp_lcd_co5300.h"
 #include "esp_lcd_panel_io.h"
@@ -21,17 +39,94 @@
 #include "esp_log.h"
 #include "esp_lv_adapter.h"
 #include "esp_timer.h"
+#include "esp_system.h"
+#include "moto_diagnostics.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "sdkconfig.h"
+#if defined(MOTO_ESP_RGB565_FAST_BLEND)
+extern "C" int moto_rgb565_fast_selftest(void);
+#endif
 
 namespace {
 constexpr char kTag[] = "board_waveshare";
-// Keep internal SRAM available for BLE and heading task stacks. Two 120-row
-// PSRAM buffers reduce single DMA transfer length to ~111 KiB per strip, preventing
-// GDMA TX underflows while still overlapping CPU drawing with QSPI DMA.
-constexpr std::uint16_t kDrawBufferHeight = 120;
-constexpr bool kDrawBuffersUsePsram = true;
+// Adapter 0.8.0 retains the 0.6.4 defaults used here, including zeroed callbacks.
+// Avoid partial aggregate initialization in the vendor convenience macros.
+esp_lv_adapter_config_t default_adapter_config() {
+  return {
+      .task_stack_size = ESP_LV_ADAPTER_DEFAULT_STACK_SIZE,
+      .task_priority = ESP_LV_ADAPTER_DEFAULT_TASK_PRIORITY,
+      .task_core_id = ESP_LV_ADAPTER_DEFAULT_TASK_CORE_ID,
+      .tick_period_ms = ESP_LV_ADAPTER_DEFAULT_TICK_PERIOD_MS,
+      .task_min_delay_ms = ESP_LV_ADAPTER_DEFAULT_TASK_MIN_DELAY_MS,
+      .task_max_delay_ms = ESP_LV_ADAPTER_DEFAULT_TASK_MAX_DELAY_MS,
+      .stack_in_psram = false,
+      .auto_sleep = {
+          .enable = false,
+          .mode = ESP_LV_ADAPTER_AUTO_SLEEP_MODE_DISABLED,
+          .idle_timeout_ms = ESP_LV_ADAPTER_DEFAULT_AUTO_SLEEP_TIMEOUT_MS,
+          .callbacks = {},
+      },
+  };
+}
+
+// One-shot RTC token consumed before panel init. No persistent flash writes.
+RTC_NOINIT_ATTR uint32_t display_profile_magic;
+RTC_NOINIT_ATTR uint32_t display_profile_token;
+RTC_NOINIT_ATTR uint32_t display_profile_inverse;
+uint16_t display_profile_mhz = 30;
+bool display_profile_early_te = false;
+bool display_profile_paced = false;
+bool display_profile_core1 = true;
+bool display_profile_te_off = true;
+bool display_profile_stationary_bench = false;
+bool display_profile_dual_core = true;
+bool display_profile_fine_dirty = false;
+bool display_profile_compact_dirty = false;
+bool display_profile_auto_bench = false;
+std::atomic<uint32_t> pending_display_profile{0};
+void consume_display_profile() {
+  const uint32_t token = moto::display_profile::boot_profile(
+      esp_reset_reason() == ESP_RST_SW, display_profile_magic,
+      display_profile_token, display_profile_inverse);
+  display_profile_magic = 0;
+  display_profile_token = 0;
+  display_profile_inverse = 0;
+  display_profile_mhz = static_cast<uint16_t>(moto::display_profile::clock(token));
+  display_profile_paced = moto::display_profile::paced(token);
+  display_profile_core1 = moto::display_profile::core1(token);
+  display_profile_te_off = moto::display_profile::te_off(token);
+  display_profile_stationary_bench = moto::display_profile::bench(token);
+  display_profile_dual_core = moto::display_profile::dual_core(token);
+  display_profile_fine_dirty = moto::display_profile::fine_dirty(token);
+  display_profile_compact_dirty = moto::display_profile::compact_dirty(token);
+  display_profile_auto_bench = moto::display_profile::auto_bench(token);
+  display_profile_early_te = (token & 1U) != 0;
+  ESP_LOGI(kTag, "DISPLAY_PROFILE requested_mhz=%u te=%s pacing=%s affinity=%s TE_wait=%s stationary_bench=%s dual_core=%s dirty_grid=%s auto_bench=%s experimental=%d",
+      static_cast<unsigned>(display_profile_mhz),
+      display_profile_early_te ? "leading" : "trailing",
+      display_profile_paced ? "2TE" : "legacy",
+      display_profile_core1 ? "CPU1" : "auto", display_profile_te_off ? "off" : "on",
+      display_profile_stationary_bench ? "on" : "off",
+      display_profile_dual_core ? "on" : "off",
+      display_profile_compact_dirty ? "8x8-compact" : (display_profile_fine_dirty ? "8x8" : "4x4"),
+      display_profile_auto_bench ? "on" : "off",
+      token != moto::display_profile::kReference);
+}
+// Step 4: compare 24-row internal buffers, 24-row PSRAM control, and
+// the previous 120-row PSRAM baseline. All modes keep double buffering.
+constexpr std::uint16_t kDrawBufferHeight = MOTO_ESP_DRAW_BUFFER_ROWS;
+constexpr bool kDrawBuffersUsePsram = MOTO_ESP_DRAW_BUFFER_PSRAM != 0;
+constexpr std::size_t kDrawBufferBytes =
+    MOTO_DISPLAY_WIDTH * kDrawBufferHeight * MOTO_DISPLAY_BITS_PER_PIXEL / 8U;
+static_assert(kDrawBufferHeight == 24 || kDrawBufferHeight == 120 ||
+                  kDrawBufferHeight == 240 || kDrawBufferHeight == 320 || kDrawBufferHeight == 466,
+              "Supported draw buffer heights");
+static_assert(kDrawBufferHeight % 2 == 0, "CO5300 requires even row counts");
+static_assert(kDrawBuffersUsePsram || kDrawBufferHeight == 24,
+              "Only 24-row buffers may use internal SRAM");
 constexpr std::size_t kLvglExtraPoolBytes = 2U * 1024U * 1024U;
 static_assert(kLvglExtraPoolBytes <= LV_MEM_POOL_EXPAND_SIZE,
               "LVGL TLSF must support the board's extra PSRAM pool");
@@ -93,6 +188,15 @@ portMUX_TYPE te_sync_lock = portMUX_INITIALIZER_UNLOCKED;
 TeSyncState te_sync_state{};
 SemaphoreHandle_t te_active_edge_sem = nullptr;
 
+// LVGL worker only. No ISR scheduling or additional timer/task.
+int64_t pacing_last_edge_us = 0;
+int64_t pacing_frame_edge_us = 0;
+uint32_t pacing_period_us = 0;
+uint32_t pacing_prepare_us = 0;
+int64_t last_accepted_te_us = 0;
+bool first_flush_observed = false;
+uint32_t requested_refresh_ms = LV_DEF_REFR_PERIOD;
+
 // All timing counters are owned by the LVGL worker, never touched in the TE
 // ISR. These measure frames actually rendered, not the configured timer rate.
 struct DisplayTiming {
@@ -109,7 +213,50 @@ struct DisplayTiming {
   std::uint32_t frames = 0;
   std::uint32_t flushes = 0;
   std::uint32_t over_budget_frames = 0;
+  std::uint64_t interval_total_us = 0;
+  std::uint32_t interval_count = 0;
+  std::uint32_t interval_max_us = 0;
+  std::uint32_t interval_over_34ms = 0;
+  uint64_t phase_total_us = 0, prepare_total_us = 0, gap_total_us = 0;
+  uint32_t phase_count = 0, prepare_count = 0, gap_count = 0;
+  uint32_t te_one = 0, te_two = 0, te_three_plus = 0, te_timeouts = 0;
+  uint32_t refresh_rearms = 0;
 } display_timing;
+std::int64_t last_display_ready_us = 0;
+std::atomic<int> benchmark_phase{-1};
+std::int64_t benchmark_start_us = 0;
+DisplayTiming benchmark_display{};
+struct BenchmarkRoads {
+  uint32_t draw=0, spans=0, culled=0, seg=0, seg_skip=0, dirty=0, tiles=0, rects=0, full=0, scenes=0;
+  uint64_t area=0;
+} benchmark_roads;
+struct BenchmarkRoadWork {
+  uint32_t cache_draws=0, reference_draws=0, builds=0, overflows=0, geometry_updates=0;
+  uint32_t line_calls=0, band_calls=0, dependency_clips=0;
+  uint64_t geometry_us=0, cache_us=0, callback_us=0;
+} benchmark_road_work;
+void accumulate_benchmark(const DisplayTiming& t, const moto_nav_ui_perf_stats_t& r) {
+  if (benchmark_phase.load(std::memory_order_relaxed) < 0) return;
+  auto &b = benchmark_display;
+  b.frames += t.frames; b.flushes += t.flushes;
+  b.render_total_us += t.render_total_us; b.te_wait_total_us += t.te_wait_total_us;
+  b.dma_wait_total_us += t.dma_wait_total_us; b.flush_callback_total_us += t.flush_callback_total_us;
+  if (t.render_max_us > b.render_max_us) b.render_max_us = t.render_max_us;
+  b.interval_over_34ms += t.interval_over_34ms; b.te_timeouts += t.te_timeouts;
+  benchmark_roads.draw += r.draw_calls; benchmark_roads.spans += r.spans_examined;
+  benchmark_roads.culled += r.spans_culled; benchmark_roads.seg += r.segments_submitted;
+  benchmark_roads.seg_skip += r.segments_culled; benchmark_roads.dirty += r.dirty_updates;
+  benchmark_roads.tiles += r.dirty_tiles; benchmark_roads.rects += r.dirty_rects;
+  benchmark_roads.full += r.dirty_full; benchmark_roads.area += r.dirty_area_px;
+  benchmark_roads.scenes += r.scene_invalidations;
+  auto &w = benchmark_road_work;
+  w.cache_draws += r.road_cache_draws; w.reference_draws += r.road_reference_draws;
+  w.builds += r.road_cache_builds; w.overflows += r.road_cache_overflows;
+  w.geometry_updates += r.road_geometry_updates; w.geometry_us += r.road_geometry_us;
+  w.cache_us += r.road_cache_us; w.callback_us += r.road_callback_us;
+  w.line_calls += r.road_line_calls; w.band_calls += r.road_band_calls;
+  w.dependency_clips += r.road_dependency_clips;
+}
 
 void display_timing_event(lv_event_t* event) {
   const lv_event_code_t code = lv_event_get_code(event);
@@ -118,12 +265,35 @@ void display_timing_event(lv_event_t* event) {
   if (timing.window_start_us == 0) timing.window_start_us = now_us;
   if (code == LV_EVENT_RENDER_START) {
     timing.render_start_us = now_us;
+    if (last_display_ready_us > 0 && now_us >= last_display_ready_us) {
+      timing.gap_total_us += now_us - last_display_ready_us;
+      ++timing.gap_count;
+    }
+    int64_t edge_us = 0;
+    uint32_t period_us = 0;
+    portENTER_CRITICAL(&te_sync_lock);
+    if (te_sync_state.probe_stable) {
+      edge_us = te_sync_state.last_active_edge_us;
+      period_us = te_sync_state.estimated_period_us;
+    }
+    portEXIT_CRITICAL(&te_sync_lock);
+    const auto phase = moto::display_profile::render_phase_us(now_us, edge_us, period_us);
+    if (phase >= 0) {
+      timing.phase_total_us += phase;
+      ++timing.phase_count;
+    }
   } else if (code == LV_EVENT_FLUSH_START) {
     ++timing.flushes;
     // This observer is registered after the TE gate, so this interval isolates
     // flush_cb itself: byte swapping, cache work and panel/DMA submission.
     timing.flush_callback_start_us = now_us;
+#if defined(MOTO_ESP_FLUSH_PROFILE)
+    moto_flush_profile_begin(now_us);
+#endif
   } else if (code == LV_EVENT_FLUSH_FINISH && timing.flush_callback_start_us != 0) {
+#if defined(MOTO_ESP_FLUSH_PROFILE)
+    moto_flush_profile_end(now_us);
+#endif
     const auto duration = static_cast<std::uint32_t>(
         now_us - timing.flush_callback_start_us);
     timing.flush_callback_total_us += duration;
@@ -139,6 +309,14 @@ void display_timing_event(lv_event_t* event) {
     const auto duration = static_cast<std::uint32_t>(
         now_us - timing.render_start_us);
     timing.render_total_us += duration;
+    if (last_display_ready_us != 0) {
+      const auto interval = static_cast<std::uint32_t>(now_us - last_display_ready_us);
+      timing.interval_total_us += interval;
+      ++timing.interval_count;
+      if (interval > timing.interval_max_us) timing.interval_max_us = interval;
+      if (interval > 34'000U) ++timing.interval_over_34ms;
+    }
+    last_display_ready_us = now_us;
     if (duration > timing.render_max_us) timing.render_max_us = duration;
     if (duration > LV_DEF_REFR_PERIOD * 1'000U) ++timing.over_budget_frames;
     ++timing.frames;
@@ -170,6 +348,7 @@ void display_timing_event(lv_event_t* event) {
       // Aggregated at the same LVGL-worker 5-second FPS/flush boundary.
        moto_nav_ui_perf_stats_t roads{};
        moto_nav_ui_take_perf_stats(&roads);
+       accumulate_benchmark(timing, roads);
        ESP_LOGI(kTag, "LVGL_ROADS draw=%lu spans=%lu culled=%lu seg=%lu seg_skip=%lu "
                       "dirty=%lu tiles=%lu rects=%lu full=%lu area_px=%lu scenes=%lu",
                 static_cast<unsigned long>(roads.draw_calls),
@@ -183,11 +362,73 @@ void display_timing_event(lv_event_t* event) {
                 static_cast<unsigned long>(roads.dirty_full),
                 static_cast<unsigned long>(roads.dirty_area_px),
                 static_cast<unsigned long>(roads.scene_invalidations));
+       ESP_LOGI(kTag, "LVGL_ROAD_WORK cache_draw=%lu ref_draw=%lu builds=%lu overflows=%lu geometry=%lu geometry_us=%lu cache_us=%lu callback_us=%lu line_calls=%lu band_calls=%lu dependency_clips=%lu",
+                static_cast<unsigned long>(roads.road_cache_draws),
+                static_cast<unsigned long>(roads.road_reference_draws),
+                static_cast<unsigned long>(roads.road_cache_builds),
+                static_cast<unsigned long>(roads.road_cache_overflows),
+                static_cast<unsigned long>(roads.road_geometry_updates),
+                static_cast<unsigned long>(roads.road_geometry_us),
+                static_cast<unsigned long>(roads.road_cache_us),
+                static_cast<unsigned long>(roads.road_callback_us),
+                static_cast<unsigned long>(roads.road_line_calls),
+                static_cast<unsigned long>(roads.road_band_calls),
+                static_cast<unsigned long>(roads.road_dependency_clips));
        ESP_LOGI(kTag, "internal heap: free %lu KiB, minimum %lu KiB",
                static_cast<unsigned long>(heap_caps_get_free_size(
                    MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U),
                static_cast<unsigned long>(heap_caps_get_minimum_free_size(
                    MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024U));
+      const int profile = static_cast<int>(moto::display_profile::pack(
+          display_profile_mhz, display_profile_early_te, display_profile_paced,
+          display_profile_core1, display_profile_te_off, display_profile_stationary_bench, display_profile_dual_core, display_profile_fine_dirty, display_profile_compact_dirty, display_profile_auto_bench));
+      bool gate_enabled = false;
+      portENTER_CRITICAL(&te_sync_lock);
+      gate_enabled = te_sync_state.gate_enabled;
+      portEXIT_CRITICAL(&te_sync_lock);
+      ESP_LOGI(kTag, "DISPLAY_CADENCE profile=%d frame_interval=%.1f/%.1f ms avg/max over34=%lu TE_gate=%d pacing_prepare_us=%lu",
+          profile, timing.interval_count ? static_cast<double>(timing.interval_total_us) /
+              timing.interval_count / 1000.0 : 0.0,
+          timing.interval_max_us / 1000.0,
+          static_cast<unsigned long>(timing.interval_over_34ms), gate_enabled,
+          static_cast<unsigned long>(pacing_prepare_us));
+      const int32_t phase_avg = timing.phase_count ? static_cast<int32_t>(
+          timing.phase_total_us / timing.phase_count) : -1;
+      const int32_t prepare_avg = timing.prepare_count ? static_cast<int32_t>(
+          timing.prepare_total_us / timing.prepare_count) : -1;
+      const int32_t gap_avg = timing.gap_count ? static_cast<int32_t>(
+          timing.gap_total_us / timing.gap_count) : -1;
+      ESP_LOGI(kTag, "DISPLAY_PHASE profile=%d phase_us=%ld n=%lu prep_us=%ld gap_us=%ld refresh_ms=%lu rearms=%lu",
+          profile, static_cast<long>(phase_avg), static_cast<unsigned long>(timing.phase_count),
+          static_cast<long>(prepare_avg), static_cast<long>(gap_avg),
+          static_cast<unsigned long>(requested_refresh_ms),
+          static_cast<unsigned long>(timing.refresh_rearms));
+      ESP_LOGI(kTag, "DISPLAY_TE_CYCLES profile=%d one=%lu two=%lu three_plus=%lu timeouts=%lu",
+          profile, static_cast<unsigned long>(timing.te_one),
+          static_cast<unsigned long>(timing.te_two), static_cast<unsigned long>(timing.te_three_plus),
+          static_cast<unsigned long>(timing.te_timeouts));
+      if (moto_diag_mode() != 0) {
+        moto_diag_event(MotoDiagEvent::DisplayPhase, profile, phase_avg, prepare_avg,
+            gap_avg, static_cast<int32_t>(timing.refresh_rearms));
+        moto_diag_event(MotoDiagEvent::DisplayTeCycles, profile, timing.te_one,
+            timing.te_two, timing.te_three_plus, timing.te_timeouts);
+        moto_diag_event(MotoDiagEvent::DisplayPerf, profile,
+            static_cast<int32_t>(timing.frames * 1'000'000'000ULL / window_us),
+            static_cast<int32_t>(timing.render_total_us / timing.frames),
+            static_cast<int32_t>(timing.render_max_us),
+            static_cast<int32_t>(timing.frames));
+        moto_diag_event(MotoDiagEvent::DisplayWait, profile,
+            static_cast<int32_t>(timing.te_wait_total_us / timing.frames),
+            static_cast<int32_t>(timing.dma_wait_total_us / timing.frames),
+            static_cast<int32_t>(timing.flush_callback_total_us / timing.frames),
+            static_cast<int32_t>(heap_caps_get_minimum_free_size(
+                MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
+        moto_diag_event(MotoDiagEvent::DisplayCadence, profile,
+            timing.interval_count ? static_cast<int32_t>(
+                timing.interval_total_us / timing.interval_count) : 0,
+            static_cast<int32_t>(timing.interval_max_us),
+            static_cast<int32_t>(timing.interval_over_34ms), gate_enabled ? 1 : 0);
+      }
       timing = {};
       timing.window_start_us = now_us;
     }
@@ -255,8 +496,16 @@ esp_err_t initialize_hidden_panel(std::size_t maximum_transfer_size,
   io_config.cs_gpio_num = static_cast<gpio_num_t>(BSP_LCD_CS);
   io_config.dc_gpio_num = GPIO_NUM_NC;
   io_config.spi_mode = 0;
-  io_config.pclk_hz = 30 * 1'000 * 1'000;
-  io_config.trans_queue_depth = CONFIG_BSP_LCD_TRANS_QUEUE_DEPTH;
+  // Keep the BLE/RTC profile token unchanged for an isolated clock A/B.
+  static_assert(MOTO_ESP_LCD_CLOCK_OVERRIDE == 0 || MOTO_ESP_LCD_CLOCK_OVERRIDE == 40);
+  const int requested_bus_mhz = MOTO_ESP_LCD_CLOCK_OVERRIDE != 0
+      ? MOTO_ESP_LCD_CLOCK_OVERRIDE : static_cast<int>(display_profile_mhz);
+  io_config.pclk_hz = requested_bus_mhz * 1'000'000;
+  ESP_LOGI(kTag, "LCD_QSPI requested_mhz=%d profile_mhz=%u override=%d queue=%d max_transfer_bytes=%u",
+      requested_bus_mhz, static_cast<unsigned>(display_profile_mhz),
+      MOTO_ESP_LCD_CLOCK_OVERRIDE, MOTO_ESP_LCD_QUEUE_DEPTH,
+      static_cast<unsigned>(maximum_transfer_size));
+  io_config.trans_queue_depth = MOTO_ESP_LCD_QUEUE_DEPTH;
   io_config.lcd_cmd_bits = 32;
   io_config.lcd_param_bits = 8;
   io_config.flags.quad_mode = true;
@@ -311,10 +560,10 @@ esp_err_t write_pmic_register(std::uint8_t reg, std::uint8_t value) {
   return i2c_master_transmit(pmic, command, sizeof(command), 100);
 }
 
-// Allow multiple transfers in flight so GDMA direct PSRAM DMA does not underflow
-// when high-frequency BLE notifications or task switching temporarily pause CPU submission.
-static_assert(CONFIG_BSP_LCD_TRANS_QUEUE_DEPTH == 10,
-              "CO5300 transfers must use queue depth 10 to prevent DMA TX underflow");
+// Queue 10 is the road-tested baseline; queue 1 matches upstream and is
+// deliberately an isolated experiment, not an assumed underflow fix.
+static_assert(MOTO_ESP_LCD_QUEUE_DEPTH == 1 || MOTO_ESP_LCD_QUEUE_DEPTH == 10,
+              "Supported CO5300 transaction queue depths");
 
 void round_draw_area(lv_area_t* area, void*) {
   // CO5300 QSPI writes must begin/end on two-pixel boundaries. Keeping the
@@ -443,11 +692,10 @@ void IRAM_ATTR lcd_te_gpio_isr(void*) {
     return;
   }
 
-  // The edge that ends the short VBlank pulse and returns to the long idle
-  // level is the start of active scan.  If high is short this is falling;
-  // if low is short this is rising.
+  // Select either edge of the same automatically detected VBlank pulse.
+  const bool high_is_short = state.high_duration_us < state.low_duration_us;
   const std::int8_t candidate_active_level =
-      state.high_duration_us < state.low_duration_us ? 0 : 1;
+      moto::display_profile::te_edge(high_is_short, display_profile_early_te);
   if (current_level != candidate_active_level) {
     portEXIT_CRITICAL_ISR(&te_sync_lock);
     return;
@@ -524,7 +772,7 @@ void IRAM_ATTR lcd_te_gpio_isr(void*) {
   }
 }
 
-bool wait_for_fresh_te_active_edge() {
+bool wait_for_fresh_te_active_edge(int64_t earliest_us, int64_t& accepted_us) {
   const std::int64_t deadline_us =
       esp_timer_get_time() + static_cast<std::int64_t>(kTeWaitTimeoutUs);
   while (true) {
@@ -549,9 +797,10 @@ bool wait_for_fresh_te_active_edge() {
     active_edge_us = te_sync_state.last_active_edge_us;
     portEXIT_CRITICAL(&te_sync_lock);
     const std::int64_t edge_age_us = esp_timer_get_time() - active_edge_us;
-    if (active_edge_us > 0 && edge_age_us >= 0 &&
+    if (active_edge_us > 0 && active_edge_us >= earliest_us && edge_age_us >= 0 &&
         edge_age_us <=
             static_cast<std::int64_t>(kTeMaximumAcceptedEdgeAgeUs)) {
+      accepted_us = active_edge_us;
       return true;
     }
     // A TE edge can arrive while LVGL is rendering the first strip. If that
@@ -562,7 +811,26 @@ bool wait_for_fresh_te_active_edge() {
 
 void display_te_event(lv_event_t* event) {
   const lv_event_code_t code = lv_event_get_code(event);
+  if (code == LV_EVENT_REFR_READY && display_profile_paced) {
+    // LVGL owns the refresh timer. Re-arm only following a real, synchronized
+    // flush. Do not invalidate an idle display or block another TE cycle.
+    if (pacing_frame_edge_us != 0) {
+      auto* timer = lv_display_get_refr_timer(display);
+      if (timer != nullptr) {
+        requested_refresh_ms = moto::display_profile::next_refresh_ms(
+            esp_timer_get_time(), pacing_frame_edge_us, pacing_period_us,
+            pacing_prepare_us, LV_DEF_REFR_PERIOD);
+        lv_timer_set_period(timer, requested_refresh_ms);
+        lv_timer_reset(timer);
+        ++display_timing.refresh_rearms;
+      }
+      pacing_frame_edge_us = 0;
+    }
+    return;
+  }
   if (code == LV_EVENT_RENDER_START) {
+    pacing_frame_edge_us = 0;
+    first_flush_observed = false;
     while (xSemaphoreTake(te_active_edge_sem, 0) == pdTRUE) {
     }
 
@@ -587,7 +855,7 @@ void display_te_event(lv_event_t* event) {
       // own period is almost that long. Keep rendering unsynchronized rather
       // than introducing three guaranteed startup stalls in that case.
       state.gate_enabled =
-          !state.gate_permanently_disabled &&
+          !display_profile_te_off && !state.gate_permanently_disabled &&
           state.estimated_period_us + 1'000U < kTeWaitTimeoutUs;
       gate_enabled_for_lock = state.gate_enabled;
       report_lock = true;
@@ -606,13 +874,16 @@ void display_te_event(lv_event_t* event) {
     if (report_lock) {
       ESP_LOGI(kTag,
                "CO5300 TE locked: GPIO%d period=%lu us pulse=%lu us, "
-               "active-scan %s edge; first-flush gate %s",
+               "%s VBlank %s edge; first-flush gate %s",
                static_cast<int>(kLcdTeGpio),
                static_cast<unsigned long>(period_us),
                static_cast<unsigned long>(pulse_us),
+               display_profile_early_te ? "start" : "end",
                active_level != 0 ? "rising" : "falling",
                gate_enabled_for_lock ? "enabled" : "not enabled");
-      if (!gate_enabled_for_lock) {
+      if (display_profile_te_off) {
+        ESP_LOGI(kTag, "TE wait disabled by diagnostic profile; probe remains active");
+      } else if (!gate_enabled_for_lock) {
         ESP_LOGW(kTag,
                  "TE period leaves insufficient margin for the 25 ms "
                  "fail-open timeout; keeping unsynchronized partial mode");
@@ -631,9 +902,21 @@ void display_te_event(lv_event_t* event) {
     return;
   }
 
+  // Measure preparation even when the synchronization gate is disabled.
+  if (!first_flush_observed) {
+    first_flush_observed = true;
+    const auto start_us = display_timing.render_start_us;
+    const auto now_us = esp_timer_get_time();
+    if (start_us > 0 && now_us >= start_us) {
+      display_timing.prepare_total_us += now_us - start_us;
+      ++display_timing.prepare_count;
+    }
+  }
   bool should_wait = false;
+  uint32_t measured_period_us = 0;
   portENTER_CRITICAL(&te_sync_lock);
   should_wait = te_sync_state.wait_first_flush;
+  measured_period_us = te_sync_state.estimated_period_us;
   te_sync_state.wait_first_flush = false;
   portEXIT_CRITICAL(&te_sync_lock);
   if (!should_wait) {
@@ -641,8 +924,41 @@ void display_te_event(lv_event_t* event) {
   }
 
   const std::int64_t wait_start_us = esp_timer_get_time();
-  const bool synchronized = wait_for_fresh_te_active_edge();
+  int64_t accepted_us = 0;
+  const bool pacing_active = display_profile_paced &&
+      moto::display_profile::usable_period(measured_period_us);
+  const int64_t earliest_us = pacing_active ? moto::display_profile::earliest_edge(
+      wait_start_us, pacing_last_edge_us, measured_period_us) : 0;
+  const bool synchronized = wait_for_fresh_te_active_edge(earliest_us, accepted_us);
   display_timing.te_wait_total_us += esp_timer_get_time() - wait_start_us;
+  if (synchronized) {
+    const auto cycles = moto::display_profile::edge_cycles(last_accepted_te_us,
+        accepted_us, measured_period_us);
+    if (cycles == 1) ++display_timing.te_one;
+    else if (cycles == 2) ++display_timing.te_two;
+    else if (cycles >= 3) ++display_timing.te_three_plus;
+    last_accepted_te_us = accepted_us;
+  } else {
+    ++display_timing.te_timeouts;
+    last_accepted_te_us = 0;
+  }
+  if (pacing_active && synchronized) {
+    const auto start_us = display_timing.render_start_us;
+    if (start_us > 0 && wait_start_us >= start_us) {
+      const auto elapsed_us = wait_start_us - start_us;
+      const auto sample = static_cast<uint32_t>(elapsed_us > 12'000 ? 12'000 : elapsed_us);
+      pacing_prepare_us = pacing_prepare_us == 0 ? sample :
+          (pacing_prepare_us * 3U + sample) / 4U;
+    }
+    pacing_period_us = measured_period_us;
+    pacing_frame_edge_us = accepted_us;
+    pacing_last_edge_us = accepted_us;
+  } else if (display_profile_paced) {
+    pacing_last_edge_us = 0;
+    auto* timer = lv_display_get_refr_timer(display);
+    requested_refresh_ms = LV_DEF_REFR_PERIOD;
+    if (timer != nullptr) lv_timer_set_period(timer, requested_refresh_ms);
+  }
   std::uint8_t timeout_count = 0;
   bool gate_disabled = false;
   portENTER_CRITICAL(&te_sync_lock);
@@ -713,6 +1029,8 @@ esp_err_t initialize_te_probe(lv_display_t* target_display) {
                           LV_EVENT_RENDER_START, nullptr);
   lv_display_add_event_cb(target_display, display_te_event,
                           LV_EVENT_FLUSH_START, nullptr);
+  lv_display_add_event_cb(target_display, display_te_event,
+                          LV_EVENT_REFR_READY, nullptr);
   lv_display_add_event_cb(target_display, display_timing_event,
                           LV_EVENT_RENDER_START, nullptr);
   lv_display_add_event_cb(target_display, display_timing_event,
@@ -829,10 +1147,112 @@ esp_err_t initialize_power_control() {
 }
 }  // namespace
 
-extern "C" esp_err_t board_port_init(void) {
+extern "C" bool board_port_request_display_profile(uint16_t mhz, bool early_te, bool paced, bool core1, bool te_off, bool stationary_bench, bool dual_core, bool fine_dirty, bool compact_dirty, bool automatic_bench) {
+#if !defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT)
+  if (fine_dirty || compact_dirty) return false;
+#endif
+  const auto token = moto::display_profile::pack(mhz, early_te, paced, core1, te_off, stationary_bench, dual_core, fine_dirty, compact_dirty, automatic_bench);
+  if (token == 0) return false;
+  uint32_t expected = 0;
+  return pending_display_profile.compare_exchange_strong(expected, token);
+}
+extern "C" void board_port_service_display_profile(void) {
+  // Grace period for the GATT write. Reboot outside the BLE callback.
+  static int64_t restart_at_us = 0;
+  const uint32_t token = pending_display_profile.load();
+  if (token == 0) return;
+  const int64_t now = esp_timer_get_time();
+  if (restart_at_us == 0) {
+    restart_at_us = now + 500'000;
+    return;
+  }
+  if (now < restart_at_us) return;
+  display_profile_token = token;
+  display_profile_inverse = ~token;
+  display_profile_magic = moto::display_profile::kMagic;
+  ESP_LOGI(kTag, "DISPLAY_PROFILE restart requested_mhz=%lu te=%lu paced=%d",
+      static_cast<unsigned long>(moto::display_profile::clock(token)),
+      static_cast<unsigned long>(token & 1U), moto::display_profile::paced(token));
+  esp_restart();
+}
+extern "C" uint16_t board_port_display_profile_mhz(void) { return display_profile_mhz; }
+extern "C" bool board_port_display_profile_early_te(void) { return display_profile_early_te; }
+extern "C" bool board_port_display_profile_paced(void) { return display_profile_paced; }
+extern "C" bool board_port_display_profile_core1(void) { return display_profile_core1; }
+extern "C" bool board_port_display_profile_te_off(void) { return display_profile_te_off; }
+extern "C" bool board_port_display_profile_stationary_bench(void) { return display_profile_stationary_bench; }
+extern "C" bool board_port_display_profile_dual_core(void) { return display_profile_dual_core; }
+extern "C" bool board_port_display_profile_fine_dirty(void) { return display_profile_fine_dirty; }
+extern "C" bool board_port_display_profile_compact_dirty(void) { return display_profile_compact_dirty; }
+extern "C" bool board_port_display_profile_auto_bench(void) { return display_profile_auto_bench; }
+extern "C" int board_port_benchmark_active_phase(void) { return benchmark_phase.load(std::memory_order_relaxed); }
+
+extern "C" void board_port_benchmark_phase(int phase) {
+  // Caller owns LVGL lock, at a phase boundary, never from an ISR.
+  const auto now = esp_timer_get_time();
+  const int previous = benchmark_phase.load(std::memory_order_relaxed);
+#if defined(MOTO_ESP_FLUSH_PROFILE)
+  moto_flush_profile_phase(previous, phase);
+#endif
+#if defined(MOTO_ESP_RASTER_PROFILE)
+  moto_raster_profile_phase(previous, phase);
+#endif
+  moto_nav_ui_perf_stats_t roads{};
+  moto_nav_ui_take_perf_stats(&roads);
+  if (previous >= 0) {
+    accumulate_benchmark(display_timing, roads);
+    const auto &b = benchmark_display;
+    const auto elapsed = now - benchmark_start_us;
+    const auto n = b.frames ? b.frames : 1U;
+    ESP_LOGI(kTag, "BENCH_DISPLAY phase=%d elapsed_ms=%lld frames=%lu fps=%.2f render_avg_us=%lu render_max_us=%lu te_avg_us=%lu dma_avg_us=%lu flush_per_frame=%.2f flush_avg_us=%lu over34=%lu te_timeouts=%lu",
+        previous, static_cast<long long>(elapsed / 1000),
+        static_cast<unsigned long>(b.frames), elapsed > 0 ? b.frames * 1000000.0 / elapsed : 0.0,
+        static_cast<unsigned long>(b.render_total_us / n), static_cast<unsigned long>(b.render_max_us),
+        static_cast<unsigned long>(b.te_wait_total_us / n), static_cast<unsigned long>(b.dma_wait_total_us / n),
+        static_cast<double>(b.flushes) / n, static_cast<unsigned long>(b.flush_callback_total_us / n),
+        static_cast<unsigned long>(b.interval_over_34ms), static_cast<unsigned long>(b.te_timeouts));
+    ESP_LOGI(kTag, "BENCH_ROADS phase=%d draw=%lu spans=%lu culled=%lu seg=%lu seg_skip=%lu dirty=%lu tiles=%lu rects=%lu full=%lu area_px=%llu scenes=%lu",
+        previous, static_cast<unsigned long>(benchmark_roads.draw),
+        static_cast<unsigned long>(benchmark_roads.spans), static_cast<unsigned long>(benchmark_roads.culled),
+        static_cast<unsigned long>(benchmark_roads.seg), static_cast<unsigned long>(benchmark_roads.seg_skip),
+        static_cast<unsigned long>(benchmark_roads.dirty), static_cast<unsigned long>(benchmark_roads.tiles),
+        static_cast<unsigned long>(benchmark_roads.rects), static_cast<unsigned long>(benchmark_roads.full),
+        static_cast<unsigned long long>(benchmark_roads.area), static_cast<unsigned long>(benchmark_roads.scenes));
+    const auto &w = benchmark_road_work;
+    ESP_LOGI(kTag, "BENCH_ROAD_WORK phase=%d cache_draw=%lu ref_draw=%lu builds=%lu overflows=%lu geometry=%lu geometry_us=%llu cache_us=%llu callback_us=%llu line_calls=%lu band_calls=%lu dependency_clips=%lu",
+        previous, static_cast<unsigned long>(w.cache_draws), static_cast<unsigned long>(w.reference_draws),
+        static_cast<unsigned long>(w.builds), static_cast<unsigned long>(w.overflows),
+        static_cast<unsigned long>(w.geometry_updates), static_cast<unsigned long long>(w.geometry_us),
+        static_cast<unsigned long long>(w.cache_us), static_cast<unsigned long long>(w.callback_us),
+        static_cast<unsigned long>(w.line_calls), static_cast<unsigned long>(w.band_calls),
+        static_cast<unsigned long>(w.dependency_clips));
+  }
+  benchmark_display = {};
+  benchmark_roads = {};
+  benchmark_road_work = {};
+  display_timing = {};
+  display_timing.window_start_us = esp_timer_get_time();
+  last_display_ready_us = 0;
+  benchmark_start_us = display_timing.window_start_us;
+  benchmark_phase.store(phase, std::memory_order_relaxed);
+}
+
+extern "C" lv_color_format_t board_port_navigation_color_format(void) {
+#if defined(MOTO_ESP_SWAPPED_RGB565)
+  if (display_profile_te_off && display_profile_mhz == 30 &&
+      display_profile_dual_core) {
+    return LV_COLOR_FORMAT_RGB565_SWAPPED;
+  }
+#endif
+  return LV_COLOR_FORMAT_RGB565;
+}
+
+static esp_err_t board_port_init_impl(bool navigation) {
   if (display != nullptr) {
     return ESP_OK;
   }
+  consume_display_profile();
+  moto_nav_ui_set_fine_dirty_tiles(display_profile_compact_dirty ? 2 : (display_profile_fine_dirty ? 1 : 0));
 
   static_assert(MOTO_DISPLAY_WIDTH == BSP_LCD_H_RES,
                 "Shared UI width must match the Waveshare panel");
@@ -843,25 +1263,122 @@ extern "C" esp_err_t board_port_init(void) {
 
   // Keep the official BSP's touch driver and pin map plus the supplier's
   // CO5300 command values. Panel creation itself uses the public esp_lcd APIs
-  // so DISPON can be deferred. Explicit PSRAM draw buffers feed direct DMA
-  // without allocating a bounce buffer for each transaction.
-  // The SIGNAL build adds Wi-Fi support to the existing BLE/display image.
-  // The ESP LVGL Adapter default task stack is 8 KiB; on hardware we observed
-  // an internal largest-free-block of 7680 bytes immediately before startup.
-  // Put ONLY the LVGL worker stack in PSRAM using the adapter's supported API.
-  // Do not shrink the proven navigation UI task stack or LCD DMA buffers.
-  esp_lv_adapter_config_t adapter_config = ESP_LV_ADAPTER_DEFAULT_CONFIG();
+  // so DISPON can be deferred. Both internal DMA buffers and the
+  // aligned PSRAM direct-DMA baseline use the same panel and queue.
+  // Step 3: move only the adapter's dispatcher stack, using its public
+  // placement option. Keep the 8 KiB depth, priorities and affinity, and
+  // leave the navigation producer and both LCD buffers unchanged.
+  esp_lv_adapter_config_t adapter_config = default_adapter_config();
+#if defined(MOTO_ESP_LVGL_DISPATCHER_INTERNAL)
+  adapter_config.stack_in_psram = false;
+#else
   adapter_config.stack_in_psram = true;
-  ESP_LOGI(kTag, "LVGL worker stack requested in PSRAM (%u bytes)",
+#endif
+  if (display_profile_core1) adapter_config.task_core_id = 1;
+  ESP_LOGI(kTag, "LVGL worker requested core=%d", static_cast<int>(adapter_config.task_core_id));
+  ESP_LOGI(kTag, "LVGL worker stack requested in %s (%u bytes)",
+           adapter_config.stack_in_psram ? "PSRAM" : "internal SRAM",
            static_cast<unsigned>(adapter_config.task_stack_size));
+  static_assert(LVGL_VERSION_MAJOR == 9 && LVGL_VERSION_MINOR == 6 &&
+                LVGL_VERSION_PATCH == 0, "experimental branch requires LVGL 9.6.0");
+  ESP_LOGI(kTag, "LVGL_VERSION %d.%d.%d", LVGL_VERSION_MAJOR,
+           LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
+  // Version strings describe the manifest pins; inspect the IDF resolved
+  // dependency list/lock for the actual downloaded components.
+  ESP_LOGI(kTag, "LVGL_ADAPTER_BASELINE adapter_requested=0.8.0 bsp_requested=3.0.1 vendor_te=disabled custom_te_probe=enabled");
+#if defined(MOTO_ESP_FLUSH_PROFILE)
+  ESP_LOGI(kTag, "LVGL_FLUSH_PROFILE mode=on benchmark_only=1");
+#else
+  ESP_LOGI(kTag, "LVGL_FLUSH_PROFILE mode=off");
+#endif
+#if LV_DRAW_SW_COMPLEX
+  // Check the linked entry point, rather than merely the compile flag.
+  // This is a placement experiment, NOT a cache-disabled/ISR-safe path:
+  // other called routines and data can still live in flash or PSRAM.
+  const bool mask_in_iram =
+      esp_ptr_in_iram(reinterpret_cast<const void *>(&lv_draw_sw_mask_apply));
+#if defined(MOTO_ESP_IRAM_MASKS)
+  constexpr bool mask_iram_requested = true;
+#else
+  constexpr bool mask_iram_requested = false;
+#endif
+  ESP_LOGI(kTag, "LVGL_IRAM_MASKS requested=%s actual=%s",
+           mask_iram_requested ? "IRAM" : "reference",
+           mask_in_iram ? "IRAM" : "mapped");
+  if (mask_iram_requested != mask_in_iram) {
+    ESP_LOGE(kTag, "LVGL mask placement does not match A/B configuration");
+    return ESP_ERR_INVALID_STATE;
+  }
+#elif defined(MOTO_ESP_IRAM_MASKS)
+#error "IRAM mask experiment requires LV_DRAW_SW_COMPLEX"
+#endif
+  ESP_LOGI(kTag, "LVGL_DRAW_CONFIG os=%d software_workers=%d stack_bytes=%u",
+           static_cast<int>(LV_USE_OS), static_cast<int>(LV_DRAW_SW_DRAW_UNIT_CNT),
+           static_cast<unsigned>(LV_DRAW_THREAD_STACK_SIZE));
+#if defined(MOTO_ESP_ADAPTIVE_ROAD_BANDS)
+  ESP_LOGI(kTag, "LVGL_ROAD_BANDS mode=adaptive heights=32,64,96 setup_px=4096");
+#else
+  ESP_LOGI(kTag, "LVGL_ROAD_BANDS mode=fixed height=32");
+#endif
+#if defined(MOTO_ESP_ROAD_DEPENDENCY_CLIP)
+  ESP_LOGI(kTag, "LVGL_ROAD_DEPENDENCIES mode=band_clip");
+#else
+  ESP_LOGI(kTag, "LVGL_ROAD_DEPENDENCIES mode=reference");
+#endif
+#if defined(MOTO_ESP_RASTER_PROFILE)
+  ESP_LOGI(kTag, "LVGL_RASTER_PROFILE mode=sampled sample_probability=1/8 clock=ccount benchmark_only=1");
+#else
+  ESP_LOGI(kTag, "LVGL_RASTER_PROFILE mode=off");
+#endif
+  // Log the actual compile-time pool and IDF heap before LVGL initializes.
+  // BSS is already reserved at boot; the 48 KiB saving is visible here.
+  const auto internal_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  const auto dma_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT;
+  ESP_LOGI(kTag, "LVGL_MEMORY stage=before_init pool_initial_bytes=%u internal_free=%u internal_largest=%u dma_free=%u dma_largest=%u psram_free=%u",
+           static_cast<unsigned>(LV_MEM_SIZE),
+           static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
   ESP_RETURN_ON_ERROR(esp_lv_adapter_init(&adapter_config), kTag,
                       "LVGL adapter initialization failed");
+#if defined(MOTO_ESP_PARALLEL_DRAW)
+  // The shim creates the two named tasks during lv_init(). LVGL ignores
+  // lv_thread_init failure, so verify they actually exist before refreshing.
+  if (xTaskGetHandle("swdraw0") == nullptr || xTaskGetHandle("swdraw1") == nullptr) {
+    ESP_LOGE(kTag, "LVGL_DRAW_CONFIG missing software worker; do not start refresh");
+    return ESP_ERR_NO_MEM;
+  }
+#endif
 
-  // The built-in 64 KiB LVGL heap is separate from the adapter's PSRAM draw
-  // buffers. A map-sized strip lets the boot Logo's opacity/transform layer
-  // exceed that tiny heap: LVGL keeps retrying the blocked layer and starves
-  // IDLE0 before BLE can start. Keep the internal pool for small allocations
-  // and add a bounded PSRAM pool for complete intermediate layers.
+#if defined(MOTO_ESP_RGB565_FAST_BLEND)
+  // Run while the draw workers are idle and before any display refresh.
+  // Failure leaves both override hooks disabled for the whole boot.
+  const int blend_cases = moto_rgb565_fast_selftest();
+  if (blend_cases > 0) {
+    ESP_LOGI(kTag, "LVGL_RGB565_FAST selftest=PASS cases=%d mode=mask16+pie_fill", blend_cases);
+  } else {
+    ESP_LOGW(kTag, "LVGL_RGB565_FAST selftest=FAIL case=%d mode=reference", -blend_cases);
+  }
+#else
+  ESP_LOGI(kTag, "LVGL_RGB565_FAST mode=reference");
+#endif
+
+  // Before the extra pool is attached, this monitor measures only the
+  // initial TLSF pool. No draw tasks can run until display registration.
+  lv_mem_monitor_t pool_before{};
+  lv_mem_monitor(&pool_before);
+  ESP_LOGI(kTag, "LVGL_MEMORY stage=initial_pool total=%u free=%u largest=%u internal_free=%u internal_largest=%u",
+           static_cast<unsigned>(pool_before.total_size),
+           static_cast<unsigned>(pool_before.free_size),
+           static_cast<unsigned>(pool_before.free_biggest_size),
+           static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(internal_caps)));
+  // LVGL's built-in heap is separate from the adapter's PSRAM draw buffers.
+  // Keep the 2 MiB extra pool for intermediate layers and draw allocations.
+  // A map-sized opacity/transform layer cannot fit in the initial pool.
+  // Do not register a display or refresh until the extra pool is attached.
   static_assert(LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN,
                 "Review the LVGL pool setup after changing allocators");
   lvgl_extra_pool_storage = heap_caps_malloc(
@@ -875,26 +1392,147 @@ extern "C" esp_err_t board_port_init(void) {
   }
   ESP_LOGI(kTag, "LVGL intermediate-layer pool: %u KiB PSRAM",
            static_cast<unsigned>(kLvglExtraPoolBytes / 1024U));
+  lv_mem_monitor_t pool_after{};
+  lv_mem_monitor(&pool_after);
+  ESP_LOGI(kTag, "LVGL_MEMORY stage=combined_pool total=%u free=%u largest=%u internal_free=%u internal_largest=%u dma_free=%u dma_largest=%u psram_free=%u",
+           static_cast<unsigned>(pool_after.total_size),
+           static_cast<unsigned>(pool_after.free_size),
+           static_cast<unsigned>(pool_after.free_biggest_size),
+           static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
 
   esp_lcd_panel_io_handle_t panel_io = nullptr;
   ESP_RETURN_ON_ERROR(
-      initialize_hidden_panel(MOTO_DISPLAY_WIDTH * kDrawBufferHeight *
-                                  MOTO_DISPLAY_BITS_PER_PIXEL / 8,
-                              &panel, &panel_io),
+      initialize_hidden_panel(kDrawBufferBytes, &panel, &panel_io),
       kTag, "hidden Waveshare CO5300 initialization failed");
 
   esp_lv_adapter_display_config_t display_config =
-      ESP_LV_ADAPTER_DISPLAY_SPI_WITH_PSRAM_DEFAULT_CONFIG(
-          panel, panel_io, MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT,
-          ESP_LV_ADAPTER_ROTATE_0);
+      {
+          .panel = panel,
+          .panel_io = panel_io,
+          .profile = {
+              ESP_LV_ADAPTER_DISPLAY_PROFILE_SPI_WITH_PSRAM_DEFAULT_CONFIG(
+                  MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT, ESP_LV_ADAPTER_ROTATE_0)
+          },
+          // Keep the existing partial-buffer path for the first A/B.
+          // The custom TE probe/gate remains the only owner of GPIO13.
+          .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_NONE,
+          .te_sync = {
+              .gpio_num = -1,
+              .time_tvdl_ms = 0,
+              .time_tvdh_ms = 0,
+              .bus_freq_hz = 0,
+              .data_lines = 0,
+              .bits_per_pixel = 0,
+              .intr_type = GPIO_INTR_DISABLE,
+              .refresh_window_percent = 0,
+              .pipeline = ESP_LV_ADAPTER_TE_PIPELINE_SYNC_FULL,
+              .bounce_buffer_enabled = false,
+              .bounce_buffer_rows = 0,
+          },
+      };
   display_config.profile.buffer_height = kDrawBufferHeight;
   display_config.profile.use_psram = kDrawBuffersUsePsram;
   display_config.profile.require_double_buffer = true;
+  const std::size_t buffer_dma_before = heap_caps_get_free_size(dma_caps);
+  const std::size_t buffer_dma_largest = heap_caps_get_largest_free_block(dma_caps);
+  const std::size_t buffer_internal_before = heap_caps_get_free_size(internal_caps);
+  ESP_LOGI(kTag, "LVGL_DRAW_BUFFERS stage=before_register requested=%s rows=%u bytes_each=%u dma_free=%u dma_largest=%u internal_free=%u",
+           kDrawBuffersUsePsram ? "PSRAM" : "SRAM",
+           static_cast<unsigned>(kDrawBufferHeight),
+           static_cast<unsigned>(kDrawBufferBytes),
+           static_cast<unsigned>(buffer_dma_before),
+           static_cast<unsigned>(buffer_dma_largest),
+           static_cast<unsigned>(buffer_internal_before));
+  // Leave 32 KiB DMA headroom, plus the dispatcher stack if internal,
+  // and a 4 KiB allowance for alignment and remaining startup allocations.
+  // This is only a preflight: the allocator must still find two blocks.
+  const std::size_t buffer_reserve = 36U * 1024U +
+      (adapter_config.stack_in_psram ? 0U : adapter_config.task_stack_size);
+  if (!kDrawBuffersUsePsram &&
+      (buffer_dma_before < 2U * kDrawBufferBytes + buffer_reserve ||
+       buffer_dma_largest < kDrawBufferBytes + 64U)) {
+    ESP_LOGE(kTag, "LVGL_DRAW_BUFFERS insufficient DMA heap for two SRAM buffers");
+    return ESP_ERR_NO_MEM;
+  }
   display = esp_lv_adapter_register_display(&display_config);
   if (display == nullptr) {
     ESP_LOGE(kTag, "LVGL could not register the CO5300 display");
     return ESP_FAIL;
   }
+  // Adapter registers native RGB565, 2 bytes/pixel, PARTIAL. The LVGL
+  // dispatcher has not started yet and no pixels have been rendered.
+  // LVGL 9.6 set_color_format updates the layer and both draw-buffer
+  // headers. The adapter's partial bridge caches bytes/pixel (unchanged)
+  // and checks the live display format before its conditional byte swap.
+  const lv_color_format_t expected_format = navigation
+      ? board_port_navigation_color_format() : LV_COLOR_FORMAT_RGB565;
+  if (expected_format == LV_COLOR_FORMAT_RGB565_SWAPPED) {
+    if (lv_display_get_color_format(display) != LV_COLOR_FORMAT_RGB565 ||
+        lv_display_get_render_mode(display) != LV_DISPLAY_RENDER_MODE_PARTIAL ||
+        lv_color_format_get_size(LV_COLOR_FORMAT_RGB565_SWAPPED) != 2U) {
+      ESP_LOGE(kTag, "SWAPPED_RGB565 incompatible registered display");
+      return ESP_ERR_INVALID_STATE;
+    }
+    lv_display_set_color_format(display, expected_format);
+  }
+#if defined(MOTO_ESP_SWAPPED_RGB565)
+  else if (navigation) {
+    ESP_LOGW(kTag, "SWAPPED_RGB565 inactive: requires TE OFF, QSPI30 and dual core");
+  }
+#endif
+  ESP_LOGI(kTag, "LVGL_DISPLAY_FORMAT requested=%s actual=%s format=%d",
+      expected_format == LV_COLOR_FORMAT_RGB565_SWAPPED ? "RGB565_SWAPPED" : "RGB565",
+      lv_display_get_color_format(display) == LV_COLOR_FORMAT_RGB565_SWAPPED ? "RGB565_SWAPPED" : "RGB565",
+      static_cast<int>(lv_display_get_color_format(display)));
+  // Verify the actual allocated buffers, not just the requested profile.
+  // No refresh has started, so the two descriptors are stable here.
+  const auto *buf1 = display->buf_1;
+  const auto *buf2 = display->buf_2;
+  const auto buffer_location_ok = [expected_format](const lv_draw_buf_t *buf) {
+    if (!buf || !buf->data || buf->data_size != kDrawBufferBytes ||
+        buf->header.h != kDrawBufferHeight ||
+        buf->header.cf != expected_format ||
+        buf->header.stride != MOTO_DISPLAY_WIDTH * 2U) return false;
+    const auto *last = buf->data + buf->data_size - 1U;
+    if (kDrawBuffersUsePsram) {
+      return esp_ptr_external_ram(buf->data) && esp_ptr_external_ram(last);
+    }
+    return esp_ptr_in_dram(buf->data) && esp_ptr_in_dram(last) &&
+           esp_ptr_dma_capable(buf->data) && esp_ptr_dma_capable(last) &&
+           (reinterpret_cast<std::uintptr_t>(buf->data) % 4U == 0);
+  };
+  if (!lv_display_is_double_buffered(display) || !buffer_location_ok(buf1) ||
+      !buffer_location_ok(buf2) || buf1->data == buf2->data) {
+    ESP_LOGE(kTag, "LVGL_DRAW_BUFFERS allocation/size/placement verification failed");
+    return ESP_ERR_INVALID_STATE;
+  }
+  ESP_LOGI(kTag, "LVGL_DRAW_BUFFERS stage=registered actual=%s count=2 rows=%u bytes_each=%u stride=%u dma_free=%u dma_largest=%u internal_free=%u psram_free=%u",
+           kDrawBuffersUsePsram ? "PSRAM" : "SRAM",
+           static_cast<unsigned>(buf1->header.h),
+           static_cast<unsigned>(buf1->data_size),
+           static_cast<unsigned>(buf1->header.stride),
+           static_cast<unsigned>(heap_caps_get_free_size(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+  // LVGL 9.6 defaults to as many internal horizontal draw tiles as
+  // software workers. Keep both workers, but avoid duplicating the road
+  // draw callback for each tile. Independent tasks may still run in parallel.
+  // Set before the adapter starts the timer worker; no concurrent refresh.
+  static_assert(MOTO_ESP_LVGL_DRAW_TILES == 1 || MOTO_ESP_LVGL_DRAW_TILES == 2,
+                "supported LVGL internal tile counts");
+  const auto original_draw_tiles = lv_display_get_tile_cnt(display);
+  constexpr std::uint32_t draw_tiles =
+      LV_DRAW_SW_DRAW_UNIT_CNT > 1 ? MOTO_ESP_LVGL_DRAW_TILES : 1;
+  lv_display_set_tile_cnt(display, draw_tiles);
+  ESP_LOGI(kTag, "LVGL_DRAW_TILES previous=%u active=%u software_workers=%u",
+           static_cast<unsigned>(original_draw_tiles),
+           static_cast<unsigned>(lv_display_get_tile_cnt(display)),
+           static_cast<unsigned>(LV_DRAW_SW_DRAW_UNIT_CNT));
   ESP_RETURN_ON_ERROR(
       esp_lv_adapter_set_area_rounder_cb(display, round_draw_area, nullptr),
       kTag, "CO5300 area rounder registration failed");
@@ -902,7 +1540,7 @@ extern "C" esp_err_t board_port_init(void) {
                       "CO5300 TE probe initialization failed");
 
   bsp_display_cfg_t touch_board_config = {
-      .lv_adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG(),
+      .lv_adapter_cfg = default_adapter_config(),
       .rotation = ESP_LV_ADAPTER_ROTATE_0,
       .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_NONE,
       .touch_flags = {
@@ -915,7 +1553,13 @@ extern "C" esp_err_t board_port_init(void) {
   ESP_RETURN_ON_ERROR(bsp_touch_new(&touch_board_config, &touch), kTag,
                       "official Waveshare CST9217 initialization failed");
   const esp_lv_adapter_touch_config_t touch_config =
-      ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(display, touch);
+      {
+          .disp = display,
+          .handle = touch,
+          .scale = {.x = 1.0f, .y = 1.0f},
+          .multi_touch = {.mode = ESP_LV_ADAPTER_TOUCH_MODE_SINGLE, .pointers = 1},
+          .callbacks = {},
+      };
   if (esp_lv_adapter_register_touch(&touch_config) == nullptr) {
     ESP_LOGE(kTag, "LVGL could not register the CST9217 touch device");
     return ESP_FAIL;
@@ -929,35 +1573,84 @@ extern "C" esp_err_t board_port_init(void) {
   lv_obj_t* const startup_screen = lv_display_get_screen_active(display);
   lv_obj_set_style_bg_color(startup_screen, lv_color_black(), 0);
   lv_obj_set_style_bg_opa(startup_screen, LV_OPA_COVER, 0);
-  lv_obj_remove_flag(startup_screen, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollable(startup_screen, false);
   ESP_LOGI(kTag, "before LVGL worker: internal free=%u largest=%u, PSRAM free=%u",
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
            static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
            static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+  // A conservative preflight, not a guarantee of later BLE/radio memory.
+  // Keep a 32 KiB total internal margin and allow 1 KiB for stack alignment
+  // and task bookkeeping. The adapter still handles actual allocation.
+  const std::size_t dispatcher_bytes = adapter_config.task_stack_size;
+  const std::size_t dispatcher_internal_before = heap_caps_get_free_size(internal_caps);
+  const std::size_t dispatcher_largest_before = heap_caps_get_largest_free_block(internal_caps);
+  if (!adapter_config.stack_in_psram &&
+      (dispatcher_bytes == 0 ||
+       dispatcher_largest_before < dispatcher_bytes + 1024U ||
+       dispatcher_internal_before < dispatcher_bytes + 33U * 1024U)) {
+    ESP_LOGE(kTag, "LVGL_DISPATCHER_STACK insufficient internal heap: free=%u largest=%u stack=%u",
+             static_cast<unsigned>(dispatcher_internal_before),
+             static_cast<unsigned>(dispatcher_largest_before),
+             static_cast<unsigned>(dispatcher_bytes));
+    return ESP_ERR_NO_MEM;
+  }
   ESP_RETURN_ON_ERROR(esp_lv_adapter_start(), kTag,
                       "LVGL worker task could not start");
+  // Adapter 0.8.0 still creates a task named "lvgl". IDF's public extension
+  // provides its stack base; confirm placement rather than assuming it.
+  TaskHandle_t dispatcher = xTaskGetHandle("lvgl");
+  const auto *dispatcher_stack = dispatcher ? pxTaskGetStackStart(dispatcher) : nullptr;
+  const bool dispatcher_in_dram = dispatcher_stack && dispatcher_bytes &&
+      esp_ptr_in_dram(dispatcher_stack) &&
+      esp_ptr_in_dram(dispatcher_stack + dispatcher_bytes - 1);
+  const bool dispatcher_in_psram = dispatcher_stack && dispatcher_bytes &&
+      esp_ptr_external_ram(dispatcher_stack) &&
+      esp_ptr_external_ram(dispatcher_stack + dispatcher_bytes - 1);
+  ESP_LOGI(kTag, "LVGL_DISPATCHER_STACK requested=%s actual=%s bytes=%u internal_before=%u internal_after=%u largest_after=%u dma_free=%u dma_largest=%u psram_free=%u",
+           adapter_config.stack_in_psram ? "PSRAM" : "SRAM",
+           dispatcher_in_dram ? "SRAM" : (dispatcher_in_psram ? "PSRAM" : "unknown"),
+           static_cast<unsigned>(dispatcher_bytes),
+           static_cast<unsigned>(dispatcher_internal_before),
+           static_cast<unsigned>(heap_caps_get_free_size(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(internal_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_largest_free_block(dma_caps)),
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+  if (!adapter_config.stack_in_psram && !dispatcher_in_dram) {
+    ESP_LOGE(kTag, "LVGL dispatcher stack placement verification failed");
+    return ESP_ERR_INVALID_STATE;
+  }
 
   if (lv_display_get_horizontal_resolution(display) != MOTO_DISPLAY_WIDTH ||
       lv_display_get_vertical_resolution(display) != MOTO_DISPLAY_HEIGHT ||
-      lv_display_get_color_format(display) != LV_COLOR_FORMAT_RGB565) {
-    ESP_LOGE(kTag, "BSP display is %ldx%ld format=%d, expected %dx%d RGB565",
+      lv_display_get_color_format(display) != expected_format) {
+    ESP_LOGE(kTag, "BSP display is %ldx%ld format=%d, expected %dx%d format=%d",
              static_cast<long>(lv_display_get_horizontal_resolution(display)),
              static_cast<long>(lv_display_get_vertical_resolution(display)),
              static_cast<int>(lv_display_get_color_format(display)),
-             MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT);
+             MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT, static_cast<int>(expected_format));
     display = nullptr;
     return ESP_ERR_INVALID_SIZE;
   }
 
   ESP_LOGI(
       kTag,
-      "CO5300 + CST9217 ready at %dx%d RGB565 (dual %s %u-row buffers, "
+      "CO5300 + CST9217 ready at %dx%d %s (dual %s %u-row buffers, "
       "direct DMA, QSPI queue depth %d)",
       MOTO_DISPLAY_WIDTH, MOTO_DISPLAY_HEIGHT,
+      expected_format == LV_COLOR_FORMAT_RGB565_SWAPPED ? "RGB565_SWAPPED" : "RGB565",
       kDrawBuffersUsePsram ? "PSRAM" : "internal SRAM",
       static_cast<unsigned>(kDrawBufferHeight),
-      CONFIG_BSP_LCD_TRANS_QUEUE_DEPTH);
+      MOTO_ESP_LCD_QUEUE_DEPTH);
   return ESP_OK;
+}
+
+extern "C" esp_err_t board_port_init(void) {
+  return board_port_init_impl(false);
+}
+
+extern "C" esp_err_t board_port_init_navigation(void) {
+  return board_port_init_impl(true);
 }
 
 extern "C" lv_display_t* board_port_get_display(void) { return display; }

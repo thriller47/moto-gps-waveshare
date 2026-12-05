@@ -189,7 +189,49 @@ class MotoBLEManager(private val context: Context) {
         !closed && (bluetoothGatt != null || isScanning || reconnectEnabled)
 
 
-    /** No command is sent at boot or reconnect: explicit user opt-in only. */
+    fun supportsDisplayProfile(): Boolean = bluetoothGatt != null &&
+        handshakeState == HandshakeState.COMPLETED &&
+        (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_DISPLAY_PROFILE) != 0L
+
+    fun supportsDisplayPacing(): Boolean = supportsDisplayProfile() &&
+        (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_DISPLAY_PACING) != 0L
+
+    fun supportsDisplayIsolation(): Boolean = supportsDisplayProfile() &&
+        (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_DISPLAY_ISOLATION) != 0L
+
+    fun supportsStationaryBench(): Boolean = supportsDisplayProfile() &&
+        (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_STATIONARY_BENCH) != 0L
+
+    fun supportsDualCore(): Boolean = supportsDisplayIsolation() &&
+        (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_DUAL_CORE) != 0L
+
+    fun supportsFineDirtyTiles(): Boolean = supportsDisplayProfile() &&
+        (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_FINE_DIRTY_TILES) != 0L
+
+    fun supportsCompactDirtyTiles(): Boolean = supportsFineDirtyTiles() &&
+        (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_COMPACT_DIRTY_TILES) != 0L
+
+    fun supportsAutoBenchmark(): Boolean = supportsDisplayProfile() &&
+        (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_AUTO_BENCHMARK) != 0L
+
+    fun requestDisplayProfile(mhz: Int? = null, earlyTe: Boolean = false, paced: Boolean = false, core1: Boolean = false, teOff: Boolean = false, stationaryBench: Boolean = false, dualCore: Boolean = false, fineDirtyTiles: Boolean = false, compactDirtyTiles: Boolean = false, autoBenchmark: Boolean = false): Boolean {
+        if (!supportsDisplayProfile() || codecPtr == 0L || gracefulClosing || closed) return false
+        if (paced && !supportsDisplayPacing()) return false
+        if ((core1 || teOff) && !supportsDisplayIsolation()) return false
+        if (stationaryBench && !supportsStationaryBench()) return false
+        if (dualCore && !supportsDualCore()) return false
+        if (fineDirtyTiles && !supportsFineDirtyTiles()) return false
+        if (compactDirtyTiles && !supportsCompactDirtyTiles()) return false
+        if (autoBenchmark && !supportsAutoBenchmark()) return false
+        val frames = bleCodec.nativeEncodeDisplayProfile(codecPtr, mhz, earlyTe, paced, core1, teOff, stationaryBench, dualCore, fineDirtyTiles, compactDirtyTiles, autoBenchmark)
+        if (frames.isEmpty()) return false
+        enqueueSendFramesTask(frames)
+        DiagnosticLog.event("DISPLAY_PROFILE", if (mhz == null) "query"
+            else "requested_mhz=$mhz early_te=$earlyTe paced=$paced core1=$core1 te_off=$teOff stationary_bench=$stationaryBench dual_core=$dualCore fine_dirty_tiles=$fineDirtyTiles compact_dirty_tiles=$compactDirtyTiles auto_benchmark=$autoBenchmark")
+        return true
+    }
+
+    /** No diagnostic capture is sent at boot or reconnect: explicit user opt-in only. */
     fun setDiagnosticMode(mode: Int): Boolean {
         if (mode !in 0..2 || bluetoothGatt == null ||
             handshakeState != HandshakeState.COMPLETED || codecPtr == 0L) return false

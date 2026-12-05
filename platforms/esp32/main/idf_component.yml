@@ -1,16 +1,18 @@
 dependencies:
   waveshare/esp32_s3_touch_amoled_1_75c:
-    version: "3.0.0"
+    version: "3.0.1"
   # Official board example uses this component for the onboard QMI8658.
   # We use its gyroscope only as a fast, short-term yaw increment; the phone's
   # motion course remains the long-term heading reference.
   waveshare/qmi8658:
     version: "^2.0.0"
-  # The official Waveshare 1.75C LVGL-9 example pins 9.5.0. Point the
-  # Component Manager at the repository submodule so Web and firmware compile
-  # the exact same checkout rather than resolving two independent copies.
+  # BSP 3.0.1 officially requires adapter >=0.8.0 and IDF >=5.5.5.
+  # Pin the tested migration candidate; no vendor manifest patch.
+  espressif/esp_lvgl_adapter:
+    version: "0.8.0"
+  # Both ESP and Web use the same pinned upstream v9.6.0 gitlink.
   lvgl/lvgl:
-    version: "9.5.0"
+    version: "9.6.0"
     public: true
     override_path: "../../../third_party/lvgl"
   # ESP-IDF 5.5-compatible Espressif streaming MP3 decoder (not Arduino/ADF).

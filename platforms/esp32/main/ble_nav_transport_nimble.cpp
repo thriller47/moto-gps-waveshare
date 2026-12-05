@@ -696,7 +696,16 @@ bool BleNavTransport::send_connection_status(
                         moto::ble::CapabilityCommandAck |
                         moto::ble::CapabilityMapScene |
                         moto::ble::CapabilityDiagnosticsRam |
-                        moto::ble::CapabilitySpeedAlert;
+                        moto::ble::CapabilitySpeedAlert |
+                        moto::ble::CapabilityDisplayProfile |
+                        moto::ble::CapabilityDisplayPacing |
+                        moto::ble::CapabilityDisplayIsolation |
+                        moto::ble::CapabilityStationaryBench |
+                        moto::ble::CapabilityDualCore | moto::ble::CapabilityAutoBenchmark
+#if defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT)
+                        | moto::ble::CapabilityFineDirtyTiles | moto::ble::CapabilityCompactDirtyTiles
+#endif
+                        ;
   status.session_id = session_id;
   status.max_frame_size =
       static_cast<std::uint16_t>(negotiated_frame_size());
@@ -801,7 +810,10 @@ bool BleNavTransport::send_message(const moto::ble::Message& message,
   // Diagnostics are strictly best effort and must never spend 500 ms
   // waiting behind navigation acknowledgements or pending command retries.
   const bool diagnostic =
-      std::holds_alternative<moto::ble::DiagnosticBatch>(message);
+      std::holds_alternative<moto::ble::DiagnosticBatch>(message) ||
+      (std::holds_alternative<moto::ble::DeviceCommand>(message) &&
+       std::get<moto::ble::DeviceCommand>(message).kind ==
+           moto::ble::DeviceCommandKind::DisplayProfileStatus);
   if (xSemaphoreTake(tx_mutex_,
                      diagnostic ? 0 : pdMS_TO_TICKS(500)) != pdTRUE) {
     return false;

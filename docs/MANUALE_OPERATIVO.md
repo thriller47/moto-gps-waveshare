@@ -77,6 +77,125 @@ Solo la prima volta o dopo modifiche agli script, da PowerShell Windows:
 
 Chiudere e riaprire PowerShell. L'installer controlla la sintassi PowerShell dei quattro launcher prima di copiarli e dei due script con percorso riscritto prima di salvarli; in caso di errore interrompe l'installazione. L'installer salva il profilo precedente, aggiorna il proprio blocco senza duplicarlo e conserva il comando moto. Copia i launcher in LOCALAPPDATA. Non modifica la policy di esecuzione; se bloccata, vedere §4.C.
 
+### ESP32 — migrazione adapter 0.8.0 (branch `display-adapter08`, 04/12/2026)
+
+Nuovo ramo da a3cc261, BSP 3.0.1 e adapter 0.8.0 esatti via manifest; LVGL 9.6.0 ed ESP-IDF 5.5.6 invariati. Fasce corte D scartate (-4,36% FPS) e rimosse sul nuovo ramo. Il launcher del test D è già compatibile: con monitor chiuso e COM corretta, eseguire:
+
+~~~powershell
+moto-esp32 display-adapter08 COM4 -BenchScene Dense -RasterProfile Off
+~~~
+
+Il launcher scarica il ramo e lo seleziona, esegue reconfigure/build/flash/monitor; non serve creare manualmente un branch locale né reinstallare il launcher già aggiornato. In caso di launcher globale obsoleto, da root del checkout del test D usare:
+
+~~~powershell
+.\moto-esp32-start.cmd display-adapter08 COM4 -BenchScene Dense -RasterProfile Off
+~~~
+
+Prima verifica: output risoluzione dipendenze, BSP 3.0.1/adapter 0.8.0 effettivi, LVGL_VERSION 9.6.0, LVGL_ADAPTER_BASELINE (versioni richieste), 2 buffer PSRAM 320 righe, QSPI30/coda10, splash, colori e touch. Il vendor TE rimane disattivato; probe/gate custom su GPIO13 invariato. Avviare da Android benchmark automatico TE OFF a dispositivo fermo, conservare log fino a BENCH_DONE, reboot e BLE handshake. Riferimento Dense A senza profiler: 21,39/21,12/21,18/24,25/31,74 FPS. Se il solver non trova le versioni o il build fallisce, conservare log; non modificare manifest del produttore o cancellare cache/flash alla cieca. Nessun test nativo/CI o collaudo hardware del nuovo stack ancora eseguito. Rollback:
+
+~~~powershell
+moto-esp32 display-performance-lvgl96 COM4
+~~~
+
+Il rollback usa BSP 3.0.0/adapter 0.6.4, buffer320 e opzioni Grid/Off/Off. Nessuna guida con firmware sperimentale non collaudato. TE asincrona e misure flush rinviate al primo benchmark.
+
+### ESP32 — benchmark reale privato (display-adapter08)
+
+Copiare sul PC lo ZIP originale della diagnostica completa del viaggio (oppure il singolo motogps-replay.jsonl). Non aggiungerlo al repository. Dopo il pull e reinstallazione launcher, riaprire PowerShell e usare, sostituendo il percorso con quello reale:
+
+~~~powershell
+moto-esp32 display-adapter08 COM4 -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa(9).zip" -ReplayMode Standard
+~~~
+
+Quick = 30 s, Standard = 120 s, Full = intera navigazione riproducibile (max30min, budget fixture1MiB); auto selezione di un unico segmento continuo, a tempo originale. -ReplayStartSec consente un offset in secondi nel file; il primo snapshot valido successivo determina lo start effettivo. Il converter Python genera in build/moto_replay.generated.hpp e stampa MOTO_REPLAY con hash, intervallo e conteggi. Lo ZIP deve contenere un unico motogps-replay.jsonl (estrarre la parte desiderata se multiparte). Confrontare solo lo stesso hash. Il file generato e il firmware contengono coordinate private; non pubblicarli. Il normale build Grid/Dense non include la fixture.
+
+Dopo il flash avviare benchmark automatico Android TE OFF da fermo (come Dense). REPLAY_BEGIN, BENCH_DISPLAY/ROADS/ROAD_WORK/NAV/CORE fase0, REPLAY_DONE con eventi applicati/previsti, max_late_ms e late_over_100ms, BENCH_DONE e reboot normale. La fase misurata è 30/120s più eventuale chiusura lock; non conta compilazione/boot. Riproduzione al livello snapshot/route/scene/waypoint, non Android routing, BLE reale o gyro; normale predictor e zoom automatico. Il carico flash/XIP può variare con fixture, misurare heap. Non accelerare la traccia; se lateness alta non considerare il test valido. Non guidare durante test; per togliere i dati dal firmware ricompilare Grid (non costituisce cancellazione sicura di eventuali residui flash).
+
+Test convertitore senza flash:
+~~~powershell
+python -m unittest discover -s scripts/diagnostics -p test_prepare_esp_replay.py
+~~~
+
+Nessuna nuova pipeline TE abilitata. Collaudo replay e parser launcher ancora da verificare.
+
+### ESP32 — test H profilazione flush RGB565 (display-adapter08)
+
+G (commit c59a924) scartato: 18,46 FPS TX/render contro 27,28 F (−32,33%), TX full 33,117ms vs TE16,607ms, flush25,659ms/frame, SRAM min22KiB. Replay e reboot/BLE riusciti. Ripristinata pipeline partial di F, eliminati AsyncTE e watchdog sperimentali; non ripetere a QSPI30.
+
+Dopo il pull, reinstallare il launcher e riaprire PowerShell. Usare lo stesso ZIP locale originale e lo stesso intervallo del test F:
+
+~~~powershell
+moto-esp32 display-adapter08 COM4 -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa(9).zip" -ReplayMode Standard -FlushProfile On -SwappedRGB565 Off
+~~~
+
+Android: benchmark automatico ON, **TE OFF**, QSPI30, dual core ON, da fermo. Stesso hash e53f4130..., 120s. RasterProfile Off. Nuovo log LVGL_FLUSH_PROFILE mode=on; BENCH_FLUSH_PROFILE con flush_us, swap_us/px, panel_us/bytes, cache_us/bytes e contatori; BENCH_DISPLAY conserva DMA wait. Cache è inclusa in panel, non sommarla due volte. Panel time non equivale a completamento DMA. Controllare errori e coverage: swap/panel calls=flushes, bytes=2*swap_px, cache_calls>0, unpaired/error=0, stessa fixture, eventi656/656, BENCH_DONE e handshake. Il profiler non modifica i sorgenti vendor; costo aggiuntivo da misurare. Build e collaudo H riusciti (commit 427606e). Per disabilitare usare -FlushProfile Off (default). Non usare firmware profilato per guida.
+
+### ESP32 — test I RGB565_SWAPPED (storico) e J navigazione normale
+H completato: 27,21 FPS, swap4,336ms/frame (69,79% flush), cache1,419ms, 0 error/unpaired. Dopo pull, reinstallazione launcher e riapertura PowerShell:
+
+~~~powershell
+moto-esp32 display-adapter08 COM4 -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa(9).zip" -ReplayMode Standard -FlushProfile On -SwappedRGB565 On
+~~~
+
+Android: benchmark automatico ON, TE OFF, QSPI30, dual core ON, da fermo. Stesso hash F/H, 120s. Controllare LVGL_DISPLAY_FORMAT actual=RGB565_SWAPPED e BENCH_FLUSH_PROFILE swap_calls=0/swap_px=0/swap_us=0, panel_calls=flushes, cache_calls>0, error/unpaired=0. Valutare render/FPS/heap, colori, AA, font, icone/trasparenze e artefatti. Non assumere miglioramento né identità pixel. In I (commit fc36a9d) il reboot tornava RGB565; test riuscito, 30,23 FPS (+11,10% H), swap zero, grafica confermata. Non usare per guida firmware profilato o con fixture privata. Config condivisa e asset non modificati.
+
+J consolida il formato GPS normale prima del primo refresh. Reinstallare il launcher dopo il pull e riaprire PowerShell. Per il collaudo normale, senza replay né profiler:
+
+~~~powershell
+moto-esp32 display-adapter08 COM4
+~~~
+
+Default `-SwappedRGB565 Auto`: RGB565_SWAPPED su PSRAM320, QSPI30, coda10, reference blend, RasterProfile Off e runtime TE OFF/dual core. `On` rifiuta build incompatibili; runtime alternativo torna nativo. Radio sempre RGB565. Verificare boot/splash, colori e touch, BLE, pausa caffè, standby/spegnimento e navigazione reale; refresh resta25ms. Reboot GPS normale compatibile mantiene RGB565_SWAPPED. Per rollback esplicito (anche dopo un precedente Auto/On):
+
+~~~powershell
+moto-esp32 display-adapter08 COM4 -SwappedRGB565 Off
+~~~
+
+Per misurare J senza profiler, stesso ZIP e stesso hash del test I, Replay Standard con `-FlushProfile Off` (default); mai distribuire il binario con fixture privata. `-SwappedRGB565 Off -FlushProfile On` riproduce H. J implementato, non ancora compilato/collaudato.
+
+### ESP32 — storico esperimenti display (branch `display-performance-lvgl96`, 03–04/12/2026)
+
+Il comando globale installato in LOCALAPPDATA usa una copia degli script: dopo il pull **reinstallare** i launcher dal branch di lavoro, poi chiudere e riaprire PowerShell. Non serve aprire CMD ESP-IDF. Da un checkout già sul branch sperimentale, con monitor seriale chiuso:
+
+~~~powershell
+cd C:\MotoGPS\moto-gps-waveshare
+git pull --ff-only origin display-performance-lvgl96
+# Solo se il pull è riuscito:
+.\install-moto-commands.ps1
+~~~
+
+Se il pull è bloccato da sdkconfig, seguire la procedura di backup sotto; non forzare il pull né perdere modifiche locali. Dopo aver riaperto PowerShell, il comando può partire da qualsiasi cartella. Per controllare la presenza delle opzioni **senza compilare**:
+
+~~~powershell
+Get-Command moto-esp32 -Syntax
+~~~
+
+Configurazione approvata visivamente su strada il 04/12 (nuovo default sul branch display-performance-lvgl96):
+
+~~~powershell
+moto-esp32 display-performance-lvgl96 COM4 -QspiMHz 30 -QueueDepth 10 -BufferRows 320
+~~~
+
+Opzioni: `-QspiMHz 30|40` (richiesta nominale, non clock misurato), `-QueueDepth 1|10`, `-BufferRows 120|240|320|466`, `-BuildOnly` (non flasha). Porta posizionale o `-Port COM4`. Default 30/10/320 sul branch aggiornato (buffer omesso: il launcher sceglie 320 qui, 120 sui rami precedenti). I branch privi del supporto A/B accettano solo i default. Ogni invocazione aggiorna esplicitamente le chiavi CMake supportate; una cache CMake manuale preesistente può ancora contenere 120. I 40 MHz hanno prodotto DMA TX underflow o blocco e non sono una configurazione per la guida; 60 già falliti, 80 non provati. Il benchmark Android è da fermo e riavvia nel profilo normale, ma non annulla i parametri compilati.
+
+Profilazione raster 20 strade/160 punti (04/12): semplificazione breve scartata (+0,27% FPS, nessun beneficio significativo). Dopo reinstallazione launcher, eseguire a dispositivo fermo:
+
+~~~powershell
+moto-esp32 display-performance-lvgl96 COM4 -BenchScene Dense -RasterProfile On
+~~~
+
+Avviare il benchmark automatico Android TE OFF. Conservare log completo fino a BENCH_DONE e reboot; verificare LVGL_RASTER_PROFILE mode=sampled, BENCH_PHASE scene=dense-v1 e BENCH_RASTER per core + BENCH_DISPATCH per fase. Profilo campiona circa 1/8 delle linee e aggiunge overhead; confrontare con Dense OFF già misurato oppure ripetere con -RasterProfile Off. I cicli includono preemption, line_cycles comprende mask/rgb; non sommarli e non interpretare empty come attesa certa da dipendenze. I pixel sono l'area elaborata, non quelli effettivamente modificati. Grid preserva grid-v1; Dense non è un replay GPS. Dopo il test ripristinare il default (Grid/Off) con moto-esp32 display-performance-lvgl96 COM4. Le opzioni sono compile-time: il reboot automatico non elimina gli hook. Non usare build di profilazione in guida. Test C completato con overhead medio osservato -1,85% FPS; minimo SRAM 29 KiB.
+
+A/B D fasce corte: concluso e scartato, -4,36% FPS medio relativo contro C. Il flag ShortBands On è disponibile soltanto sul ramo storico per riproducibilità, non sul nuovo display-adapter08. Minimo SRAM 29 KiB e handshake BLE riusciti; pixel identity non verificata. Il nuovo ramo ripristina le fasce adattive 32/64/96 originali.
+
+Rollback al riferimento precedente:
+
+~~~powershell
+moto-esp32 display-performance-lvgl96 COM4 -QspiMHz 30 -QueueDepth 10 -BufferRows 120
+~~~
+
+Se il comando globale non è disponibile o non è aggiornato, dalla root del repository usare `.\moto-esp32-start.cmd display-performance-lvgl96 COM4 -QspiMHz 30 -QueueDepth 10 -BufferRows 320`. Il launcher root è già stato collaudato dall'utente; il nuovo wrapper globale va verificato sul PC. Per il log controllare `LCD_QSPI`, `LVGL_DRAW_BUFFERS stage=registered`, profilo, BLE handshake e minimo heap interno.
+
 ### Opzioni e precauzioni
 
 | Comando | Funzione |

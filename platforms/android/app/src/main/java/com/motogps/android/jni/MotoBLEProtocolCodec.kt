@@ -79,6 +79,17 @@ class MotoBLEProtocolCodec {
         const val MSG_MAP_SCENE: Byte = 0x14
         const val MSG_SPEED_ALERT: Byte = 0x15
         const val CAPABILITY_SPEED_ALERT: Long = 512L
+        const val CAPABILITY_DISPLAY_PROFILE: Long = 1024L
+        const val CAPABILITY_DISPLAY_PACING: Long = 2048L
+        const val CAPABILITY_DISPLAY_ISOLATION: Long = 4096L
+        const val CAPABILITY_STATIONARY_BENCH: Long = 8192L
+        const val CAPABILITY_DUAL_CORE: Long = 16384L
+        const val CAPABILITY_FINE_DIRTY_TILES: Long = 32768L
+        const val CAPABILITY_COMPACT_DIRTY_TILES: Long = 65536L
+        const val CAPABILITY_AUTO_BENCHMARK: Long = 131072L
+        const val COMMAND_DISPLAY_APPLY = 22
+        const val COMMAND_DISPLAY_QUERY = 23
+        const val COMMAND_DISPLAY_STATUS = 24
         const val MSG_DEVICE_COMMAND: Byte = 0x20
         const val MSG_DIAGNOSTIC_CONTROL: Byte = 0x21
         const val MSG_DIAGNOSTIC_BATCH: Byte = 0x22
@@ -307,6 +318,23 @@ class MotoBLEProtocolCodec {
             writer.toByteArray(), ackRequested = false, urgent = true)
     }
 
+    fun nativeEncodeDisplayProfile(ptr: Long, mhz: Int? = null, earlyTe: Boolean = false, paced: Boolean = false, core1: Boolean = false, teOff: Boolean = false, stationaryBench: Boolean = false, dualCore: Boolean = false, fineDirtyTiles: Boolean = false, compactDirtyTiles: Boolean = false, autoBenchmark: Boolean = false): Array<ByteArray> {
+        val storage = instances[ptr] ?: return emptyArray()
+        if (mhz != null && mhz !in setOf(30, 40, 60, 80)) return emptyArray()
+        if ((paced || core1 || teOff || stationaryBench || dualCore || fineDirtyTiles || compactDirtyTiles || autoBenchmark) && mhz != 30 || paced && teOff || dualCore && !core1 || compactDirtyTiles && !fineDirtyTiles || autoBenchmark && stationaryBench) return emptyArray()
+        val writer = Writer()
+        writer.writeU8(PAYLOAD_REVISION.toInt())
+        writer.writeU8(if (mhz == null) COMMAND_DISPLAY_QUERY else COMMAND_DISPLAY_APPLY)
+        writer.writeU16(1) // application id; frame sequence identifies each request
+        writer.writeU8(0) // Navigation
+        writer.writeU16(mhz ?: 0)
+        writer.writeU16((if (mhz != null && earlyTe) 1 else 0) or (if (paced) 2 else 0) or
+            (if (core1) 4 else 0) or (if (teOff) 8 else 0) or (if (stationaryBench) 16 else 0) or (if (dualCore) 32 else 0) or (if (fineDirtyTiles) 64 else 0) or (if (compactDirtyTiles) 128 else 0) or (if (autoBenchmark) 256 else 0))
+        writer.writeU32(0L)
+        return fragmentMessage(storage, MSG_DEVICE_COMMAND, writer.toByteArray(),
+            ackRequested = false, urgent = true)
+    }
+
     fun nativeEncodeDiagnosticControl(ptr: Long, mode: Int): Array<ByteArray> {
         val storage = instances[ptr] ?: return emptyArray()
         if (mode !in 0..2) return emptyArray()
@@ -417,7 +445,7 @@ class MotoBLEProtocolCodec {
                                                 val reserved = reader.readU16()
                                                 val values = List(5) { reader.readU32().toInt() }
                                                 MotoBLEDiagnosticRecord(eventSequence, uptimeMs, event, values, reserved)
-                                            }.filter { it.event in 1..7 && it.reserved == 0 }
+                                            }.filter { it.event in 1..12 && it.reserved == 0 }
                                         }
                                     }
                                 }

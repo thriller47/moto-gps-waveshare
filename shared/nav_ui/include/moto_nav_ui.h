@@ -163,8 +163,19 @@ typedef struct {
     uint32_t segments_culled;
     uint32_t dirty_updates, dirty_tiles, dirty_rects, dirty_full;
     uint32_t dirty_area_px, scene_invalidations;
+    uint32_t road_cache_draws, road_reference_draws, road_cache_builds, road_cache_overflows;
+    uint32_t road_geometry_updates, road_geometry_us, road_cache_us, road_callback_us;
+    uint32_t road_line_calls, road_band_calls, road_dependency_clips;
 } moto_nav_ui_perf_stats_t;
 void moto_nav_ui_take_perf_stats(moto_nav_ui_perf_stats_t *out);
+/* Native regression only: compare cache with the reference renderer. ESP32
+ * selects it at build time; this function is a no-op on production targets. */
+void moto_nav_ui_set_road_cache_enabled(uint8_t enabled);
+/* Native regression A/B only; ESP selects the policy at build time. */
+void moto_nav_ui_set_adaptive_road_bands(uint8_t enabled);
+/* Native A/B only; counter proves the experimental task path was exercised. */
+void moto_nav_ui_set_road_dependency_clip_enabled(uint8_t enabled);
+uint32_t moto_nav_ui_native_dependency_clip_count(void);
 
 void moto_nav_ui_create(void);
 /** Draw the monochrome power-on wordmark before the full UI is created. */
@@ -185,6 +196,9 @@ void moto_nav_ui_set_phone_connection(
     moto_ui_phone_connection_t connection);
 /** Local ESP32 battery level, not phone battery; -1 means unavailable. */
 void moto_nav_ui_set_battery(int percentage, uint8_t charging);
+// Diagnostic startup setting; call before LVGL worker starts (or on its UI thread).
+// 0=4x4, 1=8x8 adaptive, 2=8x8 compact (at most three rectangles).
+void moto_nav_ui_set_fine_dirty_tiles(uint8_t mode);
 void moto_nav_ui_set_reduce_motion(uint8_t reduce_motion);
 /** Legacy page/media ABI: navigation is the only page; setters below are no-ops. */
 void moto_nav_ui_set_page(moto_ui_page_t page);

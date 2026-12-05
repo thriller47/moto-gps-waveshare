@@ -1,7 +1,18 @@
 param(
     [Parameter(Mandatory=$true,Position=0)][string]$Branch,
     [Parameter(Position=1)][ValidatePattern('^COM[1-9][0-9]*$')][string]$Port = 'COM3',
-    [switch]$BuildOnly
+    [switch]$BuildOnly,
+    [ValidateSet('30','40')][string]$QspiMHz = '30',
+    [ValidateSet('1','10')][string]$QueueDepth = '10',
+    [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
+    [ValidateSet('Grid','Dense','Replay')][string]$BenchScene = 'Grid',
+    [ValidateSet('Off','On')][string]$RasterProfile = 'Off',
+    [ValidateSet('Off','On')][string]$ShortBands = 'Off',
+    [string]$ReplayFile = '',
+    [ValidateSet('Quick','Standard','Full')][string]$ReplayMode = 'Standard',
+    [ValidateRange(-1,86400)][int]$ReplayStartSec = -1,
+    [ValidateSet('Off','On')][string]$FlushProfile = 'Off',
+    [ValidateSet('Auto','Off','On')][string]$SwappedRGB565 = 'Auto'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -53,6 +64,14 @@ try {
         }
         Write-Host "Selected serial port: $Port"
     }
+    if ($BenchScene -eq 'Replay') {
+        if (-not $ReplayFile -or -not (Test-Path -LiteralPath $ReplayFile -PathType Leaf)) {
+            throw 'Replay requires -ReplayFile pointing to the original diagnostics ZIP or JSONL.'
+        }
+        $ReplayFile = (Resolve-Path -LiteralPath $ReplayFile).Path
+    } elseif ($ReplayFile -or $ReplayMode -ne 'Standard' -or $ReplayStartSec -ne -1) {
+        throw 'Replay options require -BenchScene Replay.'
+    }
     Update-MotoRepository $Branch $PSScriptRoot
     Set-Location platforms/esp32
     Invoke-Checked idf.py @('--version')
@@ -79,12 +98,84 @@ try {
             Write-Host "Saved $backup and enabled required runtime stats."
         }
     }
-    Invoke-Checked idf.py @('-DSDKCONFIG_DEFAULTS='+$defaults,'reconfigure')
+    # Explicit baseline defaults on every invocation prevent stale cache tests.
+    $clockOverride = if ($QspiMHz -eq '40') { '40' } else { '0' }
+    $buildArgs = @('-DSDKCONFIG_DEFAULTS='+$defaults)
+    $cmakeSource = Get-Content main/CMakeLists.txt -Raw
+    # The new branch has a road-tested 320-row default. Older branches
+    # retain 120 unless a buffer is explicitly requested.
+    $complexSceneSupported = $cmakeSource.Contains('MOTO_ESP_BENCH_SCENE')
+    if ($complexSceneSupported -and -not $PSBoundParameters.ContainsKey('BufferRows')) {
+        $BufferRows = '320'
+    }
+    if ($BenchScene -eq 'Replay') {
+        if (-not $cmakeSource.Contains('MOTO_ESP_BENCH_REPLAY')) {
+            throw 'This branch does not support real GPS replay.'
+        }
+        # The source path is resolved before changing checkout or directory.
+        # The generated header is confined to the ignored IDF build folder.
+        Invoke-Checked python @('../../scripts/diagnostics/prepare_esp_replay.py', $ReplayFile, 'build/moto_replay.generated.hpp', '--mode', $ReplayMode, '--start-sec', "$ReplayStartSec")
+    }
+    if ($complexSceneSupported) {
+        $buildArgs += "-DMOTO_ESP_BENCH_SCENE=$($BenchScene.ToUpperInvariant())"
+        Write-Host "Benchmark scene: $BenchScene"
+    } elseif ($BenchScene -ne 'Grid') {
+        throw 'This branch does not support complex scene A/B parameters.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_SHORT_ROAD_SIMPLIFY')) {
+        # Old experimental branches: never reuse an enabled cached trial.
+        $buildArgs += '-DMOTO_ESP_SHORT_ROAD_SIMPLIFY=OFF'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_SWAPPED_RGB565')) {
+        if ($SwappedRGB565 -eq 'On' -and ($RasterProfile -ne 'Off' -or $BufferRows -ne '320' -or $QspiMHz -ne '30' -or $QueueDepth -ne '10')) {
+            throw 'Swapped RGB565 requires RasterProfile Off, BufferRows320, QSPI30 and queue10.'
+        }
+        $buildArgs += "-DMOTO_ESP_SWAPPED_RGB565=$($SwappedRGB565.ToUpperInvariant())"
+        Write-Host "GPS RGB565 swapped: $SwappedRGB565"
+    } elseif ($cmakeSource.Contains('MOTO_ESP_SWAPPED_REPLAY')) {
+        # Historical I branch: Auto retains its original OFF default.
+        $legacySwap = if ($SwappedRGB565 -eq 'On') { 'ON' } else { 'OFF' }
+        if ($legacySwap -eq 'ON' -and ($BenchScene -ne 'Replay' -or $FlushProfile -ne 'On' -or $RasterProfile -ne 'Off' -or $BufferRows -ne '320' -or $QspiMHz -ne '30' -or $QueueDepth -ne '10')) {
+            throw 'Historical swapped replay requires Replay, FlushProfile On, RasterProfile Off, BufferRows320, QSPI30 and queue10.'
+        }
+        $buildArgs += "-DMOTO_ESP_SWAPPED_REPLAY=$legacySwap"
+        Write-Host "Historical RGB565 swapped replay: $legacySwap"
+    } elseif ($SwappedRGB565 -eq 'On') {
+        throw 'This branch does not support swapped RGB565.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_FLUSH_PROFILE')) {
+        $buildArgs += "-DMOTO_ESP_FLUSH_PROFILE=$($FlushProfile.ToUpperInvariant())"
+        Write-Host "Flush profile: $FlushProfile"
+    } elseif ($FlushProfile -ne 'Off') {
+        throw 'This branch does not support flush profiling.'
+    }
+    if ($FlushProfile -eq 'On' -and $RasterProfile -ne 'Off') {
+        throw 'Run flush and raster profiling separately.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_RASTER_PROFILE')) {
+        $buildArgs += "-DMOTO_ESP_RASTER_PROFILE=$($RasterProfile.ToUpperInvariant())"
+        Write-Host "Raster profile: $RasterProfile"
+    } elseif ($RasterProfile -ne 'Off') {
+        throw 'This branch does not support raster profiling.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_SHORT_ROAD_BANDS')) {
+        $buildArgs += "-DMOTO_ESP_SHORT_ROAD_BANDS=$($ShortBands.ToUpperInvariant())"
+        Write-Host "Short road bands: $ShortBands"
+    } elseif ($ShortBands -ne 'Off') {
+        throw 'This branch does not support short road bands.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_LCD_CLOCK_OVERRIDE')) {
+        $buildArgs += @("-DMOTO_ESP_LCD_CLOCK_OVERRIDE=$clockOverride", "-DMOTO_ESP_LCD_QUEUE_DEPTH=$QueueDepth", "-DMOTO_ESP_DRAW_BUFFER_RETEST_MODE=PSRAM$BufferRows")
+        Write-Host "LCD A/B: QSPI $QspiMHz MHz, queue $QueueDepth, PSRAM $BufferRows rows"
+    } elseif ($QspiMHz -ne '30' -or $QueueDepth -ne '10' -or $BufferRows -ne '120') {
+        throw 'This branch does not support the LCD A/B build parameters.'
+    }
+    Invoke-Checked idf.py ($buildArgs + @('reconfigure'))
     $actual = @(Get-Content sdkconfig)
     foreach ($setting in $required) {
         if ($actual -cnotcontains $setting) { throw "Kconfig did not enable $setting; inspect sdkconfig before building." }
     }
-    Invoke-Checked idf.py @('-DSDKCONFIG_DEFAULTS='+$defaults,'build')
+    Invoke-Checked idf.py ($buildArgs + @('build'))
     if (-not $BuildOnly) {
         Invoke-Checked idf.py @('-p',$Port,'flash','monitor')
     }

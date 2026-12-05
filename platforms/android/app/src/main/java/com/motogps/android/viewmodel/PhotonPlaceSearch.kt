@@ -67,7 +67,9 @@ internal object PhotonPlaceSearch {
                     field("type"),field("street"),field("housenumber")),
                 photonScope = listOf(field("countrycode").ifBlank { field("country") },field("state"))
                     .joinToString("|"),
-                photonStreetAddress = field("street").isNotBlank() && field("housenumber").isNotBlank()))
+                photonStreetAddress = field("street").isNotBlank() && field("housenumber").isNotBlank(),
+                photonStreetHint = PhotonStreetHint.online(field("type"), field("osm_key"),
+                    field("name"), field("street"), field("housenumber"))))
         }
         return output
     }

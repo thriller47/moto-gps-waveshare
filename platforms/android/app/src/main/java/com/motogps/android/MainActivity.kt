@@ -64,6 +64,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private val rotationMatrix = FloatArray(9)
     private val inclinationMatrix = FloatArray(9)
     private val orientationAngles = FloatArray(3)
+    private var displayProfileSupported by mutableStateOf(false)
+    private var displayIsolationSupported by mutableStateOf(false)
+    private var stationaryBenchSupported by mutableStateOf(false)
+    private var dualCoreSupported by mutableStateOf(false)
+    private var autoBenchmarkSupported by mutableStateOf(false)
+    private var displayProfileStatus by mutableStateOf("Profilo non verificato")
+    private var displayProfileMetrics by mutableStateOf("")
+    private var displayProfileKey = -1
     private var diagnosticMode by mutableStateOf(0)
     private var replayRecording by mutableStateOf(ReplayTraceRecorder.isRecording())
     private val diagnosticTimeoutHandler = Handler(Looper.getMainLooper())
@@ -259,6 +267,20 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             onConnectionStateChange = { state ->
                 DiagnosticLog.event("BLE_LINK", state)
                 viewModel.setConnectionState(state)
+                displayProfileMetrics = ""
+                displayProfileKey = -1
+                displayProfileSupported = NavigationReconnectPolicy.isReady(state) &&
+                    bleManager.supportsDisplayProfile()
+                displayIsolationSupported = displayProfileSupported && bleManager.supportsDisplayIsolation()
+                stationaryBenchSupported = displayProfileSupported && bleManager.supportsStationaryBench()
+                dualCoreSupported = displayProfileSupported && bleManager.supportsDualCore()
+                autoBenchmarkSupported = displayProfileSupported && bleManager.supportsAutoBenchmark()
+                if (displayProfileSupported) {
+                    displayProfileStatus = "Verifica profilo in corso"
+                    bleManager.requestDisplayProfile()
+                } else {
+                    displayProfileStatus = "In attesa di ESP32 compatibile"
+                }
                 if (!NavigationReconnectPolicy.isReady(state)) {
                     diagnosticTimeoutHandler.removeCallbacks(diagnosticRefresh)
                     diagnosticMode = 0
@@ -268,10 +290,44 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 }
             }
             onDeviceCommandReceived = { command ->
-                viewModel.handleDeviceCommand(command)
+                if (command.kind == com.motogps.android.jni.MotoBLEProtocolCodec.COMMAND_DISPLAY_STATUS &&
+                    command.x in setOf(30, 40, 60, 80) && command.y in 0..15 &&
+                    ((command.y and 14) == 0 || command.x == 30) && (command.y and 10) != 10) {
+                    val paced = (command.y and 2) != 0
+                    val early = (command.y and 1) != 0
+                    val core1 = (command.y and 4) != 0
+                    val teOff = (command.y and 8) != 0
+                    val stationaryBench = (command.y and 16) != 0
+                    val dualCore = (command.y and 32) != 0
+                    val fineDirtyTiles = (command.y and 64) != 0
+                    val compactDirtyTiles = (command.y and 128) != 0
+                    val autoBenchmark = (command.y and 256) != 0
+                    displayProfileKey = command.x * 2 + (command.y and 1) +
+                        (if (paced) 256 else 0) + (if (core1) 512 else 0) + (if (teOff) 1024 else 0) + (if (stationaryBench) 2048 else 0) + (if (dualCore) 4096 else 0) + (if (fineDirtyTiles) 8192 else 0) + (if (compactDirtyTiles) 16384 else 0) + (if (autoBenchmark) 32768 else 0)
+                    displayProfileStatus = "${command.x} MHz richiesti · " +
+                        (if (teOff) "TE OFF" else if (early) "TE inizio VBlank" else "TE fine VBlank") +
+                        (if (paced) " · 2 TE" else " · cadenza originale") +
+                        (if (dualCore) " · Dual Core (LVGL1 / NAV0)" else if (core1) " · CPU1" else " · CPU auto") +
+                        (if (autoBenchmark) " · BENCHMARK AUTO" else if (stationaryBench) " · TEST DA FERMO" else "") +
+                        (if (compactDirtyTiles) " · Dirty 8×8 compatta" else if (fineDirtyTiles) " · Dirty 8×8" else " · Dirty 4×4")
+                    DiagnosticLog.event("DISPLAY_PROFILE", "confirmed_mhz=${command.x} early_te=$early paced=$paced core1=$core1 te_off=$teOff stationary_bench=$stationaryBench dual_core=$dualCore fine_dirty_tiles=$fineDirtyTiles compact_dirty_tiles=$compactDirtyTiles auto_benchmark=$autoBenchmark uptime_ms=${command.eventTimeMs}")
+                } else {
+                    viewModel.handleDeviceCommand(command)
+                }
             }
             onDiagnosticBatchReceived = { records ->
                 DiagnosticLog.esp32Batch(records)
+                val sample = records.lastOrNull { it.event == 8 && it.values.size == 5 }
+                if (sample != null) {
+                    runOnUiThread {
+                        if (sample.values[0] == displayProfileKey) {
+                            displayProfileMetrics = java.lang.String.format(java.util.Locale.ITALY,
+                                "%.1f FPS · render %.1f / %.1f ms medio/max",
+                                sample.values[1] / 1000.0, sample.values[2] / 1000.0,
+                                sample.values[3] / 1000.0)
+                        }
+                    }
+                }
             }
             onConnectionError = { errorMsg ->
                 DiagnosticLog.event("BLE_ERROR", errorMsg)
@@ -284,6 +340,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
 
         viewModel.loadRoutePreferences(this)
+        displayProfileSupported = bleManager.supportsDisplayProfile()
+        displayIsolationSupported = bleManager.supportsDisplayIsolation()
+        stationaryBenchSupported = bleManager.supportsStationaryBench()
+        dualCoreSupported = bleManager.supportsDualCore()
+        autoBenchmarkSupported = bleManager.supportsAutoBenchmark()
+        if (displayProfileSupported) bleManager.requestDisplayProfile()
         viewModel.loadSpeedPackDiagnostic(this)
         viewModel.loadSavedCircularTours(this)
         viewModel.loadTourSession(this)
@@ -414,6 +476,22 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             ) {
                 NavigationScreen(
                     onExportDiagnostics = { exportDiagnostics() },
+                    displayProfileSupported = displayProfileSupported,
+                    displayIsolationSupported = displayIsolationSupported,
+                    stationaryBenchSupported = stationaryBenchSupported,
+                    dualCoreSupported = dualCoreSupported,
+                    autoBenchmarkSupported = autoBenchmarkSupported,
+                    displayProfileStatus = displayProfileStatus,
+                    displayProfileMetrics = displayProfileMetrics,
+                    onDisplayProfileQuery = {
+                        if (bleManager.requestDisplayProfile())
+                            displayProfileStatus = "Verifica profilo in corso"
+                    },
+                    onDisplayProfileApply = { teOff, stationaryBench, autoBenchmark ->
+                        if (bleManager.requestDisplayProfile(30, false, false, true, teOff, stationaryBench, true, false, false, autoBenchmark))
+                            displayProfileStatus = if (autoBenchmark) "Benchmark auto richiesto · leggi seriale; riconnessione dopo il test" else "Richiesta inviata · attesa riavvio e riconnessione"
+                        else displayProfileStatus = "Richiesta non inviata"
+                    },
                     replayRecording = replayRecording,
                     diagnosticMode = diagnosticMode,
                     onUnifiedDiagnosticModeChange = { mode -> setCompleteDiagnosticMode(mode) },

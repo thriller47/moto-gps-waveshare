@@ -1,12 +1,62 @@
 # Moto Chat GPS — Roadmap operativa
 
-**Aggiornata:** 30 novembre 2026 · **Stabile:** `valhalla` · **Ramo attuale:** `offline-ai` · **Test permanente:** `NewUI`.
+**Aggiornata:** 5 dicembre 2026 · **Stabile:** `valhalla` · **Ramo attuale:** `integration-valhalla-display` · **Test permanente:** `NewUI`.
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
 
-## P0 — Consolidamento offline-ai
+## P0 — Valhalla Next e integrazione
+- [x] WSL abbd278e: grafo V6, auto/moto, locate A/B/C/D, route A–E, anello e fallback selettivo sperimentale.
+- [x] Build native ARM64/x86_64 utente, strip, JNI, LOAD 16 KiB.
+- [x] AAR locale, APK ELF/zipalign, hash e collaudo utente motore senza hint.
+- [x] Implementazione hint canonici Photon, gating Next offline, fallback limitato, target stradali separati; test JVM scritti, non eseguiti.
+- [x] Pilot Android: build/installazione e diagnostica 9/9 richieste, 14/14 hint, due tappe e BERTino.
+- [x] Test 05/12: 5/5 richieste, 7/7 hint, skip tappa, due ricalcoli e arrivo offline.
+- [ ] Fallback su Samsung, percorso senza hint nella stessa sessione, arrivo naturale tappa e regressioni residue.
+- [x] Bundle Maven congelato pubblicato: 214 file verificati, 6/6 test, build senza Maven locale, hash APK e avvisi, ELF 10/10, zipalign 16 KiB, installazione e funzionamento confermati dall'utente.
+- [ ] CI completa Native/Android/ESP32 sul ramo integrato; merge in valhalla autorizzato solo con tutti e tre verdi; nessuna modifica Photon abbreviazioni, BERTino o MotoPack. Vedi [procedura](VALHALLA_NEXT.md).
 
-- [x] Gemma locale, STT Android/fallback audio, diagnostica JSON.
+## P0 — Display performance LVGL 9.6 (sessione 04/12)
+
+Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core, Tile1, dirty4x4, AA/subpixel preservati, pool 16 KiB SRAM + 2 MiB PSRAM. GRID 21,32/28,39/35,63 FPS (1×/2×/4×); DENSE 1× 21,39 FPS senza profiler. Obiettivo 30 FPS DENSE: circa -28,7% del tempo per frame, non promessa. Consultare PROJECT_STATE per log, stato e comandi; risultati precedenti non vanno generalizzati.
+
+### Sequenza A/B proposta (una variabile per volta)
+
+- [x] **D — ShortBands 16 px**: -4,36% FPS medio vs C; riduzione mask_px ma più task/callback, minimo29 KiB, BENCH_DONE e handshake riusciti. Scartato e rimosso su display-adapter08; mantenuto solo come riferimento storico su display-performance-lvgl96.
+- [x] **E — BSP/adapter 3.0.1/0.8.0**: build e grafica confermate dall'utente, +1,17% FPS medio relativo, SRAM min26KiB (-3KiB), BENCH_DONE e BLE OK. Restano touch/standby/power/strada e log solver.
+- [x] **Replay reale privato F**: 27.28 FPS, 656/656 eventi, durata120019ms, max lateness41ms, min26KiB, BENCH_DONE/reboot/BLE OK. Fixture Standard hash e53f4130..., 98176B. Dense resta disponibile.
+- [x] **G — TE ASYNC_FULL**: scartato (18.46 FPS TX/render vs27.28 F, −32.33%, SRAM min22KiB, flush25.659ms/frame, TX33.117ms/TE16.607ms, plateau20FPS); replay/riavvio/BLE OK, grafica non confermata. Codice rimosso, storico c59a924.
+- [ ] **Pacing timestamp**: distinguere inizio preparazione/attesa lock da ultimo apply riuscito; evitare attesa artificiale dopo render_pending, non contare timeout come apply. Prima 25 ms con riferimento anticipato, poi 20 e 16 ms; allineare controllo on_imu_sample, motion_tick_task e periodo refresh effettivo (anche lv_conf.h), senza alterare campionamento IMU, dt reale, idle 250 ms e bypass degli eventi critici. Misurare lock, prep, gap, intervalli, coalescing, latenza e carico.
+- [x] **H — Flush profiling**: 27.21 FPS vs27.28 F (−0.26%), 6764 flush/swap/panel, 0 error/unpaired; flush6.212ms/frame di cui swap4.336ms (69.79%), cache1.419ms (22.84%), panel esclusa cache0.363ms, residuo0.095ms. 656/656, min26KiB, reboot/BLE OK.
+- [x] **I — RGB565_SWAPPED**: 30,23 FPS (+11,10% H), flush1,585ms/frame (−74,48%), swap=0, 7288 flush/panel, zero error/unpaired, min26KiB, replay/BLE/reboot OK; grafica confermata. Storico fc36a9d; reboot normale RGB565 in I.
+- [x] **J — RGB565_SWAPPED GPS normale**: default Auto sul profilo validato, Off rollback, radio/profili alternativi nativi, profiler OFF, refresh25ms. Build e test su strada 05/12: buona fluidità, nessun tearing, rotonde/svolte OK. FPS su strada non misurati.
+- [ ] Touch/splash, pausa caffè, power, replay non profilato e misure FPS/flush; K solo separatamente dopo CI/merge.
+- [ ] **K — Refresh/pacing**: dopo J, stesso replay A/B, riferimento 25ms poi 20/16ms secondo analisi pacing; non confondere tetto con FPS effettivi.
+- [ ] **L — Scene dense**: profilare raster e culling conservativo, preservare qualità.
+- [ ] **M — Cache writeback**: valutare solo con evidenza, nessuna rimozione sync; costo residuo misurato I 1,1525ms/frame.
+- [ ] **Alternativa swap (sospesa; solo fallback nativo)**: leggere implementazione upstream prima di riscriverla (potrebbe già essere SWAR). Microbenchmark 16/32 bit SWAR, eventuale 64 bit solo con prova; allineamento, aliasing e code dispari. IRAM solo dopo bilancio memoria; non rimuovere cache sync.
+- [ ] **TE ISR OFF**: valutare disarmo dopo probe quando TE OFF e non paced, mantenere riattivazione/probe/reset diagnostica e modalità TE ON/early_te; ANYEDGE fino a 120 interrupt/s teorici, non 60 context switch garantiti. Confrontare FPS/jitter, stabilità e consumi.
+- [ ] **Producer Core1 prio2** vs Core0 prio2, affinita separate dagli altri test: misurare latenza BLE/NAV, swdraw0/1, dispatcher, starvation e tempi lock; pari priorità non implica 50% di CPU.
+- [ ] **MapOriginPredictor float**: microbenchmark su target con movimento, non solo GRID/DENSE a velocità zero. Conservare double per coordinate assolute e sottrazione geografica, valutare float per dt/speed/heading/turn_scale/alpha/offset metri, funzioni float e cache del fattore longitudine con tolleranza verificata. Test numerici e regressioni rotatorie, incroci, soglie, correzione GPS, stop, outage, ritardo e replay. Nessuna modifica alla fusione o ai vincoli senza prova.
+- [ ] **Culling geometrico anticipato**: proiezione/segmenti fuori viewport e fuori cerchio, padding AA/spessore e intersezioni conservative; poi occlusione HUD realmente opachi. Preservare pixel visibili e topologia. Prima senza cambiare flush; 21,5% fuori cerchio è limite del quadrato intero, non risparmio reale. Evitare split DMA che annulla beneficio 320.
+- [ ] **RGB565 fast-path V2**: profilare distribuzione larghezza, allineamento, blocchi zero/opachi/misti e lunghezza span; confrontare upstream, scalare 16, unrolled 32, PIE con setup riutilizzato solo se ABI/CP3/preemption sicuri. fill_span inline ricarica q0 quattro volte per blocco opaco da 16; soglia 32 confermata, costo branch/CP3 non dimostrato. Test esatti con canary, stride, fallback e maschere miste; non ripetere variante ff6d1ea regressiva.
+- [ ] **Tick adapter**: 0.8.0 usa lv_tick_set_cb per LVGL9, senza timer periodico; verificarne l'effetto con E. FreeRTOS già 1000 Hz, tick LVGL distinto dal refresh e dal risveglio dispatcher; non introdurre ulteriore timer.
+- [ ] **Tile1 vs Tile2** con LVGL9.6/PSRAM320 e migliore variante fasce; precedente LVGL9.5 favoriva Tile1 a zoom basso. Misurare dispatcher, task e dipendenze; bilanciamento non è fine a sé stesso.
+- [ ] **Pipeline event-driven**: notifica coalescente a moto_ui_render dopo LV_EVENT_RENDER_READY, solo se lavoro utile pendente; niente LVGL/lock ricorsivo nel callback, preparazione fuori lock, proprietà buffer fino a DMA complete. Non confondere render ready con flush completo; prevenire loop di auto-invalidazione, starvation e frame obsoleti. Confrontare paced/early_te/te_off, gap_us, DisplayTeCycles e latenze; zero gap non garantito.
+- [ ] **Memoria producer**: misurare high-water mark 8 KiB PSRAM durante ricalcoli/NAV/route/standby; test SRAM a pari dimensione se margine, ridurre a 5–6 KiB solo con prove worst-case. Misurare size/size-files/map, heap minima e largest DMA/internal. Non assumere 49 KiB soglia sufficiente. Pool 24/32 KiB solo se margine, 64 KiB non prioritario (Pool16 recuperò 48 KiB a -2,1% FPS).
+- [ ] **IRAM selettiva**: solo simboli realmente caldi dopo profilazione (line/blend/RGB565/dispatcher), valutare linker fragment senza modifiche submodule; non trasferire TU intere o flag globale. Maschere già IRAM; monitorare costo statico/minimi heap e BLE.
+- [ ] **Tappi/AA**: solo eventuale eliminazione ridondanze alle giunzioni con continuità e identità visiva verificata; niente disattivazione generalizzata di round caps, subpixel o AA. Ultima risorsa, non autorizza degrado.
+- [ ] **Release pulita**: separare profili misura/release, disattivare raster profiling, telemetria periodica e runtime stats FreeRTOS (anche contabilizzazione context switch), verificare sdkconfig cache e dipendenze check_signal_baseline.py; mantenere diagnostica BLE necessaria, watchdog, errori e protezioni. Assertions silent non elimina necessariamente costo; non ridurre protezioni in fase sperimentale. LV_BUILD_EXAMPLES/DEMOS già 0.
+
+### Vincoli, rollback e collaudo
+
+- Non ripetere QSPI40/60 (instabili), PSRAM240 (regressione), PSRAM466 (nessun beneficio nelle fasi confrontabili, log incompleto) o SRAM24 (-17,45%, minimo 7 KiB); SRAM48/64 sospesi per memoria. PSRAM120 rollback esplicito. Riprendere 466 solo se misure reali dimostrano area dinamica >320 e costo split rilevante.
+- Benchmark GRID e DENSE a moto ferma, stesse fasi/zoom/velocità angolare, log completi BENCH_DONE, profilo identico salvo variabile in esame; confrontare FPS, p95/max intervallo, gap/prep/render/flush/DMA/lock, task, heap minimo e largest, handshake BLE/reboot. Aggiungere scenario avanzamento, aggiornamenti contesto e replay BLE per rappresentatività; test su strada solo con build consolidata e sicura. Nessuna guida con build sintetica.
+- Baseline invariata fino a risultato positivo ripetibile, rollback per regressioni visive, BLE, latenza, memoria o stabilità. Non sommare percentuali dei cicli nested o dei core paralleli come tempo frame; nessuna stima consultiva equivale a risultato misurato.
+- Solo GitHub, commit intermedi [skip ci], build/CI consolidata quando autorizzata; nessun merge senza consenso.
+
+## P1 — Regressioni residue offline-ai (integrato in valhalla)
+
+- [x] BERTino V7.2 INT8 NLU-only congelato; Gemma rimosso; STT Android e diagnostica.
 - [x] Preflight geografico e rifiuto destinazioni inesistenti (Passo di Paperopoli confermato).
 - [x] Limite Touring offline 5.000 km (Reggio Calabria confermato).
 - [x] Recupero accessi stradali e ricerca parcheggi (Venezia confermata).
@@ -14,13 +64,14 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 - [ ] Batteria frasi: negazioni, ripensamenti, omonimi qualificati, località inesistenti, soste esplicite/a metà, giri con sosta, durata 1h45, più tappe, non-travel e assenza GPS/rete. Verificare scelta condizionata autostrada e soglia 5 min; schema oggi a singolo POI.
 - [ ] Verificare percorso effettivo dopo enrichment, durata/tappe, notifiche BLE; nessun avvio con percorso non valido.
 - [ ] Accessi: destinazione finale e tappe multiple, offline senza Geoapify, assenza geometria, reale fuori copertura, cambio/annullamento, borghi pedonali, laghi/spiagge e POI AI. Allineare requiresRoadAccess nei flussi turistici/giri non ancora unificati. Conservare 300 m e conferma esplicita.
-- [ ] Misurare RAM, termica, tempi cold/warm e motorcycle lungo; verifica download/interruzione modello, revisione immutabile/hash e licenze prima della distribuzione.
-- [ ] Confrontare offline-ai con valhalla/NewUI, preservare meteo e correzioni senza sovrascrivere sviluppi altrui; una build/test consolidata Android/Native/ESP32 quando autorizzata. Collaudo APK/hardware, merge solo con consenso.
+- [ ] Misurare RAM, termica, tempi cold/warm e motorcycle lungo; verifica bundle immutabile/hash e licenze prima della distribuzione.
+- [x] PR #80 integrata in valhalla il 02/12; verifiche residue e differenze NewUI da preservare secondo PROJECT_STATE.
 
 ## P1 — Meteo, Road DNA ed Explorer
 
 - [x] Explorer 2.0 e DNA V2 implementati, varietà itinerari confermata.
 - [x] Meteo facoltativo per tutte le anteprime in NewUI e offline-ai, icone Explorer confermate.
+- [ ] Correzione anteprima percorsi/tour: pannello unico scorrevole, varianti in testa, meteo compatto, CTA fissa; verificare layout su dispositivo.
 - [ ] Test meteo singolo, circolare, tappe, salvato, online e lungo; orari, cache, aereo, dati parziali/confronto; nessuna richiesta durante guida. Soglie indicative, non garanzia.
 - [ ] Confrontare profili Curve/Panorami/Touring con/senza DNA V2, qualità tratti, fondo, ampiezza/corsie, tappe obbligatorie, salvataggio/ripresa, assenza DEM e prestazioni. Calibrare MotoScore su dati reali.
 - [ ] Migliorare passi, belvedere, turismo e soste; interesse turistico non equivale a panorama visibile. Dedup e accessi reali, non centroidi. Valutare inventario tracktype, motorcycle/conditional, maxspeed conditional, hazard, traffic_calming, barriere, passaggi a livello; copertura prima di usare, tag mancanti sconosciuti.
@@ -59,6 +110,6 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 
 ## Regole
 
-Valhalla unica baseline, NewUI permanente, offline-ai attuale. Solo GitHub, controllo HEAD, commit intermedi [skip ci], una build/CI consolidata quando autorizzata, nessuna build per documentazione. Nessun merge senza consenso. Collaudi utente non sostituiscono CI e viceversa. Non riproporre come novità quanto già implementato.
+Valhalla unica baseline stabile, NewUI permanente, integration-valhalla-display attuale, display-adapter08 riferimento collaudato, display-performance-lvgl96 riferimento pre-migrazione. Solo GitHub, controllo HEAD, commit intermedi [skip ci], una build/CI consolidata quando autorizzata, nessuna build per documentazione. Nessun merge senza consenso. Collaudi utente non sostituiscono CI e viceversa. Non riproporre come novità quanto già implementato.
 
 Riferimenti storici: [roadmap 21/11](archive/ROADMAP_2026-11-21.md), [Road DNA design](ROAD_DNA_DESIGN.md), [fonti dati](ROAD_DNA_DATA_SOURCES.md), [review Photon](PHOTON_ROAD_DNA_REVIEW.md).

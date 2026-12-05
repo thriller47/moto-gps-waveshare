@@ -6,11 +6,10 @@ get_filename_component(MOTO_REPOSITORY_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." AB
 set(MOTO_LVGL_COMPONENT_DIR "${MOTO_REPOSITORY_ROOT}/third_party/lvgl")
 set(MOTO_LV_CONF_PATH "${MOTO_REPOSITORY_ROOT}/config/lv_conf.h")
 
-# esp_lvgl_adapter 0.6.4 cannot discover the version of an override_path LVGL
-# component during ESP-IDF's early requirements pass.  The component supports
-# LVGL_VERSION as its explicit, inherited override; keep it pinned to the same
-# checkout declared in main/idf_component.yml.
-set(ENV{LVGL_VERSION} "9.5.0")
+# Adapter 0.8.0 supports local LVGL discovery and the explicit LVGL_VERSION
+# override. Keep the existing override during this isolated migration so the
+# early requirements pass and actual bridge select the pinned LVGL 9.6 checkout.
+set(ENV{LVGL_VERSION} "9.6.0")
 
 if(NOT EXISTS "${MOTO_LVGL_COMPONENT_DIR}/CMakeLists.txt")
     message(FATAL_ERROR
@@ -33,6 +32,59 @@ endif()
 # one lv_conf.h.
 add_compile_definitions(LV_CONF_PATH="${MOTO_LV_CONF_PATH}")
 
+# Compile-time A/B: the shared config overrides generated LVGL Kconfig
+# values consistently for LVGL, BSP, adapter and main. Do not edit the
+# submodule or rely on changing a local cached sdkconfig.
+option(MOTO_ESP_PARALLEL_DRAW "Enable two LVGL software draw workers" ON)
+if(MOTO_ESP_PARALLEL_DRAW)
+    add_compile_definitions(MOTO_ESP_PARALLEL_DRAW=1)
+endif()
+
+# New cache key deliberately ignores the former cached ON option.
+# Hardware A/B showed a small regression; retain sources for optional retest.
+option(MOTO_ESP_RGB565_FAST_BLEND_RETEST "Retest exact RGB565 masked/opaque fast paths" OFF)
+if(MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+    add_compile_definitions(MOTO_ESP_RGB565_FAST_BLEND=1)
+endif()
+
+# Memory-placement A/B step 1: reduce ONLY the initial internal LVGL pool.
+# All ESP translation units must see the same LV_MEM_SIZE via lv_conf.h.
+set(MOTO_ESP_LVGL_POOL_KIB "16" CACHE STRING "Initial internal LVGL pool (16, 32 or 64 KiB)")
+set_property(CACHE MOTO_ESP_LVGL_POOL_KIB PROPERTY STRINGS 16 32 64)
+if(NOT MOTO_ESP_LVGL_POOL_KIB MATCHES "^(16|32|64)$")
+    message(FATAL_ERROR "MOTO_ESP_LVGL_POOL_KIB must be 16, 32 or 64")
+endif()
+add_compile_definitions(MOTO_ESP_LVGL_POOL_KIB=${MOTO_ESP_LVGL_POOL_KIB})
+message(STATUS "Moto LVGL: initial internal pool ${MOTO_ESP_LVGL_POOL_KIB} KiB; extra PSRAM pool unchanged")
+
+# Step 5: use the upstream fast-memory annotation ONLY in the mask TU.
+# Do not enable the global LVGL IRAM Kconfig option: its footprint is much
+# larger and would prevent a meaningful isolated A/B comparison.
+option(MOTO_ESP_IRAM_MASKS "Place LVGL software mask hot functions in IRAM" ON)
+if(MOTO_ESP_IRAM_MASKS)
+    add_compile_definitions(MOTO_ESP_IRAM_MASKS=1)
+endif()
+
+# Opt-in serial raster profiling. Scoped call-site shims leave the vendor
+# implementations and the IRAM mask placement unchanged.
+option(MOTO_ESP_RASTER_PROFILE "Sample software line/mask/RGB565 and dispatcher cost" OFF)
+if(MOTO_ESP_RASTER_PROFILE)
+    if(NOT MOTO_ESP_PARALLEL_DRAW OR MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+        message(FATAL_ERROR "Raster profiling requires reference RGB565 and parallel draw")
+    endif()
+    add_compile_definitions(MOTO_ESP_RASTER_PROFILE=1)
+endif()
+
+# Opt-in flush profiler. Only call sites in the pinned adapter and SPI
+# driver are remapped; no vendor source edits or global linker wrapping.
+option(MOTO_ESP_FLUSH_PROFILE "Measure RGB565 swap, panel submission and SPI cache sync" OFF)
+if(MOTO_ESP_FLUSH_PROFILE)
+    if(MOTO_ESP_RASTER_PROFILE)
+        message(FATAL_ERROR "Run flush and raster profiling separately")
+    endif()
+    add_compile_definitions(MOTO_ESP_FLUSH_PROFILE=1)
+endif()
+
 if(NOT DEFINED IDF_TARGET)
     set(IDF_TARGET "esp32s3" CACHE STRING "ESP-IDF chip target")
 endif()
@@ -47,3 +99,139 @@ endif()
 set(PROJECT_VER "0.2.1")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(moto_gps_esp32)
+
+# Keep the known upstream warning about the legacy expansion budget visible
+# but nonfatal ONLY in TLSF. 9.6 still uses the macro to size its bins for
+# our configurable initial internal + 2 MiB PSRAM pools. All other translation units keep
+# ESP-IDF's warning-as-error policy; no change to vendor sources or allocator.
+idf_component_get_property(moto_lvgl_target lvgl COMPONENT_LIB)
+set(moto_lvgl_tlsf "${MOTO_LVGL_COMPONENT_DIR}/src/stdlib/builtin/lv_tlsf.c")
+if(NOT EXISTS "${moto_lvgl_tlsf}")
+    message(FATAL_ERROR "Pinned LVGL TLSF source missing")
+endif()
+set_property(SOURCE "${moto_lvgl_tlsf}" TARGET_DIRECTORY ${moto_lvgl_target}
+    APPEND PROPERTY COMPILE_OPTIONS "-Wno-error=cpp")
+
+if(CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM)
+    message(FATAL_ERROR "Disable global CONFIG_LV_ATTRIBUTE_FAST_MEM_USE_IRAM for isolated Moto IRAM A/B")
+endif()
+if(MOTO_ESP_IRAM_MASKS)
+    set(moto_mask_tu "${MOTO_LVGL_COMPONENT_DIR}/src/draw/sw/lv_draw_sw_mask.c")
+    if(NOT EXISTS "${moto_mask_tu}")
+        message(FATAL_ERROR "Pinned LVGL software mask source missing")
+    endif()
+    set_property(SOURCE "${moto_mask_tu}" TARGET_DIRECTORY ${moto_lvgl_target}
+        APPEND PROPERTY COMPILE_OPTIONS "-include" "esp_attr.h")
+    set_property(SOURCE "${moto_mask_tu}" TARGET_DIRECTORY ${moto_lvgl_target}
+        APPEND PROPERTY COMPILE_DEFINITIONS "LV_ATTRIBUTE_FAST_MEM=IRAM_ATTR")
+    message(STATUS "Moto LVGL: IRAM fast-memory annotations only in software mask TU")
+endif()
+
+if(MOTO_ESP_RASTER_PROFILE)
+    # Include real declarations before remapping ONLY calls from these
+    # three TUs. In particular do not remap the address checked at boot
+    # or the implementation of the IRAM mask function itself.
+    foreach(moto_profile_entry IN ITEMS
+        "src/draw/sw/lv_draw_sw.c|MOTO_PROFILE_DISPATCH_CALLS"
+        "src/draw/sw/lv_draw_sw_line.c|MOTO_PROFILE_MASK_CALLS"
+        "src/draw/sw/blend/lv_draw_sw_blend.c|MOTO_PROFILE_BLEND_CALLS")
+        string(REPLACE "|" ";" moto_profile_pair "${moto_profile_entry}")
+        list(GET moto_profile_pair 0 moto_profile_relative)
+        list(GET moto_profile_pair 1 moto_profile_define)
+        set(moto_profile_tu "${MOTO_LVGL_COMPONENT_DIR}/${moto_profile_relative}")
+        if(NOT EXISTS "${moto_profile_tu}")
+            message(FATAL_ERROR "Pinned LVGL profiler call site missing: ${moto_profile_tu}")
+        endif()
+        set_property(SOURCE "${moto_profile_tu}" TARGET_DIRECTORY ${moto_lvgl_target}
+            APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_raster_profile_hooks.h")
+        set_property(SOURCE "${moto_profile_tu}" TARGET_DIRECTORY ${moto_lvgl_target}
+            APPEND PROPERTY COMPILE_DEFINITIONS "${moto_profile_define}=1")
+    endforeach()
+    message(STATUS "Moto LVGL: sampled raster profile enabled (benchmark only)")
+endif()
+
+if(MOTO_ESP_FLUSH_PROFILE)
+    if(NOT CONFIG_IDF_TARGET_ESP32S3 OR NOT CONFIG_ESP_TIMER_IN_IRAM
+       OR CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH
+       OR CONFIG_FREERTOS_PLACE_ISR_FUNCTIONS_INTO_FLASH)
+        message(FATAL_ERROR "Flush profile requires the ESP32-S3 baseline with timer and FreeRTOS guard functions in IRAM")
+    endif()
+    idf_component_get_property(moto_adapter_lib espressif__esp_lvgl_adapter COMPONENT_LIB)
+    idf_component_get_property(moto_adapter_dir espressif__esp_lvgl_adapter COMPONENT_DIR)
+    idf_component_get_property(moto_spi_lib esp_driver_spi COMPONENT_LIB)
+    idf_component_get_property(moto_spi_dir esp_driver_spi COMPONENT_DIR)
+    set(moto_bridge_tu "${moto_adapter_dir}/src/display/bridge/v9/lvgl_bridge_v9.c")
+    set(moto_spi_tu "${moto_spi_dir}/src/gpspi/spi_master.c")
+    if(NOT EXISTS "${moto_bridge_tu}" OR NOT EXISTS "${moto_spi_tu}")
+        message(FATAL_ERROR "Pinned adapter 0.8.0 / IDF SPI profiler call sites missing")
+    endif()
+    file(READ "${moto_bridge_tu}" moto_bridge_source)
+    file(READ "${moto_spi_tu}" moto_spi_source)
+    string(FIND "${moto_bridge_source}" "lv_draw_sw_rgb565_swap(color_map, lv_area_get_size(area))" moto_swap_site)
+    string(FIND "${moto_bridge_source}" "esp_lcd_panel_draw_bitmap(panel_handle, offsetx1, offsety1, offsetx2 + 1, offsety2 + 1, color_map)" moto_panel_site)
+    string(FIND "${moto_spi_source}" "esp_cache_msync((void *)buffer, need_malloc ? align_len : len, sync_flags)" moto_cache_site)
+    if(moto_swap_site LESS 0 OR moto_panel_site LESS 0 OR moto_cache_site LESS 0)
+        message(FATAL_ERROR "Flush profiler call sites changed; inspect resolved adapter/IDF before profiling")
+    endif()
+    set_property(SOURCE "${moto_bridge_tu}" TARGET_DIRECTORY ${moto_adapter_lib}
+        APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_flush_bridge_hooks.h")
+    set_property(SOURCE "${moto_spi_tu}" TARGET_DIRECTORY ${moto_spi_lib}
+        APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_flush_spi_hooks.h")
+    message(STATUS "Moto flush profile: adapter RGB565/panel + SPI cache writeback call sites, benchmark only")
+endif()
+
+if(MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+    if(NOT CONFIG_IDF_TARGET_ESP32S3)
+        message(FATAL_ERROR "RGB565 PIE experiment requires ESP32-S3")
+    endif()
+    # Only the RGB565 TU sees the two override macros. All other formats,
+    # image blends, mask+opacity and vendor LVGL files are untouched.
+    set(moto_rgb565_tu "${MOTO_LVGL_COMPONENT_DIR}/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c")
+    if(NOT EXISTS "${moto_rgb565_tu}")
+        message(FATAL_ERROR "Pinned LVGL RGB565 blend source missing")
+    endif()
+    set_property(SOURCE "${moto_rgb565_tu}" TARGET_DIRECTORY ${moto_lvgl_target}
+        APPEND PROPERTY COMPILE_OPTIONS
+        "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_rgb565_fast_hooks.h")
+    target_sources(${moto_lvgl_target} PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/moto_rgb565_fast.c")
+endif()
+
+if(MOTO_ESP_PARALLEL_DRAW)
+    # A/B: share CPU0 fairly with moto_ui_render (priority 2). Keep
+    # CPU1 at LVGL's original priority. No changes to BLE, IMU, dispatcher,
+    # tick frequency, locks or renderer geometry.
+    option(MOTO_ESP_DRAW0_FAIR_PRIORITY
+        "Run CPU0 software draw worker at navigation task priority" ON)
+    if(MOTO_ESP_DRAW0_FAIR_PRIORITY)
+        set(moto_draw0_fair_priority 1)
+    else()
+        set(moto_draw0_fair_priority 0)
+    endif()
+    # SRAM placement A/B: same static tasks, core affinity, stack depth,
+    # and priority. Only the two raster worker stacks change location.
+    option(MOTO_ESP_DRAW_STACK_INTERNAL
+        "Place both 8 KiB LVGL software worker stacks in internal DRAM" ON)
+    if(MOTO_ESP_DRAW_STACK_INTERNAL)
+        set(moto_draw_stack_internal 1)
+        set(moto_draw_stack_location "internal SRAM")
+    else()
+        set(moto_draw_stack_internal 0)
+        set(moto_draw_stack_location "PSRAM")
+    endif()
+    # Scope the static-stack shim ONLY to the pinned LVGL FreeRTOS OSAL TU.
+    # Includes task.h before remapping xTaskCreate; other components and
+    # LVGL's actual dispatcher/rasterizer remain unmodified.
+    set(moto_lvgl_osal "${MOTO_LVGL_COMPONENT_DIR}/src/osal/lv_freertos.c")
+    if(NOT EXISTS "${moto_lvgl_osal}")
+        message(FATAL_ERROR "Pinned LVGL FreeRTOS OSAL missing")
+    endif()
+    set_property(SOURCE "${moto_lvgl_osal}" TARGET_DIRECTORY ${moto_lvgl_target}
+        APPEND PROPERTY COMPILE_OPTIONS
+        "-include" "${CMAKE_CURRENT_LIST_DIR}/lvgl_draw_task_shim.h")
+    set_property(SOURCE "${moto_lvgl_osal}" TARGET_DIRECTORY ${moto_lvgl_target}
+        APPEND PROPERTY COMPILE_DEFINITIONS
+        "MOTO_ESP_DRAW0_FAIR_PRIORITY=${moto_draw0_fair_priority}"
+        "MOTO_ESP_DRAW_STACK_INTERNAL=${moto_draw_stack_internal}")
+    message(STATUS "Moto LVGL: 2 software draw threads, static ${moto_draw_stack_location} stacks, core0/core1; CPU0 fair priority=${moto_draw0_fair_priority}")
+endif()

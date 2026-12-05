@@ -1,6 +1,11 @@
 #include "moto_nav_ui.h"
 #include "road_simplification.hpp"
 #include "road_segment_clip.hpp"
+#include "road_segment_cache.hpp"
+#include "road_band_policy.hpp"
+#include "road_draw_dependency.hpp"
+#include "lifecycle_animation_pacing.hpp"
+#include "map_dirty_tile_policy.hpp"
 #include "moto_nav_route_sampling.hpp"
 
 #include <algorithm>
@@ -12,6 +17,10 @@
 #include <type_traits>
 
 #include "lvgl.h"
+#if defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+#include "esp_attr.h"
+#include "esp_timer.h"
+#endif
 
 LV_FONT_DECLARE(moto_font_nav_16);
 
@@ -176,7 +185,8 @@ struct Ui {
     moto_ui_phone_connection_t phone_connection = MOTO_UI_PHONE_OFFLINE;
     LifecycleVisual lifecycle_visual = LifecycleVisual::Hidden;
     LifecycleVisual lifecycle_target = LifecycleVisual::Hidden;
-    std::uint16_t lifecycle_phase_deg = 0;
+    std::uint16_t lifecycle_phase_units = 0;
+    std::uint32_t lifecycle_last_tick_ms = 0;
     bool lifecycle_success_active = false;
     bool navigation_has_guidance = false;
     bool navigation_route_request_in_flight = false;
@@ -185,7 +195,54 @@ struct Ui {
 
 } ui;
 
+// Geometry is immutable during a refresh and rebuilt on the UI thread after
+// interpolation/RDP. Keep the bounded cache out of scarce internal DMA SRAM.
+#if defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+EXT_RAM_BSS_ATTR
+#endif
+static moto_road_cache::Cache road_cache{};
+#if defined(__EMSCRIPTEN__) || defined(MOTO_ESP_ROAD_CACHE_DISABLED)
+constexpr bool road_cache_enabled = false;
+#elif defined(ESP_PLATFORM)
+constexpr bool road_cache_enabled = true;
+#else
+// Native pixel regressions can switch between cache and reference renderer.
+bool road_cache_enabled = true;
+#endif
+
+#if defined(ESP_PLATFORM)
+constexpr bool adaptive_road_bands =
+#if defined(MOTO_ESP_ADAPTIVE_ROAD_BANDS)
+    true;
+#else
+    false;
+#endif
+#elif defined(__EMSCRIPTEN__)
+constexpr bool adaptive_road_bands = false;
+#else
+// Host A/B tests use the exact same draw path as the ESP experiment.
+bool adaptive_road_bands = false;
+#endif
+
+#if defined(ESP_PLATFORM)
+#if defined(MOTO_ESP_ROAD_DEPENDENCY_CLIP)
+constexpr bool road_dependency_clip_enabled = true;
+#else
+constexpr bool road_dependency_clip_enabled = false;
+#endif
+#elif defined(__EMSCRIPTEN__)
+constexpr bool road_dependency_clip_enabled = false;
+#else
+bool road_dependency_clip_enabled = false;
+std::uint32_t native_dependency_clips = 0;
+#endif
+
+constexpr int road_stroke_width(std::uint8_t road_class) {
+    return px(road_class <= 2U ? 4 : (road_class >= 4U ? 2 : 3));
+}
+
 void reset_ui_state() {
+    road_cache.invalidate();
     static_assert(std::is_trivially_copyable_v<Ui>,
                   "Ui must remain safe to reset without a stack temporary");
 
@@ -209,7 +266,7 @@ lv_obj_t *make_layer(lv_obj_t *parent) {
     lv_obj_remove_style_all(layer);
     lv_obj_set_size(layer, MOTO_UI_CANVAS_WIDTH, MOTO_UI_CANVAS_HEIGHT);
     lv_obj_set_pos(layer, 0, 0);
-    lv_obj_remove_flag(layer, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(layer, false);
     return layer;
 }
 
@@ -257,24 +314,29 @@ void draw_vehicle_marker(lv_event_t *event) {
     lv_draw_triangle(layer, &triangle);
 }
 
-void draw_map_line(lv_layer_t *layer, const lv_draw_line_dsc_t &line) {
+void draw_map_line(lv_layer_t *layer, const lv_draw_line_dsc_t &line,
+                   const moto_road_cache::PreparedSegment *prepared = nullptr,
+                   [[maybe_unused]] bool road = false) {
     const lv_area_t original_clip = layer->_clip_area;
+    const lv_area_t bounds = prepared ? prepared->draw_bounds : lv_area_t{
+        static_cast<int32_t>(std::min(line.p1.x, line.p2.x) - line.width),
+        static_cast<int32_t>(std::min(line.p1.y, line.p2.y) - line.width),
+        static_cast<int32_t>(std::max(line.p1.x, line.p2.x) + line.width),
+        static_cast<int32_t>(std::max(line.p1.y, line.p2.y) + line.width),
+    };
     lv_area_t visible{
-        std::max(original_clip.x1, static_cast<int32_t>(
-            std::min(line.p1.x, line.p2.x) - line.width)),
-        std::max(original_clip.y1, static_cast<int32_t>(
-            std::min(line.p1.y, line.p2.y) - line.width)),
-        std::min(original_clip.x2, static_cast<int32_t>(
-            std::max(line.p1.x, line.p2.x) + line.width)),
-        std::min(original_clip.y2, static_cast<int32_t>(
-            std::max(line.p1.y, line.p2.y) + line.width)),
+        std::max(original_clip.x1, bounds.x1), std::max(original_clip.y1, bounds.y1),
+        std::min(original_clip.x2, bounds.x2), std::min(original_clip.y2, bounds.y2),
     };
     if(visible.x1 > visible.x2 || visible.y1 > visible.y2) return;
-    const float dx = static_cast<float>(line.p2.x - line.p1.x);
-    const float dy = static_cast<float>(line.p2.y - line.p1.y);
-    constexpr int32_t band_height = 32;
-    if(std::abs(dy) <= band_height || std::abs(dx) <= 64.0F ||
-       visible.y2 - visible.y1 < band_height) {
+    constexpr int32_t reference_band_height = moto_road_cache::kBandHeight;
+    static_assert(reference_band_height == moto_road_band::kReference);
+    const float dx = prepared ? 0.0F : static_cast<float>(line.p2.x - line.p1.x);
+    const float dy = prepared ? 0.0F : static_cast<float>(line.p2.y - line.p1.y);
+    const bool simple = prepared ? !prepared->band_candidate :
+        (std::abs(dy) <= reference_band_height || std::abs(dx) <= moto_road_cache::kBandMinDx);
+    if(simple || visible.y2 - visible.y1 < reference_band_height) {
+        UI_PERF(if(road) ++ui_perf.road_line_calls);
         lv_draw_line(layer, &line);
         return;
     }
@@ -283,8 +345,14 @@ void draw_map_line(lv_layer_t *layer, const lv_draw_line_dsc_t &line) {
     // the empty space beside a long thin street. Narrow that rectangle per
     // non-overlapping band. Keep the original endpoints so antialiasing and
     // round caps remain identical, including where adjacent bands meet.
-    const float slope = dx / dy;
+    const float slope = prepared ? prepared->slope : dx / dy;
     const float padding = static_cast<float>(line.width) + 2.0F;
+    // Only gray-road tasks change in this experiment. Keep the selected
+    // route and its shadow on the proven 32px path for an isolated A/B.
+    const int32_t band_height = road && adaptive_road_bands
+        ? moto_road_band::choose(visible.y2 - visible.y1 + 1,
+                                 visible.x2 - visible.x1 + 1, slope, padding)
+        : reference_band_height;
     const float minimum_y = static_cast<float>(std::min(line.p1.y, line.p2.y));
     const float maximum_y = static_cast<float>(std::max(line.p1.y, line.p2.y));
     for(int32_t y = visible.y1; y <= visible.y2; y += band_height) {
@@ -304,7 +372,16 @@ void draw_map_line(lv_layer_t *layer, const lv_draw_line_dsc_t &line) {
         if(band.x1 > band.x2) continue;
         // lv_draw_line copies this clip into its task before dispatching.
         layer->_clip_area = band;
-        lv_draw_line(layer, &line);
+        UI_PERF(if(road) { ++ui_perf.road_line_calls; ++ui_perf.road_band_calls; });
+        if(road && road_dependency_clip_enabled &&
+           moto_road_dependency::submit_band(layer, line)) {
+            UI_PERF(++ui_perf.road_dependency_clips);
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+            ++native_dependency_clips;
+#endif
+        } else {
+            lv_draw_line(layer, &line);
+        }
     }
     layer->_clip_area = original_clip;
 }
@@ -377,6 +454,11 @@ void draw_road_scene(lv_event_t *event) {
     line.base.layer = layer;
     lv_obj_init_draw_line_dsc(object, LV_PART_MAIN, &line);
     UI_PERF(++ui_perf.draw_calls);
+#if defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+    const auto callback_start_us = esp_timer_get_time();
+#endif
+    const bool cached = road_cache_enabled && road_cache.matches(object_area.x1, object_area.y1);
+    UI_PERF(if(cached) ++ui_perf.road_cache_draws; else ++ui_perf.road_reference_draws);
     for(std::uint8_t index = 0; index < ui.nav_road_polyline_count; ++index) {
         const moto_ui_polyline_span_t span = ui.nav_road_spans[index];
         if(span.point_count < 2 ||
@@ -396,11 +478,28 @@ void draw_road_scene(lv_event_t *event) {
         }
         const bool major = span.road_class <= 2U;
         const bool service = span.road_class >= 4U;
-        line.width = px(major ? 4 : (service ? 2 : 3));
+        line.width = road_stroke_width(span.road_class);
         line.color = major ? kRoadMajor : (service ? kRoadMinor : kRoadGray);
         line.opa = LV_OPA_COVER;
         line.round_start = 1;
         line.round_end = 1;
+        if(cached) {
+            const auto range = road_cache.ranges[index];
+            for(unsigned j = range.first; j < static_cast<unsigned>(range.first) + range.count; ++j) {
+                const auto &edge = road_cache.segments[j];
+                if(!edge.intersects(clip)) {
+                    UI_PERF(++ui_perf.segments_culled);
+                    continue;
+                }
+                line.p1 = edge.p1;
+                line.p2 = edge.p2;
+                draw_map_line(layer, line, &edge, true);
+                UI_PERF(++ui_perf.segments_submitted);
+                // Preserve reference cap semantics, including skipped edges.
+                line.round_start = 0;
+            }
+            continue;
+        }
         const unsigned end = static_cast<unsigned>(span.first_point_index) +
                              span.point_count;
         unsigned previous = span.first_point_index;
@@ -424,18 +523,19 @@ void draw_road_scene(lv_event_t *event) {
             line.p2.x += object_area.x1;
             line.p1.y += object_area.y1;
             line.p2.y += object_area.y1;
-            draw_map_line(layer, line);
+            draw_map_line(layer, line, nullptr, true);
             UI_PERF(++ui_perf.segments_submitted);
             line.round_start = 0;
         }
     }
+    UI_PERF(ui_perf.road_callback_us += static_cast<std::uint32_t>(esp_timer_get_time() - callback_start_us));
 }
 
 lv_obj_t *create_map_polyline(lv_obj_t *parent, MapPolyline &polyline) {
     lv_obj_t *object = lv_obj_create(parent);
     lv_obj_remove_style_all(object);
-    lv_obj_remove_flag(object, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(object, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(object, false);
+    lv_obj_set_clickable(object, false);
     lv_obj_set_user_data(object, &polyline);
     lv_obj_add_event_cb(object, draw_map_polyline, LV_EVENT_ALL, &polyline);
     return object;
@@ -495,6 +595,11 @@ bool apply_road_geometry_frame(bool rebind_lines = true) {
         ui.nav_road_points[i] = {x, y};
     }
     if(pixels_changed || rebind_lines) {
+#if defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+        const auto geometry_start_us = esp_timer_get_time();
+#endif
+        UI_PERF(++ui_perf.road_geometry_updates);
+        road_cache.invalidate();
         // Conservative stroke/antialias bounds in object-local coordinates:
         // include fractional vertices and the widest road caps (4px class).
         const float padding = static_cast<float>(px(4) + 3);
@@ -528,6 +633,26 @@ bool apply_road_geometry_frame(bool rebind_lines = true) {
                 static_cast<int32_t>(std::ceil(max_y + padding))
             };
         }
+        if(road_cache_enabled && ui.nav_roads_layer != nullptr) {
+#if defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+            const auto cache_start_us = esp_timer_get_time();
+#endif
+            lv_area_t object_area{};
+            lv_obj_get_coords(ui.nav_roads_layer, &object_area);
+            road_cache.begin(object_area.x1, object_area.y1);
+            // After all masks, including potentially overlapping spans.
+            for(unsigned index = 0; index < ui.nav_road_polyline_count; ++index) {
+                const auto span = ui.nav_road_spans[index];
+                if(span.point_count < 2 ||
+                   static_cast<unsigned>(span.first_point_index) + span.point_count >
+                       ui.nav_road_point_count) continue;
+                road_cache.append(index, ui.nav_road_points, ui.nav_road_keep,
+                    span.first_point_index, span.point_count, road_stroke_width(span.road_class));
+            }
+            UI_PERF(ui_perf.road_cache_us += static_cast<std::uint32_t>(esp_timer_get_time() - cache_start_us));
+            UI_PERF(if(road_cache.valid) ++ui_perf.road_cache_builds; else ++ui_perf.road_cache_overflows);
+        }
+        UI_PERF(ui_perf.road_geometry_us += static_cast<std::uint32_t>(esp_timer_get_time() - geometry_start_us));
     }
     if(rebind_lines) {
         UI_PERF(++ui_perf.scene_invalidations);
@@ -538,18 +663,15 @@ bool apply_road_geometry_frame(bool rebind_lines = true) {
 
 #if defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT) && !defined(__EMSCRIPTEN__)
 // ESP32-only A/B experiment. Track the swept *old and new* line strokes in
-// a bounded 4x4 grid. Invalidating the complete map for every small heading
+// a bounded 4x4 reference or 8x8 diagnostic grid. Invalidating the complete map for every small heading
 // delta makes LVGL rasterize many unchanged streets and flush the full map.
 // Tiles are deliberately conservative: they include cap/AA padding, and large
 // motion falls back to the original whole-map invalidation.
+std::uint8_t dirty_tile_mode = 0; // 0=4x4, 1=8x8, 2=8x8 compact
 struct MapMotionDirtyTiles {
-    static constexpr int kColumns = 4;
-    static constexpr int kRows = 4;
-    // Keep partial refresh for moderately spread motion; merge adjacent
-    // dirty tiles into rectangles to avoid excess LVGL invalidation entries.
-    // A nearly full map still falls back to one invalidation.
-    static constexpr int kFullMapThreshold = 12;
-    std::uint16_t bits = 0;
+    const int grid = dirty_tile_mode != 0 ? 8 : 4;
+    const bool compact = dirty_tile_mode == 2;
+    std::uint64_t bits = 0;
 
     void mark_segment(const lv_point_precise_t &old_a,
                       const lv_point_precise_t &old_b,
@@ -573,18 +695,7 @@ struct MapMotionDirtyTiles {
         const int y1 = std::max(0, static_cast<int>(std::floor(top)) - stroke_padding);
         const int x2 = std::min(width - 1, static_cast<int>(std::ceil(right)) + stroke_padding);
         const int y2 = std::min(height - 1, static_cast<int>(std::ceil(bottom)) + stroke_padding);
-        // Tile boundaries are at floor(n * dimension / 4), not rounded.
-        // ((pixel + 1) * 4 - 1) / dimension maps boundary pixels correctly.
-        const int col1 = ((x1 + 1) * kColumns - 1) / width;
-        const int col2 = ((x2 + 1) * kColumns - 1) / width;
-        const int row1 = ((y1 + 1) * kRows - 1) / height;
-        const int row2 = ((y2 + 1) * kRows - 1) / height;
-        for(int row = row1; row <= row2; ++row) {
-            for(int col = col1; col <= col2; ++col) {
-                bits |= static_cast<std::uint16_t>(
-                    1U << (row * kColumns + col));
-            }
-        }
+        bits |= moto_dirty_tiles::mark_box(grid, width, height, x1, y1, x2, y2);
     }
 
     void mark_polyline(const lv_point_precise_t *old_points,
@@ -601,60 +712,26 @@ struct MapMotionDirtyTiles {
     void invalidate(lv_obj_t *map) const {
         if(bits == 0) return;  // Motion wholly outside the clipped viewport.
         UI_PERF(++ui_perf.dirty_updates);
-        int tiles = 0;
-        for(int bit = 0; bit < kColumns * kRows; ++bit)
-            if(bits & (1U << bit)) ++tiles;
-        UI_PERF(ui_perf.dirty_tiles += static_cast<std::uint32_t>(tiles));
-        if(tiles >= kFullMapThreshold) {
-            UI_PERF(++ui_perf.dirty_full);
-            UI_PERF(ui_perf.dirty_area_px += static_cast<std::uint32_t>(
-                lv_obj_get_width(map) * lv_obj_get_height(map)));
-            lv_obj_invalidate(map);
-            return;
-        }
         lv_area_t map_area{};
         lv_obj_get_coords(map, &map_area);
         const int width = lv_obj_get_width(map);
         const int height = lv_obj_get_height(map);
-        // Merge horizontal runs and identical runs on consecutive rows.
-        // Each submitted rectangle still covers the complete old+new swept
-        // tiles; no pixel is dropped at the boundary between two tiles.
-        struct TileRect { int c1, c2, r1, r2; };
-        TileRect rects[kColumns * kRows]{};
-        int rect_count = 0;
-        for(int row = 0; row < kRows; ++row) {
-            int col = 0;
-            while(col < kColumns) {
-                if(!(bits & (1U << (row * kColumns + col)))) {
-                    ++col;
-                    continue;
-                }
-                const int first = col;
-                while(col < kColumns &&
-                      (bits & (1U << (row * kColumns + col)))) ++col;
-                const int last = col - 1;
-                int match = -1;
-                for(int i = 0; i < rect_count; ++i) {
-                    if(rects[i].r2 == row - 1 &&
-                       rects[i].c1 == first && rects[i].c2 == last) {
-                        match = i;
-                        break;
-                    }
-                }
-                if(match >= 0) {
-                    rects[match].r2 = row;
-                } else {
-                    rects[rect_count++] = {first, last, row, row};
-                }
-            }
+        const auto plan = compact ? moto_dirty_tiles::plan_compact(bits, width, height)
+                                  : moto_dirty_tiles::plan(bits, grid, width, height);
+        UI_PERF(ui_perf.dirty_tiles += static_cast<std::uint32_t>(plan.tiles));
+        if(plan.full) {
+            UI_PERF(++ui_perf.dirty_full);
+            UI_PERF(ui_perf.dirty_area_px += static_cast<std::uint32_t>(width * height));
+            lv_obj_invalidate(map);
+            return;
         }
-        for(int i = 0; i < rect_count; ++i) {
-            const TileRect &r = rects[i];
+        for(int i = 0; i < plan.count; ++i) {
+            const auto &r = plan.rects[i];
             const lv_area_t area{
-                map_area.x1 + r.c1 * width / kColumns,
-                map_area.y1 + r.r1 * height / kRows,
-                map_area.x1 + (r.c2 + 1) * width / kColumns - 1,
-                map_area.y1 + (r.r2 + 1) * height / kRows - 1
+                map_area.x1 + r.c1 * width / grid,
+                map_area.y1 + r.r1 * height / grid,
+                map_area.x1 + (r.c2 + 1) * width / grid - 1,
+                map_area.y1 + (r.r2 + 1) * height / grid - 1
             };
             // LVGL uses absolute coordinates. Invalidating the swept old and
             // new region clears road/route residues during smooth rotation.
@@ -772,11 +849,12 @@ void update_road_geometry(const moto_ui_state_t *state) {
     const std::uint8_t polyline_count = std::min<std::uint8_t>(
         state->road_polyline_count, MOTO_UI_ROAD_LINE_WIDGET_LIMIT);
     if(point_count < 2 || polyline_count == 0) {
+        road_cache.invalidate();
         ui.nav_road_point_count = 0;
         ui.nav_road_polyline_count = 0;
         ui.nav_road_scene_revision = state->map_scene_revision;
         if(ui.nav_roads_layer != nullptr)
-            lv_obj_add_flag(ui.nav_roads_layer, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(ui.nav_roads_layer, true);
         return;
     }
 
@@ -821,7 +899,7 @@ void update_road_geometry(const moto_ui_state_t *state) {
         }
     }
     if(spans_changed)
-        lv_obj_remove_flag(ui.nav_roads_layer, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_roads_layer, false);
     // The snap/rebind already invalidates the single road layer; avoid
     // submitting the same dirty rectangle twice on a scene replacement.
     if(snap) apply_road_geometry_frame();
@@ -856,7 +934,7 @@ void skip_button_clicked(lv_event_t *event) {
     } else {
         lv_label_set_text(ui.nav_waypoint_notice, "TOCCA ANCORA >>");
     }
-    lv_obj_remove_flag(ui.nav_waypoint_notice, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_waypoint_notice, false);
     lv_timer_set_period(ui.nav_waypoint_timer, 5000);
     lv_timer_reset(ui.nav_waypoint_timer);
     lv_timer_resume(ui.nav_waypoint_timer);
@@ -876,12 +954,12 @@ void update_waypoint_markers(const moto_ui_state_t *state) {
             x < MOTO_UI_CANVAS_WIDTH - px(16) &&
             y >= px(16) && y < px(232) - px(16);
         if(!visible) {
-            if(!lv_obj_has_flag(marker, LV_OBJ_FLAG_HIDDEN))
-                lv_obj_add_flag(marker, LV_OBJ_FLAG_HIDDEN);
+            if(!lv_obj_is_hidden(marker))
+                lv_obj_set_hidden(marker, true);
             continue;
         }
-        if(lv_obj_has_flag(marker, LV_OBJ_FLAG_HIDDEN))
-            lv_obj_remove_flag(marker, LV_OBJ_FLAG_HIDDEN);
+        if(lv_obj_is_hidden(marker))
+            lv_obj_set_hidden(marker, false);
         const bool arrival_marker = state->waypoint_marker_indices[i] == 0;
         char number[4];
         if(arrival_marker) {
@@ -911,10 +989,10 @@ void update_speed_alert_marker(const moto_ui_state_t *state) {
         x < MOTO_UI_CANVAS_WIDTH-px(14) &&
         y >= px(14) && y < px(232)-px(14);
     if(!visible) {
-        lv_obj_add_flag(marker, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(marker, true);
         return;
     }
-    lv_obj_remove_flag(marker, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(marker, false);
     lv_obj_set_pos(marker,x-px(14),y-px(14));
 }
 
@@ -927,14 +1005,14 @@ void update_route_geometry(const moto_ui_state_t *state) {
         ui.nav_route_identity = state->route_identity;
         ui.nav_route_generation = state->route_generation;
         ui.nav_route_geometry_signature = 0;
-        lv_obj_add_flag(ui.nav_route_shadow, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(ui.nav_route, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_route_shadow, true);
+        lv_obj_set_hidden(ui.nav_route, true);
         // Keep the rider marker and the last valid gray road scene visible
         // while waiting for the new route geometry; do not invent a green path.
         if(has_live_road_map(state)) {
-            lv_obj_remove_flag(ui.nav_marker, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(ui.nav_marker, false);
         } else {
-            lv_obj_add_flag(ui.nav_marker, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(ui.nav_marker, true);
         }
         return;
     }
@@ -1007,9 +1085,9 @@ void update_route_geometry(const moto_ui_state_t *state) {
         }
     }
 
-    lv_obj_remove_flag(ui.nav_route_shadow, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(ui.nav_route, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(ui.nav_marker, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_route_shadow, false);
+    lv_obj_set_hidden(ui.nav_route, false);
+    lv_obj_set_hidden(ui.nav_marker, false);
     // LVGL's polyline points pointer is unchanged, but its vertex count must
     // be rebound as soon as we resample, not after the next motion tick.
     if(snap || count_changed) apply_route_geometry_frame();
@@ -1130,7 +1208,8 @@ void draw_connection_symbol(lv_event_t *event) {
     lv_layer_t *layer = lv_event_get_layer(event);
     const int center_x = area.x1 + px(75);
     const int center_y = area.y1 + px(73);
-    const double phase = ui.lifecycle_phase_deg * kPi / 180.0;
+    const auto phase_deg = moto_lifecycle_animation::degrees(ui.lifecycle_phase_units);
+    const double phase = phase_deg * kPi / 180.0;
 
     if(ui.lifecycle_visual == LifecycleVisual::Connected) {
         const int pulse = static_cast<int>(px(67) +
@@ -1194,7 +1273,7 @@ void draw_connection_symbol(lv_event_t *event) {
             // A single travelling bead communicates progress without a
             // processor-heavy full-screen animation.
             const double t =
-                static_cast<double>(ui.lifecycle_phase_deg % 120U) / 120.0;
+                static_cast<double>(phase_deg % 120U) / 120.0;
             const int segment = std::min(2, static_cast<int>(t * 3.0));
             const double local = t * 3.0 - segment;
             const int x = static_cast<int>(std::lround(
@@ -1227,7 +1306,7 @@ void draw_connection_symbol(lv_event_t *event) {
         scan.center = {center_x, center_y};
         scan.radius = px(66 - index * 7);
         const int start =
-            (static_cast<int>(ui.lifecycle_phase_deg) * speed + index * 112) %
+            (static_cast<int>(phase_deg) * speed + index * 112) %
             360;
         scan.start_angle = start;
         scan.end_angle = start + (connecting ? 54 : 34);
@@ -1247,6 +1326,7 @@ void set_layer_opacity(void *object, int32_t opacity) {
 
 void apply_lifecycle_content(LifecycleVisual visual) {
     ui.lifecycle_visual = visual;
+    ui.lifecycle_last_tick_ms = lv_tick_get();
     const char *kicker = "MOTO CHAT GPS / PHONE LINK";
     const char *title = "";
     const char *subtitle = "";
@@ -1295,7 +1375,7 @@ void lifecycle_fade_out_complete(lv_anim_t *) {
     if(ui.nav_lifecycle == nullptr) return;
     if(ui.lifecycle_target == LifecycleVisual::Hidden) {
         ui.lifecycle_visual = LifecycleVisual::Hidden;
-        lv_obj_add_flag(ui.nav_lifecycle, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_lifecycle, true);
         lv_obj_set_style_opa(ui.nav_lifecycle, LV_OPA_COVER, 0);
         return;
     }
@@ -1304,7 +1384,7 @@ void lifecycle_fade_out_complete(lv_anim_t *) {
 }
 
 void lifecycle_fade_in() {
-    lv_obj_remove_flag(ui.nav_lifecycle, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_lifecycle, false);
     lv_obj_set_style_opa(ui.nav_lifecycle, LV_OPA_TRANSP, 0);
     lv_anim_t fade;
     lv_anim_init(&fade);
@@ -1320,7 +1400,7 @@ void transition_lifecycle(LifecycleVisual next) {
     if(ui.nav_lifecycle == nullptr) return;
     if(next == ui.lifecycle_target &&
        (next == ui.lifecycle_visual ||
-        lv_obj_has_flag(ui.nav_lifecycle, LV_OBJ_FLAG_HIDDEN))) {
+        lv_obj_is_hidden(ui.nav_lifecycle))) {
         return;
     }
     ui.lifecycle_target = next;
@@ -1328,16 +1408,16 @@ void transition_lifecycle(LifecycleVisual next) {
     if(ui.reduce_motion) {
         if(next == LifecycleVisual::Hidden) {
             ui.lifecycle_visual = LifecycleVisual::Hidden;
-            lv_obj_add_flag(ui.nav_lifecycle, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(ui.nav_lifecycle, true);
         } else {
             apply_lifecycle_content(next);
-            lv_obj_remove_flag(ui.nav_lifecycle, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(ui.nav_lifecycle, false);
             lv_obj_set_style_opa(ui.nav_lifecycle, LV_OPA_COVER, 0);
         }
         return;
     }
     if(ui.lifecycle_visual == LifecycleVisual::Hidden ||
-       lv_obj_has_flag(ui.nav_lifecycle, LV_OBJ_FLAG_HIDDEN)) {
+       lv_obj_is_hidden(ui.nav_lifecycle)) {
         if(next == LifecycleVisual::Hidden) return;
         apply_lifecycle_content(next);
         lifecycle_fade_in();
@@ -1381,14 +1461,16 @@ void refresh_lifecycle() {
 }
 
 void lifecycle_tick(lv_timer_t *) {
+    const std::uint32_t now = lv_tick_get();
+    const std::uint32_t elapsed = now - ui.lifecycle_last_tick_ms;
+    ui.lifecycle_last_tick_ms = now;
     if(ui.reduce_motion || ui.nav_lifecycle_symbol == nullptr ||
        ui.lifecycle_visual == LifecycleVisual::Hidden) {
         return;
     }
-    const std::uint16_t step =
-        ui.lifecycle_visual == LifecycleVisual::PhoneConnecting ? 9U : 5U;
-    ui.lifecycle_phase_deg =
-        static_cast<std::uint16_t>((ui.lifecycle_phase_deg + step) % 360U);
+    ui.lifecycle_phase_units = moto_lifecycle_animation::advance_phase(
+        ui.lifecycle_phase_units, elapsed,
+        ui.lifecycle_visual == LifecycleVisual::PhoneConnecting);
     lv_obj_invalidate(ui.nav_lifecycle_symbol);
 }
 
@@ -1401,7 +1483,7 @@ void connection_success_timeout(lv_timer_t *timer) {
 void waypoint_notice_timeout(lv_timer_t *timer) {
     lv_timer_pause(timer);
     if(ui.nav_waypoint_notice != nullptr)
-        lv_obj_add_flag(ui.nav_waypoint_notice, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_waypoint_notice, true);
 }
 
 void set_navigation_guidance_visible(bool visible) {
@@ -1411,12 +1493,12 @@ void set_navigation_guidance_visible(bool visible) {
     };
     for(lv_obj_t *object : objects) {
         if(visible) {
-            lv_obj_remove_flag(object, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(object, false);
         } else {
-            lv_obj_add_flag(object, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_hidden(object, true);
         }
     }
-    if(!visible) lv_obj_add_flag(ui.nav_limit, LV_OBJ_FLAG_HIDDEN);
+    if(!visible) lv_obj_set_hidden(ui.nav_limit, true);
 }
 
 void update_nav_status(const moto_ui_state_t *state) {
@@ -1448,8 +1530,8 @@ void update_skip_button(const moto_ui_state_t *state) {
          state->mode == MOTO_UI_REROUTING || state->mode == MOTO_UI_OFFLINE);
     ui.nav_skip_visible = visible;
     if(ui.nav_skip_button != nullptr) {
-        if(visible) lv_obj_remove_flag(ui.nav_skip_button, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_add_flag(ui.nav_skip_button, LV_OBJ_FLAG_HIDDEN);
+        if(visible) lv_obj_set_hidden(ui.nav_skip_button, false);
+        else lv_obj_set_hidden(ui.nav_skip_button, true);
     }
     if(!visible || state->route_identity != ui.waypoint_skip_route_id) {
         ui.waypoint_skip_armed = false;
@@ -1494,16 +1576,16 @@ void update_navigation(const moto_ui_state_t *state) {
     const bool speed_alert = !arrival && !pending_turn &&
         state->has_speed_alert != 0 && state->mode != MOTO_UI_REROUTING;
     if(arrival || pending_turn || speed_alert) {
-        lv_obj_remove_flag(ui.nav_turn_distance, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_turn_distance, false);
     } else {
-        lv_obj_add_flag(ui.nav_turn_distance, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_turn_distance, true);
     }
     // The only remaining icon is the checkered arrival flag. Never allow
     // any normal turn or transient zoom state to display a direction arrow.
     if(arrival) {
-        lv_obj_remove_flag(ui.nav_finish_flag, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_finish_flag, false);
     } else {
-        lv_obj_add_flag(ui.nav_finish_flag, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_finish_flag, true);
     }
     char next_turn[32];
     if(arrival) {
@@ -1550,9 +1632,9 @@ void update_navigation(const moto_ui_state_t *state) {
         std::snprintf(limit, sizeof(limit), "%u",
                       static_cast<unsigned>(state->speed_limit_kph));
         set_label_text_if_changed(ui.nav_limit_value, limit);
-        lv_obj_remove_flag(ui.nav_limit, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_limit, false);
     } else {
-        lv_obj_add_flag(ui.nav_limit, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_limit, true);
     }
 }
 
@@ -1560,18 +1642,18 @@ void create_navigation_page() {
     lv_obj_t *page = ui.nav_page;
     ui.nav_map = make_layer(page);
     // Preserve normal touch propagation for navigation controls.
-    lv_obj_add_flag(ui.nav_map, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_event_bubble(ui.nav_map, true);
     lv_obj_set_height(ui.nav_map, px(232));
 
     // All gray streets share one draw object. Per-class styles are applied
     // inside draw_road_scene; disconnected spans never acquire join segments.
     ui.nav_roads_layer = lv_obj_create(ui.nav_map);
     lv_obj_remove_style_all(ui.nav_roads_layer);
-    lv_obj_remove_flag(ui.nav_roads_layer, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(ui.nav_roads_layer, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scrollable(ui.nav_roads_layer, false);
+    lv_obj_set_clickable(ui.nav_roads_layer, false);
     lv_obj_set_size(ui.nav_roads_layer, MOTO_UI_CANVAS_WIDTH, px(232));
     lv_obj_add_event_cb(ui.nav_roads_layer, draw_road_scene, LV_EVENT_ALL, nullptr);
-    lv_obj_add_flag(ui.nav_roads_layer, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_roads_layer, true);
 
     ui.nav_route_shadow = create_map_polyline(ui.nav_map, ui.nav_route_shadow_line);
     lv_obj_set_size(ui.nav_route_shadow, MOTO_UI_CANVAS_WIDTH, px(232));
@@ -1608,8 +1690,8 @@ void create_navigation_page() {
         lv_obj_set_style_border_width(marker, px(2), 0);
         // Route markers are informative only. The fixed >> button handles
         // all skip requests, independently of their screen positions.
-        lv_obj_clear_flag(marker, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_flag(marker, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_clickable(marker, false);
+        lv_obj_set_hidden(marker, true);
     }
     ui.nav_speed_alert_marker = make_label(ui.nav_map,&lv_font_montserrat_16,kBlack,LV_SYMBOL_VIDEO);
     lv_obj_set_size(ui.nav_speed_alert_marker,px(28),px(28));
@@ -1619,14 +1701,14 @@ void create_navigation_page() {
     lv_obj_set_style_radius(ui.nav_speed_alert_marker,LV_RADIUS_CIRCLE,0);
     lv_obj_set_style_border_color(ui.nav_speed_alert_marker,kGraphite,0);
     lv_obj_set_style_border_width(ui.nav_speed_alert_marker,px(2),0);
-    lv_obj_clear_flag(ui.nav_speed_alert_marker,LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(ui.nav_speed_alert_marker,LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(ui.nav_speed_alert_marker, false);
+    lv_obj_set_hidden(ui.nav_speed_alert_marker, true);
     ui.nav_marker = lv_obj_create(ui.nav_map);
     lv_obj_remove_style_all(ui.nav_marker);
     lv_obj_set_size(ui.nav_marker, marker_px(34) + 1, marker_px(36) + 1);
     lv_obj_set_pos(ui.nav_marker, kMarkerAnchorX - marker_px(17),
                    kMarkerAnchorY - kMarkerBaseOffsetY);
-    lv_obj_clear_flag(ui.nav_marker, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ui.nav_marker, false);
     lv_obj_add_event_cb(ui.nav_marker, draw_vehicle_marker,
                         LV_EVENT_DRAW_MAIN_END, nullptr);
 
@@ -1642,8 +1724,8 @@ void create_navigation_page() {
     lv_obj_set_width(ui.nav_waypoint_notice, px(300));
     lv_obj_set_style_text_align(ui.nav_waypoint_notice, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(ui.nav_waypoint_notice, LV_ALIGN_TOP_MID, 0, px(55));
-    lv_obj_clear_flag(ui.nav_waypoint_notice, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(ui.nav_waypoint_notice, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(ui.nav_waypoint_notice, false);
+    lv_obj_set_hidden(ui.nav_waypoint_notice, true);
     ui.nav_waypoint_timer = lv_timer_create(waypoint_notice_timeout, 7000, nullptr);
     lv_timer_pause(ui.nav_waypoint_timer);
 
@@ -1654,10 +1736,10 @@ void create_navigation_page() {
     // Keep the flag's centre unchanged while reducing its footprint by 20%.
     lv_obj_set_size(ui.nav_finish_flag, px(93), px(93));
     lv_obj_set_pos(ui.nav_finish_flag, px(34), px(115));
-    lv_obj_clear_flag(ui.nav_finish_flag, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ui.nav_finish_flag, false);
     lv_obj_add_event_cb(ui.nav_finish_flag, draw_finish_flag,
                         LV_EVENT_DRAW_MAIN_END, nullptr);
-    lv_obj_add_flag(ui.nav_finish_flag, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_finish_flag, true);
 
     // 28pt next-turn distance under the central arrival distance. It is
     // deliberately kept clear of both round controls in the bottom corners.
@@ -1666,7 +1748,7 @@ void create_navigation_page() {
     lv_obj_set_width(ui.nav_turn_distance, px(110));
     lv_obj_set_style_text_align(ui.nav_turn_distance, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(ui.nav_turn_distance, LV_ALIGN_TOP_MID, 0, px(321));
-    lv_obj_clear_flag(ui.nav_turn_distance, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ui.nav_turn_distance, false);
 
     // The destination distance and its unit retain their original position
     // (y=250 on the design canvas), not repurposed for maneuver guidance.
@@ -1685,7 +1767,7 @@ void create_navigation_page() {
     lv_obj_set_style_border_color(ui.nav_limit, kRed, 0);
     lv_obj_set_style_border_width(ui.nav_limit, px(6), 0);
     lv_obj_set_style_pad_all(ui.nav_limit, 0, 0);
-    lv_obj_clear_flag(ui.nav_limit, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ui.nav_limit, false);
     ui.nav_limit_value = make_label(ui.nav_limit, &lv_font_montserrat_28, kBlack, "70");
     lv_obj_center(ui.nav_limit_value);
 
@@ -1700,13 +1782,13 @@ void create_navigation_page() {
     lv_obj_set_style_border_color(ui.nav_skip_button, kSkipBlue, 0);
     lv_obj_set_style_border_width(ui.nav_skip_button, px(6), 0);
     lv_obj_set_style_pad_all(ui.nav_skip_button, 0, 0);
-    lv_obj_add_flag(ui.nav_skip_button, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ui.nav_skip_button, true);
     lv_obj_add_event_cb(ui.nav_skip_button, skip_button_clicked, LV_EVENT_CLICKED, nullptr);
     ui.nav_skip_symbol = make_label(ui.nav_skip_button,
                                      &lv_font_montserrat_28, kWhite, ">>");
     lv_obj_center(ui.nav_skip_symbol);
-    lv_obj_clear_flag(ui.nav_skip_symbol, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(ui.nav_skip_button, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(ui.nav_skip_symbol, false);
+    lv_obj_set_hidden(ui.nav_skip_button, true);
 
     // Connection lifecycle overlay. The composition follows the same circular
     // safe area as the navigation instrument and intentionally uses one hero
@@ -1714,7 +1796,7 @@ void create_navigation_page() {
     ui.nav_lifecycle = make_layer(page);
     lv_obj_set_style_bg_color(ui.nav_lifecycle, kBlack, 0);
     lv_obj_set_style_bg_opa(ui.nav_lifecycle, LV_OPA_COVER, 0);
-    lv_obj_add_flag(ui.nav_lifecycle, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_set_event_bubble(ui.nav_lifecycle, true);
 
     ui.nav_lifecycle_kicker = make_label(
         ui.nav_lifecycle, &lv_font_montserrat_16, kQuiet,
@@ -1726,7 +1808,7 @@ void create_navigation_page() {
     lv_obj_remove_style_all(ui.nav_lifecycle_symbol);
     lv_obj_set_size(ui.nav_lifecycle_symbol, px(150), px(150));
     lv_obj_align(ui.nav_lifecycle_symbol, LV_ALIGN_TOP_MID, 0, px(61));
-    lv_obj_clear_flag(ui.nav_lifecycle_symbol, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ui.nav_lifecycle_symbol, false);
     lv_obj_add_event_cb(ui.nav_lifecycle_symbol, draw_connection_symbol,
                         LV_EVENT_DRAW_MAIN_END, nullptr);
 
@@ -1745,7 +1827,9 @@ void create_navigation_page() {
                                 LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(ui.nav_lifecycle_subtitle, LV_ALIGN_TOP_MID, 0, px(278));
 
-    ui.nav_lifecycle_timer = lv_timer_create(lifecycle_tick, 40, nullptr);
+    ui.lifecycle_last_tick_ms = lv_tick_get();
+    ui.nav_lifecycle_timer = lv_timer_create(
+        lifecycle_tick, moto_lifecycle_animation::kFramePeriodMs, nullptr);
     ui.nav_success_timer = lv_timer_create(connection_success_timeout,
                                             kConnectionSuccessHoldMs,
                                             nullptr);
@@ -1758,8 +1842,8 @@ void create_navigation_page() {
     lv_obj_set_width(ui.nav_battery, px(96));
     lv_obj_set_style_text_align(ui.nav_battery, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(ui.nav_battery, LV_ALIGN_TOP_RIGHT, px(-22), px(100));
-    lv_obj_clear_flag(ui.nav_battery, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(ui.nav_battery, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(ui.nav_battery, false);
+    lv_obj_set_hidden(ui.nav_battery, true);
 }
 
 void set_boot_content_opacity(void *object, int32_t opacity) {
@@ -1787,7 +1871,7 @@ extern "C" void moto_nav_ui_show_boot_screen(void) {
     reset_ui_state();
     ui.screen = lv_screen_active();
     lv_obj_clean(ui.screen);
-    lv_obj_remove_flag(ui.screen, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(ui.screen, false);
     const lv_color_t boot_black = LV_COLOR_MAKE(0x00, 0x00, 0x00);
     const lv_color_t boot_white = LV_COLOR_MAKE(0xF3, 0xF7, 0xF5);
     const lv_color_t boot_green = LV_COLOR_MAKE(0x50, 0xD9, 0x95);
@@ -1810,7 +1894,7 @@ extern "C" void moto_nav_ui_show_boot_screen(void) {
     lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, 0);
     lv_obj_remove_style(ring, nullptr, LV_PART_INDICATOR);
     lv_obj_remove_style(ring, nullptr, LV_PART_KNOB);
-    lv_obj_remove_flag(ring, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_clickable(ring, false);
 
     // Retained static coordinates: LVGL line objects reference these arrays.
     static lv_point_precise_t peaks_a[3];
@@ -1926,7 +2010,7 @@ extern "C" void moto_nav_ui_create(void) {
     reset_ui_state();
     ui.screen = lv_screen_active();
     lv_obj_clean(ui.screen);
-    lv_obj_remove_flag(ui.screen, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(ui.screen, false);
     lv_obj_set_style_bg_color(ui.screen, kBlack, 0);
     lv_obj_set_style_bg_opa(ui.screen, LV_OPA_COVER, 0);
 
@@ -1954,7 +2038,7 @@ extern "C" void moto_nav_ui_show_waypoint_reached(uint8_t index, uint8_t total) 
     std::snprintf(message, sizeof(message), "TAPPA %u/%u RAGGIUNTA",
                   static_cast<unsigned>(index), static_cast<unsigned>(total));
     lv_label_set_text(ui.nav_waypoint_notice, message);
-    lv_obj_remove_flag(ui.nav_waypoint_notice, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_waypoint_notice, false);
     lv_timer_set_period(ui.nav_waypoint_timer, 7000);
     lv_timer_reset(ui.nav_waypoint_timer);
     lv_timer_resume(ui.nav_waypoint_timer);
@@ -1971,7 +2055,7 @@ extern "C" void moto_nav_ui_set_waypoint_skip_callback(
 extern "C" void moto_nav_ui_clear_waypoint_reached(void) {
     if(ui.nav_waypoint_timer != nullptr) lv_timer_pause(ui.nav_waypoint_timer);
     if(ui.nav_waypoint_notice != nullptr)
-        lv_obj_add_flag(ui.nav_waypoint_notice, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_waypoint_notice, true);
 }
 
 extern "C" void moto_nav_ui_set_motion_state(const moto_ui_state_t *state) {
@@ -2015,7 +2099,7 @@ extern "C" void moto_nav_ui_set_phone_connection(
 extern "C" void moto_nav_ui_set_battery(int percentage, uint8_t charging) {
     if(ui.nav_battery == nullptr) return;
     if(percentage < 0 || percentage > 100) {
-        lv_obj_add_flag(ui.nav_battery, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(ui.nav_battery, true);
         return;
     }
     char label[20];
@@ -2024,15 +2108,66 @@ extern "C" void moto_nav_ui_set_battery(int percentage, uint8_t charging) {
     set_label_text_if_changed(ui.nav_battery, label);
     lv_obj_set_style_text_color(ui.nav_battery,
         percentage <= 20 && !charging ? kAmber : kQuiet, 0);
-    lv_obj_remove_flag(ui.nav_battery, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(ui.nav_battery, false);
+}
+
+extern "C" void moto_nav_ui_set_road_cache_enabled(uint8_t enabled) {
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__) && !defined(MOTO_ESP_ROAD_CACHE_DISABLED)
+    road_cache_enabled = enabled != 0;
+    // Reference and cached draws may be compared without changing geometry.
+    if(ui.nav_roads_layer != nullptr) {
+        if(road_cache_enabled && !road_cache.valid) apply_road_geometry_frame(true);
+        lv_obj_invalidate(ui.nav_roads_layer);
+    }
+#else
+    (void)enabled;
+#endif
+}
+
+extern "C" void moto_nav_ui_set_adaptive_road_bands(uint8_t enabled) {
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+    adaptive_road_bands = enabled != 0;
+    if(ui.nav_roads_layer != nullptr) lv_obj_invalidate(ui.nav_roads_layer);
+#else
+    (void)enabled;
+#endif
+}
+
+extern "C" void moto_nav_ui_set_road_dependency_clip_enabled(uint8_t enabled) {
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+    road_dependency_clip_enabled = enabled != 0;
+    native_dependency_clips = 0;
+    if(ui.nav_roads_layer != nullptr) lv_obj_invalidate(ui.nav_roads_layer);
+#else
+    (void)enabled;
+#endif
+}
+
+extern "C" uint32_t moto_nav_ui_native_dependency_clip_count(void) {
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+    return native_dependency_clips;
+#else
+    return 0;
+#endif
+}
+
+extern "C" void moto_nav_ui_set_fine_dirty_tiles(uint8_t mode) {
+#if defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT) && !defined(__EMSCRIPTEN__)
+    // Set at boot before LVGL starts; native tests call on the UI thread.
+    dirty_tile_mode = mode <= 2 ? mode : 0;
+#else
+    (void)mode;
+#endif
 }
 
 extern "C" void moto_nav_ui_set_reduce_motion(uint8_t reduce_motion) {
+    const bool was_reduced = ui.reduce_motion;
     ui.reduce_motion = reduce_motion != 0;
     if(ui.nav_lifecycle_timer != nullptr) {
         if(ui.reduce_motion) {
             lv_timer_pause(ui.nav_lifecycle_timer);
         } else {
+            if(was_reduced) ui.lifecycle_last_tick_ms = lv_tick_get();
             lv_timer_resume(ui.nav_lifecycle_timer);
         }
     }

@@ -141,6 +141,19 @@ void test_stale_timestamp_does_not_rewind_integration_clock() {
   CHECK(std::abs(clean - with_stale_sample) < 0.01F);
 }
 
+void test_stationary_bench_allows_relative_rotation() {
+  MotionHeadingFusion fusion;
+  fusion.anchor(30.0F, 0.0F, true);
+  for (std::uint64_t ms = 8; ms <= 408; ms += 8)
+    fusion.integrate(90.0F, ms, true);
+  CHECK(fusion.heading_deg() > 50.0F);
+  CHECK(fusion.heading_deg() < 70.0F);
+  const float heading = fusion.heading_deg();
+  for (std::uint64_t ms = 416; ms <= 816; ms += 8)
+    fusion.integrate(90.0F, ms);
+  CHECK(std::abs(fusion.heading_deg() - heading) < 0.01F);
+}
+
 void test_stationary_freeze_holds_heading_until_riding_resumes() {
   MotionHeadingFusion fusion;
   fusion.anchor(30.0F, 8.0F, true);
@@ -290,6 +303,7 @@ int main() {
   test_large_sensor_gap_is_not_integrated();
   test_stale_timestamp_does_not_rewind_integration_clock();
   test_stationary_freeze_holds_heading_until_riding_resumes();
+  test_stationary_bench_allows_relative_rotation();
   test_quality_weight_and_outlier_confirmation();
   test_low_confidence_initial_course_and_held_phone_heading();
   test_stop_before_roundabout_realigns_immediately_on_restart();

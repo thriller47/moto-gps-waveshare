@@ -44,6 +44,7 @@ idf_component_register(
         "${MOTO_SHARED_UI_INCLUDE}"
     REQUIRES
         esp_timer
+        esp_mm
         esp_driver_gpio
         esp_driver_i2c
         esp_driver_i2s
@@ -122,6 +123,146 @@ if(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE
         MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT=1)
 endif()
+
+# Reversible road geometry preparation experiment. Keep the same LVGL
+# rasterizer, RDP tolerance, clipping, banding, antialias and draw ordering.
+# New option name intentionally ignores the old cached ON setting in local
+# build/CMakeCache.txt. Hardware A/B showed no benefit from the cache.
+option(MOTO_ESP_ROAD_CACHE_RETEST
+    "Retest prepared gray-road segment cache" OFF)
+if(NOT MOTO_ESP_ROAD_CACHE_RETEST)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        MOTO_ESP_ROAD_CACHE_DISABLED=1)
+endif()
+
+# Isolate adaptive gray-road band sizing from the other experiments.
+option(MOTO_ESP_ADAPTIVE_ROAD_BANDS
+    "Choose 32/64/96px diagonal gray-road bands using a cost heuristic" ON)
+if(MOTO_ESP_ADAPTIVE_ROAD_BANDS)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        MOTO_ESP_ADAPTIVE_ROAD_BANDS=1)
+endif()
+
+# Narrow ONLY the scheduling footprint of clipped gray-road band tasks.
+# Retain the original LVGL line descriptor and pixel clip.
+option(MOTO_ESP_ROAD_DEPENDENCY_CLIP
+    "Use the actual clip for gray-road band task dependencies" ON)
+if(MOTO_ESP_ROAD_DEPENDENCY_CLIP AND MOTO_ESP_PARALLEL_DRAW AND NOT MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        MOTO_ESP_ROAD_DEPENDENCY_CLIP=1)
+endif()
+
+# Memory-placement A/B step 3: only the adapter's LVGL dispatcher task.
+option(MOTO_ESP_LVGL_DISPATCHER_INTERNAL
+    "Place the LVGL adapter worker stack in internal SRAM" ON)
+if(MOTO_ESP_LVGL_DISPATCHER_INTERNAL)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        MOTO_ESP_LVGL_DISPATCHER_INTERNAL=1)
+endif()
+
+# SRAM24 regressed on hardware. New cache key ignores the old cached SRAM24.
+# Retain the same-size control and internal mode for optional retests.
+set(MOTO_ESP_DRAW_BUFFER_RETEST_MODE "PSRAM320" CACHE STRING "Draw buffer experiment (SRAM24, PSRAM24, PSRAM120, PSRAM240, PSRAM320, PSRAM466)")
+set_property(CACHE MOTO_ESP_DRAW_BUFFER_RETEST_MODE PROPERTY STRINGS SRAM24 PSRAM24 PSRAM120 PSRAM240 PSRAM320 PSRAM466)
+if(MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "SRAM24")
+    set(moto_draw_buffer_rows 24)
+    set(moto_draw_buffer_psram 0)
+elseif(MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "PSRAM24")
+    set(moto_draw_buffer_rows 24)
+    set(moto_draw_buffer_psram 1)
+elseif(MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "PSRAM120")
+    set(moto_draw_buffer_rows 120)
+    set(moto_draw_buffer_psram 1)
+elseif(MOTO_ESP_DRAW_BUFFER_RETEST_MODE MATCHES "^PSRAM(240|320|466)$")
+    set(moto_draw_buffer_rows ${CMAKE_MATCH_1})
+    set(moto_draw_buffer_psram 1)
+else()
+    message(FATAL_ERROR "MOTO_ESP_DRAW_BUFFER_RETEST_MODE must be SRAM24, PSRAM24, PSRAM120, PSRAM240, PSRAM320 or PSRAM466")
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    MOTO_ESP_DRAW_BUFFER_ROWS=${moto_draw_buffer_rows}
+    MOTO_ESP_DRAW_BUFFER_PSRAM=${moto_draw_buffer_psram})
+message(STATUS "Moto LCD draw buffer mode: ${MOTO_ESP_DRAW_BUFFER_RETEST_MODE}")
+
+# Isolated queue A/B. The BSP setting is retained for compatibility; only
+# our hidden-panel SPI IO uses this override. Default stays road-tested 10.
+set(MOTO_ESP_LCD_QUEUE_DEPTH "10" CACHE STRING "CO5300 transaction queue experiment (1 or 10)")
+set_property(CACHE MOTO_ESP_LCD_QUEUE_DEPTH PROPERTY STRINGS 1 10)
+if(NOT MOTO_ESP_LCD_QUEUE_DEPTH MATCHES "^(1|10)$")
+    message(FATAL_ERROR "MOTO_ESP_LCD_QUEUE_DEPTH must be 1 or 10")
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    MOTO_ESP_LCD_QUEUE_DEPTH=${MOTO_ESP_LCD_QUEUE_DEPTH})
+message(STATUS "Moto LCD transaction queue: ${MOTO_ESP_LCD_QUEUE_DEPTH}")
+
+# Physical SPI clock override for controlled A/B without changing BLE tokens.
+# 0 preserves the runtime profile clock; 40 forces the upstream request.
+set(MOTO_ESP_LCD_CLOCK_OVERRIDE "0" CACHE STRING "Experimental LCD QSPI clock override (0 or 40 MHz)")
+set_property(CACHE MOTO_ESP_LCD_CLOCK_OVERRIDE PROPERTY STRINGS 0 40)
+if(NOT MOTO_ESP_LCD_CLOCK_OVERRIDE MATCHES "^(0|40)$")
+    message(FATAL_ERROR "MOTO_ESP_LCD_CLOCK_OVERRIDE must be 0 or 40")
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    MOTO_ESP_LCD_CLOCK_OVERRIDE=${MOTO_ESP_LCD_CLOCK_OVERRIDE})
+message(STATUS "Moto LCD clock override MHz (0=profile): ${MOTO_ESP_LCD_CLOCK_OVERRIDE}")
+
+# Isolated complex-scene A/B; preserve the original grid and reference drawing.
+set(MOTO_ESP_BENCH_SCENE "GRID" CACHE STRING "Benchmark scene (GRID, DENSE or private REPLAY)")
+set_property(CACHE MOTO_ESP_BENCH_SCENE PROPERTY STRINGS GRID DENSE REPLAY)
+if(NOT MOTO_ESP_BENCH_SCENE MATCHES "^(GRID|DENSE|REPLAY)$")
+    message(FATAL_ERROR "MOTO_ESP_BENCH_SCENE must be GRID, DENSE or REPLAY")
+endif()
+if(MOTO_ESP_BENCH_SCENE STREQUAL "DENSE")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_BENCH_DENSE=1)
+elseif(MOTO_ESP_BENCH_SCENE STREQUAL "REPLAY")
+    if(NOT EXISTS "${CMAKE_BINARY_DIR}/moto_replay.generated.hpp")
+        message(FATAL_ERROR "Missing private replay fixture. Use moto-esp32 -BenchScene Replay -ReplayFile <ZIP or JSONL>.")
+    endif()
+    target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_BINARY_DIR}")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_BENCH_REPLAY=1)
+endif()
+message(STATUS "Moto benchmark scene: ${MOTO_ESP_BENCH_SCENE}")
+
+# J: select byte order for GPS display initialization, before first refresh.
+# AUTO promotes the validated I format only on the tested build profile.
+# New cache key intentionally ignores the historical replay-only option.
+set(MOTO_ESP_SWAPPED_RGB565 "AUTO" CACHE STRING "GPS display RGB565 byte order (AUTO, ON or OFF)")
+set_property(CACHE MOTO_ESP_SWAPPED_RGB565 PROPERTY STRINGS AUTO ON OFF)
+if(NOT MOTO_ESP_SWAPPED_RGB565 MATCHES "^(AUTO|ON|OFF)$")
+    message(FATAL_ERROR "MOTO_ESP_SWAPPED_RGB565 must be AUTO, ON or OFF")
+endif()
+set(moto_swapped_supported ON)
+if(MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_RGB565_FAST_BLEND_RETEST
+   OR NOT MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "PSRAM320"
+   OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10"
+   OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0")
+    set(moto_swapped_supported OFF)
+endif()
+set(moto_swapped_enabled OFF)
+if(MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON" AND NOT moto_swapped_supported)
+    message(FATAL_ERROR "Swapped RGB565 requires RasterProfile OFF, reference blend, PSRAM320, QSPI30, queue10")
+elseif(NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "OFF" AND moto_swapped_supported)
+    set(moto_swapped_enabled ON)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_SWAPPED_RGB565=1)
+endif()
+message(STATUS "Moto GPS RGB565 swapped: ${MOTO_ESP_SWAPPED_RGB565} (build enabled=${moto_swapped_enabled}; runtime profile checked at boot)")
+if(MOTO_ESP_RASTER_PROFILE)
+    target_sources(${COMPONENT_LIB} PRIVATE "moto_raster_profile.cpp")
+endif()
+if(MOTO_ESP_FLUSH_PROFILE)
+    target_sources(${COMPONENT_LIB} PRIVATE "moto_flush_profile.cpp")
+endif()
+
+# Independent of the map's dirty tile policy and the QSPI buffer height.
+# LVGL defaults to one internal tile per software draw worker. Test a
+# single tile to avoid duplicating road callbacks across horizontal bands.
+set(MOTO_ESP_LVGL_DRAW_TILES "1" CACHE STRING "LVGL internal draw tiles (1 or 2)")
+set_property(CACHE MOTO_ESP_LVGL_DRAW_TILES PROPERTY STRINGS 1 2)
+if(NOT MOTO_ESP_LVGL_DRAW_TILES MATCHES "^[12]$")
+    message(FATAL_ERROR "MOTO_ESP_LVGL_DRAW_TILES must be 1 or 2")
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    MOTO_ESP_LVGL_DRAW_TILES=${MOTO_ESP_LVGL_DRAW_TILES})
 
 # Keep 5s FreeRTOS runtime telemetry enabled for the upcoming LVGL tuning.
 # Requires sdkconfig.perf.defaults in addition to sdkconfig.defaults.

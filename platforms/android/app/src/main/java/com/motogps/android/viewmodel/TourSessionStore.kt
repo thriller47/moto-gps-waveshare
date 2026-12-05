@@ -33,6 +33,7 @@ internal object TourSessionStore {
     private fun placeToJson(p: PlaceSearchResult) = JSONObject()
         .put("name", p.name).put("address", p.address).put("area", p.displayArea)
         .put("lat", p.latitude).put("lon", p.longitude)
+        .apply { p.photonStreetHint?.let { put("photonStreetHint", it) } }
 
     private fun placeFromJson(p: JSONObject): PlaceSearchResult {
         val lat = p.getDouble("lat")
@@ -40,7 +41,8 @@ internal object TourSessionStore {
         require(lat.isFinite() && lon.isFinite() &&
             lat in -90.0..90.0 && lon in -180.0..180.0)
         return PlaceSearchResult(p.optString("name"), p.optString("address"),
-            p.optString("area"), lat, lon)
+            p.optString("area"), lat, lon,
+            photonStreetHint = PhotonStreetHint.clean(p.optString("photonStreetHint", "")))
     }
 
     internal fun encode(session: TourSession): String {

@@ -8,6 +8,10 @@
 #include "../../platforms/esp32/main/motion_render_pacing.h"
 #include "../../shared/nav_ui/src/road_simplification.hpp"
 #include "../../shared/nav_ui/src/road_segment_clip.hpp"
+#include "../../shared/nav_ui/src/road_segment_cache.hpp"
+#include "../../shared/nav_ui/src/road_band_policy.hpp"
+#include "../../shared/nav_ui/src/lifecycle_animation_pacing.hpp"
+#include "../../shared/nav_ui/src/map_dirty_tile_policy.hpp"
 
 #include <lvgl.h>
 
@@ -113,17 +117,140 @@ void test_segment_clip_conserves_endpoints_and_caps() {
   // Disconnected spans are never joined by the clip test.
 }
 
+void test_prepared_road_cache() {
+  using namespace moto_road_cache;
+  std::uint32_t random = 0x7539ac21U;
+  const auto next = [&]() {
+    random ^= random << 13; random ^= random >> 17; random ^= random << 5;
+    return static_cast<int>(random % 2001U) - 1000;
+  };
+  for(int n = 0; n < 2000; ++n) {
+    const lv_point_precise_t a{static_cast<lv_value_precise_t>(next()), static_cast<lv_value_precise_t>(next())};
+    const lv_point_precise_t b{static_cast<lv_value_precise_t>(next()), static_cast<lv_value_precise_t>(next())};
+    const int x = next() / 4, y = next() / 4, width = 2 + n % 5;
+    const int clip_x = next() / 2, clip_y = next() / 2;
+    const lv_area_t clip{clip_x, clip_y, clip_x + 120, clip_y + 70};
+    const auto edge = prepare(a, b, x, y, width);
+    CHECK(edge.intersects(clip) == moto_road_segment_clip::intersects(a, b, x, y, width, clip));
+    CHECK(edge.p1.x == a.x + x && edge.p1.y == a.y + y);
+    CHECK(edge.p2.x == b.x + x && edge.p2.y == b.y + y);
+    CHECK(edge.draw_bounds.x1 == static_cast<int32_t>(std::min(edge.p1.x, edge.p2.x) - width));
+    CHECK(edge.draw_bounds.y2 == static_cast<int32_t>(std::max(edge.p1.y, edge.p2.y) + width));
+    const float dx = static_cast<float>(edge.p2.x - edge.p1.x);
+    const float dy = static_cast<float>(edge.p2.y - edge.p1.y);
+    CHECK(edge.band_candidate == (std::abs(dx) > 64.0F && std::abs(dy) > 32.0F));
+    if(edge.band_candidate) CHECK(edge.slope == dx / dy);
+  }
+  Cache cache{};
+  lv_point_precise_t points[MOTO_UI_ROAD_POINT_CAPACITY]{};
+  std::uint8_t keep[MOTO_UI_ROAD_POINT_CAPACITY]{};
+  for(unsigned j = 0; j < MOTO_UI_ROAD_POINT_CAPACITY; ++j) {
+    points[j].x = static_cast<lv_value_precise_t>(j * 3);
+    keep[j] = 1;
+  }
+  keep[1] = 0;
+  cache.begin(4, 9);
+  cache.append(0, points, keep, 0, 4, 4);
+  cache.append(1, points, keep, 4, 3, 2);
+  CHECK(cache.matches(4, 9) && !cache.matches(5, 9));
+  CHECK(cache.ranges[0].first == 0 && cache.ranges[0].count == 2);
+  CHECK(cache.ranges[1].first == 2 && cache.ranges[1].count == 2);
+  CHECK(cache.segments[0].p1.x == 4 && cache.segments[0].p2.x == 10);
+  CHECK(cache.segments[2].p1.x == 16);
+  cache.begin(0, 0);
+  cache.append(0, points, keep, 0, MOTO_UI_ROAD_POINT_CAPACITY, 4);
+  cache.append(1, points, keep, 0, MOTO_UI_ROAD_POINT_CAPACITY, 4);
+  CHECK(!cache.valid); // overlapping spans cannot truncate the reference
+  cache.begin(0, 0);
+  cache.append(0, points, keep, MOTO_UI_ROAD_POINT_CAPACITY, 2, 4);
+  CHECK(!cache.valid);
+}
+
+void test_lifecycle_animation_pacing() {
+  using namespace moto_lifecycle_animation;
+  CHECK(kFramePeriodMs == 33U);
+  CHECK(degrees(advance_phase(0, 40, false)) == 5U);
+  CHECK(degrees(advance_phase(0, 40, true)) == 9U);
+  for(bool connecting : {false, true}) {
+    std::uint16_t phase = 0;
+    for(int i = 0; i < 30; ++i) {
+      phase = advance_phase(phase, 33, connecting);
+    }
+    phase = advance_phase(phase, 10, connecting);
+    CHECK(phase == advance_phase(0, 1000, connecting));
+    CHECK(degrees(phase) == (connecting ? 225U : 125U));
+  }
+  CHECK(degrees(advance_phase(359U * 40U, 40, false)) == 4U);
+}
+
+void test_dirty_tile_policy() {
+  using namespace moto_dirty_tiles;
+  CHECK(mark_box(8, 466, 301, 465, 300, 465, 300) == (std::uint64_t{1} << 63));
+  CHECK(mark_box(8, 466, 301, 57, 36, 58, 37) ==
+        ((std::uint64_t{1} << 0) | (std::uint64_t{1} << 1) |
+         (std::uint64_t{1} << 8) | (std::uint64_t{1} << 9)));
+  auto fine = plan(mark_box(8, 466, 301, 50, 30, 200, 80), 8, 466, 301);
+  CHECK(!fine.full && fine.count == 1 && fine.tiles > 0);
+  CHECK(plan(0x0fffU, 4, 466, 301).full);
+  CHECK(!plan(0x07ffU, 4, 466, 301).full);
+  CHECK(plan(~std::uint64_t{0}, 8, 466, 301).full);
+  CHECK(plan(0x55aa55aa55aa55aaULL, 8, 466, 301).full);
+  CHECK(!plan(0, 8, 466, 301).full);
+  const auto sparse = plan_compact(0x55U, 466, 301);
+  CHECK(!sparse.full && sparse.count <= 3 && sparse.tiles == 4);
+  CHECK(plan_compact(~std::uint64_t{0}, 466, 301).full);
+  CHECK(plan_compact(0, 466, 301).count == 0);
+  CHECK(plan_compact(std::uint64_t{1} << 63, 466, 301).count == 1);
+  // Every non-fallback plan must cover precisely every dirty tile, no holes.
+  std::uint64_t random = 0x9e3779b97f4a7c15ULL;
+  for (int grid : {4, 8}) {
+    for (int n = 0; n < 1000; ++n) {
+      random ^= random << 13; random ^= random >> 7; random ^= random << 17;
+      const auto bits = (random & (random >> 1)) & (grid == 4 ? 0xffffULL : ~0ULL);
+      const auto p = plan(bits, grid, 466, 301);
+      CHECK(p.count <= kMaxRects);
+      if (grid == 8) {
+        const auto compact = plan_compact(bits, 466, 301);
+        CHECK(compact.count <= 3 && compact.tiles == p.tiles);
+        if (!compact.full) {
+          std::uint64_t covered = 0;
+          for (int j = 0; j < compact.count; ++j) {
+            const auto &r = compact.rects[j];
+            CHECK(r.c1 >= 0 && r.c2 < 8 && r.r1 >= 0 && r.r2 < 8 &&
+                  r.c1 <= r.c2 && r.r1 <= r.r2);
+            for (int row = r.r1; row <= r.r2; ++row)
+              for (int col = r.c1; col <= r.c2; ++col)
+                covered |= std::uint64_t{1} << (row * 8 + col);
+          }
+          CHECK((covered & bits) == bits);
+        }
+      }
+      if (p.full) continue;
+      std::uint64_t covered = 0;
+      for (int j = 0; j < p.count; ++j) {
+        const auto &r = p.rects[j];
+        for (int row = r.r1; row <= r.r2; ++row)
+          for (int col = r.c1; col <= r.c2; ++col)
+            covered |= std::uint64_t{1} << (row * grid + col);
+      }
+      CHECK(covered == bits);
+    }
+  }
+}
+
 void test_motion_render_pacing_policy() {
   using moto::nav::motion_render_period_ms;
   using moto::nav::remaining_motion_wait_ms;
   CHECK(motion_render_period_ms(0.0F, 90.0F, 90.5F) == 250U);
   CHECK(motion_render_period_ms(0.49F, 359.0F, 0.0F) == 250U);
-  CHECK(motion_render_period_ms(0.0F, 90.0F, 92.0F) == 50U);
-  CHECK(motion_render_period_ms(0.5F, 90.0F, 90.0F) == 50U);
-  CHECK(motion_render_period_ms(20.0F, 90.0F, 90.0F) == 50U);
+  CHECK(motion_render_period_ms(0.0F, 90.0F, 92.0F) == 25U);
+  CHECK(motion_render_period_ms(0.5F, 90.0F, 90.0F) == 25U);
+  CHECK(motion_render_period_ms(20.0F, 90.0F, 90.0F) == 25U);
   CHECK(remaining_motion_wait_ms(1000, 1100, 250) == 150U);
   CHECK(remaining_motion_wait_ms(1000, 1250, 250) == 0U);
-  CHECK(remaining_motion_wait_ms(1000, 1050, 50) == 0U);
+  CHECK(motion_render_period_ms(0.0F, 359.0F, 1.0F) == 25U);
+  CHECK(remaining_motion_wait_ms(1000, 1024, 25) == 1U);
+  CHECK(remaining_motion_wait_ms(1000, 1025, 25) == 0U);
   CHECK(remaining_motion_wait_ms(0, 1000, 250) == 0U);
 }
 
@@ -905,6 +1032,26 @@ void test_nonuniform_route_vertices_align_by_real_arc_fraction() {
   CHECK(aligned_x[8] == old_x[2] && aligned_y[8] == old_y[2]);
 }
 
+void test_adaptive_road_band_policy() {
+  using namespace moto_road_band;
+  CHECK(choose(32, 400, 0.5F, 6.0F) == 32);
+  // A wide visible rectangle with a steep X/Y slope penalizes wider bands.
+  CHECK(choose(64, 466, 8.0F, 6.0F) == 32);
+  CHECK(choose(120, 400, 0.4F, 6.0F) > 32);
+  CHECK(choose(120, 400, 1.0F, 6.0F) == choose(120, 400, -1.0F, 6.0F));
+  for(int rows = 33; rows <= 466; rows += 7) {
+    for(int cols : {16, 64, 128, 320, 466}) {
+      for(float slope : {0.05F, 0.3F, 0.75F, 1.0F, 2.0F, 4.0F, 8.0F}) {
+        const int chosen = choose(rows, cols, slope, 6.0F);
+        CHECK(chosen == 32 || chosen == 64 || chosen == 96);
+        CHECK(estimated_cost(rows, cols, slope, 6.0F, chosen) <=
+              estimated_cost(rows, cols, slope, 6.0F, 32));
+        CHECK((rows + chosen - 1) / chosen <= (rows + 31) / 32);
+      }
+    }
+  }
+}
+
 void test_diagonal_map_pixels_are_independent_of_partial_buffer_height() {
   moto_nav_ui_set_reduce_motion(1);
   moto_nav_ui_set_phone_connection(MOTO_UI_PHONE_ONLINE);
@@ -941,6 +1088,51 @@ void test_diagonal_map_pixels_are_independent_of_partial_buffer_height() {
   const auto tall_frame = draw_with_buffer(tall_buffer);
   CHECK(tall_frame == short_frame);
   CHECK(draw_with_buffer(short_buffer) == tall_frame);
+  // Same actual LVGL pixels, both buffer heights, no cache. No changes to
+  // class, line order, round caps, diagonal band boundaries or AA permitted.
+  moto_nav_ui_set_road_cache_enabled(0);
+  CHECK(draw_with_buffer(short_buffer) == short_frame);
+  CHECK(draw_with_buffer(tall_buffer) == tall_frame);
+  // Compare adaptive bands against fixed bands at the actual ESP buffer
+  // height, plus short and tall strips. Frame equality includes all
+  // intersecting roads, both caps, the selected route and AA fringes.
+  static std::vector<std::uint8_t> esp_buffer(kWidth * 120 * 2);
+  CHECK(draw_with_buffer(esp_buffer) == short_frame);
+  moto_nav_ui_set_adaptive_road_bands(1);
+  CHECK(draw_with_buffer(short_buffer) == short_frame);
+  CHECK(draw_with_buffer(esp_buffer) == short_frame);
+  CHECK(draw_with_buffer(tall_buffer) == tall_frame);
+  moto_nav_ui_set_road_dependency_clip_enabled(1);
+  CHECK(draw_with_buffer(short_buffer) == short_frame);
+  CHECK(draw_with_buffer(esp_buffer) == short_frame);
+  CHECK(draw_with_buffer(tall_buffer) == tall_frame);
+  CHECK(moto_nav_ui_native_dependency_clip_count() > 0);
+  moto_nav_ui_set_road_cache_enabled(1);
+  CHECK(draw_with_buffer(short_buffer) == short_frame);
+  moto_nav_ui_set_road_dependency_clip_enabled(0);
+  moto_nav_ui_set_adaptive_road_bands(0);
+  // Geometry update after rebuilding the cache: verify both paths again.
+  for(int j = 0; j < state.road_point_count; ++j) {
+    state.road_points[j].x += 7;
+    state.road_points[j].y -= 11;
+  }
+  moto_nav_ui_set_state(&state);
+  const auto moved = draw_with_buffer(short_buffer);
+  moto_nav_ui_set_road_cache_enabled(0);
+  CHECK(draw_with_buffer(short_buffer) == moved);
+  moto_nav_ui_set_adaptive_road_bands(1);
+  CHECK(draw_with_buffer(short_buffer) == moved);
+  CHECK(draw_with_buffer(esp_buffer) == moved);
+  CHECK(draw_with_buffer(tall_buffer) == moved);
+  moto_nav_ui_set_road_dependency_clip_enabled(1);
+  CHECK(draw_with_buffer(short_buffer) == moved);
+  CHECK(draw_with_buffer(esp_buffer) == moved);
+  CHECK(draw_with_buffer(tall_buffer) == moved);
+  CHECK(moto_nav_ui_native_dependency_clip_count() > 0);
+  moto_nav_ui_set_road_cache_enabled(1);
+  CHECK(draw_with_buffer(short_buffer) == moved);
+  moto_nav_ui_set_road_dependency_clip_enabled(0);
+  moto_nav_ui_set_adaptive_road_bands(0);
 }
 
 // The single renderer must preserve disconnected streets, class colors and
@@ -1047,7 +1239,10 @@ int main(int argc, char **argv) {
   test_route_start_visual_trim();
   test_gray_road_simplification_preserves_junctions();
   test_segment_clip_conserves_endpoints_and_caps();
+  test_prepared_road_cache();
+  test_dirty_tile_policy();
   test_motion_render_pacing_policy();
+  test_lifecycle_animation_pacing();
   test_frames_are_deterministic();
   test_progress_percent_does_not_change_navigation_frame();
   test_clearing_geometry_leaves_no_residue();
@@ -1067,7 +1262,15 @@ int main(int argc, char **argv) {
 #ifdef MOTO_UI_DIRTY_TILE_TEST
   test_small_motion_invalidates_only_swept_tiles();
   test_multi_road_motion_dirty_rectangles_leave_no_trails();
+  moto_nav_ui_set_fine_dirty_tiles(1);
+  test_small_motion_invalidates_only_swept_tiles();
+  test_multi_road_motion_dirty_rectangles_leave_no_trails();
+  moto_nav_ui_set_fine_dirty_tiles(2);
+  test_small_motion_invalidates_only_swept_tiles();
+  test_multi_road_motion_dirty_rectangles_leave_no_trails();
+  moto_nav_ui_set_fine_dirty_tiles(0);
 #endif
+  test_adaptive_road_band_policy();
   test_diagonal_map_pixels_are_independent_of_partial_buffer_height();
   test_single_road_renderer_scene_boundaries_and_class_changes();
   test_offscreen_road_culling_preserves_visible_pixels();
