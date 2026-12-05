@@ -149,6 +149,24 @@ if(NOT MOTO_ESP_LVGL_OPT MATCHES "^O[23]$")
 endif()
 project(moto_gps_esp32)
 
+# L8E1: read the actual configured LCD SPI device clock using the public
+# IDF API, at device creation only. No private handles or GDMA changes.
+if(MOTO_ESP_LVGL_SINGLE_PSRAM)
+    idf_component_get_property(moto_lcd_lib esp_lcd COMPONENT_LIB)
+    idf_component_get_property(moto_lcd_dir esp_lcd COMPONENT_DIR)
+    set(moto_lcd_spi_tu "${moto_lcd_dir}/spi/esp_lcd_panel_io_spi.c")
+    if(NOT EXISTS "${moto_lcd_spi_tu}")
+        message(FATAL_ERROR "L8E: LCD SPI source missing")
+    endif()
+    file(READ "${moto_lcd_spi_tu}" moto_lcd_spi_source)
+    string(FIND "${moto_lcd_spi_source}" "spi_bus_add_device((spi_host_device_t)bus, &devcfg, &spi_panel_io->spi_dev)" moto_l8e_site)
+    if(moto_l8e_site EQUAL -1)
+        message(FATAL_ERROR "L8E: LCD SPI device creation changed; inspect IDF")
+    endif()
+    set_property(SOURCE "${moto_lcd_spi_tu}" TARGET_DIRECTORY ${moto_lcd_lib}
+        APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_lcd_clock_probe.h")
+endif()
+
 # Keep the known upstream warning about the legacy expansion budget visible
 # but nonfatal ONLY in TLSF. 9.6 still uses the macro to size its bins for
 # our configurable initial internal + 2 MiB PSRAM pools. All other translation units keep

@@ -47,7 +47,9 @@ Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core,
 - [ ] **L8A — Frammentazione TLSF**: lv_mem_monitor sotto lock fuori timing, free/contiguo/frag/max_used, heap IDF per capability; warning expand non è frammentazione.
 - [ ] **L8B — Pool unico PSRAM**: Dense riuscito, SRAM min25.088→41.464B, DMA min17.356→33.732B, FPS28,918→28,704, lock max119,223ms; replay30/radio/standby pendenti.
 - [ ] **L8C — Riduzione pool**: solo dopo replay e verifica schermate; non combinare con clock.
-- [ ] **L8D — QSPI40 retest**: solo L8B/L6 O2, automatico TE OFF a banco; normal reboot30, confronto Dense e replay30→40, nessuna promozione senza stabilità.
+- [x] **L8D — QSPI40 retest**: fallito prima del Dense, DMA TX underflow/ESP_ERR_INVALID_STATE anche con SRAM recuperata. Rollback30.
+- [ ] **L8E1 — Clock reale**: log API pubblica SPI device a init con L8B, test30; studiare divisori, GDMA burst32 e underflow PSRAM.
+- [ ] **L8E2 — Trasferimento SRAM staging**: solo dopo diagnosi, verificare chunk, costo copia e completamento asincrono; no nuovi test40 senza piano isolato.
 - [ ] **M — Cache writeback**: valutare solo con evidenza, nessuna rimozione sync; costo residuo misurato I 1,1525ms/frame.
 - [ ] **Alternativa swap (sospesa; solo fallback nativo)**: leggere implementazione upstream prima di riscriverla (potrebbe già essere SWAR). Microbenchmark 16/32 bit SWAR, eventuale 64 bit solo con prova; allineamento, aliasing e code dispari. IRAM solo dopo bilancio memoria; non rimuovere cache sync.
 - [ ] **TE ISR OFF**: valutare disarmo dopo probe quando TE OFF e non paced, mantenere riattivazione/probe/reset diagnostica e modalità TE ON/early_te; ANYEDGE fino a 120 interrupt/s teorici, non 60 context switch garantiti. Confrontare FPS/jitter, stabilità e consumi.
