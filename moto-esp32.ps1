@@ -14,7 +14,8 @@ param(
     [ValidateSet('Off','On')][string]$FlushProfile = 'Off',
     [ValidateSet('Auto','Off','On')][string]$SwappedRGB565 = 'Auto',
     [ValidateSet('Off','On')][string]$RoundRoadCull = 'Off',
-    [ValidateSet('Off','On')][string]$SwappedMask16 = 'Off'
+    [ValidateSet('Off','On')][string]$SwappedMask16 = 'Off',
+    [ValidateSet('Off','On')][string]$IramBlend = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -124,6 +125,15 @@ try {
     } elseif ($BenchScene -ne 'Grid') {
         throw 'This branch does not support complex scene A/B parameters.'
     }
+    if ($cmakeSource.Contains('MOTO_ESP_IRAM_SWAPPED_FILL')) {
+        if ($IramBlend -eq 'On' -and ($SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'IramBlend requires original swapped RGB565, SwappedMask16 Off, RoundRoadCull Off and profilers Off.'
+        }
+        $buildArgs += "-DMOTO_ESP_IRAM_SWAPPED_FILL=$($IramBlend.ToUpperInvariant())"
+        Write-Host "IRAM swapped fill: $IramBlend"
+    } elseif ($IramBlend -ne 'Off') {
+        throw 'This branch does not support IramBlend.'
+    }
     if ($cmakeSource.Contains('MOTO_ESP_SWAPPED_MASK16')) {
         if ($SwappedMask16 -eq 'On' -and ($RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
             throw 'SwappedMask16 requires swapped RGB565, RoundRoadCull Off and both profilers Off.'
@@ -194,6 +204,10 @@ try {
         if ($actual -cnotcontains $setting) { throw "Kconfig did not enable $setting; inspect sdkconfig before building." }
     }
     Invoke-Checked idf.py ($buildArgs + @('build'))
+    if ($cmakeSource.Contains('MOTO_ESP_IRAM_SWAPPED_FILL') -and $PSBoundParameters.ContainsKey('IramBlend')) {
+        # Compare actual linked static memory in both L4A builds.
+        Invoke-Checked idf.py @('size')
+    }
     if (-not $BuildOnly) {
         Invoke-Checked idf.py @('-p',$Port,'flash','monitor')
     }

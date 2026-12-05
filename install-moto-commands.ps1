@@ -33,9 +33,11 @@ function moto-esp32 {
         [ValidateSet('Off','On')][string]$FlushProfile = 'Off',
         [ValidateSet('Auto','Off','On')][string]$SwappedRGB565 = 'Auto',
         [ValidateSet('Off','On')][string]$RoundRoadCull = 'Off',
-        [ValidateSet('Off','On')][string]$SwappedMask16 = 'Off'
+        [ValidateSet('Off','On')][string]$SwappedMask16 = 'Off',
+        [ValidateSet('Off','On')][string]$IramBlend = 'Off'
     )
     $launcherArgs = @($Branch, $Port, '-QspiMHz', $QspiMHz, '-QueueDepth', $QueueDepth, '-BenchScene', $BenchScene, '-RasterProfile', $RasterProfile, '-ShortBands', $ShortBands)
+    if ($PSBoundParameters.ContainsKey('IramBlend')) { $launcherArgs += @('-IramBlend', $IramBlend) }
     if ($PSBoundParameters.ContainsKey('SwappedMask16')) { $launcherArgs += @('-SwappedMask16', $SwappedMask16) }
     if ($PSBoundParameters.ContainsKey('RoundRoadCull')) { $launcherArgs += @('-RoundRoadCull', $RoundRoadCull) }
     if ($PSBoundParameters.ContainsKey('SwappedRGB565')) { $launcherArgs += @('-SwappedRGB565', $SwappedRGB565) }

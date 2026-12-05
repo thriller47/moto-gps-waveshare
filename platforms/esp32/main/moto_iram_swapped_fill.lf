@@ -1,0 +1,7 @@
+# L4A: only the original color-fill entrypoint and its literal section.
+# ESP-IDF 5.5.6 noflash_text maps text/literals to iram0_text.
+# No image blend, whole-object mapping, or global LVGL FAST_MEM flag.
+[mapping:moto_iram_swapped_fill]
+archive: liblvgl.a
+entries:
+    lv_draw_sw_blend_to_rgb565_swapped:lv_draw_sw_blend_color_to_rgb565_swapped (noflash_text)

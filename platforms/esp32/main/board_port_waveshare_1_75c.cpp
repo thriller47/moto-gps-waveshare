@@ -16,6 +16,7 @@
 // Pinned LVGL 9.6: inspect both registered draw buffers before refresh.
 #include "../../../third_party/lvgl/src/display/lv_display_private.h"
 #include "../../../third_party/lvgl/src/draw/sw/lv_draw_sw_mask.h"
+#include "../../../third_party/lvgl/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.h"
 
 #include <atomic>
 #include <cstddef>
@@ -1316,6 +1317,29 @@ static esp_err_t board_port_init_impl(bool navigation) {
   }
 #elif defined(MOTO_ESP_IRAM_MASKS)
 #error "IRAM mask experiment requires LV_DRAW_SW_COMPLEX"
+#endif
+#if LV_USE_DRAW_SW && LV_DRAW_SW_SUPPORT_RGB565_SWAPPED
+  // Verify actual linked addresses, not just the requested CMake option.
+  // These are normal task-context functions, NOT cache-disabled/ISR-safe.
+  const bool swapped_fill_in_iram = esp_ptr_in_iram(
+      reinterpret_cast<const void *>(&lv_draw_sw_blend_color_to_rgb565_swapped));
+  const bool swapped_image_in_iram = esp_ptr_in_iram(
+      reinterpret_cast<const void *>(&lv_draw_sw_blend_image_to_rgb565_swapped));
+#if defined(MOTO_ESP_IRAM_SWAPPED_FILL)
+  constexpr bool swapped_fill_iram_requested = true;
+#else
+  constexpr bool swapped_fill_iram_requested = false;
+#endif
+  ESP_LOGI(kTag, "LVGL_IRAM_SWAPPED_FILL requested=%s actual=%s image=%s",
+           swapped_fill_iram_requested ? "IRAM" : "reference",
+           swapped_fill_in_iram ? "IRAM" : "mapped",
+           swapped_image_in_iram ? "IRAM" : "mapped");
+  if (swapped_fill_in_iram != swapped_fill_iram_requested || swapped_image_in_iram) {
+    ESP_LOGE(kTag, "LVGL swapped fill/image placement does not match isolated L4A configuration");
+    return ESP_ERR_INVALID_STATE;
+  }
+#elif defined(MOTO_ESP_IRAM_SWAPPED_FILL)
+#error "L4A requires LVGL software swapped RGB565"
 #endif
   ESP_LOGI(kTag, "LVGL_DRAW_CONFIG os=%d software_workers=%d stack_bytes=%u",
            static_cast<int>(LV_USE_OS), static_cast<int>(LV_DRAW_SW_DRAW_UNIT_CNT),

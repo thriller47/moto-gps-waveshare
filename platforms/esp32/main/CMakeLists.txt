@@ -15,7 +15,12 @@ set(MOTO_SHARED_BLE_PROTOCOL_SOURCE
 
 # The shared UI source is compiled directly into this ESP-IDF component. Do not
 # copy it into platforms/esp32: Web and firmware must execute the same code.
+set(moto_l4_ldfragments "")
+if(MOTO_ESP_IRAM_SWAPPED_FILL)
+    list(APPEND moto_l4_ldfragments "moto_iram_swapped_fill.lf")
+endif()
 idf_component_register(
+    LDFRAGMENTS ${moto_l4_ldfragments}
     SRCS
         "app_main.cpp"
         "ble_nav_transport_nimble.cpp"
@@ -255,6 +260,9 @@ elseif(NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "OFF" AND moto_swapped_supported)
 endif()
 if(MOTO_ESP_SWAPPED_MASK16 AND (NOT moto_swapped_enabled OR MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_PARALLEL_DRAW))
     message(FATAL_ERROR "L3 requires swapped RGB565, parallel draw and RoundRoadCull OFF")
+endif()
+if(MOTO_ESP_IRAM_SWAPPED_FILL AND (NOT moto_swapped_enabled OR MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_PARALLEL_DRAW))
+    message(FATAL_ERROR "L4A requires swapped RGB565, parallel draw and RoundRoadCull OFF")
 endif()
 # MOTO_ESP_SWAPPED_MASK16 is defined in the top-level CMake for L3.
 message(STATUS "Moto GPS RGB565 swapped: ${MOTO_ESP_SWAPPED_RGB565} (build enabled=${moto_swapped_enabled}; runtime profile checked at boot)")

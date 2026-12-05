@@ -74,11 +74,21 @@ if(MOTO_ESP_IRAM_MASKS)
     add_compile_definitions(MOTO_ESP_IRAM_MASKS=1)
 endif()
 
+# L4A: placement only; registered via main's linker fragment before
+# the IDF linker generator runs. Leave the existing mask placement alone.
+option(MOTO_ESP_IRAM_SWAPPED_FILL "Place only the original swapped color-fill in IRAM" OFF)
+if(MOTO_ESP_IRAM_SWAPPED_FILL)
+    if(MOTO_ESP_SWAPPED_MASK16 OR MOTO_ESP_RGB565_FAST_BLEND_RETEST OR NOT MOTO_ESP_IRAM_MASKS)
+        message(FATAL_ERROR "L4A requires original blending and existing IRAM masks")
+    endif()
+    add_compile_definitions(MOTO_ESP_IRAM_SWAPPED_FILL=1)
+endif()
+
 # Opt-in serial raster profiling. Scoped call-site shims leave the vendor
 # implementations and the IRAM mask placement unchanged.
 option(MOTO_ESP_RASTER_PROFILE "Sample software line/mask/RGB565 and dispatcher cost" OFF)
 if(MOTO_ESP_RASTER_PROFILE)
-    if(NOT MOTO_ESP_PARALLEL_DRAW OR MOTO_ESP_RGB565_FAST_BLEND_RETEST OR MOTO_ESP_SWAPPED_MASK16)
+    if(NOT MOTO_ESP_PARALLEL_DRAW OR MOTO_ESP_RGB565_FAST_BLEND_RETEST OR MOTO_ESP_SWAPPED_MASK16 OR MOTO_ESP_IRAM_SWAPPED_FILL)
         message(FATAL_ERROR "Raster profiling requires reference RGB565 and parallel draw")
     endif()
     add_compile_definitions(MOTO_ESP_RASTER_PROFILE=1)
@@ -88,8 +98,8 @@ endif()
 # driver are remapped; no vendor source edits or global linker wrapping.
 option(MOTO_ESP_FLUSH_PROFILE "Measure RGB565 swap, panel submission and SPI cache sync" OFF)
 if(MOTO_ESP_FLUSH_PROFILE)
-    if(MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_SWAPPED_MASK16)
-        message(FATAL_ERROR "Run flush, raster and L3 separately")
+    if(MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_SWAPPED_MASK16 OR MOTO_ESP_IRAM_SWAPPED_FILL)
+        message(FATAL_ERROR "Run flush, raster, L3 and L4A separately")
     endif()
     add_compile_definitions(MOTO_ESP_FLUSH_PROFILE=1)
 endif()
@@ -199,6 +209,19 @@ if(MOTO_ESP_FLUSH_PROFILE)
     set_property(SOURCE "${moto_spi_tu}" TARGET_DIRECTORY ${moto_spi_lib}
         APPEND PROPERTY COMPILE_OPTIONS "-include" "${CMAKE_CURRENT_LIST_DIR}/moto_flush_spi_hooks.h")
     message(STATUS "Moto flush profile: adapter RGB565/panel + SPI cache writeback call sites, benchmark only")
+endif()
+
+if(MOTO_ESP_IRAM_SWAPPED_FILL)
+    if(NOT CONFIG_IDF_TARGET_ESP32S3 OR NOT CONFIG_LV_DRAW_SW_SUPPORT_RGB565_SWAPPED)
+        message(FATAL_ERROR "L4A requires ESP32-S3 swapped software RGB565")
+    endif()
+    set(moto_l4_tu "${MOTO_LVGL_COMPONENT_DIR}/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.c")
+    file(READ "${moto_l4_tu}" moto_l4_source)
+    string(FIND "${moto_l4_source}" "void LV_ATTRIBUTE_FAST_MEM lv_draw_sw_blend_color_to_rgb565_swapped(" moto_l4_symbol)
+    if(moto_l4_symbol LESS 0)
+        message(FATAL_ERROR "L4A pinned swapped fill entrypoint changed")
+    endif()
+    message(STATUS "Moto L4A: link only lv_draw_sw_blend_color_to_rgb565_swapped in IRAM")
 endif()
 
 if(MOTO_ESP_SWAPPED_MASK16)
