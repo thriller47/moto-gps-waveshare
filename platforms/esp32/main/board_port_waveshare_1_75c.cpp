@@ -16,6 +16,7 @@
 // Pinned LVGL 9.6: inspect both registered draw buffers before refresh.
 #include "../../../third_party/lvgl/src/display/lv_display_private.h"
 #include "../../../third_party/lvgl/src/draw/sw/lv_draw_sw_mask.h"
+#include "../../../third_party/lvgl/src/draw/sw/lv_draw_sw.h"
 #include "../../../third_party/lvgl/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565_swapped.h"
 
 #include <atomic>
@@ -1341,12 +1342,25 @@ static esp_err_t board_port_init_impl(bool navigation) {
 #elif defined(MOTO_ESP_IRAM_SWAPPED_FILL)
 #error "L4A requires LVGL software swapped RGB565"
 #endif
-  // draw_line_skew has static linkage; the launcher checks its exact
-  // linked ELF symbol/section before flashing. This is a request log only.
+#if LV_USE_DRAW_SW
+  // The actual optimized function contains the inlined line helpers.
+  // Normal task-context placement only, NOT cache-disabled/ISR-safe.
+  const bool line_in_iram = esp_ptr_in_iram(
+      reinterpret_cast<const void *>(&lv_draw_sw_line));
 #if defined(MOTO_ESP_IRAM_LINE_SKEW)
-  ESP_LOGI(kTag, "LVGL_IRAM_LINE_SKEW requested=IRAM verification=external_ELF");
+  constexpr bool line_iram_requested = true;
 #else
-  ESP_LOGI(kTag, "LVGL_IRAM_LINE_SKEW requested=reference verification=external_ELF");
+  constexpr bool line_iram_requested = false;
+#endif
+  ESP_LOGI(kTag, "LVGL_IRAM_LINE requested=%s actual=%s symbol=lv_draw_sw_line",
+           line_iram_requested ? "IRAM" : "reference",
+           line_in_iram ? "IRAM" : "mapped");
+  if (line_in_iram != line_iram_requested) {
+    ESP_LOGE(kTag, "LVGL line placement does not match isolated L4B configuration");
+    return ESP_ERR_INVALID_STATE;
+  }
+#elif defined(MOTO_ESP_IRAM_LINE_SKEW)
+#error "L4B requires LVGL software draw"
 #endif
   ESP_LOGI(kTag, "LVGL_DRAW_CONFIG os=%d software_workers=%d stack_bytes=%u",
            static_cast<int>(LV_USE_OS), static_cast<int>(LV_DRAW_SW_DRAW_UNIT_CNT),

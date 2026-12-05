@@ -131,7 +131,7 @@ try {
             throw 'IramLine requires IramBlend Off, original swapped RGB565, RoundRoadCull Off and profilers Off.'
         }
         $buildArgs += "-DMOTO_ESP_IRAM_LINE_SKEW=$($IramLine.ToUpperInvariant())"
-        Write-Host "IRAM diagonal rasterizer: $IramLine"
+        Write-Host "IRAM line rasterizer: $IramLine"
     } elseif ($IramLine -ne 'Off') {
         throw 'This branch does not support IramLine.'
     }
@@ -215,7 +215,7 @@ try {
     }
     Invoke-Checked idf.py ($buildArgs + @('build'))
     if ($cmakeSource.Contains('MOTO_ESP_IRAM_LINE_SKEW') -and $PSBoundParameters.ContainsKey('IramLine')) {
-        # Static function: verify the exact linked symbol, section and size.
+        # Verify the optimized public function, section and size.
         # Fail before flashing if the linker/optimizer changed the experiment.
         Invoke-Checked python @('../../scripts/diagnostics/check_esp_iram_line.py', 'build/moto_gps_esp32.elf', '--mode', $IramLine)
     }

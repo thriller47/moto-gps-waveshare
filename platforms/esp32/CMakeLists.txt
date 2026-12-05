@@ -86,7 +86,7 @@ endif()
 
 # L4B: independent of L4A. Keep the original algorithm and the existing
 # IRAM mask annotation, without forcing a different inlining policy.
-option(MOTO_ESP_IRAM_LINE_SKEW "Place only the original diagonal line rasterizer in IRAM" OFF)
+option(MOTO_ESP_IRAM_LINE_SKEW "Place the original optimized lv_draw_sw_line in IRAM (L4B)" OFF)
 if(MOTO_ESP_IRAM_LINE_SKEW)
     if(MOTO_ESP_IRAM_SWAPPED_FILL OR MOTO_ESP_SWAPPED_MASK16 OR MOTO_ESP_RGB565_FAST_BLEND_RETEST OR NOT MOTO_ESP_IRAM_MASKS)
         message(FATAL_ERROR "L4B requires L4A OFF, original blending and existing IRAM masks")
@@ -227,11 +227,11 @@ if(MOTO_ESP_IRAM_LINE_SKEW)
     endif()
     set(moto_l4b_tu "${MOTO_LVGL_COMPONENT_DIR}/src/draw/sw/lv_draw_sw_line.c")
     file(READ "${moto_l4b_tu}" moto_l4b_source)
-    string(FIND "${moto_l4b_source}" "static void LV_ATTRIBUTE_FAST_MEM draw_line_skew(" moto_l4b_symbol)
+    string(FIND "${moto_l4b_source}" "void lv_draw_sw_line(" moto_l4b_symbol)
     if(moto_l4b_symbol LESS 0)
-        message(FATAL_ERROR "L4B pinned diagonal rasterizer changed")
+        message(FATAL_ERROR "L4B pinned line rasterizer entrypoint changed")
     endif()
-    message(STATUS "Moto L4B: request IRAM placement of draw_line_skew only; verify linked ELF")
+    message(STATUS "Moto L4B: request IRAM placement of lv_draw_sw_line with inlined helpers; verify linked ELF")
 endif()
 
 if(MOTO_ESP_IRAM_SWAPPED_FILL)
