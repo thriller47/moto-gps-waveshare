@@ -15,7 +15,15 @@ set(MOTO_SHARED_BLE_PROTOCOL_SOURCE
 
 # The shared UI source is compiled directly into this ESP-IDF component. Do not
 # copy it into platforms/esp32: Web and firmware must execute the same code.
+set(moto_l4_ldfragments "")
+if(MOTO_ESP_IRAM_SWAPPED_FILL)
+    list(APPEND moto_l4_ldfragments "moto_iram_swapped_fill.lf")
+endif()
+if(MOTO_ESP_IRAM_LINE_SKEW)
+    list(APPEND moto_l4_ldfragments "moto_iram_line_skew.lf")
+endif()
 idf_component_register(
+    LDFRAGMENTS ${moto_l4_ldfragments}
     SRCS
         "app_main.cpp"
         "ble_nav_transport_nimble.cpp"
@@ -48,6 +56,7 @@ idf_component_register(
         esp_driver_gpio
         esp_driver_i2c
         esp_driver_i2s
+        esp_driver_spi
         esp_codec_dev
         esp_audio_codec
         esp_http_client
@@ -133,6 +142,13 @@ option(MOTO_ESP_ROAD_CACHE_RETEST
 if(NOT MOTO_ESP_ROAD_CACHE_RETEST)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE
         MOTO_ESP_ROAD_CACHE_DISABLED=1)
+endif()
+
+# MOTO_DISPLAY_CONSOLIDATED_DEFAULTS: validated L2/L4A/L8B candidate.
+# Explicit OFF remains available for rollback and profiler A/B.
+option(MOTO_ESP_ROUND_ROAD_CULL "Cull gray segments wholly outside padded round panel" ON)
+if(MOTO_ESP_ROUND_ROAD_CULL)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_ROUND_ROAD_CULL=1)
 endif()
 
 # Isolate adaptive gray-road band sizing from the other experiments.
@@ -226,25 +242,57 @@ message(STATUS "Moto benchmark scene: ${MOTO_ESP_BENCH_SCENE}")
 # J: select byte order for GPS display initialization, before first refresh.
 # AUTO promotes the validated I format only on the tested build profile.
 # New cache key intentionally ignores the historical replay-only option.
-set(MOTO_ESP_SWAPPED_RGB565 "AUTO" CACHE STRING "GPS display RGB565 byte order (AUTO, ON or OFF)")
+set(MOTO_ESP_SWAPPED_RGB565 "ON" CACHE STRING "GPS display RGB565 byte order (AUTO, ON or OFF)")
 set_property(CACHE MOTO_ESP_SWAPPED_RGB565 PROPERTY STRINGS AUTO ON OFF)
 if(NOT MOTO_ESP_SWAPPED_RGB565 MATCHES "^(AUTO|ON|OFF)$")
     message(FATAL_ERROR "MOTO_ESP_SWAPPED_RGB565 must be AUTO, ON or OFF")
 endif()
+# L8D: only the L8B single-pool configuration may retest swapped QSPI40.
+# The later L8B guard still requires every L6 O2 setting.
+# Keep the known failing clock override out of the candidate.
+if(NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0")
+    message(FATAL_ERROR "Consolidated display requires QSPI30 build override0; use display-render-l for historical clock trials")
+endif()
+set(moto_l8d_clock OFF)
+if(MOTO_ESP_LVGL_SINGLE_PSRAM AND MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "40")
+    if(NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON")
+        message(FATAL_ERROR "L8D requires explicit SwappedRGB565 ON")
+    endif()
+    set(moto_l8d_clock ON)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_L8D_QSPI40=1)
+    message(STATUS "L8D: QSPI40 only for automatic TE-OFF dual-core benchmark; normal boot QSPI30")
+endif()
 set(moto_swapped_supported ON)
-if(MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_RGB565_FAST_BLEND_RETEST
+# RasterProfile supports both byte orders (L1); keep all other J guards.
+if(MOTO_ESP_RGB565_FAST_BLEND_RETEST
    OR NOT MOTO_ESP_DRAW_BUFFER_RETEST_MODE STREQUAL "PSRAM320"
    OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10"
-   OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0")
+   OR (NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0" AND NOT moto_l8d_clock))
     set(moto_swapped_supported OFF)
 endif()
 set(moto_swapped_enabled OFF)
 if(MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON" AND NOT moto_swapped_supported)
-    message(FATAL_ERROR "Swapped RGB565 requires RasterProfile OFF, reference blend, PSRAM320, QSPI30, queue10")
+    message(FATAL_ERROR "Swapped RGB565 requires reference blend, PSRAM320, queue10 and QSPI30 (except isolated L8D)")
 elseif(NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "OFF" AND moto_swapped_supported)
     set(moto_swapped_enabled ON)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_SWAPPED_RGB565=1)
 endif()
+if(MOTO_ESP_SWAPPED_MASK16 AND (NOT moto_swapped_enabled OR MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_PARALLEL_DRAW))
+    message(FATAL_ERROR "L3 requires swapped RGB565, parallel draw and RoundRoadCull OFF")
+endif()
+# L6 explicitly permits the two measured candidates together. All other
+# L4A requirements (including masks, original blend and profiler guards
+# in top-level CMake) remain unchanged.
+if(MOTO_ESP_IRAM_SWAPPED_FILL AND (NOT moto_swapped_enabled OR NOT MOTO_ESP_PARALLEL_DRAW))
+    message(FATAL_ERROR "L4A/L6 requires swapped RGB565 and parallel draw")
+endif()
+if(MOTO_ESP_IRAM_SWAPPED_FILL AND MOTO_ESP_ROUND_ROAD_CULL)
+    message(STATUS "Moto L6: combined round-road culling + IRAM swapped fill")
+endif()
+if(MOTO_ESP_IRAM_LINE_SKEW AND (NOT moto_swapped_enabled OR MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_PARALLEL_DRAW))
+    message(FATAL_ERROR "L4B requires swapped RGB565, parallel draw and RoundRoadCull OFF")
+endif()
+# MOTO_ESP_SWAPPED_MASK16 is defined in the top-level CMake for L3.
 message(STATUS "Moto GPS RGB565 swapped: ${MOTO_ESP_SWAPPED_RGB565} (build enabled=${moto_swapped_enabled}; runtime profile checked at boot)")
 if(MOTO_ESP_RASTER_PROFILE)
     target_sources(${COMPONENT_LIB} PRIVATE "moto_raster_profile.cpp")
@@ -261,8 +309,157 @@ set_property(CACHE MOTO_ESP_LVGL_DRAW_TILES PROPERTY STRINGS 1 2)
 if(NOT MOTO_ESP_LVGL_DRAW_TILES MATCHES "^[12]$")
     message(FATAL_ERROR "MOTO_ESP_LVGL_DRAW_TILES must be 1 or 2")
 endif()
+# L5A: isolate LVGL's own tile partition from prior L experiments.
+# Default 1 is unchanged; two workers, road bands, priorities and buffers
+# remain the same. Profilers can be revisited in a separate experiment.
+if(MOTO_ESP_LVGL_DRAW_TILES STREQUAL "2")
+    if(NOT MOTO_ESP_PARALLEL_DRAW OR NOT moto_swapped_enabled
+       OR MOTO_ESP_ROUND_ROAD_CULL OR MOTO_ESP_SWAPPED_MASK16
+       OR MOTO_ESP_IRAM_SWAPPED_FILL OR MOTO_ESP_IRAM_LINE_SKEW
+       OR MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_FLUSH_PROFILE
+       OR MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+        message(FATAL_ERROR "L5A Tile2 requires the K3 swapped parallel reference; disable L2/L3/L4 and profilers")
+    endif()
+endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
     MOTO_ESP_LVGL_DRAW_TILES=${MOTO_ESP_LVGL_DRAW_TILES})
+message(STATUS "Moto LVGL internal draw tiles: ${MOTO_ESP_LVGL_DRAW_TILES}")
+
+# L5B: change only the NAV producer's pinned core in the dual-core profile.
+# Preserve priority 2, the stack, renderer lifecycle and unpinned fallback.
+set(MOTO_ESP_NAV_PRODUCER_CORE "0" CACHE STRING "NAV producer core in dual-core profile (0 or 1)")
+set_property(CACHE MOTO_ESP_NAV_PRODUCER_CORE PROPERTY STRINGS 0 1)
+if(NOT MOTO_ESP_NAV_PRODUCER_CORE MATCHES "^[01]$")
+    message(FATAL_ERROR "MOTO_ESP_NAV_PRODUCER_CORE must be 0 or 1")
+endif()
+if(MOTO_ESP_NAV_PRODUCER_CORE STREQUAL "1")
+    if(NOT MOTO_ESP_PARALLEL_DRAW OR NOT moto_swapped_enabled
+       OR NOT MOTO_ESP_LVGL_DRAW_TILES STREQUAL "1"
+       OR MOTO_ESP_ROUND_ROAD_CULL OR MOTO_ESP_SWAPPED_MASK16
+       OR MOTO_ESP_IRAM_SWAPPED_FILL OR MOTO_ESP_IRAM_LINE_SKEW
+       OR MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_FLUSH_PROFILE
+       OR MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+        message(FATAL_ERROR "L5B requires the Tile1 swapped parallel reference; disable L2/L3/L4 and profilers")
+    endif()
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    MOTO_ESP_NAV_PRODUCER_CORE=${MOTO_ESP_NAV_PRODUCER_CORE})
+message(STATUS "Moto NAV producer core (dual-core profile): ${MOTO_ESP_NAV_PRODUCER_CORE}")
+
+# L5C uses the pre-existing OSAL shim's original worker priority, not a
+# new scheduling algorithm. Disallow stacking with other experiments.
+if(NOT MOTO_ESP_DRAW0_FAIR_PRIORITY)
+    if(NOT MOTO_ESP_PARALLEL_DRAW OR NOT moto_swapped_enabled
+       OR NOT MOTO_ESP_LVGL_DRAW_TILES STREQUAL "1"
+       OR NOT MOTO_ESP_NAV_PRODUCER_CORE STREQUAL "0"
+       OR MOTO_ESP_ROUND_ROAD_CULL OR MOTO_ESP_SWAPPED_MASK16
+       OR MOTO_ESP_IRAM_SWAPPED_FILL OR MOTO_ESP_IRAM_LINE_SKEW
+       OR MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_FLUSH_PROFILE
+       OR MOTO_ESP_RGB565_FAST_BLEND_RETEST)
+        message(FATAL_ERROR "L5C requires Tile1, NavCore 0, original swapped parallel draw and L2/L3/L4/profilers OFF")
+    endif()
+endif()
+
+# L8B isolates placement with the measured L6 O2 configuration.
+if(MOTO_ESP_LVGL_SINGLE_PSRAM)
+    if(NOT MOTO_ESP_LVGL_OPT STREQUAL "O2"
+       OR NOT moto_swapped_enabled OR NOT MOTO_ESP_PARALLEL_DRAW
+       OR NOT MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_IRAM_SWAPPED_FILL
+       OR NOT MOTO_ESP_IRAM_MASKS OR NOT MOTO_ESP_DRAW0_FAIR_PRIORITY
+       OR NOT MOTO_ESP_LVGL_DRAW_TILES STREQUAL "1"
+       OR NOT MOTO_ESP_NAV_PRODUCER_CORE STREQUAL "0"
+       OR MOTO_ESP_IRAM_LINE_SKEW OR MOTO_ESP_SWAPPED_MASK16
+       OR MOTO_ESP_RGB565_FAST_BLEND_RETEST
+       OR MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_FLUSH_PROFILE)
+        message(FATAL_ERROR "L8B requires the complete L6 O2 reference configuration")
+    endif()
+endif()
+
+# L8E2 first proves staging at the existing clock, not a new QSPI40 trial.
+if(MOTO_ESP_LCD_STAGING)
+    if(NOT MOTO_ESP_LVGL_SINGLE_PSRAM
+       OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0"
+       OR NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON"
+       OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10")
+        message(FATAL_ERROR "L8E2 requires L8B, QSPI30, explicit swapped ON and baseline queue10")
+    endif()
+    message(STATUS "L8E2: automatic TE-OFF benchmark only, 2 x 4096B SRAM, staged queue2; normal boot direct queue10")
+endif()
+
+# L8E3: raise only the initialized LCD SPI bus TX GDMA channel priority.
+# Private IDF API isolated in a C translation unit, version checked there.
+set(MOTO_ESP_GDMA_TX_PRIORITY "0" CACHE STRING "L8E3 LCD GDMA TX priority (0 or 5)")
+set_property(CACHE MOTO_ESP_GDMA_TX_PRIORITY PROPERTY STRINGS 0 5)
+if(NOT MOTO_ESP_GDMA_TX_PRIORITY MATCHES "^(0|5)$")
+    message(FATAL_ERROR "MOTO_ESP_GDMA_TX_PRIORITY must be 0 or 5")
+endif()
+if(NOT MOTO_ESP_GDMA_TX_PRIORITY STREQUAL "0")
+    if(NOT MOTO_ESP_LVGL_SINGLE_PSRAM
+       OR MOTO_ESP_LCD_STAGING
+       OR (NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0" AND NOT moto_l8d_clock)
+       OR NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON"
+       OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10")
+        message(FATAL_ERROR "L8E3 requires L8B direct DMA, QSPI30 (or isolated L8E4 QSPI40), swapped ON and queue10")
+    endif()
+    target_sources(${COMPONENT_LIB} PRIVATE "moto_lcd_gdma_priority.c")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_GDMA_TX_PRIORITY=5)
+    message(STATUS "L8E3: LCD GDMA TX priority 5 only during automatic TE-OFF benchmark")
+    if(moto_l8d_clock)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_L8E4_QSPI40=1)
+        message(STATUS "L8E4: QSPI40 plus LCD GDMA TX priority5 only in automatic benchmark")
+    endif()
+endif()
+
+# L8E5: disarm only GPIO13 after the stable TE startup probe.
+# Keep the original ISR service, touch handler, semaphore and callbacks.
+option(MOTO_ESP_TE_IRQ_DISARM "L8E5 disable TE GPIO IRQ after stable probe in automatic benchmark" ON)
+if(MOTO_ESP_TE_IRQ_DISARM)
+    if(NOT MOTO_ESP_LVGL_SINGLE_PSRAM
+       OR MOTO_ESP_LCD_STAGING
+       OR NOT MOTO_ESP_GDMA_TX_PRIORITY STREQUAL "0"
+       OR NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0"
+       OR NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON"
+       OR NOT MOTO_ESP_LCD_QUEUE_DEPTH STREQUAL "10")
+        message(FATAL_ERROR "L8E5 requires L8B direct DMA, QSPI30, GDMA default, swapped ON and queue10")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_TE_IRQ_DISARM=1)
+    message(STATUS "L8E5: disarm only TE GPIO after stable probe, automatic TE-OFF non-paced benchmark")
+endif()
+
+# L8E6: independent diagnostics and GPIO initialization ownership.
+option(MOTO_ESP_LOCK_DIAG "L8E6A log failed board LVGL lock acquisitions" ON)
+option(MOTO_ESP_GPIO_ISR_REUSE "L8E6B register TE after the touch-owned ISR service" ON)
+if(MOTO_ESP_LOCK_DIAG)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_LOCK_DIAG=1)
+    message(STATUS "L8E6A: board LVGL lock failure attribution enabled")
+endif()
+if(MOTO_ESP_GPIO_ISR_REUSE)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_GPIO_ISR_REUSE=1)
+    message(STATUS "L8E6B: touch first, reuse GPIO ISR service for TE")
+endif()
+
+# Fail closed on rejected alternatives even if an old build cache requested
+# them. Other diagnostic rollback modes are still explicitly selectable.
+if(NOT MOTO_ESP_GDMA_TX_PRIORITY STREQUAL "0"
+   OR NOT MOTO_ESP_LVGL_DRAW_TILES STREQUAL "1"
+   OR NOT MOTO_ESP_NAV_PRODUCER_CORE STREQUAL "0")
+    message(FATAL_ERROR "Rejected L experiment: use display-render-l for historical A/B")
+endif()
+
+# L7A is deliberately based on the measured L6 combination.
+if(MOTO_ESP_LVGL_OPT STREQUAL "O3")
+    if(NOT moto_swapped_enabled OR NOT MOTO_ESP_PARALLEL_DRAW
+       OR NOT MOTO_ESP_ROUND_ROAD_CULL OR NOT MOTO_ESP_IRAM_SWAPPED_FILL
+       OR NOT MOTO_ESP_IRAM_MASKS OR NOT MOTO_ESP_DRAW0_FAIR_PRIORITY
+       OR NOT MOTO_ESP_LVGL_DRAW_TILES STREQUAL "1"
+       OR NOT MOTO_ESP_NAV_PRODUCER_CORE STREQUAL "0"
+       OR NOT MOTO_ESP_LVGL_POOL_KIB STREQUAL "16"
+       OR MOTO_ESP_IRAM_LINE_SKEW OR MOTO_ESP_SWAPPED_MASK16
+       OR MOTO_ESP_RGB565_FAST_BLEND_RETEST
+       OR MOTO_ESP_RASTER_PROFILE OR MOTO_ESP_FLUSH_PROFILE)
+        message(FATAL_ERROR "L7A requires the complete L6 reference configuration")
+    endif()
+endif()
 
 # Keep 5s FreeRTOS runtime telemetry enabled for the upcoming LVGL tuning.
 # Requires sdkconfig.perf.defaults in addition to sdkconfig.defaults.

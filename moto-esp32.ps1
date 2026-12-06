@@ -12,7 +12,21 @@ param(
     [ValidateSet('Quick','Standard','Full')][string]$ReplayMode = 'Standard',
     [ValidateRange(-1,86400)][int]$ReplayStartSec = -1,
     [ValidateSet('Off','On')][string]$FlushProfile = 'Off',
-    [ValidateSet('Auto','Off','On')][string]$SwappedRGB565 = 'Auto'
+    [ValidateSet('Auto','Off','On')][string]$SwappedRGB565 = 'Auto',
+    [ValidateSet('Off','On')][string]$RoundRoadCull = 'Off',
+    [ValidateSet('Off','On')][string]$SwappedMask16 = 'Off',
+    [ValidateSet('Off','On')][string]$IramBlend = 'Off',
+    [ValidateSet('Off','On')][string]$IramLine = 'Off',
+    [ValidateSet('1','2')][string]$DrawTiles = '1',
+    [ValidateSet('0','1')][string]$NavCore = '0',
+    [ValidateSet('2','3')][string]$Draw0Priority = '2',
+    [ValidateSet('O2','O3')][string]$LvglOpt = 'O2',
+    [ValidateSet('Split','Psram')][string]$LvglPool = 'Split',
+    [ValidateSet('Off','On')][string]$DmaStaging = 'Off',
+    [ValidateSet('0','5')][string]$GdmaTxPriority = '0',
+    [ValidateSet('Off','On')][string]$TeIrqDisarm = 'Off',
+    [ValidateSet('Off','On')][string]$LockDiag = 'Off',
+    [ValidateSet('Off','On')][string]$GpioIsrReuse = 'Off'
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -122,14 +136,174 @@ try {
     } elseif ($BenchScene -ne 'Grid') {
         throw 'This branch does not support complex scene A/B parameters.'
     }
+    # Branch capability, not the branch name: the same defaults survive a
+    # future merge into valhalla. Older test branches keep their old defaults.
+    $consolidated = $cmakeSource.Contains('MOTO_DISPLAY_CONSOLIDATED_DEFAULTS')
+    if ($consolidated) {
+        if ($QspiMHz -ne '30' -or $DmaStaging -ne 'Off' -or $GdmaTxPriority -ne '0' -or $LvglOpt -ne 'O2' -or $IramLine -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $DrawTiles -ne '1' -or $NavCore -ne '0' -or $Draw0Priority -ne '2') {
+            throw 'Rejected L experiment: use display-render-l for historical A/B.'
+        }
+        # A rollback to a smaller buffer, native byte order, or a profiler
+        # deliberately selects the split/reference configuration by default.
+        # Explicit user flags are never overwritten.
+        $candidate = $BufferRows -eq '320' -and $QueueDepth -eq '10' -and $RasterProfile -eq 'Off' -and $FlushProfile -eq 'Off' -and $SwappedRGB565 -ne 'Off'
+        if (($PSBoundParameters.ContainsKey('RoundRoadCull') -and $RoundRoadCull -eq 'Off') -or ($PSBoundParameters.ContainsKey('IramBlend') -and $IramBlend -eq 'Off') -or ($PSBoundParameters.ContainsKey('LvglPool') -and $LvglPool -eq 'Split')) { $candidate = $false }
+        if ($candidate) {
+            if (-not $PSBoundParameters.ContainsKey('SwappedRGB565')) { $SwappedRGB565 = 'On' }
+            if (-not $PSBoundParameters.ContainsKey('RoundRoadCull')) { $RoundRoadCull = 'On' }
+            if (-not $PSBoundParameters.ContainsKey('IramBlend')) { $IramBlend = 'On' }
+            if (-not $PSBoundParameters.ContainsKey('LvglPool') -and $SwappedRGB565 -eq 'On') { $LvglPool = 'Psram' }
+            if (-not $PSBoundParameters.ContainsKey('TeIrqDisarm') -and $LvglPool -eq 'Psram' -and $SwappedRGB565 -eq 'On') { $TeIrqDisarm = 'On' }
+        }
+        if (-not $PSBoundParameters.ContainsKey('LockDiag')) { $LockDiag = 'On' }
+        if (-not $PSBoundParameters.ContainsKey('GpioIsrReuse')) { $GpioIsrReuse = 'On' }
+        Write-Host "Consolidated display defaults: candidate=$candidate pool=$LvglPool cull=$RoundRoadCull IRAM=$IramBlend TE-disarm=$TeIrqDisarm"
+    }
+    $l7Supported = $cmakeSource.Contains('L7A requires the complete L6 reference configuration')
+    if ($l7Supported) {
+        if ($LvglOpt -eq 'O3' -and ($RoundRoadCull -ne 'On' -or $IramBlend -ne 'On' -or $SwappedRGB565 -ne 'On' -or $DrawTiles -ne '1' -or $NavCore -ne '0' -or $Draw0Priority -ne '2' -or $IramLine -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off')) {
+            throw 'L7A LvglOpt O3 requires L6: SwappedRGB565 On, RoundRoadCull On, IramBlend On, Tile1, NavCore 0, Draw0Priority 2 and other experiments Off.'
+        }
+        # Explicit default clears the previous O3 experiment from the cache.
+        $buildArgs += "-DMOTO_ESP_LVGL_OPT=$LvglOpt"
+        Write-Host "LVGL optimization: $LvglOpt"
+    } elseif ($LvglOpt -ne 'O2') {
+        throw 'This branch does not support LvglOpt.'
+    }
+    if ($cmakeSource.Contains('L8B requires the complete L6 O2 reference configuration')) {
+        if ($LvglPool -eq 'Psram' -and ($LvglOpt -ne 'O2' -or $RoundRoadCull -ne 'On' -or $IramBlend -ne 'On' -or $SwappedRGB565 -ne 'On' -or $DrawTiles -ne '1' -or $NavCore -ne '0' -or $Draw0Priority -ne '2' -or $IramLine -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off')) {
+            throw 'L8B LvglPool Psram requires the L6 O2 reference configuration.'
+        }
+        $poolMode = if ($LvglPool -eq 'Psram') { 'ON' } else { 'OFF' }
+        $buildArgs += "-DMOTO_ESP_LVGL_SINGLE_PSRAM=$poolMode"
+        Write-Host "LVGL pool: $LvglPool"
+    } elseif ($LvglPool -ne 'Split') {
+        throw 'This branch does not support LvglPool.'
+    }
+    if ($cmakeSource.Contains('L8E2 requires L8B, QSPI30')) {
+        if ($DmaStaging -eq 'On' -and ($LvglPool -ne 'Psram' -or $QspiMHz -ne '30' -or $SwappedRGB565 -ne 'On' -or $QueueDepth -ne '10')) {
+            throw 'L8E2 DmaStaging On requires L8B, QSPI30, SwappedRGB565 On and baseline QueueDepth10.'
+        }
+        $buildArgs += "-DMOTO_ESP_LCD_STAGING=$($DmaStaging.ToUpperInvariant())"
+        Write-Host "DMA staging: $DmaStaging (On uses queue2 only during automatic benchmark)"
+    } elseif ($DmaStaging -ne 'Off') {
+        throw 'This branch does not support DmaStaging.'
+    }
+    if ($cmakeSource.Contains('L8E3 requires L8B direct DMA')) {
+        $l8e4Clock = $cmakeSource.Contains('MOTO_ESP_L8E4_QSPI40') -and $QspiMHz -eq '40'
+        if ($GdmaTxPriority -ne '0' -and ($LvglPool -ne 'Psram' -or $DmaStaging -ne 'Off' -or ($QspiMHz -ne '30' -and -not $l8e4Clock) -or $SwappedRGB565 -ne 'On' -or $QueueDepth -ne '10')) {
+            throw 'L8E3 GdmaTxPriority 5 requires L8B direct DMA, QSPI30 (or isolated L8E4 QSPI40), SwappedRGB565 On and QueueDepth10.'
+        }
+        if ($l8e4Clock -and $GdmaTxPriority -eq '5') { Write-Host 'L8E4: QSPI40 + GDMA TX5 only during automatic benchmark; normal boot QSPI30/default priority.' }
+        $buildArgs += "-DMOTO_ESP_GDMA_TX_PRIORITY=$GdmaTxPriority"
+        Write-Host "LCD GDMA TX priority: $GdmaTxPriority (5 only during automatic benchmark)"
+    } elseif ($GdmaTxPriority -ne '0') {
+        throw 'This branch does not support GdmaTxPriority.'
+    }
+    if ($cmakeSource.Contains('L8E5 requires L8B direct DMA')) {
+        if ($TeIrqDisarm -eq 'On' -and ($LvglPool -ne 'Psram' -or $DmaStaging -ne 'Off' -or $GdmaTxPriority -ne '0' -or $QspiMHz -ne '30' -or $SwappedRGB565 -ne 'On' -or $QueueDepth -ne '10')) {
+            throw 'L8E5 TeIrqDisarm On requires L8B direct DMA, QSPI30, default GDMA, SwappedRGB565 On and QueueDepth10.'
+        }
+        $buildArgs += "-DMOTO_ESP_TE_IRQ_DISARM=$($TeIrqDisarm.ToUpperInvariant())"
+        Write-Host "TE IRQ disarm: $TeIrqDisarm (automatic TE-OFF non-paced benchmark only)"
+    } elseif ($TeIrqDisarm -ne 'Off') {
+        throw 'This branch does not support TeIrqDisarm.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_LOCK_DIAG') -and $cmakeSource.Contains('MOTO_ESP_GPIO_ISR_REUSE')) {
+        $buildArgs += "-DMOTO_ESP_LOCK_DIAG=$($LockDiag.ToUpperInvariant())"
+        $buildArgs += "-DMOTO_ESP_GPIO_ISR_REUSE=$($GpioIsrReuse.ToUpperInvariant())"
+        Write-Host "L8E6 lock diagnostics: $LockDiag; GPIO ISR reuse: $GpioIsrReuse"
+    } elseif ($LockDiag -ne 'Off' -or $GpioIsrReuse -ne 'Off') {
+        throw 'This branch does not support LockDiag or GpioIsrReuse.'
+    }
+    # L5C: top-level option is mirrored by main's isolation guard.
+    if ($cmakeSource.Contains('L5C requires Tile1')) {
+        if ($Draw0Priority -eq '3' -and ($NavCore -ne '0' -or $DrawTiles -ne '1' -or $IramLine -ne 'Off' -or $IramBlend -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'L5C Draw0Priority 3 requires NavCore 0, DrawTiles 1, original swapped RGB565, L2/L3/L4 and profilers Off.'
+        }
+        $fairPriority = if ($Draw0Priority -eq '2') { 'ON' } else { 'OFF' }
+        $buildArgs += "-DMOTO_ESP_DRAW0_FAIR_PRIORITY=$fairPriority"
+        Write-Host "CPU0 draw worker priority policy: $Draw0Priority"
+    } elseif ($Draw0Priority -ne '2') {
+        throw 'This branch does not support Draw0Priority.'
+    } elseif ((Get-Content CMakeLists.txt -Raw).Contains('MOTO_ESP_DRAW0_FAIR_PRIORITY')) {
+        # Restore the historical default even when switching to K3.
+        $buildArgs += '-DMOTO_ESP_DRAW0_FAIR_PRIORITY=ON'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_NAV_PRODUCER_CORE')) {
+        if ($NavCore -eq '1' -and ($DrawTiles -ne '1' -or $IramLine -ne 'Off' -or $IramBlend -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'L5B NavCore 1 requires DrawTiles 1, original swapped RGB565, L2/L3/L4 Off and profilers Off.'
+        }
+        # Explicit default also resets a previous experiment's CMake cache.
+        $buildArgs += "-DMOTO_ESP_NAV_PRODUCER_CORE=$NavCore"
+        Write-Host "NAV producer core (dual-core profile): $NavCore"
+    } elseif ($NavCore -ne '0') {
+        throw 'This branch does not support NavCore.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_LVGL_DRAW_TILES')) {
+        if ($DrawTiles -eq '2' -and ($IramLine -ne 'Off' -or $IramBlend -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'L5A DrawTiles 2 requires original swapped RGB565, L2/L3/L4 Off and profilers Off.'
+        }
+        # Explicit even when omitted: never inherit Tile2 from CMake cache.
+        $buildArgs += "-DMOTO_ESP_LVGL_DRAW_TILES=$DrawTiles"
+        Write-Host "LVGL internal draw tiles: $DrawTiles"
+    } elseif ($DrawTiles -ne '1') {
+        throw 'This branch does not support DrawTiles.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_IRAM_LINE_SKEW')) {
+        if ($IramLine -eq 'On' -and ($IramBlend -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'IramLine requires IramBlend Off, original swapped RGB565, RoundRoadCull Off and profilers Off.'
+        }
+        $buildArgs += "-DMOTO_ESP_IRAM_LINE_SKEW=$($IramLine.ToUpperInvariant())"
+        Write-Host "IRAM line rasterizer: $IramLine"
+    } elseif ($IramLine -ne 'Off') {
+        throw 'This branch does not support IramLine.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_IRAM_SWAPPED_FILL')) {
+        if ($IramBlend -eq 'On' -and ($SwappedMask16 -ne 'Off' -or $IramLine -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'IramBlend requires original swapped RGB565, SwappedMask16/IramLine Off and profilers Off.'
+        }
+        if ($IramBlend -eq 'On' -and $RoundRoadCull -eq 'On') {
+            if (-not $cmakeSource.Contains('Moto L6: combined round-road culling + IRAM swapped fill')) {
+                throw 'This branch does not support the L6 combination.'
+            }
+            if ($DrawTiles -ne '1' -or $NavCore -ne '0' -or $Draw0Priority -ne '2') {
+                throw 'L6 requires DrawTiles 1, NavCore 0 and Draw0Priority 2.'
+            }
+            Write-Host 'L6: combined round-road culling + IRAM swapped fill'
+        }
+        $buildArgs += "-DMOTO_ESP_IRAM_SWAPPED_FILL=$($IramBlend.ToUpperInvariant())"
+        Write-Host "IRAM swapped fill: $IramBlend"
+    } elseif ($IramBlend -ne 'Off') {
+        throw 'This branch does not support IramBlend.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_SWAPPED_MASK16')) {
+        if ($SwappedMask16 -eq 'On' -and ($RoundRoadCull -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off' -or $SwappedRGB565 -eq 'Off')) {
+            throw 'SwappedMask16 requires swapped RGB565, RoundRoadCull Off and both profilers Off.'
+        }
+        $buildArgs += "-DMOTO_ESP_SWAPPED_MASK16=$($SwappedMask16.ToUpperInvariant())"
+        Write-Host "Swapped mask16: $SwappedMask16"
+    } elseif ($SwappedMask16 -ne 'Off') {
+        throw 'This branch does not support SwappedMask16.'
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_ROUND_ROAD_CULL')) {
+        $buildArgs += "-DMOTO_ESP_ROUND_ROAD_CULL=$($RoundRoadCull.ToUpperInvariant())"
+        Write-Host "Round road culling: $RoundRoadCull"
+    } elseif ($RoundRoadCull -ne 'Off') {
+        throw 'This branch does not support round road culling.'
+    }
     if ($cmakeSource.Contains('MOTO_ESP_SHORT_ROAD_SIMPLIFY')) {
         # Old experimental branches: never reuse an enabled cached trial.
         $buildArgs += '-DMOTO_ESP_SHORT_ROAD_SIMPLIFY=OFF'
     }
     if ($cmakeSource.Contains('MOTO_ESP_SWAPPED_RGB565')) {
-        if ($SwappedRGB565 -eq 'On' -and ($RasterProfile -ne 'Off' -or $BufferRows -ne '320' -or $QspiMHz -ne '30' -or $QueueDepth -ne '10')) {
-            throw 'Swapped RGB565 requires RasterProfile Off, BufferRows320, QSPI30 and queue10.'
+        $rasterSupportsSwapped = $cmakeSource.Contains('RasterProfile supports both byte orders (L1)')
+        $l8dClock = $cmakeSource.Contains('L8D requires explicit SwappedRGB565 ON') -and $LvglPool -eq 'Psram' -and $QspiMHz -eq '40'
+        if ($l8dClock -and $SwappedRGB565 -ne 'On') { throw 'L8D requires explicit SwappedRGB565 On.' }
+        if ($SwappedRGB565 -eq 'On' -and (($RasterProfile -ne 'Off' -and -not $rasterSupportsSwapped) -or $BufferRows -ne '320' -or ($QspiMHz -ne '30' -and -not $l8dClock) -or $QueueDepth -ne '10')) {
+            throw 'Swapped RGB565 requires compatible raster profiler (or RasterProfile Off), BufferRows320, queue10 and QSPI30 (except isolated L8D).'
         }
+        if ($l8dClock) { Write-Host 'L8D: 40 MHz only in automatic TE-OFF dual-core benchmark; normal boot 30 MHz.' }
         $buildArgs += "-DMOTO_ESP_SWAPPED_RGB565=$($SwappedRGB565.ToUpperInvariant())"
         Write-Host "GPS RGB565 swapped: $SwappedRGB565"
     } elseif ($cmakeSource.Contains('MOTO_ESP_SWAPPED_REPLAY')) {
@@ -175,7 +349,24 @@ try {
     foreach ($setting in $required) {
         if ($actual -cnotcontains $setting) { throw "Kconfig did not enable $setting; inspect sdkconfig before building." }
     }
+    # Verify generated commands before spending time building the experiment.
+    $verifyL7 = $l7Supported -and ($LvglOpt -eq 'O3' -or $PSBoundParameters.ContainsKey('LvglOpt')) -and $RoundRoadCull -eq 'On' -and $IramBlend -eq 'On'
+    if ($verifyL7) {
+        Invoke-Checked python @('../../scripts/diagnostics/check_esp_lvgl_opt.py', 'build/compile_commands.json', '--mode', $LvglOpt)
+    }
     Invoke-Checked idf.py ($buildArgs + @('build'))
+    if ($verifyL7) {
+        Invoke-Checked python @('../../scripts/diagnostics/check_esp_lvgl_opt.py', 'build/compile_commands.json', '--mode', $LvglOpt, '--elf', 'build/moto_gps_esp32.elf')
+    }
+    if ($cmakeSource.Contains('MOTO_ESP_IRAM_LINE_SKEW') -and $PSBoundParameters.ContainsKey('IramLine') -and -not $verifyL7) {
+        # Verify the optimized public function, section and size.
+        # Fail before flashing if the linker/optimizer changed the experiment.
+        Invoke-Checked python @('../../scripts/diagnostics/check_esp_iram_line.py', 'build/moto_gps_esp32.elf', '--mode', $IramLine)
+    }
+    if ($verifyL7 -or ($cmakeSource.Contains('MOTO_ESP_IRAM_SWAPPED_FILL') -and $PSBoundParameters.ContainsKey('IramBlend')) -or
+        ($cmakeSource.Contains('MOTO_ESP_IRAM_LINE_SKEW') -and $PSBoundParameters.ContainsKey('IramLine'))) {
+        Invoke-Checked idf.py @('size')
+    }
     if (-not $BuildOnly) {
         Invoke-Checked idf.py @('-p',$Port,'flash','monitor')
     }

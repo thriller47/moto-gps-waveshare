@@ -1,6 +1,22 @@
 # Moto Chat GPS — Manuale operativo
 
-**Aggiornato:** 1 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla · **Branch sperimentale mantenuto:** NewUI.
+**Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla · **Candidato display:** display-consolidated (CI/merge pendenti).
+
+## Collaudo display — branch `display-consolidated` (06/12/2026)
+
+Candidato unificato K3 + L6 + L8B + L8E5 + L8E6, collaudo hardware positivo, CI e merge pendenti. I branch di test K/L restano disponibili; valhalla non modificato. Pool LVGL unico 2064 KiB PSRAM (non ridotto), QSPI30 nominale/26,666 effettivo, 2x320 PSRAM queue10 DMA diretto, O2, cull conservativo, fill IRAM, lock diagnostics e GPIO reuse. TE disarm solo benchmark automatico TE OFF; TE ON conserva ISR e fallback RGB565. Nessun cambio BLE/Android.
+
+Da PowerShell Windows, checkout pulito (il launcher salva solo modifiche sdkconfig ammesse):
+
+~~~powershell
+cd C:\MotoGPS\moto-gps-waveshare
+git fetch origin
+git switch display-consolidated
+git merge --ff-only origin/display-consolidated
+.\install-moto-commands.ps1
+~~~
+
+Riaprire PowerShell. `moto-esp32 display-consolidated COM4` compila e flasha il profilo normale; `moto-esp32 display-consolidated COM4 -BenchScene Dense` prepara benchmark sintetico; replay: `moto-esp32 display-consolidated COM4 -BenchScene Replay -ReplayFile "C:\percorso\diagnostica.zip" -ReplayMode Standard` (sostituire con il file originale già usato; verificare hash/segmento, non distribuire fixture/binario). In Android: Diagnostica e replay GPS > Test rendering ESP32 > TE OFF > Benchmark automatico > Riavvia. Solo a banco. Verificare log MOTION_CADENCE16, LVGL_POOL single_psram, RGB565_SWAPPED, IRAM fill, round cull, L8E6_GPIO reuse_touch, L8E5 disarmed1 e BENCH_TE_IRQ costante, BENCH_DONE, reboot/handshake. Normale reboot TE OFF con probe attivo. Collaudo hardware 06/12 positivo: touch, radio/WiFi, standby/spegnimento nelle condizioni provate, TE ON legacy/OFF, riconnessione automatica all'accensione con BT attivo, strada fluida senza artefatti (32,59 FPS nei campioni). Replay identico 31,25 FPS, 656/656 eventi, SRAM minima41464B, zero timeout/errori. 2TE non richiesto, non ripristinare opzione Android. Caso BT smartphone OFF/ON con reconnect manuale separato. Dopo replay riflashare firmware normale `moto-esp32 display-consolidated COM4`; strada solo senza fixture. Se reconnect fallisce annotare log Android/ESP32 e confrontare valhalla; non modificare BLE senza evidenza. Rollback completo `moto-esp32 valhalla COM4` (launcher sceglie i default del ramo). Rollback diagnostico sul candidato: `-LvglPool Split -RoundRoadCull Off -IramBlend Off -TeIrqDisarm Off -SwappedRGB565 Auto`; per profiler usare split/reference. Gli esperimenti L rifiutati sono bloccati nella build candidata. CI e merge solo dopo autorizzazione.
 
 ## Collaudo BERTino — branch `test/offline-nlu`
 

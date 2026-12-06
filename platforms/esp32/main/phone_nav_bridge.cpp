@@ -132,13 +132,19 @@ bool PhoneNavBridge::start_renderer() {
   ESP_LOGI(kTag, "Before renderer: internal free=%lu largest=%lu",
            static_cast<unsigned long>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
            static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
+  // L5B: affinity only. Alternate (non-dual-core) profiles stay unpinned.
+#ifndef MOTO_ESP_NAV_PRODUCER_CORE
+#define MOTO_ESP_NAV_PRODUCER_CORE 0
+#endif
+  static_assert(MOTO_ESP_NAV_PRODUCER_CORE == 0 || MOTO_ESP_NAV_PRODUCER_CORE == 1,
+                "supported NAV producer core");
+  const BaseType_t render_core = board_port_display_profile_dual_core()
+      ? MOTO_ESP_NAV_PRODUCER_CORE : tskNO_AFFINITY;
 #if CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
-  const BaseType_t render_core = board_port_display_profile_dual_core() ? 0 : tskNO_AFFINITY;
   const BaseType_t created_ok = xTaskCreatePinnedToCoreWithCaps(
       render_task, "moto_ui_render", 8'192, this, 2, &created, render_core,
       MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 #else
-  const BaseType_t render_core = board_port_display_profile_dual_core() ? 0 : tskNO_AFFINITY;
   const BaseType_t created_ok = xTaskCreatePinnedToCore(
       render_task, "moto_ui_render", 8'192, this, 2, &created, render_core);
 #endif
@@ -160,7 +166,7 @@ bool PhoneNavBridge::start_renderer() {
            "internal"
 #endif
   );
-  ESP_LOGI(kTag, "NAV_RENDER_AFFINITY requested_core=%d dual_core=%d",
+  ESP_LOGI(kTag, "NAV_RENDER_AFFINITY requested_core=%d dual_core=%d priority=2",
            static_cast<int>(render_core), board_port_display_profile_dual_core());
   render_task_handle_.store(created, std::memory_order_release);
   // Also covers a render request submitted between task creation and handle
@@ -171,8 +177,8 @@ bool PhoneNavBridge::start_renderer() {
 }
 
 #ifndef ESP_PLATFORM
-void PhoneNavBridge::render_pending_for_test() {
-  render_pending();
+bool PhoneNavBridge::render_pending_for_test() {
+  return render_pending();
 }
 #endif
 
@@ -263,15 +269,15 @@ void PhoneNavBridge::on_imu_sample(float heading_rate_dps,
       return;
     }
     snapshot_.heading_deg = heading_fusion_.heading_deg();
-    // The QMI8658 runs at 125 Hz. Reproject at the display's unified 40 Hz
-    // cadence; requests still coalesce if one physical refresh runs long.
+    // Keep QMI8658 at 125 Hz; only the presentation request cadence changes.
+    // Preserve the nominal phase rather than rounding each interval to an
+    // integer number of IMU samples. Pending requests still coalesce.
+    constexpr auto period_ms = moto::nav::kMovingMotionPeriodMs;
     if (sample_ms >= last_motion_present_ms_ &&
-        sample_ms - last_motion_present_ms_ >= 25 &&
+        sample_ms - last_motion_present_ms_ >= period_ms &&
         snapshot_.has_route_view) {
-      // Preserve the 25 ms phase. Setting this to sample_ms quantizes every
-      // interval to four 8 ms samples (32 ms), silently reducing 40 to 31 Hz.
       last_motion_present_ms_ +=
-          ((sample_ms - last_motion_present_ms_) / 25U) * 25U;
+          ((sample_ms - last_motion_present_ms_) / period_ms) * period_ms;
       should_present = true;
     }
   }
@@ -447,7 +453,7 @@ void PhoneNavBridge::update_auto_benchmark() {
   constexpr int road_count = kDenseRoadCount;
   constexpr int point_count = road_count * vertices_per_road;
   const auto now = monotonic_ms();
-  // This method is owned by the existing 25ms motion task.
+  // This method is owned by the motion clock task.
   if (auto_bench_phase_ == kPhaseCount) {
     if (now - auto_bench_start_ms_ >= 1500U) {
       ESP_LOGI(kTag, "BENCH_DONE phases=%d; rebooting normal profile", kPhaseCount);
@@ -558,7 +564,7 @@ void PhoneNavBridge::update_motion_tick() {
     motion = snapshot_.state == moto::nav::NavState::Navigating &&
              snapshot_.has_route_view;
   }
-  // The 25 ms tick must remain: it advances the real phone route smoothly
+  // The periodic motion tick advances the real phone route smoothly
   // even when no new QMI8658 heading event arrives.
   if (motion) present_motion();
 }
@@ -596,8 +602,8 @@ void PhoneNavBridge::service_diagnostics(std::uint64_t now_ms) {
     }
   }
 #endif
-  // Called only by the low-priority 25 ms motion clock; no work from BLE RX or
-  // from the 40 Hz display renderer. No send or allocation when OFF.
+  // Called only by the low-priority motion clock; no work from BLE RX or
+  // from the display renderer. No send or allocation when OFF.
   // OFF/disconnection also discards an unsent previous-session batch.
   if (moto_diag_mode() == 0) {
     pending_diagnostic_batch_.records.clear();
@@ -1224,11 +1230,11 @@ void PhoneNavBridge::request_render(std::uint32_t flags) noexcept {
 #endif
 }
 
-void PhoneNavBridge::render_pending() {
+bool PhoneNavBridge::render_pending() {
   const std::uint32_t requested =
       pending_render_flags_.exchange(0, std::memory_order_acq_rel);
   if (requested == 0U) {
-    return;
+    return false;
   }
 
   const bool navigation = (requested & RenderNavigation) != 0U;
@@ -1268,7 +1274,7 @@ void PhoneNavBridge::render_pending() {
     #endif
     if (navigation) {
       // Geometry and strings are refreshed only for a real navigation update.
-      // At IMU cadence (up to 40 Hz), snapshot_ changes heading only; avoid
+      // At motion cadence, snapshot_ changes heading only; avoid
       // copying the heavy road/building/route arrays on every motion tick.
       render_snapshot_ = snapshot_;
       render_geometry_sequence_ = geometry_sequence_;
@@ -1311,7 +1317,7 @@ void PhoneNavBridge::render_pending() {
     nav_bench_projection = nav_bench_proj_max = nav_bench_lock_max = nav_bench_apply_max = 0;
     nav_bench_count = nav_bench_timeouts = 0;
   }
-  if (bench_phase >= moto_auto_benchmark::kPhaseCount) return;
+  if (bench_phase >= moto_auto_benchmark::kPhaseCount) return false;
   const bool bench_measuring = bench_phase >= 0;
   const auto bench_projection_start = bench_measuring ? esp_timer_get_time() : 0;
   if (bench_measuring) {
@@ -1401,7 +1407,7 @@ void PhoneNavBridge::render_pending() {
     vTaskDelay(pdMS_TO_TICKS(10));
 #endif
     request_render(requested);
-    return;
+    return false;
   }
 #if defined(ESP_PLATFORM) && (defined(MOTO_ESP_CURVE_ZOOM_EXPERIMENT) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT))
   const std::uint64_t lock_done_us =
@@ -1484,17 +1490,22 @@ void PhoneNavBridge::render_pending() {
     lvgl_apply_max_us = 0;
   }
 #endif
+  return navigation || motion;
 }
 
 #ifdef ESP_PLATFORM
 void PhoneNavBridge::render_task(void* context) {
+  // One observation at task entry, no hot-loop instrumentation. For the
+  // unpinned alternate profile this is only the initial executing core.
+  ESP_LOGI(kTag, "NAV_RENDER_STARTED actual_core=%d priority=%u",
+           static_cast<int>(xPortGetCoreID()),
+           static_cast<unsigned>(uxTaskPriorityGet(nullptr)));
   static_cast<PhoneNavBridge*>(context)->run_renderer();
 }
 
 void PhoneNavBridge::run_renderer() {
   // Motion-only requests are paced; critical BLE updates must remain immediate.
-  std::uint64_t last_map_apply_ms = 0;
-  float last_heading_deg = 0.0F;
+  moto::nav::MotionRenderPacingClock pacing;
   while (true) {
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     while (true) {
@@ -1516,9 +1527,8 @@ void PhoneNavBridge::run_renderer() {
             ;
         const std::uint32_t period = force_moving_period
             ? moto::nav::kMovingMotionPeriodMs
-            : moto::nav::motion_render_period_ms(speed_mps, last_heading_deg, heading_deg);
-        const std::uint32_t wait = moto::nav::remaining_motion_wait_ms(
-            last_map_apply_ms, monotonic_ms(), period);
+            : moto::nav::motion_render_period_ms(speed_mps, pacing.last_heading_deg(), heading_deg);
+        const std::uint32_t wait = pacing.wait_ms(monotonic_ms(), period);
         if (wait > 0U) {
           // Keep the motion flag pending. A critical navigation notification
           // interrupts this wait and will bypass the motion throttle.
@@ -1527,12 +1537,14 @@ void PhoneNavBridge::run_renderer() {
           continue;
         }
       }
-      const bool updates_map =
-          (pending & (RenderNavigation | RenderMotion)) != 0U;
-      render_pending();
-      if (updates_map) {
-        last_map_apply_ms = monotonic_ms();
-        last_heading_deg = render_snapshot_.heading_deg;
+      // Capture the start of preparation/lock/apply, but only publish that
+      // timestamp after a successful update. Critical navigation requests
+      // still bypass the wait above and refresh the same pacing clock.
+      const auto start_ms = monotonic_ms();
+      const bool applied = render_pending();
+      if (applied) {
+        pacing.record_result(true, start_ms, monotonic_ms(),
+                             render_snapshot_.heading_deg);
       }
     }
   }

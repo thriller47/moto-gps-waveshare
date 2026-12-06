@@ -211,6 +211,19 @@ bool road_cache_enabled = true;
 #endif
 
 #if defined(ESP_PLATFORM)
+#if defined(MOTO_ESP_ROUND_ROAD_CULL)
+constexpr bool round_road_cull_enabled = true;
+#else
+constexpr bool round_road_cull_enabled = false;
+#endif
+#elif defined(__EMSCRIPTEN__)
+constexpr bool round_road_cull_enabled = false;
+#else
+bool round_road_cull_enabled = false;
+std::uint32_t native_round_road_culls = 0;
+#endif
+
+#if defined(ESP_PLATFORM)
 constexpr bool adaptive_road_bands =
 #if defined(MOTO_ESP_ADAPTIVE_ROAD_BANDS)
     true;
@@ -458,6 +471,20 @@ void draw_road_scene(lv_event_t *event) {
     const auto callback_start_us = esp_timer_get_time();
 #endif
     const bool cached = road_cache_enabled && road_cache.matches(object_area.x1, object_area.y1);
+    // Physical display coordinates, not the map object's coordinates.
+    // Compile-time disabled on Web and default OFF on ESP32.
+    static_assert(MOTO_UI_CANVAS_WIDTH == 466 && MOTO_UI_CANVAS_HEIGHT == 466);
+    const auto outside_panel = [&](const lv_draw_line_dsc_t &candidate) {
+        if(!round_road_cull_enabled ||
+           !moto_road_segment_clip::outside_round_panel(candidate.p1, candidate.p2,
+                                                        candidate.width)) return false;
+        UI_PERF(++ui_perf.segments_culled);
+        UI_PERF(++ui_perf.road_round_culls);
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+        ++native_round_road_culls;
+#endif
+        return true;
+    };
     UI_PERF(if(cached) ++ui_perf.road_cache_draws; else ++ui_perf.road_reference_draws);
     for(std::uint8_t index = 0; index < ui.nav_road_polyline_count; ++index) {
         const moto_ui_polyline_span_t span = ui.nav_road_spans[index];
@@ -493,6 +520,12 @@ void draw_road_scene(lv_event_t *event) {
                 }
                 line.p1 = edge.p1;
                 line.p2 = edge.p2;
+                if(outside_panel(line)) {
+                    // This edge passed the old rectangular test, so the
+                    // reference would consume round_start even if clipped.
+                    line.round_start = 0;
+                    continue;
+                }
                 draw_map_line(layer, line, &edge, true);
                 UI_PERF(++ui_perf.segments_submitted);
                 // Preserve reference cap semantics, including skipped edges.
@@ -523,6 +556,10 @@ void draw_road_scene(lv_event_t *event) {
             line.p2.x += object_area.x1;
             line.p1.y += object_area.y1;
             line.p2.y += object_area.y1;
+            if(outside_panel(line)) {
+                line.round_start = 0;
+                continue;
+            }
             draw_map_line(layer, line, nullptr, true);
             UI_PERF(++ui_perf.segments_submitted);
             line.round_start = 0;
@@ -2121,6 +2158,24 @@ extern "C" void moto_nav_ui_set_road_cache_enabled(uint8_t enabled) {
     }
 #else
     (void)enabled;
+#endif
+}
+
+extern "C" void moto_nav_ui_set_round_road_cull_enabled(uint8_t enabled) {
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+    round_road_cull_enabled = enabled != 0;
+    native_round_road_culls = 0;
+    if(ui.nav_roads_layer != nullptr) lv_obj_invalidate(ui.nav_roads_layer);
+#else
+    (void)enabled;
+#endif
+}
+
+extern "C" uint32_t moto_nav_ui_native_round_road_cull_count(void) {
+#if !defined(ESP_PLATFORM) && !defined(__EMSCRIPTEN__)
+    return native_round_road_culls;
+#else
+    return 0;
 #endif
 }
 

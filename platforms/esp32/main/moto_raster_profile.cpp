@@ -15,6 +15,7 @@ struct Worker {
   std::uint32_t rng = 1;
   bool sampling = false;
   std::uint32_t mask_calls = 0, rgb_calls = 0, rgb_masked_calls = 0;
+  std::uint32_t rgb_swapped_calls = 0;
   std::uint64_t line_cycles = 0, mask_cycles = 0, rgb_cycles = 0;
   std::uint64_t mask_px = 0, rgb_px = 0, rgb_masked_px = 0;
 };
@@ -92,18 +93,29 @@ extern "C" lv_draw_sw_mask_res_t moto_profile_mask(void *masks[], lv_opa_t *buf,
   return result;
 }
 
-extern "C" void moto_profile_rgb565(lv_draw_sw_blend_fill_dsc_t *dsc) {
-  // Count RGB565 COLOR fills inside sampled line calls, including any
-  // round caps; not image blends and not all display blending.
+namespace {
+// Compile-time selection: call the exact original blend implementation
+// in both the sampled and unsampled paths. Count only color fills inside
+// sampled lines; image blends and unrelated fills are not profiled.
+template<bool Swapped>
+inline void profile_rgb_fill(lv_draw_sw_blend_fill_dsc_t *dsc) {
+  auto blend = [](lv_draw_sw_blend_fill_dsc_t *fill) {
+    if constexpr (Swapped) {
+      lv_draw_sw_blend_color_to_rgb565_swapped(fill);
+    } else {
+      lv_draw_sw_blend_color_to_rgb565(fill);
+    }
+  };
   auto &w = worker();
   if(!w.sampling) {
-    lv_draw_sw_blend_color_to_rgb565(dsc);
+    blend(dsc);
     return;
   }
   const auto start = cycles();
-  lv_draw_sw_blend_color_to_rgb565(dsc);
+  blend(dsc);
   w.rgb_cycles += static_cast<std::uint32_t>(cycles() - start);
   ++w.rgb_calls;
+  if constexpr (Swapped) ++w.rgb_swapped_calls;
   if(dsc->dest_w > 0 && dsc->dest_h > 0) {
     const auto px = static_cast<std::uint64_t>(dsc->dest_w) * static_cast<unsigned>(dsc->dest_h);
     w.rgb_px += px;
@@ -112,6 +124,15 @@ extern "C" void moto_profile_rgb565(lv_draw_sw_blend_fill_dsc_t *dsc) {
       w.rgb_masked_px += px;
     }
   }
+}
+} // namespace
+
+extern "C" void moto_profile_rgb565(lv_draw_sw_blend_fill_dsc_t *dsc) {
+  profile_rgb_fill<false>(dsc);
+}
+
+extern "C" void moto_profile_rgb565_swapped(lv_draw_sw_blend_fill_dsc_t *dsc) {
+  profile_rgb_fill<true>(dsc);
 }
 
 extern "C" lv_draw_task_t *moto_profile_next_task(lv_layer_t *layer, lv_draw_task_t *prev,
@@ -140,11 +161,11 @@ void moto_raster_profile_phase(int previous, int next) {
     for(unsigned core = 0; core < 2; ++core) {
       const auto &w = workers[core];
       ESP_LOGI(kTag,
-        "BENCH_RASTER phase=%d core=%u lines=%lu diagonal=%lu sampled=%lu sampled_diagonal=%lu line_cycles=%llu mask_calls=%lu mask_px=%llu mask_cycles=%llu rgb_calls=%lu rgb_px=%llu rgb_cycles=%llu rgb_masked_calls=%lu rgb_masked_px=%llu",
+        "BENCH_RASTER phase=%d core=%u lines=%lu diagonal=%lu sampled=%lu sampled_diagonal=%lu line_cycles=%llu mask_calls=%lu mask_px=%llu mask_cycles=%llu rgb_calls=%lu rgb_px=%llu rgb_cycles=%llu rgb_masked_calls=%lu rgb_masked_px=%llu rgb_swapped_calls=%lu",
         previous, core, ul(w.lines), ul(w.diagonal), ul(w.sampled), ul(w.sampled_diagonal),
         ull(w.line_cycles), ul(w.mask_calls), ull(w.mask_px), ull(w.mask_cycles),
         ul(w.rgb_calls), ull(w.rgb_px), ull(w.rgb_cycles), ul(w.rgb_masked_calls),
-        ull(w.rgb_masked_px));
+        ull(w.rgb_masked_px), ul(w.rgb_swapped_calls));
     }
     ESP_LOGI(kTag,
       "BENCH_DISPATCH phase=%d searches=%lu empty=%lu found=%lu search_cycles=%llu line_tasks=%lu line_area_px=%llu",
