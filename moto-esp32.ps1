@@ -136,6 +136,29 @@ try {
     } elseif ($BenchScene -ne 'Grid') {
         throw 'This branch does not support complex scene A/B parameters.'
     }
+    # Branch capability, not the branch name: the same defaults survive a
+    # future merge into valhalla. Older test branches keep their old defaults.
+    $consolidated = $cmakeSource.Contains('MOTO_DISPLAY_CONSOLIDATED_DEFAULTS')
+    if ($consolidated) {
+        if ($QspiMHz -ne '30' -or $DmaStaging -ne 'Off' -or $GdmaTxPriority -ne '0' -or $LvglOpt -ne 'O2' -or $IramLine -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $DrawTiles -ne '1' -or $NavCore -ne '0' -or $Draw0Priority -ne '2') {
+            throw 'Rejected L experiment: use display-render-l for historical A/B.'
+        }
+        # A rollback to a smaller buffer, native byte order, or a profiler
+        # deliberately selects the split/reference configuration by default.
+        # Explicit user flags are never overwritten.
+        $candidate = $BufferRows -eq '320' -and $QueueDepth -eq '10' -and $RasterProfile -eq 'Off' -and $FlushProfile -eq 'Off' -and $SwappedRGB565 -ne 'Off'
+        if (($PSBoundParameters.ContainsKey('RoundRoadCull') -and $RoundRoadCull -eq 'Off') -or ($PSBoundParameters.ContainsKey('IramBlend') -and $IramBlend -eq 'Off') -or ($PSBoundParameters.ContainsKey('LvglPool') -and $LvglPool -eq 'Split')) { $candidate = $false }
+        if ($candidate) {
+            if (-not $PSBoundParameters.ContainsKey('SwappedRGB565')) { $SwappedRGB565 = 'On' }
+            if (-not $PSBoundParameters.ContainsKey('RoundRoadCull')) { $RoundRoadCull = 'On' }
+            if (-not $PSBoundParameters.ContainsKey('IramBlend')) { $IramBlend = 'On' }
+            if (-not $PSBoundParameters.ContainsKey('LvglPool') -and $SwappedRGB565 -eq 'On') { $LvglPool = 'Psram' }
+            if (-not $PSBoundParameters.ContainsKey('TeIrqDisarm') -and $LvglPool -eq 'Psram' -and $SwappedRGB565 -eq 'On') { $TeIrqDisarm = 'On' }
+        }
+        if (-not $PSBoundParameters.ContainsKey('LockDiag')) { $LockDiag = 'On' }
+        if (-not $PSBoundParameters.ContainsKey('GpioIsrReuse')) { $GpioIsrReuse = 'On' }
+        Write-Host "Consolidated display defaults: candidate=$candidate pool=$LvglPool cull=$RoundRoadCull IRAM=$IramBlend TE-disarm=$TeIrqDisarm"
+    }
     $l7Supported = $cmakeSource.Contains('L7A requires the complete L6 reference configuration')
     if ($l7Supported) {
         if ($LvglOpt -eq 'O3' -and ($RoundRoadCull -ne 'On' -or $IramBlend -ne 'On' -or $SwappedRGB565 -ne 'On' -or $DrawTiles -ne '1' -or $NavCore -ne '0' -or $Draw0Priority -ne '2' -or $IramLine -ne 'Off' -or $SwappedMask16 -ne 'Off' -or $RasterProfile -ne 'Off' -or $FlushProfile -ne 'Off')) {

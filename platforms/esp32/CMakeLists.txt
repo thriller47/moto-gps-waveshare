@@ -64,7 +64,7 @@ if(NOT MOTO_ESP_LVGL_POOL_KIB MATCHES "^(16|32|64)$")
     message(FATAL_ERROR "MOTO_ESP_LVGL_POOL_KIB must be 16, 32 or 64")
 endif()
 add_compile_definitions(MOTO_ESP_LVGL_POOL_KIB=${MOTO_ESP_LVGL_POOL_KIB})
-option(MOTO_ESP_LVGL_SINGLE_PSRAM "L8B single 2064 KiB LVGL PSRAM pool" OFF)
+option(MOTO_ESP_LVGL_SINGLE_PSRAM "Single 2064 KiB LVGL PSRAM pool (L8B)" ON)
 if(MOTO_ESP_LVGL_SINGLE_PSRAM)
     if(NOT MOTO_ESP_LVGL_POOL_KIB STREQUAL "16")
         message(FATAL_ERROR "L8B requires the 16 KiB baseline")
@@ -94,7 +94,7 @@ endif()
 
 # L4A: placement only; registered via main's linker fragment before
 # the IDF linker generator runs. Leave the existing mask placement alone.
-option(MOTO_ESP_IRAM_SWAPPED_FILL "Place only the original swapped color-fill in IRAM" OFF)
+option(MOTO_ESP_IRAM_SWAPPED_FILL "Place only the original swapped color-fill in IRAM" ON)
 if(MOTO_ESP_IRAM_SWAPPED_FILL)
     if(MOTO_ESP_SWAPPED_MASK16 OR MOTO_ESP_RGB565_FAST_BLEND_RETEST OR NOT MOTO_ESP_IRAM_MASKS)
         message(FATAL_ERROR "L4A requires original blending and existing IRAM masks")
@@ -155,6 +155,13 @@ set(MOTO_ESP_LVGL_OPT "O2" CACHE STRING "LVGL optimization experiment (O2 or O3)
 set_property(CACHE MOTO_ESP_LVGL_OPT PROPERTY STRINGS O2 O3)
 if(NOT MOTO_ESP_LVGL_OPT MATCHES "^O[23]$")
     message(FATAL_ERROR "MOTO_ESP_LVGL_OPT must be O2 or O3")
+endif()
+# The rejected L trials remain in the historical test branch. Do not
+# compile their paths into this consolidation candidate, even with stale cache.
+if(MOTO_ESP_SWAPPED_MASK16 OR MOTO_ESP_IRAM_LINE_SKEW
+   OR MOTO_ESP_LCD_STAGING OR MOTO_ESP_LVGL_OPT STREQUAL "O3"
+   OR NOT MOTO_ESP_DRAW0_FAIR_PRIORITY)
+    message(FATAL_ERROR "Rejected L experiment: use display-render-l for historical A/B")
 endif()
 project(moto_gps_esp32)
 

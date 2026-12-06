@@ -350,11 +350,25 @@ jobs:
             -DMOTO_ESP_DRAW_BUFFER_RETEST_MODE=PSRAM320
             -DMOTO_ESP_LCD_QUEUE_DEPTH=10
             -DMOTO_ESP_LCD_CLOCK_OVERRIDE=0
-            -DMOTO_ESP_SWAPPED_RGB565=AUTO
+            -DMOTO_ESP_SWAPPED_RGB565=ON
+            -DMOTO_ESP_ROUND_ROAD_CULL=ON
+            -DMOTO_ESP_IRAM_SWAPPED_FILL=ON
+            -DMOTO_ESP_LVGL_SINGLE_PSRAM=ON
+            -DMOTO_ESP_TE_IRQ_DISARM=ON
+            -DMOTO_ESP_LOCK_DIAG=ON
+            -DMOTO_ESP_GPIO_ISR_REUSE=ON
+            -DMOTO_ESP_LVGL_OPT=O2
+            -DMOTO_ESP_LVGL_DRAW_TILES=1
+            -DMOTO_ESP_NAV_PRODUCER_CORE=0
+            -DMOTO_ESP_DRAW0_FAIR_PRIORITY=ON
+            -DMOTO_ESP_LCD_STAGING=OFF
+            -DMOTO_ESP_GDMA_TX_PRIORITY=0
+            -DMOTO_ESP_SWAPPED_MASK16=OFF
+            -DMOTO_ESP_IRAM_LINE_SKEW=OFF
             -DMOTO_ESP_BENCH_SCENE=GRID
             -DMOTO_ESP_RASTER_PROFILE=OFF
             -DMOTO_ESP_FLUSH_PROFILE=OFF
-            -DMOTO_ESP_TURN_ASSIST_EXPERIMENT=${{ (github.ref == 'refs/heads/valhalla' || github.base_ref == 'valhalla' || github.ref == 'refs/heads/integration-valhalla-display' || github.ref == 'refs/heads/test/offline-nlu' || (github.ref == 'refs/heads/display-performance' || github.ref == 'refs/heads/display-performance-lvgl96') || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119') && 'ON' || 'OFF' }} build
+            -DMOTO_ESP_TURN_ASSIST_EXPERIMENT=${{ (github.ref == 'refs/heads/valhalla' || github.ref == 'refs/heads/display-consolidated' || github.base_ref == 'valhalla' || github.ref == 'refs/heads/integration-valhalla-display' || github.ref == 'refs/heads/test/offline-nlu' || (github.ref == 'refs/heads/display-performance' || github.ref == 'refs/heads/display-performance-lvgl96') || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119') && 'ON' || 'OFF' }} build
 
       - name: Verify consolidated ESP32 build profile
         run: |
@@ -363,7 +377,17 @@ jobs:
           grep -Fxq 'MOTO_ESP_DRAW_BUFFER_RETEST_MODE:STRING=PSRAM320' "$cache"
           grep -Fxq 'MOTO_ESP_LCD_QUEUE_DEPTH:STRING=10' "$cache"
           grep -Fxq 'MOTO_ESP_LCD_CLOCK_OVERRIDE:STRING=0' "$cache"
-          grep -Fxq 'MOTO_ESP_SWAPPED_RGB565:STRING=AUTO' "$cache"
+          grep -Fxq 'MOTO_ESP_SWAPPED_RGB565:STRING=ON' "$cache"
+          for option in MOTO_ESP_ROUND_ROAD_CULL MOTO_ESP_IRAM_SWAPPED_FILL MOTO_ESP_LVGL_SINGLE_PSRAM MOTO_ESP_TE_IRQ_DISARM MOTO_ESP_LOCK_DIAG MOTO_ESP_GPIO_ISR_REUSE MOTO_ESP_DRAW0_FAIR_PRIORITY; do
+            grep -Fxq "$option:BOOL=ON" "$cache"
+          done
+          for option in MOTO_ESP_LCD_STAGING MOTO_ESP_SWAPPED_MASK16 MOTO_ESP_IRAM_LINE_SKEW; do
+            grep -Fxq "$option:BOOL=OFF" "$cache"
+          done
+          grep -Fxq 'MOTO_ESP_LVGL_OPT:STRING=O2' "$cache"
+          grep -Fxq 'MOTO_ESP_LVGL_DRAW_TILES:STRING=1' "$cache"
+          grep -Fxq 'MOTO_ESP_NAV_PRODUCER_CORE:STRING=0' "$cache"
+          grep -Fxq 'MOTO_ESP_GDMA_TX_PRIORITY:STRING=0' "$cache"
           grep -Fxq 'MOTO_ESP_BENCH_SCENE:STRING=GRID' "$cache"
           grep -Fxq 'MOTO_ESP_RASTER_PROFILE:BOOL=OFF' "$cache"
           grep -Fxq 'MOTO_ESP_FLUSH_PROFILE:BOOL=OFF' "$cache"
@@ -378,7 +402,7 @@ jobs:
 
       - name: Verify TURN ASSIST enabled in valhalla/test build
         if: >-
-          ${{ github.ref == 'refs/heads/valhalla' || github.base_ref == 'valhalla' || github.ref == 'refs/heads/integration-valhalla-display' || github.ref == 'refs/heads/test/offline-nlu' || (github.ref == 'refs/heads/display-performance' || github.ref == 'refs/heads/display-performance-lvgl96') || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119' }}
+          ${{ github.ref == 'refs/heads/valhalla' || github.ref == 'refs/heads/display-consolidated' || github.base_ref == 'valhalla' || github.ref == 'refs/heads/integration-valhalla-display' || github.ref == 'refs/heads/test/offline-nlu' || (github.ref == 'refs/heads/display-performance' || github.ref == 'refs/heads/display-performance-lvgl96') || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119' }}
         run: |
           grep -Fxq 'MOTO_ESP_TURN_ASSIST_EXPERIMENT:BOOL=ON' platforms/esp32/build/CMakeCache.txt
           test -s platforms/esp32/build/moto-gps-waveshare.bin

@@ -144,9 +144,9 @@ if(NOT MOTO_ESP_ROAD_CACHE_RETEST)
         MOTO_ESP_ROAD_CACHE_DISABLED=1)
 endif()
 
-# L2: optional physical panel culling, gray roads only. Off is the safe
-# baseline; explicit launcher selection also clears old CMake cache values.
-option(MOTO_ESP_ROUND_ROAD_CULL "Cull gray segments wholly outside padded round panel" OFF)
+# MOTO_DISPLAY_CONSOLIDATED_DEFAULTS: validated L2/L4A/L8B candidate.
+# Explicit OFF remains available for rollback and profiler A/B.
+option(MOTO_ESP_ROUND_ROAD_CULL "Cull gray segments wholly outside padded round panel" ON)
 if(MOTO_ESP_ROUND_ROAD_CULL)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_ROUND_ROAD_CULL=1)
 endif()
@@ -242,13 +242,17 @@ message(STATUS "Moto benchmark scene: ${MOTO_ESP_BENCH_SCENE}")
 # J: select byte order for GPS display initialization, before first refresh.
 # AUTO promotes the validated I format only on the tested build profile.
 # New cache key intentionally ignores the historical replay-only option.
-set(MOTO_ESP_SWAPPED_RGB565 "AUTO" CACHE STRING "GPS display RGB565 byte order (AUTO, ON or OFF)")
+set(MOTO_ESP_SWAPPED_RGB565 "ON" CACHE STRING "GPS display RGB565 byte order (AUTO, ON or OFF)")
 set_property(CACHE MOTO_ESP_SWAPPED_RGB565 PROPERTY STRINGS AUTO ON OFF)
 if(NOT MOTO_ESP_SWAPPED_RGB565 MATCHES "^(AUTO|ON|OFF)$")
     message(FATAL_ERROR "MOTO_ESP_SWAPPED_RGB565 must be AUTO, ON or OFF")
 endif()
 # L8D: only the L8B single-pool configuration may retest swapped QSPI40.
 # The later L8B guard still requires every L6 O2 setting.
+# Keep the known failing clock override out of the candidate.
+if(NOT MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "0")
+    message(FATAL_ERROR "Consolidated display requires QSPI30 build override0; use display-render-l for historical clock trials")
+endif()
 set(moto_l8d_clock OFF)
 if(MOTO_ESP_LVGL_SINGLE_PSRAM AND MOTO_ESP_LCD_CLOCK_OVERRIDE STREQUAL "40")
     if(NOT MOTO_ESP_SWAPPED_RGB565 STREQUAL "ON")
@@ -408,7 +412,7 @@ endif()
 
 # L8E5: disarm only GPIO13 after the stable TE startup probe.
 # Keep the original ISR service, touch handler, semaphore and callbacks.
-option(MOTO_ESP_TE_IRQ_DISARM "L8E5 disable TE GPIO IRQ after stable probe in automatic benchmark" OFF)
+option(MOTO_ESP_TE_IRQ_DISARM "L8E5 disable TE GPIO IRQ after stable probe in automatic benchmark" ON)
 if(MOTO_ESP_TE_IRQ_DISARM)
     if(NOT MOTO_ESP_LVGL_SINGLE_PSRAM
        OR MOTO_ESP_LCD_STAGING
@@ -423,8 +427,8 @@ if(MOTO_ESP_TE_IRQ_DISARM)
 endif()
 
 # L8E6: independent diagnostics and GPIO initialization ownership.
-option(MOTO_ESP_LOCK_DIAG "L8E6A log failed board LVGL lock acquisitions" OFF)
-option(MOTO_ESP_GPIO_ISR_REUSE "L8E6B register TE after the touch-owned ISR service" OFF)
+option(MOTO_ESP_LOCK_DIAG "L8E6A log failed board LVGL lock acquisitions" ON)
+option(MOTO_ESP_GPIO_ISR_REUSE "L8E6B register TE after the touch-owned ISR service" ON)
 if(MOTO_ESP_LOCK_DIAG)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_LOCK_DIAG=1)
     message(STATUS "L8E6A: board LVGL lock failure attribution enabled")
@@ -432,6 +436,14 @@ endif()
 if(MOTO_ESP_GPIO_ISR_REUSE)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_GPIO_ISR_REUSE=1)
     message(STATUS "L8E6B: touch first, reuse GPIO ISR service for TE")
+endif()
+
+# Fail closed on rejected alternatives even if an old build cache requested
+# them. Other diagnostic rollback modes are still explicitly selectable.
+if(NOT MOTO_ESP_GDMA_TX_PRIORITY STREQUAL "0"
+   OR NOT MOTO_ESP_LVGL_DRAW_TILES STREQUAL "1"
+   OR NOT MOTO_ESP_NAV_PRODUCER_CORE STREQUAL "0")
+    message(FATAL_ERROR "Rejected L experiment: use display-render-l for historical A/B")
 endif()
 
 # L7A is deliberately based on the measured L6 combination.

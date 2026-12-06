@@ -46,15 +46,16 @@ Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core,
 - [ ] **L7B — Compiler renderer MotoGPS O3**: solo dopo L7A, confronto separato e test numerici.
 - [ ] **L8A — Frammentazione TLSF**: lv_mem_monitor sotto lock fuori timing, free/contiguo/frag/max_used, heap IDF per capability; warning expand non è frammentazione.
 - [ ] **L8B — Pool unico PSRAM**: Dense riuscito, SRAM min25.088→41.464B, DMA min17.356→33.732B, FPS28,918→28,704, lock max119,223ms; replay30/radio/standby pendenti.
-- [ ] **L8C — Riduzione pool**: solo dopo replay e verifica schermate; non combinare con clock.
+- [ ] **L8C — Riduzione pool (sospeso)**: utente preferisce mantenere 2064 KiB, PSRAM abbondante, nessun beneficio FPS/SRAM dimostrato. Riprendere solo con esigenza concreta.
 - [x] **L8D — QSPI40 retest**: fallito prima del Dense, DMA TX underflow/ESP_ERR_INVALID_STATE anche con SRAM recuperata. Rollback30.
 - [x] **L8E1 — Clock reale**: IDF LCD_SPI_CLOCK actual_khz26666 per 30MHz richiesti, boot/BLE OK; DMA burst32 e underflow PSRAM verificati nel sorgente.
 - [x] **L8E2 — Trasferimento SRAM staging**: Dense completato, no underflow/timeout, FPS28,704→18,448 (-35,73%), flush~22ms/frame (riciclo~18ms/frame); scartato, DmaStaging Off.
 - [x] **L8E3 — Priorità GDMA TX**: Dense30 28,718 vs28,704 FPS (+0,049%), heap invariato, no underflow/NAV timeout; un errore adapter lock non attribuito. Non promuovere.
 - [x] **L8E4 — QSPI40 + GDMA TX5**: utente riferisce fallimento, log assente; rollback30/priority0, non ripetere senza nuova evidenza.
 - [x] **L8E5 — TE ISR OFF**: Dense disarmed1 edges22 costante, FPS28,740 (+0,125% vs L8B), lock max79,467 vs119,223ms, timeout0/underflow0, heap invariato, reboot/BLE OK; candidato, replay/strada/consumi pendenti.
-- [ ] **L8E6A — Timeout lock LVGL**: LockDiag On log task/core/timeout/attesa/phase/err solo su fallimento board_port_lock; scope non include adapter interno. Test A.
-- [ ] **L8E6B — GPIO ISR ownership**: GpioIsrReuse On registra prima touch, poi handler TE riusando servizio se touch IRQ callback presente; niente log suppression/uninstall. Test B, touch/TE ON/2TE/standby/radio.
+- [x] **L8E6A — Timeout lock LVGL**: Dense28,726, zero errori; diagnostica attiva, messaggio failure non esercitato. Scope board_port_lock.
+- [x] **L8E6B — GPIO ISR ownership**: Dense28,714, zero ERROR, touch GPIO11/TE13 reuse OK, TE ON legacy e reboot BLE OK; touch/radio/WiFi confermati utente. Standby/power OK con BT off, reconnect manuale da verificare.
+- [ ] **Consolidamento display**: branch display-consolidated da L (K già incluso), default K3/L6/L8B/E5/E6; pool2064 invariato; replay identico, native pixel test, TE ON 2TE, reconnect BT attivo, strada e CI prima di PR/merge autorizzato in valhalla.
 - [ ] **M — Cache writeback**: valutare solo con evidenza, nessuna rimozione sync; costo residuo misurato I 1,1525ms/frame.
 - [ ] **Alternativa swap (sospesa; solo fallback nativo)**: leggere implementazione upstream prima di riscriverla (potrebbe già essere SWAR). Microbenchmark 16/32 bit SWAR, eventuale 64 bit solo con prova; allineamento, aliasing e code dispari. IRAM solo dopo bilancio memoria; non rimuovere cache sync.
 - [ ] **TE ISR OFF**: valutare disarmo dopo probe quando TE OFF e non paced, mantenere riattivazione/probe/reset diagnostica e modalità TE ON/early_te; ANYEDGE fino a 120 interrupt/s teorici, non 60 context switch garantiti. Confrontare FPS/jitter, stabilità e consumi.
