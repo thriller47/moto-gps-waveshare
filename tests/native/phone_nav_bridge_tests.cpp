@@ -1,4 +1,5 @@
 #include "phone_nav_bridge.h"
+#include "motion_render_pacing.h"
 #include "coffee_pause_policy.hpp"
 #include "phone_nav_bridge_test_probe.hpp"
 
@@ -615,7 +616,7 @@ void test_map_scene_atomically_replaces_roads_at_capacity() {
   CHECK(moto::test::phone_nav_bridge_last_road_polyline_count() == 0);
 }
 
-void test_imu_presentation_preserves_40hz_phase_and_stale_course_is_ignored() {
+void test_imu_presentation_preserves_motion_phase_and_stale_course_is_ignored() {
   moto::test::reset_phone_nav_bridge_probe();
   moto::nav::NavPresenter presenter;
   PhoneNavBridge bridge(presenter);
@@ -646,12 +647,24 @@ void test_imu_presentation_preserves_40hz_phase_and_stale_course_is_ignored() {
   CHECK(moto::test::phone_nav_bridge_last_heading_deg() == 90);
 
   const int before = moto::test::phone_nav_bridge_apply_count();
-  for (std::uint64_t time = 8; time <= 1'000; time += 8) {
-    bridge.on_imu_sample(45.0F, time);
+  constexpr std::uint64_t duration_ms = 1'000;
+  constexpr std::uint64_t imu_period_ms = 8;  // 125 Hz sensor
+  constexpr auto motion_period_ms = moto::nav::kMovingMotionPeriodMs;
+  static_assert(motion_period_ms == 16, "Update the K3 cadence regression intentionally");
+  for (std::uint64_t time = imu_period_ms; time <= duration_ms;
+       time += imu_period_ms) {
+    // At 16 ms the nominal 8 ms IMU sampling grid divides exactly.
+    // Delay every fourth sample by 1 ms to exercise phase preservation:
+    // resetting to the arrival timestamp would lose the next 16 ms slot.
+    const std::uint64_t sample_ms = time + (time % 32 == 0 ? 1 : 0);
+    bridge.on_imu_sample(45.0F, sample_ms);
     pump(bridge);
+    CHECK(moto::test::phone_nav_bridge_apply_count() - before ==
+          static_cast<int>(sample_ms / motion_period_ms));
   }
   const int motion_frames = moto::test::phone_nav_bridge_apply_count() - before;
-  CHECK(motion_frames == 40);  // resetting the deadline yields only 31
+  CHECK(motion_frames == static_cast<int>(duration_ms / motion_period_ms));
+  CHECK(motion_frames == 62);  // complete nominal 16 ms slots in one second
   // Heading-only render frames must not lose navigation/maneuver state.
   CHECK(moto::test::phone_nav_bridge_last_maneuver() == MOTO_MANEUVER_LEFT);
   CHECK(moto::test::phone_nav_bridge_last_distance_to_maneuver_m() == 140U);
@@ -717,7 +730,7 @@ int main() {
   test_retired_media_and_page_commands_are_ignored();
   test_legacy_demo_route_token_does_not_inject_fake_roads();
   test_map_scene_atomically_replaces_roads_at_capacity();
-  test_imu_presentation_preserves_40hz_phase_and_stale_course_is_ignored();
+  test_imu_presentation_preserves_motion_phase_and_stale_course_is_ignored();
 
   if (failures != 0) {
     std::cerr << failures << " phone navigation bridge checks failed\n";
