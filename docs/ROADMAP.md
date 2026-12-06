@@ -1,6 +1,6 @@
 # Moto Chat GPS — Roadmap operativa
 
-**Aggiornata:** 5 dicembre 2026 · **Stabile:** `valhalla` · **Ramo attuale:** `display-pacing-k` · Rami di test dedicati da valhalla.
+**Aggiornata:** 6 dicembre 2026 · **Stabile e ramo di riferimento:** `valhalla` · Display K3/L6/L8 integrato con PR #82; nuovi test in rami dedicati da valhalla.
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
 
@@ -17,7 +17,7 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 
 ## P0 — Display performance LVGL 9.6 (sessione 04/12)
 
-Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core, Tile1, dirty4x4, AA/subpixel preservati, pool 16 KiB SRAM + 2 MiB PSRAM. GRID 21,32/28,39/35,63 FPS (1×/2×/4×); DENSE 1× 21,39 FPS senza profiler. Obiettivo 30 FPS DENSE: circa -28,7% del tempo per frame, non promessa. Consultare PROJECT_STATE per log, stato e comandi; risultati precedenti non vanno generalizzati.
+Baseline storica pre-K/L: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core, Tile1, dirty4x4, AA/subpixel preservati, pool 16 KiB SRAM + 2 MiB PSRAM. Baseline stabile attuale: K3 16ms, culling conservativo, fill IRAM, pool unico PSRAM2064KiB, GPIO reuse, lock diag, disarmo TE solo benchmark. GRID 21,32/28,39/35,63 FPS (1×/2×/4×); DENSE 1× 21,39 FPS senza profiler. Obiettivo 30 FPS DENSE: circa -28,7% del tempo per frame, non promessa. Consultare PROJECT_STATE per log, stato e comandi; risultati precedenti non vanno generalizzati.
 
 ### Sequenza A/B proposta (una variabile per volta)
 
@@ -56,7 +56,7 @@ Baseline: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core,
 - [x] **L8E6A — Timeout lock LVGL**: Dense28,726, zero errori; diagnostica attiva, messaggio failure non esercitato. Scope board_port_lock.
 - [x] **L8E6B — GPIO ISR ownership**: Dense28,714, zero ERROR, touch GPIO11/TE13 reuse OK, TE ON legacy e reboot BLE OK; touch/radio/WiFi confermati utente. Standby/power OK con BT off; reconnect automatico all'accensione con BT attivo confermato su strada. Caso BT OFF/ON separato.
 - [x] **Consolidamento display — collaudo hardware**: branch display-consolidated, codice96296b7; strada32,59 FPS nei campioni ricevuti, nessun artefatto/svolte/rotonde/ricalcoli OK, riconnessione automatica confermata, replay identico31,25 FPS (+3,00% J), SRAM min41464B, zero ERROR/timeout, reboot BLE OK. Pool2064 invariato. TE ON legacy verificato; 2TE non requisito. Caso BT telefono OFF/ON separato, consumi non misurati.
-- [ ] **Consolidamento display — CI e promozione**: native (pixel equivalence), Android, ESP32 GRID; CI autorizzata, tre esiti verdi e consenso esplicito prima del merge in valhalla.
+- [x] **Consolidamento display — CI e promozione**: native (pixel equivalence), Android, ESP32 GRID tutti verdi, run 47663557541 su fc7a3d4; consenso esplicito e PR #82 integrata in valhalla, merge 2f9cfd1. Run post-merge 47664345891 in corso alla verifica; nessun esito ancora dichiarato.
 - [ ] **M — Cache writeback**: valutare solo con evidenza, nessuna rimozione sync; costo residuo misurato I 1,1525ms/frame.
 - [ ] **Alternativa swap (sospesa; solo fallback nativo)**: leggere implementazione upstream prima di riscriverla (potrebbe già essere SWAR). Microbenchmark 16/32 bit SWAR, eventuale 64 bit solo con prova; allineamento, aliasing e code dispari. IRAM solo dopo bilancio memoria; non rimuovere cache sync.
 - [ ] **TE ISR OFF**: valutare disarmo dopo probe quando TE OFF e non paced, mantenere riattivazione/probe/reset diagnostica e modalità TE ON/early_te; ANYEDGE fino a 120 interrupt/s teorici, non 60 context switch garantiti. Confrontare FPS/jitter, stabilità e consumi.

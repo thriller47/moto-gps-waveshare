@@ -7,12 +7,16 @@ Questo documento contiene lo stato attuale; le diagnosi e istruzioni superate ri
 
 | Ramo | Ruolo | Riferimento |
 | --- | --- | --- |
-| `valhalla` | Unica baseline stabile, Valhalla Next + display J | `4360e93` (HEAD verificato 06/12; PR #81 integrata 05/12) |
+| `valhalla` | Unica baseline stabile, Valhalla Next + display consolidato K3/L6/L8 | `2f9cfd1` (PR #82 integrata 06/12; successivo aggiornamento solo documentale) |
 | `display-pacing-k` | Riferimento K3 a banco, pacing + refresh 16 ms | `6be508b`, K2 `ad6f29d`, K1 `94ec695` |
 | `display-render-l` | Archivio esperimenti L, include integralmente K3 | `e06d970` |
-| `display-consolidated` | Candidato unificato K3 + L6/L8B/L8E5/L8E6, collaudo hardware positivo, CI/merge pendenti | codice collaudato `96296b7` |
+| `display-consolidated` | Riferimento integrato in valhalla; conservato per storico | `fc7a3d4`, codice collaudato `96296b7` |
  
 05/12: l'utente ha eliminato tutti i rami di test precedenti; GitHub conferma che prima di K rimaneva solo valhalla. I riferimenti storici restano nei commit: integrazione `7fc83955`, Next `fcc8a445`, display J `90480e0`, A–D `a3cc261`, NewUI `239c4bb` (meteo già presente e successivamente migliorato nella stabile). Nuovi sviluppi in rami dedicati da valhalla, non ricreare NewUI per default.
+
+### Promozione stabile — 06/12/2026
+
+PR [#82](https://github.com/thriller47/moto-gps-waveshare/pull/82) integrata con consenso esplicito dell'utente dopo verifica dei tre job Native/Android/ESP32 tutti success nel [run 47663557541](https://github.com/thriller47/moto-gps-waveshare/actions/runs/47663557541) sul head `fc7a3d4`. Merge commit `2f9cfd1c3898ae5a4797a22e4e2f50b08f82c822`, tree `602f4ddf2924439087414bdb3a08cddc9840380b` identico al head CI. Il [run post-merge 47664345891](https://github.com/thriller47/moto-gps-waveshare/actions/runs/47664345891) risulta in corso alla verifica; non confondere con i tre verdi pre-merge. Aggiornamento seguente solo documentale. Baseline precedente `4360e93`; branch K/L/consolidated conservati, nessuna cancellazione. Da ora build quotidiana `moto-esp32 valhalla COM4`, GRID senza fixture; Android immutato nel codice. Culling pixel-equivalence native superato, replay31,25 FPS, strada32,59 FPS, SRAM minima41.464B; pool2064KiB confermato. Nessun nuovo esperimento o intervento BLE. Caso BT telefono OFF/ON e consumi restano separati. Eventuale rollback della baseline precedente richiede operazione Git esplicita autorizzata, non basta ricompilare valhalla. Le sezioni successive registrano le fasi storiche prima della promozione.
 
 ### Consolidamento display — 06/12/2026
 
