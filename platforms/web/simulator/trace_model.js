@@ -11,7 +11,7 @@
   const SCHEMA = "moto-replay-v1";
   const MAX_EVENTS = 100000;
   const MAX_ROUTE_POINTS = 24;
-  const MAX_DISPLAY_ROUTE_POINTS = 48; // WASM UI only; BLE stays 24
+  const MAX_DISPLAY_ROUTE_POINTS = 96; // WASM UI only; BLE stays 24
   const MAX_FULL_ROUTE_POINTS = 100000;
   const MAX_ROADS = 24;
   const MAX_ROAD_POINTS = 192;
@@ -107,10 +107,11 @@
   // original route vertices, plus an interpolated endpoint on a real segment.
   // Stop when the budget is exhausted rather than cutting across a bend.
   function routeExtension(route,match,percent,budget){
-    const requested=[25,50,75].includes(percent)?550*percent/100:0;
+    const requested=[25,50,75,100,150,200].includes(percent)?550*percent/100:0;
     const result={points:[],requested,added:0,status:requested?"unavailable":"off"};
     if(!requested||!route||!match)return result;
-    budget=budget===48?MAX_DISPLAY_ROUTE_POINTS:MAX_ROUTE_POINTS;
+    budget=budget===MAX_DISPLAY_ROUTE_POINTS?MAX_DISPLAY_ROUTE_POINTS:
+      budget===48?48:MAX_ROUTE_POINTS;
     const {full,end}=match;
     const target=Math.min(full.chain.at(-1),end.along+requested);
     let last=end.along;

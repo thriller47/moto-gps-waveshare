@@ -4,7 +4,7 @@
 
 // Browser visual experiment only. Navigation snapshot/BLE capacity remains 24.
 #ifdef __EMSCRIPTEN__
-#define MOTO_UI_ROUTE_POINT_CAPACITY 48
+#define MOTO_UI_ROUTE_POINT_CAPACITY 96
 #else
 #define MOTO_UI_ROUTE_POINT_CAPACITY 24
 #endif

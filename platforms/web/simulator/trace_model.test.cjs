@@ -195,3 +195,23 @@ test("no future route_full and no extension beyond actual destination",()=>{
   assert.equal(e.status,"destination");
   assert.deepEqual(e.points.at(-1),north(600));
 });
+
+test("V5 long look-ahead remains bounded by real route and chosen capacity",()=>{
+ const north=m=>[44+m/111195,7];
+ const points=Array.from({length:151},(_,i)=>north(i*15));
+ const local=[north(0),north(100),north(300),north(550*111195/111320)];
+ const full=event("route_full",0,{route_token:7,generation:1,total_shape_m:2250,points});
+ const [f]=model.parse([full,route(1,7,local),snapshot(2,{route_token:7,generation:1,progress_m:0})].join("\n")).frames;
+ for(const pct of [100,150,200]){
+   const e=model.routeExtension(f.route,f.extensionMatch,pct,96);
+   assert.equal(e.status,"complete");
+   assert.ok(Math.abs(e.added-550*pct/100)<.05);
+   assert.ok(local.length+e.points.length<=96);
+   assert.ok(e.points.every(p=>p[1]===7));
+ }
+ const small=model.routeExtension(f.route,f.extensionMatch,200,48);
+ assert.equal(small.status,"budget");
+ assert.equal(small.points.length+local.length,48);
+ assert.equal(model.routeExtension(f.route,f.extensionMatch,200,24).points.length+local.length,24);
+ assert.equal(model.routeExtension(f.route,f.extensionMatch,300,96).status,"off");
+});

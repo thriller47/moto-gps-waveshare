@@ -12,7 +12,7 @@ test("replay web bridge exports every bound C function",()=>{
   "batch_curve_along_m","batch_curve_lateral_m",
   "batch_c2_offset_m","batch_c2_along_m","batch_c2_lateral_m",
   "set_predictor_mode",
-  "origin_lat","origin_lon","set_perspective","perspective_percent","extension_begin","extension_point"];
+  "origin_lat","origin_lon","set_perspective","perspective_percent","extension_begin","extension_point","extension_capacity"];
  for(const suffix of suffixes){
    const symbol="moto_web_replay_"+suffix;
    assert.ok(cpp.includes(symbol),"C++ definition missing: "+symbol);
@@ -74,4 +74,16 @@ test("V4a loads matching versioned assets and gates optional look-ahead",()=>{
  assert.ok(player.includes('typeof mod["_"+name]!=="function"'));
  assert.ok(player.includes('typeof model.routeExtension==="function"'));
  assert.match(player,/if\(extensionAvailable\)/);
+});
+
+test("V5 long look-ahead controls and WASM capacity agree",()=>{
+ const html=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
+ const js=fs.readFileSync(path.join(__dirname,"player.js"),"utf8");
+ const model=fs.readFileSync(path.join(__dirname,"trace_model.js"),"utf8");
+ const header=fs.readFileSync(path.join(__dirname,"../../../shared/nav_ui/include/moto_nav_ui.h"),"utf8");
+ for(const pct of [100,150,200])assert.ok(html.includes('value="'+pct+'">+'+pct+'%'));
+ assert.match(html,/<option value="96" disabled>/);
+ assert.match(model,/MAX_DISPLAY_ROUTE_POINTS = 96/);
+ assert.match(header,/#ifdef __EMSCRIPTEN__\s*#define MOTO_UI_ROUTE_POINT_CAPACITY 96\s*#else\s*#define MOTO_UI_ROUTE_POINT_CAPACITY 24/);
+ assert.ok(js.includes("api.extensionCapacity?.()??48"));
 });

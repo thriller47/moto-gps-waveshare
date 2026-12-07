@@ -101,11 +101,15 @@ code{background:#0b151a;padding:2px 4px;border-radius:3px}a{color:#90d8ff}
 <option value="25">+25% · circa 688 m</option>
 <option value="50">+50% · 825 m</option>
 <option value="75">+75% · circa 963 m</option>
+<option value="100">+100% · 1.100 m (2×)</option>
+<option value="150">+150% · 1.375 m (2,5×)</option>
+<option value="200">+200% · 1.650 m (3×)</option>
 </select>
 <label class="curve-control" for="lookahead-budget">Budget vertici linea verde</label>
 <select id="lookahead-budget" disabled>
 <option value="24" selected>24 · limite firmware</option>
 <option value="48">48 · prova solo simulatore</option>
+<option value="96" disabled>96 · prova orizzonte lungo (solo simulatore)</option>
 </select>
 <p class="hint" id="lookahead-note">Finestra originale · 550 m nominali</p>
 <label class="curve-control"><input id="curve-zoom" type="checkbox" disabled> Zoom tornanti sperimentale (renderer LVGL)</label>
@@ -188,12 +192,12 @@ code{background:#0b151a;padding:2px 4px;border-radius:3px}a{color:#90d8ff}
 </section>
 </div>
 </main>
-<script src="./trace_model.js?v=perspective-v4a"></script>
-<script src="./fallback_map.js?v=perspective-v4a"></script>
-<script src="./ring_alignment.js?v=perspective-v4a"></script>
-<script src="./heading_diagnostics.js?v=perspective-v4a"></script>
-<script src="./heading_stability.js?v=perspective-v4a"></script>
-<script src="./synthetic_scenarios.js?v=perspective-v4a"></script>
-<script src="./player.js?v=perspective-v4a"></script>
+<script src="./trace_model.js?v=perspective-v5"></script>
+<script src="./fallback_map.js?v=perspective-v5"></script>
+<script src="./ring_alignment.js?v=perspective-v5"></script>
+<script src="./heading_diagnostics.js?v=perspective-v5"></script>
+<script src="./heading_stability.js?v=perspective-v5"></script>
+<script src="./synthetic_scenarios.js?v=perspective-v5"></script>
+<script src="./player.js?v=perspective-v5"></script>
 </body>
 </html>

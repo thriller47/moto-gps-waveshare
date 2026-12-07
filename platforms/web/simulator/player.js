@@ -5,7 +5,7 @@
 (() => {
   "use strict";
   // Match the HTML asset revision, including the Emscripten JS/WASM pair.
-  const ASSET_REVISION = "perspective-v4a";
+  const ASSET_REVISION = "perspective-v5";
   const runtimeUrl = path => "../shell/runtime/"+path+"?v="+ASSET_REVISION;
   const $ = id => document.getElementById(id);
   const names = ["trace-file","sample","snapshot","status","play","previous","next",
@@ -204,7 +204,7 @@
         try {
           candidate=model.routeExtension(route,match,percent,budget);
           if(!candidate||!Array.isArray(candidate.points)||
-             candidate.points.length>48||
+             candidate.points.length+(route?.points.length||0)>budget||
              candidate.points.some(p=>!model.position(p)))
             throw Error("Risultato look-ahead non valido");
         } catch(error) {
@@ -245,7 +245,7 @@
       !active?"Estensione sospesa in 2D o senza navigazione valida":
       e.status==="unavailable"?"Geometria completa non associabile · finestra originale":
       "+"+Math.round(e.added)+" / "+Math.round(e.requested)+" m · "+
-      ((route?.points.length||0)+e.points.length)+" vertici"+
+      ((route?.points.length||0)+e.points.length)+"/"+ui["lookahead-budget"].value+" vertici"+
       (e.status==="budget"?" · limite vertici":e.status==="destination"?" · fine percorso":"");
     updatePositionTelemetry({...s,__replay_t:frame.t},interpolated);
     const cost=performance.now()-updateStarted;
@@ -641,6 +641,7 @@
           perspectivePercent:optional("moto_web_replay_perspective_percent","number",[]),
           extensionBegin:optional("moto_web_replay_extension_begin",null,[]),
           extensionPoint:optional("moto_web_replay_extension_point",null,["number","number"]),
+          extensionCapacity:optional("moto_web_replay_extension_capacity","number",[]),
           zoomFactor:mod.cwrap("moto_web_replay_zoom_factor","number",[]),
           lvglRender:mod.cwrap("moto_web_lvgl_render_hz","number",[]),
           lvglFlush:mod.cwrap("moto_web_lvgl_flush_hz","number",[]),
@@ -662,6 +663,10 @@
         extensionError=extensionAvailable?"":"Look-ahead non disponibile · JS/WASM non allineati";
         ui.lookahead.disabled=!extensionAvailable;
         ui["lookahead-budget"].disabled=!extensionAvailable;
+        const capacity=api.extensionCapacity?.()??48;
+        for(const option of ui["lookahead-budget"].options)
+          option.disabled=Number(option.value)>capacity;
+        if(Number(ui["lookahead-budget"].value)>capacity)ui["lookahead-budget"].value="24";
         ui["lookahead-note"].textContent=extensionError||"Finestra originale · 550 m nominali";
         ui["predictor-mode"].disabled=!api.predictorMode;
         if(!api.predictorMode)ui["predictor-mode"].value="0";

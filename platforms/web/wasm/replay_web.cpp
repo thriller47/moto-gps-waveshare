@@ -253,6 +253,9 @@ EMSCRIPTEN_KEEPALIVE void moto_web_replay_route_point(
 }
 
 // Separate display-only suffix; never update the BLE window or predictor.
+EMSCRIPTEN_KEEPALIVE int moto_web_replay_extension_capacity() {
+  return MOTO_UI_ROUTE_POINT_CAPACITY;
+}
 EMSCRIPTEN_KEEPALIVE void moto_web_replay_extension_begin() {
   replay_presenter.clear_replay_extension();
 }
