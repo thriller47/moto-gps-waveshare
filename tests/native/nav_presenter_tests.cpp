@@ -34,7 +34,7 @@ void test_road_only_perspective_math() {
   CHECK(std::abs(flat.x - (kWidth / 2.0F + 42.0F)) < 0.001F);
   CHECK(std::abs(flat.y - (kBaseAnchorY - 80.0F)) < 0.001F);
   CHECK(anchor_y(100) > anchor_y(0));
-  for (unsigned strength : {0U, 25U, 50U, 100U}) {
+  for (unsigned strength : {0U, 25U, 50U, 100U, 125U, 150U, 175U, 200U}) {
     const auto rider = project(0, 0, strength);
     CHECK(rider.x == kWidth / 2.0F);
     CHECK(rider.y == anchor_y(strength));
@@ -57,6 +57,17 @@ void test_road_only_perspective_math() {
   CHECK(effective_percent(100, 2.0, true, true) == 0);
   CHECK(effective_percent(100, 4.0, false, true) == 100);
   CHECK(effective_percent(100, 1.0, false, false) == 0);
+  CHECK(anchor_y(200) == anchor_y(100));
+  const auto v1 = project(100, 250, 100);
+  const auto v2 = project(100, 250, 200);
+  CHECK(v2.x < v1.x && v2.y > v1.y);
+  CHECK(project(100, 250, 999).x == v2.x);
+  CHECK(project(100, 250, 999).y == v2.y);
+  CHECK(effective_percent(999, 1.0, false, true) == 200);
+  CHECK(effective_percent(200, 1.0, true, true) == 200);
+  CHECK(effective_percent(200, 1.5, true, true) > 0);
+  CHECK(effective_percent(200, 2.0, true, true) == 0);
+  CHECK(effective_percent(200, 4.0, false, true) == 200);
 }
 
 void test_all_navigation_and_network_states() {

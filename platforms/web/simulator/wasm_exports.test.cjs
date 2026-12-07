@@ -42,7 +42,13 @@ test("simulator exposes original, OFF and curve-only predictor modes",()=>{
 test("road-only perspective starts in original 2D",()=>{
  const html=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
  const player=fs.readFileSync(path.join(__dirname,"player.js"),"utf8");
- assert.match(html,/id="perspective"[^>]*value="0"[^>]*disabled/);
+ assert.match(html,/<select id="perspective"[^>]*disabled/);
+ assert.match(html,/<option value="0" selected>0% · 2D/);
+ assert.match(html,/<option value="200">200%/);
+ assert.match(html,/id="perspective-minus"[^>]*disabled/);
+ assert.match(html,/id="perspective-plus"[^>]*disabled/);
  assert.match(html,/id="perspective-flatten"[^>]*checked disabled/);
- assert.match(player,/ui\.perspective\.addEventListener\("input",changePerspective\)/);
+ assert.match(player,/ui\.perspective\.addEventListener\("change",changePerspective\)/);
+ assert.match(player,/stepPerspective\(-1\)/);
+ assert.match(player,/stepPerspective\(1\)/);
 });

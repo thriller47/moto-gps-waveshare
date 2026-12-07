@@ -1,6 +1,9 @@
 #pragma once
 
 #include "moto_nav_ui.h"
+#ifdef __EMSCRIPTEN__
+#include "moto_map_perspective.hpp"
+#endif
 #include "moto_curve_zoom.hpp"
 #include "nav_core/nav_core.hpp"
 
@@ -29,7 +32,8 @@ class NavPresenter {
   }
 #ifdef __EMSCRIPTEN__
   void set_perspective(unsigned percent, bool flatten) noexcept {
-    perspective_percent_ = percent > 100U ? 100U : percent;
+    perspective_percent_ = std::min(
+        percent, moto::ui::perspective::kMaxPerspectivePercent);
     perspective_flatten_ = flatten;
   }
 #endif

@@ -7,7 +7,7 @@
   const $ = id => document.getElementById(id);
   const names = ["trace-file","sample","snapshot","status","play","previous","next",
     "prev-event","next-event","speed","timeline","time","frame","maneuver",
-    "roads","ring-alignment","zoom","speed-kph","gps-position","gps-heading","heading-mode","heading-mode-note","map-origin","prediction-offset","heading-chart","offset-chart","diagnostic-summary","export-heading","performance","lvgl-performance","map-motion","events","profile","canvas","preview","summary","curve-zoom","geometry-zoom","predictor-mode","prediction-three","perspective","perspective-flatten","perspective-note"];
+    "roads","ring-alignment","zoom","speed-kph","gps-position","gps-heading","heading-mode","heading-mode-note","map-origin","prediction-offset","heading-chart","offset-chart","diagnostic-summary","export-heading","performance","lvgl-performance","map-motion","events","profile","canvas","preview","summary","curve-zoom","geometry-zoom","predictor-mode","prediction-three","perspective","perspective-minus","perspective-plus","perspective-flatten","perspective-note"];
   const ui = Object.fromEntries(names.map(id=>[id,$(id)]));
   const required = names.filter(id=>!ui[id]);
   if (required.length) throw Error("Controlli simulator mancanti: " + required.join(", "));
@@ -606,6 +606,7 @@
         ui["geometry-zoom"].disabled=!api.geometryZoom;
         ui.perspective.disabled=!(api.setPerspective&&api.perspectivePercent);
         ui["perspective-flatten"].disabled=ui.perspective.disabled;
+        syncPerspectiveButtons();
         ui["predictor-mode"].disabled=!api.predictorMode;
         if(!api.predictorMode)ui["predictor-mode"].value="0";
         api.curveZoom(ui["curve-zoom"].checked?1:0);
@@ -641,13 +642,28 @@
     pause();resetRenderer();
     if(frames.length)display(index);
   });
+  function syncPerspectiveButtons(){
+    const selected=ui.perspective.selectedIndex;
+    const unavailable=ui.perspective.disabled;
+    ui["perspective-minus"].disabled=unavailable||selected<=0;
+    ui["perspective-plus"].disabled=unavailable||selected>=ui.perspective.options.length-1;
+  }
   function changePerspective(){
+    syncPerspectiveButtons();
     if(!api?.setPerspective||!api?.perspectivePercent)return;
     pause();
     api.setPerspective(Number(ui.perspective.value),ui["perspective-flatten"].checked?1:0);
     if(frames.length)display(index);
   }
-  ui.perspective.addEventListener("input",changePerspective);
+  function stepPerspective(delta){
+    if(ui.perspective.disabled)return;
+    ui.perspective.selectedIndex=Math.max(0,Math.min(
+      ui.perspective.options.length-1,ui.perspective.selectedIndex+delta));
+    changePerspective();
+  }
+  ui.perspective.addEventListener("change",changePerspective);
+  ui["perspective-minus"].addEventListener("click",()=>stepPerspective(-1));
+  ui["perspective-plus"].addEventListener("click",()=>stepPerspective(1));
   ui["perspective-flatten"].addEventListener("change",changePerspective);
   ui["curve-zoom"].addEventListener("change",()=>{
     if (!api) return;

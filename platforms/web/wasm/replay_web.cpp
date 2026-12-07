@@ -213,7 +213,9 @@ EMSCRIPTEN_KEEPALIVE void moto_web_replay_set_geometry_zoom_enabled(int enabled)
 }
 EMSCRIPTEN_KEEPALIVE void moto_web_replay_set_perspective(int percent, int flatten) {
   replay_presenter.set_perspective(
-      static_cast<unsigned>(std::clamp(percent, 0, 100)), flatten != 0);
+      static_cast<unsigned>(std::clamp(percent, 0,
+          static_cast<int>(moto::ui::perspective::kMaxPerspectivePercent))),
+      flatten != 0);
   paint();
 }
 EMSCRIPTEN_KEEPALIVE int moto_web_replay_perspective_percent() {
