@@ -74,6 +74,22 @@ class RoadDnaServiceSearchTest {
         assertTrue(result.all { it.distanceMeters <= 2000 })
     }
 
+    @Test fun onlineGeographicRecommendationsAlsoDiversifyExistingCategories() {
+        val views = (0 until 24).map { i ->
+            RoadDnaOnlinePoi("Belvedere $i", "tourism.attraction.viewpoint", 500 + i,
+                "Geoapify", 44.505 + i * 0.00001, 7.5)
+        }
+        val castle = RoadDnaOnlinePoi("Castello", "tourism.sights.castle", 1200,
+            "Geoapify", 44.511, 7.5)
+        val museum = RoadDnaOnlinePoi("Museo", "museums", 1500,
+            "OpenTripMap", 44.513, 7.5)
+        val result = RoadDnaOnline.selectZonePlaces(
+            RoadDnaOnline.rankPlaces(views + listOf(castle, museum)), "consigliati")
+        assertEquals(15, result.size)
+        assertTrue(result.contains(castle))
+        assertTrue(result.contains(museum))
+    }
+
     @Test fun recommendedSelectionDiversifiesWithoutHardQuotas() {
         val panoramas = (0 until 24).map { i ->
             RoadDnaPoi("Belvedere $i", "belvedere", false, 500 + i,

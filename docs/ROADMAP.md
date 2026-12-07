@@ -7,8 +7,8 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 ## P0 — Ricerca Road DNA offline (ramo road-dna-offline-poi)
 
 - [x] Collegare categorie geografiche Ristoranti/Hotel a Photon POI; Bar/caffetterie e Distributori nel solo menu zona, già supportati dal dataset. Raggio fisso 1–20 km, ordine per distanza e deduplica; non dipende da Tourist v1.
-- [x] Consigliati offline: penalità morbide per ripetizione categoria/distanza/concentrazione, whitelist turistica invariata; senza quote rigide.
-- [x] BERTino condivide searchExactCategory; raggi/ancore/stop invariati; nessun nuovo modello o MotoPack necessario.
+- [x] Consigliati offline e online nella zona: penalità morbide per ripetizione categoria/distanza/concentrazione, whitelist turistica invariata; senza quote rigide. Geoapify saltato senza rete validata; mappa offline subito consultabile.
+- [x] BERTino condivide searchExactCategory; raggi/ancore/stop invariati; riconoscimento deterministico dei comandi espliciti completi di servizio vicino (grammatica esistente), test negativi località/tappe; nessun nuovo modello o MotoPack necessario.
 - [ ] Collaudo APK: offline/online, GPS/centro scelto, marker/tappa, categorie, raggio, varietà e BERTino (destinazione e sosta); Divertimenti resta online; servizi lungo corridoio non aggiunti.
 - [ ] CI finale e merge esplicitamente autorizzato.
 

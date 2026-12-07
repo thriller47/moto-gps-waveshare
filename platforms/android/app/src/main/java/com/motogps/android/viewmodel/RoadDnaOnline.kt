@@ -307,7 +307,17 @@ internal object RoadDnaOnline {
                                   categoryId: String): List<RoadDnaOnlinePoi> =
         if (categoryId == "consigliati") {
             val curated = recommendedPlaces(ranked)
-            (if (curated.isEmpty()) ranked else curated).take(15)
+            RoadDnaOfflineFilter.diverseRecommendations(
+                if (curated.isEmpty()) ranked else curated, 15,
+                describe = { poi ->
+                    // Group provider-specific tags under the existing product
+                    // categories rather than treating every viewpoint tag as distinct.
+                    val family = listOf("panorami", "castelli", "cultura", "natura", "terme", "spiagge")
+                        .firstOrNull { RoadDnaCategories.matches(it, poi) } ?: poi.category
+                    RoadDnaPoi(poi.name, family, false, poi.distanceMeters,
+                        poi.latitude, poi.longitude)
+                },
+                interest = ::interestScore)
         } else ranked.take(60)
 
     internal fun tripRadiusUrl(lat: Double, lon: Double, apiKey: String,

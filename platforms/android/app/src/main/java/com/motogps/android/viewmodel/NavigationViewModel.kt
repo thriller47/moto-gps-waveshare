@@ -2,6 +2,8 @@ package com.motogps.android.viewmodel
 
 import android.content.Context
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.CancellationSignal
 import com.motogps.android.map.MotomapPackImporter
 import android.location.Location
@@ -738,8 +740,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         clearRoadDnaAreaAccesses()
         roadDnaZoneJob = viewModelScope.launch {
             _roadDnaZoneLoading.value = true
-            // Offline SQLite is authoritative for MotoPack tourist POIs.
-            // An online failure must never wipe out its successful results.
+            // Offline SQLite is authoritative for MotoPack tourist and service POIs.
+            // Publish local results before the optional online request.
             try {
                 val nearby = withContext(Dispatchers.IO) {
                     RoadDnaAnalysis.nearby(context, lat, lon, radiusKm, categoryId)
@@ -754,8 +756,21 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             "Indice servizi Photon offline assente o non leggibile."
                         else "Indice turistico offline non leggibile."
             }
+            fun noteZoneError(message: String) {
+                if (request != roadDnaZoneRequest) return
+                _roadDnaZoneError.value = listOfNotNull(_roadDnaZoneError.value, message)
+                    .joinToString(" ")
+            }
             try {
-                if (RoadDnaCategories.get(categoryId).geo.isNotEmpty() &&
+                // In airplane mode / with mobile data disabled do not wait
+                // for Geoapify's connect and read timeouts.
+                val internetAvailable = runCatching {
+                    val cm = context.getSystemService(ConnectivityManager::class.java)
+                    val network = cm?.activeNetwork
+                    network != null && cm?.getNetworkCapabilities(network)
+                        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+                }.getOrDefault(true)
+                if (internetAvailable && RoadDnaCategories.get(categoryId).geo.isNotEmpty() &&
                     RoadDnaApiKeys.present(context, "geoapify")) {
                     val result = withContext(Dispatchers.IO) {
                         RoadDnaOnline.searchZone(context, lat, lon, radiusKm, categoryId)
@@ -766,22 +781,19 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 _roadDnaZoneOffline.value, result.places, lat, lon, radiusKm))
                         else result
                     }
-                } else if (categoryId == "divertimenti" && request == roadDnaZoneRequest) {
-                    _roadDnaZoneError.value = "Divertimenti: categoria disponibile solo online con Geoapify."
+                } else if (categoryId == "divertimenti") {
+                    noteZoneError("Divertimenti: categoria disponibile solo online con Geoapify.")
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: RoadDnaProviderHttpException) {
-                if (request == roadDnaZoneRequest)
-                    _roadDnaZoneError.value = when (e.statusCode) {
-                        401, 403 -> "Chiave Geoapify non valida o accesso negato"
-                        429 -> "Limite richieste Geoapify raggiunto"
-                        else -> "Geoapify non disponibile (HTTP ${e.statusCode})"
-                    }
+                noteZoneError(when (e.statusCode) {
+                    401, 403 -> "Chiave Geoapify non valida o accesso negato"
+                    429 -> "Limite richieste Geoapify raggiunto"
+                    else -> "Geoapify non disponibile (HTTP ${e.statusCode})"
+                })
             } catch (e: Exception) {
-                if (request == roadDnaZoneRequest)
-                    _roadDnaZoneError.value =
-                        "Geoapify non disponibile; i luoghi offline restano visibili."
+                noteZoneError("Geoapify non disponibile; eventuali luoghi offline restano visibili.")
             } finally {
                 if (request == roadDnaZoneRequest)
                     _roadDnaZoneLoading.value = false

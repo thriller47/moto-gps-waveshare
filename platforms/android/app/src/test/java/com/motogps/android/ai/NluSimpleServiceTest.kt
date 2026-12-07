@@ -29,6 +29,34 @@ class NluSimpleServiceTest {
         }
     }
 
+    @Test fun directNearbyServiceCommandsUseTheCanonicalOfflineCategories() {
+        val phrases = listOf(
+            "Cerca un ristorante" to "restaurant",
+            "Cerca ristoranti intorno a me" to "restaurant",
+            "Cerco un bar" to "bar",
+            "Trova un caffè qui vicino" to "cafe",
+            "Trovami un hotel nelle vicinanze" to "hotel",
+            "Cerca un distributore" to "fuel"
+        )
+        for ((text, category) in phrases) {
+            val n = NluText.normalize(text)
+            val raw = NluPrediction(setOf("NO_ACTION"), emptyList(), .40)
+            val intent = NluIntentMapper.map(text, raw, n).intent
+            assertEquals(text, category, intent.poiCategory)
+            assertEquals(category, MotoAiRouteParser.normalizePoiCategory(category))
+            assertNull(intent.destination)
+            assertNull(intent.poiStopLocation)
+            assertFalse(intent.serviceAlongRoute)
+            assertFalse(intent.isRoundTrip)
+            assertFalse(intent.noAction)
+        }
+        for (text in listOf("Non cercare un bar", "Cerco un ristorante a Cuneo",
+            "Cerca un hotel e un bar", "Cerca un ristorante a metà strada",
+            "Cerca un bar passando da Alba", "Cerca un caffè se piove")) {
+            assertNull(text, NluSimpleService.match(NluText.normalize(text).text))
+        }
+    }
+
     @Test fun noPartialMatchesOrGuessing() {
         val phrases=listOf("Non mi serve benzina","Non devo fare rifornimento","Non cercare un benzinaio",
             "Mi serve benzina a Cuneo","Portami ad Alba fermandoci a fare benzina lungo il percorso",

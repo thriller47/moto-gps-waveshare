@@ -1381,7 +1381,8 @@ fun NavigationScreen(
     // 1) Compact search panel: no vertical scrolling. The results map
     // action is pinned in AlertDialog's bottom bar.
     if (showRoadDnaSearchParams && !showRoadDnaCenterPicker && !isNavigating) {
-        val zoneResultsReady = zoneSearchStarted && !roadDnaZoneLoading &&
+        val zoneResultsReady = zoneSearchStarted &&
+            (!roadDnaZoneLoading || roadDnaZoneOffline.isNotEmpty()) &&
             roadDnaZoneFocus != null &&
             roadDnaZoneFocus.radiusKm == zoneRadiusKm &&
             roadDnaZoneFocus.categoryId == zoneCategoryId &&
@@ -1497,7 +1498,7 @@ fun NavigationScreen(
                             color = MaterialTheme.colorScheme.error,
                             maxLines = 2)
                     }
-                    if (zoneSearchStarted && !roadDnaZoneLoading) {
+                    if (zoneSearchStarted && (!roadDnaZoneLoading || roadDnaZoneOffline.isNotEmpty())) {
                         Text("${roadDnaZoneOffline.size} offline · " +
                             "${roadDnaZone?.places?.size ?: 0} online",
                             style = MaterialTheme.typography.bodySmall)
