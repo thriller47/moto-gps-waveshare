@@ -4,6 +4,9 @@
  */
 (() => {
   "use strict";
+  // Match the HTML asset revision, including the Emscripten JS/WASM pair.
+  const ASSET_REVISION = "perspective-v4a";
+  const runtimeUrl = path => "../shell/runtime/"+path+"?v="+ASSET_REVISION;
   const $ = id => document.getElementById(id);
   const names = ["trace-file","sample","snapshot","status","play","previous","next",
     "prev-event","next-event","speed","timeline","time","frame","maneuver",
@@ -27,6 +30,7 @@
   let api = null, dataset = null, frames = [], events = [], motionSpans = [];
   let index = 0, rendered = -1, appliedRoute = null, appliedScene = null;
   let appliedExtensionKey = null, appliedExtensionMatch = null, currentExtension = null;
+  let extensionAvailable = false, extensionError = "";
   let playing = false, base = 0, started = 0;
   let lastProfilePaint = -Infinity, lastActiveEventFrame = null;
   let profileSpeeds = [], profileMaxSpeed = 40;
@@ -189,14 +193,31 @@
       } else resetRenderer();
       appliedRoute = route;
     }
-    if(api.extensionBegin&&api.extensionPoint){
+    if(extensionAvailable){
       const percent=Number(ui.lookahead.value),budget=Number(ui["lookahead-budget"].value);
       const key=percent+":"+budget;
       const match=frame.extensionMatch||null;
       if(routeChanged||key!==appliedExtensionKey||match!==appliedExtensionMatch){
-        currentExtension=model.routeExtension(route,match,percent,budget);
-        api.extensionBegin();
-        for(const p of currentExtension.points)api.extensionPoint(p[0],p[1]);
+        // Compute in JS before touching WASM. A stale/invalid optional
+        // extension must not take down the original LVGL renderer.
+        let candidate;
+        try {
+          candidate=model.routeExtension(route,match,percent,budget);
+          if(!candidate||!Array.isArray(candidate.points)||
+             candidate.points.length>48||
+             candidate.points.some(p=>!model.position(p)))
+            throw Error("Risultato look-ahead non valido");
+        } catch(error) {
+          extensionAvailable=false;
+          extensionError="Look-ahead disattivato: "+error.message;
+          console.error(extensionError,error);
+          ui.lookahead.disabled=true;
+          ui["lookahead-budget"].disabled=true;
+          candidate=null;
+        }
+        api.extensionBegin(); // clear previously attached suffix
+        currentExtension=candidate;
+        if(candidate)for(const p of candidate.points)api.extensionPoint(p[0],p[1]);
         appliedExtensionKey=key;appliedExtensionMatch=match;
       }
     }
@@ -218,7 +239,8 @@
       numeric(frame.t,0));
     rendered = nextIndex;
     const e=currentExtension,active=api.perspectivePercent?.()>0;
-    ui["lookahead-note"].textContent=!api.extensionBegin?"Ricompila WASM per il look-ahead":
+    ui["lookahead-note"].textContent=!extensionAvailable?
+      (extensionError||"Look-ahead non disponibile · aggiorna JS/WASM"):
       !e||!e.requested?"Finestra originale · 550 m nominali":
       !active?"Estensione sospesa in 2D o senza navigazione valida":
       e.status==="unavailable"?"Geometria completa non associabile · finestra originale":
@@ -586,6 +608,8 @@
         // Older WASM builds may lack the optional diagnostic exports.
         // Never let missing telemetry disable the real LVGL renderer.
         const optional=(name,returnType,args)=>{
+          // cwrap may return a lazy wrapper even when the symbol is absent.
+          if(typeof mod["_"+name]!=="function")return null;
           try{return mod.cwrap(name,returnType,args);}catch{return null;}
         };
         api={reset:fn("reset",[]),
@@ -633,16 +657,28 @@
         ui.perspective.disabled=!(api.setPerspective&&api.perspectivePercent);
         ui["perspective-flatten"].disabled=ui.perspective.disabled;
         syncPerspectiveButtons();
-        ui.lookahead.disabled=!(api.extensionBegin&&api.extensionPoint&&api.perspectivePercent);
-        ui["lookahead-budget"].disabled=ui.lookahead.disabled;
+        extensionAvailable=!!(api.extensionBegin&&api.extensionPoint&&
+          api.perspectivePercent&&typeof model.routeExtension==="function");
+        extensionError=extensionAvailable?"":"Look-ahead non disponibile · JS/WASM non allineati";
+        ui.lookahead.disabled=!extensionAvailable;
+        ui["lookahead-budget"].disabled=!extensionAvailable;
+        ui["lookahead-note"].textContent=extensionError||"Finestra originale · 550 m nominali";
         ui["predictor-mode"].disabled=!api.predictorMode;
         if(!api.predictorMode)ui["predictor-mode"].value="0";
         api.curveZoom(ui["curve-zoom"].checked?1:0);
         resetRenderer();
         if(frames.length){analyzeFullReplay();display(index);}
         else load(synthetic(),"Esempio sintetico");
-      } catch(error){api=null;ui.preview.hidden=false;
-        status("Bridge WASM non disponibile: "+error.message,true);}
+      } catch(error){
+        console.error("Inizializzazione bridge LVGL/WASM",error);
+        api=null;extensionAvailable=false;ui.canvas.hidden=true;ui.preview.hidden=false;
+        ui["curve-zoom"].disabled=true;ui["geometry-zoom"].disabled=true;
+        ui.perspective.disabled=true;ui["perspective-flatten"].disabled=true;
+        syncPerspectiveButtons();
+        ui.lookahead.disabled=true;ui["lookahead-budget"].disabled=true;
+        ui["predictor-mode"].disabled=true;
+        status("Bridge WASM non disponibile: "+(error?.message||String(error)),true);
+      }
     },0);
   }
   ui["trace-file"].addEventListener("change",async()=>{
@@ -694,7 +730,7 @@
   ui["perspective-plus"].addEventListener("click",()=>stepPerspective(1));
   ui["perspective-flatten"].addEventListener("change",changePerspective);
   for(const id of ["lookahead","lookahead-budget"])ui[id].addEventListener("change",()=>{
-    if(!api?.extensionBegin||!api?.extensionPoint)return;
+    if(!extensionAvailable)return;
     pause();if(frames.length)display(index);
   });
   ui["curve-zoom"].addEventListener("change",()=>{
@@ -756,12 +792,12 @@
   ui.canvas.hidden=true;
   requestAnimationFrame(tick);
   load(synthetic(),"Esempio sintetico");
-  window.Module={canvas:ui.canvas,locateFile:path=>"../shell/runtime/"+path,
+  window.Module={canvas:ui.canvas,locateFile:runtimeUrl,
     print(){},printErr:error=>console.error(error),
     onAbort:reason=>status("WASM arrestato: "+reason,true),
     onRuntimeInitialized:ready};
   const script=document.createElement("script");
-  script.src="../shell/runtime/moto-gps-device.js";
+  script.src=runtimeUrl("moto-gps-device.js");
   script.onerror=()=>status("Runtime LVGL assente. L'anteprima 2D funziona; per il rendering reale compila scripts/build_web.sh.");
   document.body.append(script);
 })();

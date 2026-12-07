@@ -62,3 +62,16 @@ test("look-ahead defaults preserve original 550m and 24 point budget",()=>{
  assert.match(html,/<select id="lookahead-budget" disabled>\s*<option value="24" selected>/);
  assert.match(html,/<option value="48">48/);
 });
+
+test("V4a loads matching versioned assets and gates optional look-ahead",()=>{
+ const html=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
+ const player=fs.readFileSync(path.join(__dirname,"player.js"),"utf8");
+ const revision=player.match(/const ASSET_REVISION = "([^"]+)"/)[1];
+ for(const script of ["trace_model","fallback_map","ring_alignment","heading_diagnostics","heading_stability","synthetic_scenarios","player"])
+   assert.ok(html.includes(script+".js?v="+revision));
+ assert.match(player,/locateFile:runtimeUrl/);
+ assert.match(player,/script\.src=runtimeUrl\("moto-gps-device\.js"\)/);
+ assert.ok(player.includes('typeof mod["_"+name]!=="function"'));
+ assert.ok(player.includes('typeof model.routeExtension==="function"'));
+ assert.match(player,/if\(extensionAvailable\)/);
+});
