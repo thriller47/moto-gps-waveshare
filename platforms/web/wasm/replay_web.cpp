@@ -211,6 +211,15 @@ EMSCRIPTEN_KEEPALIVE void moto_web_replay_set_geometry_zoom_enabled(int enabled)
   replay_presenter.set_geometry_aware_zoom_enabled(enabled != 0);
   paint();
 }
+EMSCRIPTEN_KEEPALIVE void moto_web_replay_set_perspective(int percent, int flatten) {
+  replay_presenter.set_perspective(
+      static_cast<unsigned>(std::clamp(percent, 0, 100)), flatten != 0);
+  paint();
+}
+EMSCRIPTEN_KEEPALIVE int moto_web_replay_perspective_percent() {
+  return replay_presenter.ui_state().perspective_percent;
+}
+
 EMSCRIPTEN_KEEPALIVE double moto_web_replay_zoom_factor() {
   return replay_presenter.applied_zoom_factor();
 }

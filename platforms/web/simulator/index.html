@@ -72,6 +72,11 @@ code{background:#0b151a;padding:2px 4px;border-radius:3px}a{color:#90d8ff}
 <div class="toolbar"><button id="sample">Esempio sintetico</button><button id="snapshot">Salva PNG</button></div>
 <p id="status" role="status" aria-live="polite">Preparazione del riproduttore…</p>
 <div class="separator"><h2>Riproduzione</h2>
+<label class="curve-control">Visuale strade · 2D / 2.5D
+<input id="perspective" type="range" min="0" max="100" step="5" value="0" disabled aria-label="Intensità prospettiva 2.5D">
+</label>
+<label class="curve-control"><input id="perspective-flatten" type="checkbox" checked disabled> Ritorno graduale al 2D con zoom ≥ 2×</label>
+<p class="hint" id="perspective-note">2D originale · solo WASM</p>
 <label class="curve-control"><input id="curve-zoom" type="checkbox" disabled> Zoom tornanti sperimentale (renderer LVGL)</label>
 <label class="curve-control"><input id="geometry-zoom" type="checkbox" disabled> Zoom geometrico 17/11 · A/B (non consigliato)</label>
 <label class="curve-control">Predizione posizione · confronto A/B/C/C2

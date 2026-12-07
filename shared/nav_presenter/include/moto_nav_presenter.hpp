@@ -27,6 +27,12 @@ class NavPresenter {
   void set_geometry_aware_zoom_enabled(bool enabled) noexcept {
     geometry_aware_zoom_enabled_ = enabled;
   }
+#ifdef __EMSCRIPTEN__
+  void set_perspective(unsigned percent, bool flatten) noexcept {
+    perspective_percent_ = percent > 100U ? 100U : percent;
+    perspective_flatten_ = flatten;
+  }
+#endif
   [[nodiscard]] double applied_zoom_factor() const noexcept;
   [[nodiscard]] const moto_ui_state_t& ui_state() const;
 
@@ -42,6 +48,10 @@ class NavPresenter {
   bool geometry_aware_zoom_enabled_ = false;
   double applied_zoom_factor_ = 1.0;
   double benchmark_zoom_ = 0.0;
+#ifdef __EMSCRIPTEN__
+  unsigned perspective_percent_ = 0;
+  bool perspective_flatten_ = true;
+#endif
   // Simulator-only spatial hysteresis. Distance, not snapshot count, prevents
   // an irregular GPS cadence from releasing a hairpin in its middle.
   double curve_zoom_held_ = 1.0;

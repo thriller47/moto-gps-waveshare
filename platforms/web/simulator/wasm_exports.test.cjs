@@ -12,7 +12,7 @@ test("replay web bridge exports every bound C function",()=>{
   "batch_curve_along_m","batch_curve_lateral_m",
   "batch_c2_offset_m","batch_c2_along_m","batch_c2_lateral_m",
   "set_predictor_mode",
-  "origin_lat","origin_lon"];
+  "origin_lat","origin_lon","set_perspective","perspective_percent"];
  for(const suffix of suffixes){
    const symbol="moto_web_replay_"+suffix;
    assert.ok(cpp.includes(symbol),"C++ definition missing: "+symbol);
@@ -37,4 +37,12 @@ test("simulator exposes original, OFF and curve-only predictor modes",()=>{
  assert.match(c2,/class ReplayCurvePredictorV2/);
  assert.match(cpp,/replay_predictor_mode == 3/);
  assert.match(cpp,/replay_predictor_mode == 2/);
+});
+
+test("road-only perspective starts in original 2D",()=>{
+ const html=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
+ const player=fs.readFileSync(path.join(__dirname,"player.js"),"utf8");
+ assert.match(html,/id="perspective"[^>]*value="0"[^>]*disabled/);
+ assert.match(html,/id="perspective-flatten"[^>]*checked disabled/);
+ assert.match(player,/ui\.perspective\.addEventListener\("input",changePerspective\)/);
 });

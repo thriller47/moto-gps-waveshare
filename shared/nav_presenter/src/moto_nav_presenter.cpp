@@ -1,4 +1,7 @@
 #include "moto_nav_presenter.hpp"
+#ifdef __EMSCRIPTEN__
+#include "moto_map_perspective.hpp"
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -324,6 +327,9 @@ struct MapTransform {
   double latitude_pixels_per_degree = 1.0;
   float sin_heading = 0.0F;
   float cos_heading = 1.0F;
+#ifdef __EMSCRIPTEN__
+  unsigned perspective_percent = 0;
+#endif
 };
 
 MapTransform map_transform(const NavSnapshot& snapshot, double zoom_factor) {
@@ -367,6 +373,13 @@ ProjectedMapPoint project_map_point_precise(const Gcj02Point& point,
                        north * transform.sin_heading;
   const float forward = east * transform.sin_heading +
                          north * transform.cos_heading;
+#ifdef __EMSCRIPTEN__
+  if (transform.perspective_percent != 0) {
+    const auto p = moto::ui::perspective::project(
+        right, forward, transform.perspective_percent);
+    return {p.x, p.y};
+  }
+#endif
   const float x = static_cast<float>(kVehicleX) + right;
   const float y = static_cast<float>(kVehicleY) - forward;
   return {std::clamp(x, -2'000.0F, 2'000.0F),
@@ -722,7 +735,16 @@ void NavPresenter::update(const NavSnapshot& snapshot) {
     applied_zoom_factor_ = benchmark_zoom_;
     ui_state_.maneuver_map_zoom_active = benchmark_zoom_ > 1.0 ? 1U : 0U;
   }
-  const MapTransform transform = map_transform(snapshot, applied_zoom_factor_);
+  MapTransform transform = map_transform(snapshot, applied_zoom_factor_);
+#ifdef __EMSCRIPTEN__
+  transform.perspective_percent = moto::ui::perspective::effective_percent(
+      perspective_percent_, applied_zoom_factor_, perspective_flatten_,
+      valid_fix && snapshot.has_usable_fix && !snapshot.gnss_stale &&
+      snapshot.has_route_view && snapshot.route_view_point_count >= 2 &&
+      snapshot.state == NavState::Navigating);
+  ui_state_.perspective_percent =
+      static_cast<std::uint8_t>(transform.perspective_percent);
+#endif
   project_route_view(snapshot, transform, ui_state_);
   project_waypoint_markers(snapshot, transform, ui_state_);
   project_speed_alert(snapshot, transform, ui_state_);

@@ -3,6 +3,10 @@
 **Aggiornato: 06 dicembre 2026.** [Repository](https://github.com/thriller47/moto-gps-waveshare) · [Manuale operativo](docs/MANUALE_OPERATIVO.md) · [Roadmap](docs/ROADMAP.md).
 Questo documento contiene lo stato attuale; le diagnosi e istruzioni superate rimangono nello [snapshot integrale del 03/12](docs/archive/PROJECT_STATE_SNAPSHOT_2026-12-03.md).
 
+## Esperimento display prospettico — 07/12/2026
+
+Ramo `display-perspective-3d` dalla stabile `c02597d`, separato dalla PR #83 e dalle soste intelligenti (solo analisi). Solo strade, nessun edificio, vista 2.5D. Upstream main 8efd5c3: manuale descrive preview dispositivo 3D, renderer map_camera.hpp heading-up/zoom/pan 2D; nessun codice upstream importato. Prototipo WASM-only (guardie __EMSCRIPTEN__), slider 0–100, default0 mantiene proiezione precedente, optional ritorno 2D a zoom2, attenuazione 1,15–2. Omografia comune al presenter, no pole dietro moto (floor w0,55 oltre viewport), marker base ancorata, shift max14 design, layer sync snap quando cambia intensità. Nessuna modifica firmware/protocollo/Android, nuova geometria o edifici; HUD e raster AA invariati. Test matematici native e contratti JS scritti, non eseguiti. Replay bridge non riceve tutte le tappe/autovelox: verifica integrazione visiva specifica futura, non dichiarare collaudati. Valutare leggibilità, copertura locale, transizioni/zoom, replay sintetico/reale. Avvio `moto-simulator display-perspective-3d`, confrontare 0/35/60/100, tornanti/rotatorie con e senza auto2D. Nessun CI/merge/flash autorizzato qui.
+
 ## 1. Ripartire da qui
 
 | Ramo | Ruolo | Riferimento |

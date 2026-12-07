@@ -1,4 +1,5 @@
 #include "moto_nav_presenter.hpp"
+#include "moto_map_perspective.hpp"
 
 #ifdef MOTO_NAV_UI_TEST_STUB
 #include "moto_nav_ui_test_probe.hpp"
@@ -26,6 +27,37 @@ int failures = 0;
       ++failures;                                                          \
     }                                                                      \
   } while (false)
+
+void test_road_only_perspective_math() {
+  using namespace moto::ui::perspective;
+  const auto flat = project(42.0F, 80.0F, 0);
+  CHECK(std::abs(flat.x - (kWidth / 2.0F + 42.0F)) < 0.001F);
+  CHECK(std::abs(flat.y - (kBaseAnchorY - 80.0F)) < 0.001F);
+  CHECK(anchor_y(100) > anchor_y(0));
+  for (unsigned strength : {0U, 25U, 50U, 100U}) {
+    const auto rider = project(0, 0, strength);
+    CHECK(rider.x == kWidth / 2.0F);
+    CHECK(rider.y == anchor_y(strength));
+    const auto near = project(70, 50, strength);
+    const auto far = project(70, 250, strength);
+    CHECK(far.y < near.y);
+    CHECK(far.x <= near.x);
+    CHECK(project(-70, 250, strength).x < rider.x);
+    const auto behind = project(50, -10000, strength);
+    CHECK(std::isfinite(behind.x) && std::isfinite(behind.y));
+    CHECK(behind.y > rider.y && behind.x > rider.x);
+    const auto a = project(-50, 20, strength);
+    const auto b = project(0, 100, strength);
+    const auto c = project(50, 180, strength);
+    CHECK(std::abs((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)) < 0.02F);
+  }
+  CHECK(effective_percent(100, 1.0, true, true) == 100);
+  CHECK(effective_percent(100, 1.5, true, true) > 0);
+  CHECK(effective_percent(100, 1.5, true, true) < 100);
+  CHECK(effective_percent(100, 2.0, true, true) == 0);
+  CHECK(effective_percent(100, 4.0, false, true) == 100);
+  CHECK(effective_percent(100, 1.0, false, false) == 0);
+}
 
 void test_all_navigation_and_network_states() {
   struct StateCase {
@@ -881,6 +913,7 @@ void test_apply_to_lvgl_uses_last_owned_state() {
 }  // namespace
 
 int main() {
+  test_road_only_perspective_math();
   test_all_navigation_and_network_states();
   test_display_pages_map_without_changing_navigation_mode();
   test_all_maneuvers();

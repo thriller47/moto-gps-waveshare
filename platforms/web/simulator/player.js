@@ -7,7 +7,7 @@
   const $ = id => document.getElementById(id);
   const names = ["trace-file","sample","snapshot","status","play","previous","next",
     "prev-event","next-event","speed","timeline","time","frame","maneuver",
-    "roads","ring-alignment","zoom","speed-kph","gps-position","gps-heading","heading-mode","heading-mode-note","map-origin","prediction-offset","heading-chart","offset-chart","diagnostic-summary","export-heading","performance","lvgl-performance","map-motion","events","profile","canvas","preview","summary","curve-zoom","geometry-zoom","predictor-mode","prediction-three"];
+    "roads","ring-alignment","zoom","speed-kph","gps-position","gps-heading","heading-mode","heading-mode-note","map-origin","prediction-offset","heading-chart","offset-chart","diagnostic-summary","export-heading","performance","lvgl-performance","map-motion","events","profile","canvas","preview","summary","curve-zoom","geometry-zoom","predictor-mode","prediction-three","perspective","perspective-flatten","perspective-note"];
   const ui = Object.fromEntries(names.map(id=>[id,$(id)]));
   const required = names.filter(id=>!ui[id]);
   if (required.length) throw Error("Controlli simulator mancanti: " + required.join(", "));
@@ -125,6 +125,7 @@
       if(api.predictorMode)api.predictorMode(mode);
       else api.predictor(mode===1?1:0);
       api.geometryZoom?.(ui["geometry-zoom"].checked ? 1 : 0);
+      api.setPerspective?.(Number(ui.perspective.value),ui["perspective-flatten"].checked?1:0);
     }
     rendered = -1;
     appliedRoute = null;
@@ -355,6 +356,13 @@
       ringLabels[ringDiagnostic.status];
     ui.zoom.textContent=(api?api.zoomFactor():
       fallback.zoomFactor(s,!!f.route)).toFixed(2)+"×";
+    const requested=Number(ui.perspective.value);
+    const applied=api?.perspectivePercent?.();
+    ui["perspective-note"].textContent=applied===undefined?
+      "2D originale · ricompila WASM per il 2.5D":
+      requested===0?"2D originale":
+      "Prospettiva "+requested+"% · applicata "+applied+"%"+
+      (applied===0?" (2D per zoom o stato navigazione)":"");
     ui["speed-kph"].textContent=Math.round(numeric(s.speed_mps)*3.6)+" km/h";
     drawDiagnosticCharts(!playing);
     // The LVGL canvas is the priority during playback. Redrawing the entire
@@ -581,6 +589,8 @@
           originLon:optional("moto_web_replay_origin_lon","number",[]),
           curveZoom:fn("set_curve_zoom_enabled",["number"]),
           geometryZoom:optional("moto_web_replay_set_geometry_zoom_enabled",null,["number"]),
+          setPerspective:optional("moto_web_replay_set_perspective",null,["number","number"]),
+          perspectivePercent:optional("moto_web_replay_perspective_percent","number",[]),
           zoomFactor:mod.cwrap("moto_web_replay_zoom_factor","number",[]),
           lvglRender:mod.cwrap("moto_web_lvgl_render_hz","number",[]),
           lvglFlush:mod.cwrap("moto_web_lvgl_flush_hz","number",[]),
@@ -594,6 +604,8 @@
         ui.preview.hidden=true;ui.canvas.hidden=false;
         ui["curve-zoom"].disabled=false;
         ui["geometry-zoom"].disabled=!api.geometryZoom;
+        ui.perspective.disabled=!(api.setPerspective&&api.perspectivePercent);
+        ui["perspective-flatten"].disabled=ui.perspective.disabled;
         ui["predictor-mode"].disabled=!api.predictorMode;
         if(!api.predictorMode)ui["predictor-mode"].value="0";
         api.curveZoom(ui["curve-zoom"].checked?1:0);
@@ -629,6 +641,14 @@
     pause();resetRenderer();
     if(frames.length)display(index);
   });
+  function changePerspective(){
+    if(!api?.setPerspective||!api?.perspectivePercent)return;
+    pause();
+    api.setPerspective(Number(ui.perspective.value),ui["perspective-flatten"].checked?1:0);
+    if(frames.length)display(index);
+  }
+  ui.perspective.addEventListener("input",changePerspective);
+  ui["perspective-flatten"].addEventListener("change",changePerspective);
   ui["curve-zoom"].addEventListener("change",()=>{
     if (!api) return;
     api.curveZoom(ui["curve-zoom"].checked?1:0);

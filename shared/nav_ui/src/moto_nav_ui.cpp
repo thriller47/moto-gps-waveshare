@@ -1,4 +1,7 @@
 #include "moto_nav_ui.h"
+#ifdef __EMSCRIPTEN__
+#include "moto_map_perspective.hpp"
+#endif
 #include "road_simplification.hpp"
 #include "road_segment_clip.hpp"
 #include "road_segment_cache.hpp"
@@ -152,6 +155,10 @@ struct Ui {
     std::uint32_t nav_route_geometry_signature = 0;
     lv_timer_t *nav_route_motion_timer = nullptr;
     lv_obj_t *nav_marker = nullptr;
+#ifdef __EMSCRIPTEN__
+    std::uint8_t nav_perspective_percent = 0;
+    bool nav_perspective_changed = false;
+#endif
     lv_obj_t *nav_waypoint_markers[MOTO_UI_WAYPOINT_MARKER_CAPACITY]{};
     lv_obj_t *nav_speed_alert_marker = nullptr;
     moto_waypoint_skip_callback_t waypoint_skip_callback = nullptr;
@@ -925,7 +932,11 @@ void update_road_geometry(const moto_ui_state_t *state) {
     const bool route_window_replaced =
         state->route_geometry_signature != 0 &&
         state->route_geometry_signature != ui.nav_route_geometry_signature;
-    const bool snap = spans_changed || ui.reduce_motion || route_window_replaced;
+    const bool snap = spans_changed || ui.reduce_motion || route_window_replaced
+#ifdef __EMSCRIPTEN__
+        || ui.nav_perspective_changed
+#endif
+        ;
     ui.nav_road_point_count = point_count;
     ui.nav_road_polyline_count = polyline_count;
     ui.nav_road_scene_revision = state->map_scene_revision;
@@ -1096,7 +1107,11 @@ void update_route_geometry(const moto_ui_state_t *state) {
         state->route_geometry_signature != ui.nav_route_geometry_signature;
     // Legacy/manual states without signatures retain arc-length fallback.
     if(same_route && count_changed && previous_count >= 2 &&
-       !ui.reduce_motion && !geometry_replaced) {
+       !ui.reduce_motion && !geometry_replaced
+#ifdef __EMSCRIPTEN__
+       && !ui.nav_perspective_changed
+#endif
+       ) {
         float resampled_x[MOTO_UI_ROUTE_POINT_CAPACITY]{};
         float resampled_y[MOTO_UI_ROUTE_POINT_CAPACITY]{};
         moto_nav_route_sampling::align_by_arc_fraction(
@@ -1109,7 +1124,11 @@ void update_route_geometry(const moto_ui_state_t *state) {
         }
     }
     const bool snap = !same_route || previous_count < 2 ||
-        ui.reduce_motion || geometry_replaced;
+        ui.reduce_motion || geometry_replaced
+#ifdef __EMSCRIPTEN__
+        || ui.nav_perspective_changed
+#endif
+        ;
     ui.nav_route_target_count = count;
     ui.nav_route_point_count = count;
     ui.nav_route_identity = state->route_identity;
@@ -1579,11 +1598,30 @@ void update_skip_button(const moto_ui_state_t *state) {
     // any layout jump when the final intermediate stop is skipped.
 }
 
-void update_navigation(const moto_ui_state_t *state) {
+void update_map_geometry(const moto_ui_state_t *state) {
+#ifdef __EMSCRIPTEN__
+    // Align both layers and rider in the same frame on camera strength change.
+    ui.nav_perspective_changed =
+        ui.nav_perspective_percent != state->perspective_percent;
+    ui.nav_perspective_percent = state->perspective_percent;
+    if(ui.nav_perspective_changed && ui.nav_marker != nullptr) {
+        const int anchor = static_cast<int>(std::lround(
+            moto::ui::perspective::anchor_y(ui.nav_perspective_percent)));
+        lv_obj_set_pos(ui.nav_marker, kMarkerAnchorX - marker_px(17),
+                       anchor - kMarkerBaseOffsetY);
+    }
+#endif
     update_road_geometry(state);
     update_route_geometry(state);
     update_waypoint_markers(state);
     update_speed_alert_marker(state);
+#ifdef __EMSCRIPTEN__
+    ui.nav_perspective_changed = false;
+#endif
+}
+
+void update_navigation(const moto_ui_state_t *state) {
+    update_map_geometry(state);
     update_nav_status(state);
     update_skip_button(state);
 
@@ -2099,10 +2137,7 @@ extern "C" void moto_nav_ui_set_motion_state(const moto_ui_state_t *state) {
     if(state == nullptr || ui.nav_page == nullptr ||
        state->page != MOTO_UI_PAGE_NAVIGATION) return;
     // High-rate QMI8658/GPS motion only updates the map geometry.
-    update_road_geometry(state);
-    update_route_geometry(state);
-    update_waypoint_markers(state);
-    update_speed_alert_marker(state);
+    update_map_geometry(state);
 }
 
 extern "C" void moto_nav_ui_set_phone_connection(
