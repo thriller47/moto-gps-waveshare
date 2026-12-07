@@ -9,7 +9,7 @@ namespace moto::ui::perspective {
 constexpr float kWidth = static_cast<float>(MOTO_UI_CANVAS_WIDTH);
 constexpr float kScale = kWidth / 360.0F;
 constexpr float kBaseAnchorY = 196.0F * kScale;
-constexpr unsigned kMaxPerspectivePercent = 200U;
+constexpr unsigned kMaxPerspectivePercent = 250U;
 static_assert(kMaxPerspectivePercent <= UINT8_MAX, "Perspective telemetry must fit in uint8_t");
 struct Point { float x; float y; };
 inline float anchor_y(unsigned percent) noexcept {

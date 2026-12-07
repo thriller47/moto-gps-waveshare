@@ -34,7 +34,7 @@ void test_road_only_perspective_math() {
   CHECK(std::abs(flat.x - (kWidth / 2.0F + 42.0F)) < 0.001F);
   CHECK(std::abs(flat.y - (kBaseAnchorY - 80.0F)) < 0.001F);
   CHECK(anchor_y(100) > anchor_y(0));
-  for (unsigned strength : {0U, 25U, 50U, 100U, 125U, 150U, 175U, 200U}) {
+  for (unsigned strength : {0U, 25U, 50U, 100U, 125U, 150U, 175U, 200U, 225U, 250U}) {
     const auto rider = project(0, 0, strength);
     CHECK(rider.x == kWidth / 2.0F);
     CHECK(rider.y == anchor_y(strength));
@@ -61,9 +61,19 @@ void test_road_only_perspective_math() {
   const auto v1 = project(100, 250, 100);
   const auto v2 = project(100, 250, 200);
   CHECK(v2.x < v1.x && v2.y > v1.y);
-  CHECK(project(100, 250, 999).x == v2.x);
-  CHECK(project(100, 250, 999).y == v2.y);
-  CHECK(effective_percent(999, 1.0, false, true) == 200);
+  const auto v3 = project(100, 250, 225);
+  const auto max = project(100, 250, 250);
+  CHECK(v3.x < v2.x && v3.y > v2.y);
+  CHECK(max.x < v3.x && max.y > v3.y);
+  CHECK(anchor_y(250) == anchor_y(200));
+  CHECK(project(100, 250, 999).x == max.x);
+  CHECK(project(100, 250, 999).y == max.y);
+  CHECK(effective_percent(999, 1.0, false, true) == 250);
+  CHECK(effective_percent(250, 4.0, false, true) == 250);
+  CHECK(effective_percent(250, 2.0, true, true) == 0);
+  // Denominator floor must not introduce a bend inside the visible map.
+  const float floor_forward = -0.45F * kWidth / (0.55F * 2.5F);
+  CHECK(project(0, floor_forward, 250).y > 232.0F * kScale);
   CHECK(effective_percent(200, 1.0, true, true) == 200);
   CHECK(effective_percent(200, 1.5, true, true) > 0);
   CHECK(effective_percent(200, 2.0, true, true) == 0);

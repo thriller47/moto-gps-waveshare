@@ -54,7 +54,7 @@ class NavPresenter {
   double benchmark_zoom_ = 0.0;
 #ifdef __EMSCRIPTEN__
   unsigned perspective_percent_ = 0;
-  bool perspective_flatten_ = true;
+  bool perspective_flatten_ = false;
 #endif
   // Simulator-only spatial hysteresis. Distance, not snapshot count, prevents
   // an irregular GPS cadence from releasing a hairpin in its middle.

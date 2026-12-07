@@ -45,9 +45,12 @@ test("road-only perspective starts in original 2D",()=>{
  assert.match(html,/<select id="perspective"[^>]*disabled/);
  assert.match(html,/<option value="0" selected>0% · 2D/);
  assert.match(html,/<option value="200">200%/);
+ assert.match(html,/<option value="225">225%/);
+ assert.match(html,/<option value="250">250%/);
  assert.match(html,/id="perspective-minus"[^>]*disabled/);
  assert.match(html,/id="perspective-plus"[^>]*disabled/);
- assert.match(html,/id="perspective-flatten"[^>]*checked disabled/);
+ assert.match(html,/id="perspective-flatten"[^>]*disabled/);
+ assert.doesNotMatch(html,/id="perspective-flatten"[^>]*\bchecked\b/);
  assert.match(player,/ui\.perspective\.addEventListener\("change",changePerspective\)/);
  assert.match(player,/stepPerspective\(-1\)/);
  assert.match(player,/stepPerspective\(1\)/);
