@@ -165,7 +165,13 @@ internal object RoadDnaCategories {
                 "entertainment.cinema", "entertainment.bowling_alley"),
             emptyList())
     )
-    fun get(id: String): Option = options.firstOrNull { it.id == id }
+    // Keep the existing corridor categories unchanged. These additional
+    // service choices are local Photon-only geographic searches.
+    val zoneOptions = options + listOf(
+        Option("bar_cafe", "Bar e caffetterie", emptyList(), emptyList()),
+        Option("distributori", "Distributori", emptyList(), emptyList())
+    )
+    fun get(id: String): Option = zoneOptions.firstOrNull { it.id == id }
         ?: throw IllegalArgumentException("Categoria Road DNA sconosciuta")
 
     // For categories that do not map unambiguously to OpenTripMap kinds,

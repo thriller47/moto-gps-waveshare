@@ -3,6 +3,10 @@
 **Aggiornato: 06 dicembre 2026.** [Repository](https://github.com/thriller47/moto-gps-waveshare) · [Manuale operativo](docs/MANUALE_OPERATIVO.md) · [Roadmap](docs/ROADMAP.md).
 Questo documento contiene lo stato attuale; le diagnosi e istruzioni superate rimangono nello [snapshot integrale del 03/12](docs/archive/PROJECT_STATE_SNAPSHOT_2026-12-03.md).
 
+## Ricerca Road DNA offline — 07/12/2026
+
+Ramo `road-dna-offline-poi` da valhalla `c02597d`; stabile invariata. Utente conferma ricerca testuale ristorante offline positiva ma Intorno a me negativa. Causa: RoadDnaAnalysis.nearby interroga solo Tourist v1 e filter esclude esplicitamente servizi; Photon v2 contiene poi_places. Adapter RoadDnaServiceSearch riusa searchExactCategory già invocato da MotoAiRouteMapper (destinazione, sosta, anello) e inserimento lungo rotta. Raggio zona fisso 1–20km, 60 pin, Haversine, deduplica; shortlist SQL estesa solo per richieste >16 risultati (BERTino 4/8 mantiene64). Ristoranti/Hotel preesistenti, nuove voci solo zona Bar e caffetterie/Distributori Photon-only (nessun nuovo provider); Geoapify integra Ristoranti/Hotel, deduplica omonimi entro150m, non cancella offline. Divertimenti non indicizzati, online con Geoapify; corridoio servizi non implementato. I punti servizi sono indicativi, non ingressi verificati; selezione esplicita con normale Valhalla come BERTino, guardie aree turistiche intatte. Consigliati offline: punteggio storico + penalità distanza max30 (1/700m), ripetizione18/categoria e cluster fino12 entro1km, area rappresentativa2; whitelist immutata, deduplica stessa categoria/nome entro150m, tie deterministico, nessuna quota rigida. Non cambia BERTino modello/intent, Android routing, BLE, ESP32, dati o formato MotoPack. Test JVM scritti non ancora eseguiti. Collaudo locale `moto-android road-dna-offline-poi`; rete disattivata, GPS recente, categorie e raggio 1/5/20, mappa zona, marker/tappa, consigliati variegati, BERTino ristorante/bar/hotel/fuel e sosta lungo rotta. CI solo dopo collaudo, merge esplicito.
+
 ## 1. Ripartire da qui
 
 | Ramo | Ruolo | Riferimento |

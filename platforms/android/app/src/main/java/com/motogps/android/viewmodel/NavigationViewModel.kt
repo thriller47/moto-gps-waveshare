@@ -750,14 +750,24 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             } catch (e: Exception) {
                 if (request == roadDnaZoneRequest)
                     _roadDnaZoneError.value =
-                        "Indice turistico offline non leggibile; provo Geoapify."
+                        if (RoadDnaServiceSearch.categories(categoryId).isNotEmpty())
+                            "Indice servizi Photon offline assente o non leggibile."
+                        else "Indice turistico offline non leggibile."
             }
             try {
-                if (RoadDnaApiKeys.present(context, "geoapify")) {
+                if (RoadDnaCategories.get(categoryId).geo.isNotEmpty() &&
+                    RoadDnaApiKeys.present(context, "geoapify")) {
                     val result = withContext(Dispatchers.IO) {
                         RoadDnaOnline.searchZone(context, lat, lon, radiusKm, categoryId)
                     }
-                    if (request == roadDnaZoneRequest) _roadDnaZone.value = result
+                    if (request == roadDnaZoneRequest) {
+                        _roadDnaZone.value = if (RoadDnaServiceSearch.categories(categoryId).isNotEmpty())
+                            result.copy(places = RoadDnaServiceSearch.additionalOnline(
+                                _roadDnaZoneOffline.value, result.places, lat, lon, radiusKm))
+                        else result
+                    }
+                } else if (categoryId == "divertimenti" && request == roadDnaZoneRequest) {
+                    _roadDnaZoneError.value = "Divertimenti: categoria disponibile solo online con Geoapify."
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -200,7 +200,7 @@ internal object OfflinePoiCategorySearch {
                AND lon BETWEEN ? AND ?
              ORDER BY (lat - ?) * (lat - ?) +
                       (lon - ?) * (lon - ?) * ? * ?
-             LIMIT 64
+             LIMIT ?
         """.trimIndent()
 
         val areaLabel = centerLabel?.trim()?.takeIf { it.isNotEmpty() }?.let { "Vicino a $it" }
@@ -224,7 +224,10 @@ internal object OfflinePoiCategorySearch {
                         centerLon.toString(),
                         centerLon.toString(),
                         lonScale.toString(),
-                        lonScale.toString()
+                        lonScale.toString(),
+                        // Retain the old 64-row shortlist for BERTino (4/8 results).
+                        // Geographic map search can request up to 60 unique pins.
+                        (limit.toLong() * 4).coerceIn(64L, 1024L).toString()
                     )
                     val raw = ArrayList<PlaceSearchResult>(16)
                     db.rawQuery(sql, args).use { cursor ->

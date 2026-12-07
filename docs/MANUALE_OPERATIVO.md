@@ -2,6 +2,10 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## Collaudo ricerca geografica Road DNA — ramo `road-dna-offline-poi`
+
+Aggiornare solo APK Android con `moto-android road-dna-offline-poi`. MotoPack esistente invariato. Disabilitare Internet senza disattivare GPS, attendere fix recente (30s/100m), Road DNA > Intorno a me: selezionare Ristoranti, Hotel, Bar e caffetterie, Distributori, raggi 1/5/20km. Ripetere Scegli zona con centro diverso; pin Photon offline indicativi, verificare selezione come destinazione e tappa/Valhalla. Consigliati restano turistici, più vari; controllare assenza di servizi e priorità dei luoghi vicini. Geoapify facoltativo per categorie esistenti, non deve cancellare risultati offline né duplicare servizi. Divertimenti solo online; Bar/caffetterie e Distributori nuove voci solo zona Photon, corridoio invariato. BERTino: provare «portami a un ristorante», «trova un hotel», «cerco un bar», «serve un distributore», «andiamo ad Alba e fermiamoci a mangiare» offline; controllare scelta categoria, località/sosta e calcolo, non cambiare modello. Test JVM scritti, collaudo e CI ancora pendenti; valhalla invariato.
+
 ## Firmware display consolidato — `valhalla` (06/12/2026)
 
 Configurazione stabile K3 + L6 + L8B + L8E5 + L8E6, collaudo hardware positivo e CI Native/Android/ESP32 verde prima del merge PR #82 (`2f9cfd1`). I branch di test K/L e display-consolidated restano disponibili per storico. CI post-merge in corso alla verifica. Pool LVGL unico 2064 KiB PSRAM (non ridotto), QSPI30 nominale/26,666 effettivo, 2x320 PSRAM queue10 DMA diretto, O2, cull conservativo, fill IRAM, lock diagnostics e GPIO reuse. TE disarm solo benchmark automatico TE OFF; TE ON conserva ISR e fallback RGB565. Nessun cambio BLE/Android.

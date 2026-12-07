@@ -4,6 +4,14 @@
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
 
+## P0 — Ricerca Road DNA offline (ramo road-dna-offline-poi)
+
+- [x] Collegare categorie geografiche Ristoranti/Hotel a Photon POI; Bar/caffetterie e Distributori nel solo menu zona, già supportati dal dataset. Raggio fisso 1–20 km, ordine per distanza e deduplica; non dipende da Tourist v1.
+- [x] Consigliati offline: penalità morbide per ripetizione categoria/distanza/concentrazione, whitelist turistica invariata; senza quote rigide.
+- [x] BERTino condivide searchExactCategory; raggi/ancore/stop invariati; nessun nuovo modello o MotoPack necessario.
+- [ ] Collaudo APK: offline/online, GPS/centro scelto, marker/tappa, categorie, raggio, varietà e BERTino (destinazione e sosta); Divertimenti resta online; servizi lungo corridoio non aggiunti.
+- [ ] CI finale e merge esplicitamente autorizzato.
+
 ## P0 — Valhalla Next e integrazione
 - [x] WSL abbd278e: grafo V6, auto/moto, locate A/B/C/D, route A–E, anello e fallback selettivo sperimentale.
 - [x] Build native ARM64/x86_64 utente, strip, JNI, LOAD 16 KiB.

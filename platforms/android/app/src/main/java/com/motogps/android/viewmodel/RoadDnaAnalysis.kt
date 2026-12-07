@@ -27,7 +27,9 @@ data class RoadDnaPoi(
     val minLatitude: Double = Double.NaN,
     val maxLatitude: Double = Double.NaN,
     val minLongitude: Double = Double.NaN,
-    val maxLongitude: Double = Double.NaN
+    val maxLongitude: Double = Double.NaN,
+    // Photon services are indicative routing targets, not verified entrances.
+    val serviceCategory: String? = null
 )
 data class RoadDnaSummary(
     val routeId: String,
@@ -165,12 +167,69 @@ internal object RoadDnaOfflineFilter {
     fun select(places: List<RoadDnaPoi>, categoryId: String,
                limit: Int = 15): List<RoadDnaPoi> {
         val filtered = places.filter { categoryMatches(categoryId, it.category) }
+        if (categoryId == "consigliati") return diverseRecommendations(filtered, limit)
         return filtered.sortedWith(compareByDescending<RoadDnaPoi> { score(it) }
             .thenBy { if (it.approximateArea) 1 else 0 }
             .thenBy { it.distanceMeters }
             .thenBy { it.name }).distinctBy {
                 it.category + "|" + it.name.lowercase(java.util.Locale.ROOT)
             }.take(limit)
+    }
+
+    /** Soft penalties, not fixed quotas: a strong nearby attraction remains
+     * eligible even when its category is already represented. Never relax the
+     * tourist whitelist or change the explicit category filters. */
+    private fun diverseRecommendations(places: List<RoadDnaPoi>,
+                                       limit: Int): List<RoadDnaPoi> {
+        if (limit <= 0 || places.isEmpty()) return emptyList()
+        val candidates = places.sortedWith(
+            compareByDescending<RoadDnaPoi> { score(it) }
+                .thenBy { it.distanceMeters }.thenBy { it.name }
+                .thenBy { it.category }.thenBy { it.latitude }.thenBy { it.longitude })
+        val names = candidates.map { PhotonOfflineRanking.normalize(it.name) }
+        val remaining = BooleanArray(candidates.size) { true }
+        val nearest = DoubleArray(candidates.size) { Double.POSITIVE_INFINITY }
+        val categoryCounts = HashMap<String, Int>()
+        val selected = ArrayList<RoadDnaPoi>(minOf(limit, candidates.size))
+        fun valid(poi: RoadDnaPoi) = poi.latitude.isFinite() && poi.longitude.isFinite() &&
+            poi.latitude in -90.0..90.0 && poi.longitude in -180.0..180.0
+        repeat(minOf(limit, candidates.size)) {
+            var best = -1
+            var bestScore = Double.NEGATIVE_INFINITY
+            for (i in candidates.indices) {
+                if (!remaining[i]) continue
+                val poi = candidates[i]
+                val distancePenalty = (poi.distanceMeters.coerceAtLeast(0) / 700.0).coerceAtMost(30.0)
+                val repeatPenalty = 18.0 * (categoryCounts[poi.category] ?: 0)
+                val clusterPenalty = 12.0 * (1.0 - nearest[i] / 1000.0).coerceIn(0.0, 1.0)
+                val value = score(poi) - distancePenalty - repeatPenalty - clusterPenalty -
+                    if (poi.approximateArea) 2.0 else 0.0
+                if (value > bestScore) {
+                    best = i
+                    bestScore = value
+                }
+            }
+            if (best < 0) return selected
+            val picked = candidates[best]
+            selected.add(picked)
+            remaining[best] = false
+            categoryCounts[picked.category] = (categoryCounts[picked.category] ?: 0) + 1
+            for (i in candidates.indices) {
+                if (!remaining[i]) continue
+                val other = candidates[i]
+                val comparable = valid(picked) && valid(other)
+                val separation = if (comparable) OfflinePoiCategorySearch.haversineMeters(
+                    picked.latitude, picked.longitude, other.latitude, other.longitude)
+                    else Double.POSITIVE_INFINITY
+                if (other.category == picked.category && names[i] == names[best] &&
+                    (!comparable || separation <= 150.0)) {
+                    remaining[i] = false
+                } else {
+                    nearest[i] = minOf(nearest[i], separation)
+                }
+            }
+        }
+        return selected
     }
 }
 
@@ -184,6 +243,11 @@ internal object RoadDnaAnalysis {
         require(latitude.isFinite() && longitude.isFinite() &&
             latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
             radiusKm in 1..20)
+        // Services are already in Photon. Do not require Tourist v1 to be installed
+        // for an independent restaurant/hotel/bar/fuel search.
+        if (RoadDnaServiceSearch.categories(categoryId).isNotEmpty()) {
+            return RoadDnaServiceSearch.nearby(context, latitude, longitude, radiusKm, categoryId)
+        }
         val file = OfflineTouristPlaceSearch.file(context)
         if (!file.isFile) return emptyList()
         val radius = radiusKm * 1000.0
