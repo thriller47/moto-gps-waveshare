@@ -5,12 +5,12 @@
 (() => {
   "use strict";
   // Match the HTML asset revision, including the Emscripten JS/WASM pair.
-  const ASSET_REVISION = "perspective-v5";
+  const ASSET_REVISION = "perspective-v6";
   const runtimeUrl = path => "../shell/runtime/"+path+"?v="+ASSET_REVISION;
   const $ = id => document.getElementById(id);
   const names = ["trace-file","sample","snapshot","status","play","previous","next",
     "prev-event","next-event","speed","timeline","time","frame","maneuver",
-    "roads","ring-alignment","zoom","speed-kph","gps-position","gps-heading","heading-mode","heading-mode-note","map-origin","prediction-offset","heading-chart","offset-chart","diagnostic-summary","export-heading","performance","lvgl-performance","map-motion","events","profile","canvas","preview","summary","curve-zoom","geometry-zoom","predictor-mode","prediction-three","perspective","perspective-minus","perspective-plus","perspective-flatten","perspective-note","lookahead","lookahead-budget","lookahead-note"];
+    "roads","ring-alignment","zoom","speed-kph","gps-position","gps-heading","heading-mode","heading-mode-note","map-origin","prediction-offset","heading-chart","offset-chart","diagnostic-summary","export-heading","performance","lvgl-performance","map-motion","events","profile","canvas","preview","summary","curve-zoom","geometry-zoom","predictor-mode","prediction-three","perspective","perspective-minus","perspective-plus","perspective-flatten","perspective-note","lookahead","lookahead-budget","lookahead-note","lookahead-simplify","perspective-adaptive"];
   const ui = Object.fromEntries(names.map(id=>[id,$(id)]));
   const required = names.filter(id=>!ui[id]);
   if (required.length) throw Error("Controlli simulator mancanti: " + required.join(", "));
@@ -131,6 +131,7 @@
       else api.predictor(mode===1?1:0);
       api.geometryZoom?.(ui["geometry-zoom"].checked ? 1 : 0);
       api.setPerspective?.(Number(ui.perspective.value),ui["perspective-flatten"].checked?1:0);
+      api.setPerspectiveAdaptive?.(ui["perspective-adaptive"].checked?1:0);
     }
     rendered = -1;
     appliedRoute = null;
@@ -195,14 +196,15 @@
     }
     if(extensionAvailable){
       const percent=Number(ui.lookahead.value),budget=Number(ui["lookahead-budget"].value);
-      const key=percent+":"+budget;
+      const simplify=ui["lookahead-simplify"].checked;
+      const key=percent+":"+budget+":"+simplify;
       const match=frame.extensionMatch||null;
       if(routeChanged||key!==appliedExtensionKey||match!==appliedExtensionMatch){
         // Compute in JS before touching WASM. A stale/invalid optional
         // extension must not take down the original LVGL renderer.
         let candidate;
         try {
-          candidate=model.routeExtension(route,match,percent,budget);
+          candidate=model.routeExtension(route,match,percent,budget,simplify);
           if(!candidate||!Array.isArray(candidate.points)||
              candidate.points.length+(route?.points.length||0)>budget||
              candidate.points.some(p=>!model.position(p)))
@@ -213,6 +215,7 @@
           console.error(extensionError,error);
           ui.lookahead.disabled=true;
           ui["lookahead-budget"].disabled=true;
+          ui["lookahead-simplify"].disabled=true;
           candidate=null;
         }
         api.extensionBegin(); // clear previously attached suffix
@@ -246,6 +249,7 @@
       e.status==="unavailable"?"Geometria completa non associabile · finestra originale":
       "+"+Math.round(e.added)+" / "+Math.round(e.requested)+" m · "+
       ((route?.points.length||0)+e.points.length)+"/"+ui["lookahead-budget"].value+" vertici"+
+      (e.simplified?" · suffisso "+e.points.length+"/"+e.rawCount+" vertici":"")+
       (e.status==="budget"?" · limite vertici":e.status==="destination"?" · fine percorso":"");
     updatePositionTelemetry({...s,__replay_t:frame.t},interpolated);
     const cost=performance.now()-updateStarted;
@@ -638,6 +642,7 @@
           curveZoom:fn("set_curve_zoom_enabled",["number"]),
           geometryZoom:optional("moto_web_replay_set_geometry_zoom_enabled",null,["number"]),
           setPerspective:optional("moto_web_replay_set_perspective",null,["number","number"]),
+          setPerspectiveAdaptive:optional("moto_web_replay_set_perspective_adaptive",null,["number"]),
           perspectivePercent:optional("moto_web_replay_perspective_percent","number",[]),
           extensionBegin:optional("moto_web_replay_extension_begin",null,[]),
           extensionPoint:optional("moto_web_replay_extension_point",null,["number","number"]),
@@ -657,12 +662,14 @@
         ui["geometry-zoom"].disabled=!api.geometryZoom;
         ui.perspective.disabled=!(api.setPerspective&&api.perspectivePercent);
         ui["perspective-flatten"].disabled=ui.perspective.disabled;
+        ui["perspective-adaptive"].disabled=ui.perspective.disabled||!api.setPerspectiveAdaptive;
         syncPerspectiveButtons();
         extensionAvailable=!!(api.extensionBegin&&api.extensionPoint&&
           api.perspectivePercent&&typeof model.routeExtension==="function");
         extensionError=extensionAvailable?"":"Look-ahead non disponibile · JS/WASM non allineati";
         ui.lookahead.disabled=!extensionAvailable;
         ui["lookahead-budget"].disabled=!extensionAvailable;
+        ui["lookahead-simplify"].disabled=!extensionAvailable;
         const capacity=api.extensionCapacity?.()??48;
         for(const option of ui["lookahead-budget"].options)
           option.disabled=Number(option.value)>capacity;
@@ -679,8 +686,9 @@
         api=null;extensionAvailable=false;ui.canvas.hidden=true;ui.preview.hidden=false;
         ui["curve-zoom"].disabled=true;ui["geometry-zoom"].disabled=true;
         ui.perspective.disabled=true;ui["perspective-flatten"].disabled=true;
+        ui["perspective-adaptive"].disabled=true;
         syncPerspectiveButtons();
-        ui.lookahead.disabled=true;ui["lookahead-budget"].disabled=true;
+        ui.lookahead.disabled=true;ui["lookahead-budget"].disabled=true;ui["lookahead-simplify"].disabled=true;
         ui["predictor-mode"].disabled=true;
         status("Bridge WASM non disponibile: "+(error?.message||String(error)),true);
       }
@@ -722,6 +730,7 @@
     if(!api?.setPerspective||!api?.perspectivePercent)return;
     pause();
     api.setPerspective(Number(ui.perspective.value),ui["perspective-flatten"].checked?1:0);
+    api.setPerspectiveAdaptive?.(ui["perspective-adaptive"].checked?1:0);
     if(frames.length)display(index);
   }
   function stepPerspective(delta){
@@ -733,8 +742,15 @@
   ui.perspective.addEventListener("change",changePerspective);
   ui["perspective-minus"].addEventListener("click",()=>stepPerspective(-1));
   ui["perspective-plus"].addEventListener("click",()=>stepPerspective(1));
-  ui["perspective-flatten"].addEventListener("change",changePerspective);
-  for(const id of ["lookahead","lookahead-budget"])ui[id].addEventListener("change",()=>{
+  ui["perspective-flatten"].addEventListener("change",()=>{
+    if(ui["perspective-flatten"].checked)ui["perspective-adaptive"].checked=false;
+    changePerspective();
+  });
+  ui["perspective-adaptive"].addEventListener("change",()=>{
+    if(ui["perspective-adaptive"].checked)ui["perspective-flatten"].checked=false;
+    changePerspective();
+  });
+  for(const id of ["lookahead","lookahead-budget","lookahead-simplify"])ui[id].addEventListener("change",()=>{
     if(!extensionAvailable)return;
     pause();if(frames.length)display(index);
   });

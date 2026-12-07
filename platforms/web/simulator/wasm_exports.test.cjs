@@ -12,7 +12,7 @@ test("replay web bridge exports every bound C function",()=>{
   "batch_curve_along_m","batch_curve_lateral_m",
   "batch_c2_offset_m","batch_c2_along_m","batch_c2_lateral_m",
   "set_predictor_mode",
-  "origin_lat","origin_lon","set_perspective","perspective_percent","extension_begin","extension_point","extension_capacity"];
+  "origin_lat","origin_lon","set_perspective","perspective_percent","extension_begin","extension_point","extension_capacity","set_perspective_adaptive"];
  for(const suffix of suffixes){
    const symbol="moto_web_replay_"+suffix;
    assert.ok(cpp.includes(symbol),"C++ definition missing: "+symbol);
@@ -86,4 +86,12 @@ test("V5 long look-ahead controls and WASM capacity agree",()=>{
  assert.match(model,/MAX_DISPLAY_ROUTE_POINTS = 96/);
  assert.match(header,/#ifdef __EMSCRIPTEN__\s*#define MOTO_UI_ROUTE_POINT_CAPACITY 96\s*#else\s*#define MOTO_UI_ROUTE_POINT_CAPACITY 24/);
  assert.ok(js.includes("api.extensionCapacity?.()??48"));
+});
+
+test("V6 optional modes start off and expose intermediate budgets",()=>{
+ const html=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
+ for(const id of ["lookahead-simplify","perspective-adaptive"]){
+   assert.match(html,new RegExp('id="'+id+'" type="checkbox" disabled'));
+ }
+ assert.ok(html.includes('value="32"'));assert.ok(html.includes('value="64"'));
 });

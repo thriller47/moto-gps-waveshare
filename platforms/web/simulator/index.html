@@ -94,6 +94,7 @@ code{background:#0b151a;padding:2px 4px;border-radius:3px}a{color:#90d8ff}
 <button id="perspective-plus" type="button" disabled aria-label="Aumenta prospettiva di 25 punti">+</button>
 </div>
 <label class="curve-control"><input id="perspective-flatten" type="checkbox" disabled> Ritorno graduale al 2D con zoom ≥ 2×</label>
+<label class="curve-control"><input id="perspective-adaptive" type="checkbox" disabled> Prospettiva adattiva allo zoom (mai 2D)</label>
 <p class="hint" id="perspective-note">2D originale · solo WASM</p>
 <label class="curve-control" for="lookahead">Orizzonte linea verde (2.5D)</label>
 <select id="lookahead" disabled>
@@ -108,9 +109,12 @@ code{background:#0b151a;padding:2px 4px;border-radius:3px}a{color:#90d8ff}
 <label class="curve-control" for="lookahead-budget">Budget vertici linea verde</label>
 <select id="lookahead-budget" disabled>
 <option value="24" selected>24 · limite firmware</option>
+<option value="32">32 · prova solo simulatore</option>
 <option value="48">48 · prova solo simulatore</option>
+<option value="64" disabled>64 · prova solo simulatore</option>
 <option value="96" disabled>96 · prova orizzonte lungo (solo simulatore)</option>
 </select>
+<label class="curve-control"><input id="lookahead-simplify" type="checkbox" disabled> Semplifica solo la geometria lontana</label>
 <p class="hint" id="lookahead-note">Finestra originale · 550 m nominali</p>
 <label class="curve-control"><input id="curve-zoom" type="checkbox" disabled> Zoom tornanti sperimentale (renderer LVGL)</label>
 <label class="curve-control"><input id="geometry-zoom" type="checkbox" disabled> Zoom geometrico 17/11 · A/B (non consigliato)</label>
@@ -192,12 +196,12 @@ code{background:#0b151a;padding:2px 4px;border-radius:3px}a{color:#90d8ff}
 </section>
 </div>
 </main>
-<script src="./trace_model.js?v=perspective-v5"></script>
-<script src="./fallback_map.js?v=perspective-v5"></script>
-<script src="./ring_alignment.js?v=perspective-v5"></script>
-<script src="./heading_diagnostics.js?v=perspective-v5"></script>
-<script src="./heading_stability.js?v=perspective-v5"></script>
-<script src="./synthetic_scenarios.js?v=perspective-v5"></script>
-<script src="./player.js?v=perspective-v5"></script>
+<script src="./trace_model.js?v=perspective-v6"></script>
+<script src="./fallback_map.js?v=perspective-v6"></script>
+<script src="./ring_alignment.js?v=perspective-v6"></script>
+<script src="./heading_diagnostics.js?v=perspective-v6"></script>
+<script src="./heading_stability.js?v=perspective-v6"></script>
+<script src="./synthetic_scenarios.js?v=perspective-v6"></script>
+<script src="./player.js?v=perspective-v6"></script>
 </body>
 </html>

@@ -36,6 +36,7 @@ class NavPresenter {
         percent, moto::ui::perspective::kMaxPerspectivePercent);
     perspective_flatten_ = flatten;
   }
+  void set_perspective_adaptive(bool enabled) noexcept { perspective_adaptive_=enabled; }
   void clear_replay_extension() noexcept { replay_extension_count_ = 0; }
   void add_replay_extension_point(Gcj02Point point) noexcept {
     if(replay_extension_count_<replay_extension_.size())
@@ -60,6 +61,7 @@ class NavPresenter {
 #ifdef __EMSCRIPTEN__
   unsigned perspective_percent_ = 0;
   bool perspective_flatten_ = false;
+  bool perspective_adaptive_ = false;
   std::array<Gcj02Point, MOTO_UI_ROUTE_POINT_CAPACITY> replay_extension_{};
   std::size_t replay_extension_count_ = 0;
 #endif

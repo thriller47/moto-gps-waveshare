@@ -741,7 +741,7 @@ void NavPresenter::update(const NavSnapshot& snapshot) {
       perspective_percent_, applied_zoom_factor_, perspective_flatten_,
       valid_fix && snapshot.has_usable_fix && !snapshot.gnss_stale &&
       snapshot.has_route_view && snapshot.route_view_point_count >= 2 &&
-      snapshot.state == NavState::Navigating);
+      snapshot.state == NavState::Navigating, perspective_adaptive_);
   ui_state_.perspective_percent =
       static_cast<std::uint8_t>(transform.perspective_percent);
 #endif

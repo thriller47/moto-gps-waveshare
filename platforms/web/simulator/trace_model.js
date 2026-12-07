@@ -103,30 +103,69 @@
        Math.abs(c.end.along-best.end.along)>4))return null;
     return {full,end:best.end};
   }
-  // Keep the entire original local window. Extra points are consecutive
-  // original route vertices, plus an interpolated endpoint on a real segment.
-  // Stop when the budget is exhausted rather than cutting across a bend.
-  function routeExtension(route,match,percent,budget){
+  // V6: simplify ONLY the distant suffix. Greedily group at most 32
+  // consecutive segments, allowing 1.2..4m deviation with distance.
+  // Check monotone chord progress AND path excess to protect hairpins,
+  // even when a reversal is almost collinear. All retained points are
+  // original vertices (or the requested endpoint on a real segment).
+  function simplifySuffix(raw,anchor,startAlong,requested){
+    if(raw.length<2)return raw;
+    const all=[{p:anchor,along:startAlong},...raw], kept=[];
+    const scale=111195*Math.cos(anchor[0]*Math.PI/180);
+    const xy=all.map(v=>[(v.p[1]-anchor[1])*scale,(v.p[0]-anchor[0])*111195]);
+    function fits(i,j){
+      const [ax,ay]=xy[i],[bx,by]=xy[j],dx=bx-ax,dy=by-ay;
+      const chord=Math.hypot(dx,dy),sq=chord*chord;
+      const tolerance=1.2+2.8*Math.max(0,Math.min(1,(all[i].along-startAlong)/Math.max(1,requested)));
+      if(chord<0.03||all[j].along-all[i].along-chord>2*tolerance)return false;
+      let previous=0;
+      for(let k=i+1;k<j;k++){
+        const x=xy[k][0]-ax,y=xy[k][1]-ay;
+        const t=(x*dx+y*dy)/sq;
+        // Reject backtracking or points beyond the ends of the chord.
+        if(t<0||t>1||t+1e-8<previous)return false;
+        if(Math.hypot(x-t*dx,y-t*dy)>tolerance)return false;
+        previous=t;
+      }
+      return true;
+    }
+    for(let i=0;i<all.length-1;){
+      let j=i+1;
+      while(j+1<all.length&&j-i<32&&fits(i,j+1))j++;
+      kept.push(all[j]);i=j;
+    }
+    return kept;
+  }
+  // Preserve the recorded local window and append only a contiguous suffix.
+  // In exact mode stop at the point budget; in simplified mode first
+  // reduce the suffix under conservative geometric error constraints.
+  function routeExtension(route,match,percent,budget,simplify=false){
     const requested=[25,50,75,100,150,200].includes(percent)?550*percent/100:0;
     const result={points:[],requested,added:0,status:requested?"unavailable":"off"};
     if(!requested||!route||!match)return result;
-    budget=budget===MAX_DISPLAY_ROUTE_POINTS?MAX_DISPLAY_ROUTE_POINTS:
-      budget===48?48:MAX_ROUTE_POINTS;
+    budget=[24,32,48,64,MAX_DISPLAY_ROUTE_POINTS].includes(budget)?budget:MAX_ROUTE_POINTS;
     const {full,end}=match;
     const target=Math.min(full.chain.at(-1),end.along+requested);
     let last=end.along;
+    const raw=[], room=Math.max(0,budget-route.points.length);
+    // Bound preprocessing even for malformed, extremely dense recordings.
+    const rawLimit=simplify?8192:room;
     for(let i=end.i+1;i<full.points.length&&last<target-0.03;i++){
       if(full.chain[i]<=last+0.03)continue;
-      if(route.points.length+result.points.length>=budget){
-        result.status="budget";break;
-      }
+      if(raw.length>=rawLimit){result.status="budget";break;}
       const stop=Math.min(target,full.chain[i]);
       const t=(stop-full.chain[i-1])/(full.chain[i]-full.chain[i-1]);
       const p=full.points[i-1],q=full.points[i];
-      result.points.push(t>=1?q:[p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])]);
+      raw.push({p:t>=1?q:[p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])],along:stop});
       last=stop;
     }
-    result.added=Math.max(0,last-end.along);
+    const selected=simplify?simplifySuffix(raw,route.points.at(-1),end.along,requested):raw;
+    const used=selected.slice(0,room);
+    result.points=used.map(v=>v.p);
+    result.added=Math.max(0,(used.at(-1)?.along??end.along)-end.along);
+    result.rawCount=raw.length;
+    result.simplified=simplify;
+    if(selected.length>room)result.status="budget";
     if(result.status!=="budget")result.status=target<end.along+requested-.03?"destination":"complete";
     return result;
   }

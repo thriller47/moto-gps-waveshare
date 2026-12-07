@@ -215,3 +215,33 @@ test("V5 long look-ahead remains bounded by real route and chosen capacity",()=>
  assert.equal(model.routeExtension(f.route,f.extensionMatch,200,24).points.length+local.length,24);
  assert.equal(model.routeExtension(f.route,f.extensionMatch,300,96).status,"off");
 });
+
+test("V6 suffix simplification extends straight route within 24 points",()=>{
+ const north=m=>[44+m/111195,7];
+ const points=Array.from({length:226},(_,i)=>north(i*10));
+ const local=[north(0),north(100),north(300),north(550*111195/111320)];
+ const full=event("route_full",0,{route_token:7,generation:1,total_shape_m:2250,points});
+ const [f]=model.parse([full,route(1,7,local),snapshot(2,{route_token:7,generation:1,progress_m:0})].join("\n")).frames;
+ const plain=model.routeExtension(f.route,f.extensionMatch,200,24);
+ const reduced=model.routeExtension(f.route,f.extensionMatch,200,24,true);
+ assert.equal(plain.status,"budget");assert.equal(reduced.status,"complete");
+ assert.ok(Math.abs(reduced.added-1100)<.05);
+ assert.ok(reduced.points.length+local.length<=24);
+ assert.deepEqual(f.route.points,local);
+ assert.ok(reduced.rawCount>reduced.points.length);
+ for(const budget of [32,48,64,96])assert.ok(model.routeExtension(f.route,f.extensionMatch,200,budget,true).points.length+local.length<=budget);
+});
+test("V6 keeps hairpin and collinear reversal in distant suffix",()=>{
+ const north=m=>[44+m/111195,7];
+ const east=(m,x)=>[44+m/111195,7+x/(111195*Math.cos(44*Math.PI/180))];
+ const local=[north(0),north(550*111195/111320)];
+ const path=[north(0),north(600),north(800),east(800,8),east(600,8),east(700,8),east(900,8)];
+ const full=event("route_full",0,{route_token:7,generation:1,total_shape_m:1308,points:path});
+ const [f]=model.parse([full,route(1,7,local),snapshot(2,{route_token:7,generation:1,progress_m:0})].join("\n")).frames;
+ const e=model.routeExtension(f.route,f.extensionMatch,200,24,true);
+ assert.equal(e.status,"destination");
+ assert.ok(e.points.some(p=>p[0]===path[2][0]&&p[1]===path[2][1]));
+ assert.ok(e.points.some(p=>p[0]===path[3][0]&&p[1]===path[3][1]));
+ assert.ok(e.points.some(p=>p[0]===path[4][0]&&p[1]===path[4][1]));
+ assert.deepEqual(e.points.at(-1),path.at(-1));
+});

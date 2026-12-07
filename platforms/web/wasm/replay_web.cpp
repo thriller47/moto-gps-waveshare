@@ -219,6 +219,10 @@ EMSCRIPTEN_KEEPALIVE void moto_web_replay_set_perspective(int percent, int flatt
       flatten != 0);
   paint();
 }
+EMSCRIPTEN_KEEPALIVE void moto_web_replay_set_perspective_adaptive(int enabled) {
+  replay_presenter.set_perspective_adaptive(enabled!=0);
+  paint();
+}
 EMSCRIPTEN_KEEPALIVE int moto_web_replay_perspective_percent() {
   return replay_presenter.ui_state().perspective_percent;
 }

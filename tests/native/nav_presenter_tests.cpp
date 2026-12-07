@@ -70,6 +70,13 @@ void test_road_only_perspective_math() {
   CHECK(project(100, 250, 999).y == max.y);
   CHECK(effective_percent(999, 1.0, false, true) == 250);
   CHECK(effective_percent(250, 4.0, false, true) == 250);
+  CHECK(effective_percent(150, 1.0, false, true, true) == 150);
+  CHECK(effective_percent(150, 1.8, false, true, true) > 100);
+  CHECK(effective_percent(150, 1.8, false, true, true) < 150);
+  CHECK(effective_percent(150, 4.0, false, true, true) == 100);
+  CHECK(effective_percent(250, 4.0, false, true, true) == 167);
+  CHECK(effective_percent(150, 4.0, true, true, true) == 0);
+  CHECK(effective_percent(0, 4.0, false, true, true) == 0);
   CHECK(effective_percent(250, 2.0, true, true) == 0);
   // Denominator floor must not introduce a bend inside the visible map.
   const float floor_forward = -0.45F * kWidth / (0.55F * 2.5F);

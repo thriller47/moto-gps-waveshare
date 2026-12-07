@@ -19,12 +19,16 @@ inline float anchor_y(unsigned percent) noexcept {
         (static_cast<float>(std::min(percent, 100U)) / 100.0F);
 }
 inline unsigned effective_percent(unsigned requested, double zoom,
-                                  bool flatten, bool usable) noexcept {
+                                  bool flatten, bool usable, bool adaptive=false) noexcept {
     if (!usable || !std::isfinite(zoom)) return 0;
     requested = std::min(requested, kMaxPerspectivePercent);
-    if (!flatten) return requested;
-    const double t = std::clamp((zoom - 1.15) / (2.0 - 1.15), 0.0, 1.0);
-    return static_cast<unsigned>(std::lround(requested * (1.0 - t*t*(3.0-2.0*t))));
+    if (!flatten && !adaptive) return requested;
+    // Legacy flatten-to-2D has precedence. Adaptive retains at least
+    // two thirds of the selected perspective (150 -> 100 at strong zoom).
+    const double max_zoom=flatten?2.0:2.5;
+    const double t = std::clamp((zoom - 1.15) / (max_zoom - 1.15), 0.0, 1.0);
+    const double amount=flatten?1.0:1.0/3.0;
+    return static_cast<unsigned>(std::lround(requested * (1.0 - amount*t*t*(3.0-2.0*t))));
 }
 inline Point project(float right, float forward, unsigned percent) noexcept {
     const float strength = static_cast<float>(
