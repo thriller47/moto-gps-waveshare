@@ -64,6 +64,7 @@ void paint() {
 extern "C" {
 EMSCRIPTEN_KEEPALIVE void moto_web_replay_reset() {
   trace = {};
+  replay_presenter.clear_replay_extension();
   trace.state = NavState::Navigating;
   trace.network = NetworkState::Offline;
   trace.display_page = DisplayPage::Navigation;
@@ -230,6 +231,7 @@ EMSCRIPTEN_KEEPALIVE double moto_web_replay_zoom_factor() {
 // Coordinates are copied unchanged from the trace (no GCJ02 conversion).
 EMSCRIPTEN_KEEPALIVE void moto_web_replay_route_begin(
     double origin_lat, double origin_lon, int generation, int token) {
+  replay_presenter.clear_replay_extension();
   trace.has_route_view = false;
   trace.route_view_point_count = 0;
   if (valid_point(origin_lat, origin_lon)) {
@@ -248,6 +250,14 @@ EMSCRIPTEN_KEEPALIVE void moto_web_replay_route_point(
       trace.route_view_point_count >= kRouteViewPointCapacity) return;
   trace.route_view_points[trace.route_view_point_count++] = {lat, lon};
   trace.has_route_view = trace.route_view_point_count >= 2;
+}
+
+// Separate display-only suffix; never update the BLE window or predictor.
+EMSCRIPTEN_KEEPALIVE void moto_web_replay_extension_begin() {
+  replay_presenter.clear_replay_extension();
+}
+EMSCRIPTEN_KEEPALIVE void moto_web_replay_extension_point(double lat,double lon) {
+  if(valid_point(lat,lon))replay_presenter.add_replay_extension_point({lat,lon});
 }
 
 // A new scene clears old context atomically; road spans never merge unrelated

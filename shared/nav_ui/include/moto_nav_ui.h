@@ -2,7 +2,12 @@
 
 #include <stdint.h>
 
+// Browser visual experiment only. Navigation snapshot/BLE capacity remains 24.
+#ifdef __EMSCRIPTEN__
+#define MOTO_UI_ROUTE_POINT_CAPACITY 48
+#else
 #define MOTO_UI_ROUTE_POINT_CAPACITY 24
+#endif
 #define MOTO_UI_WAYPOINT_MARKER_CAPACITY 9
 #define MOTO_UI_ROAD_POINT_CAPACITY 192
 #define MOTO_UI_ROAD_POLYLINE_CAPACITY 24

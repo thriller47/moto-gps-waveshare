@@ -746,6 +746,31 @@ void NavPresenter::update(const NavSnapshot& snapshot) {
       static_cast<std::uint8_t>(transform.perspective_percent);
 #endif
   project_route_view(snapshot, transform, ui_state_);
+#ifdef __EMSCRIPTEN__
+  // Only extend the visual route. The existing snapshot still drives zoom,
+  // navigation, prediction and all other firmware-equivalent logic.
+  if(transform.perspective_percent && ui_state_.route_point_count>=2 &&
+     replay_extension_count_>0){
+    const auto mix=[this](std::uint32_t v){
+      for(int byte=0;byte<4;++byte){
+        ui_state_.route_geometry_signature^=(v>>(byte*8))&0xFFU;
+        ui_state_.route_geometry_signature*=16'777'619U;
+      }
+    };
+    for(std::size_t i=0;i<replay_extension_count_ &&
+        ui_state_.route_point_count<MOTO_UI_ROUTE_POINT_CAPACITY;++i){
+      const auto& geo=replay_extension_[i];
+      const auto p=project_map_point_precise(geo,transform);
+      const auto slot=ui_state_.route_point_count++;
+      ui_state_.route_points[slot]=round_projected_map_point(p);
+      ui_state_.web_route_points[slot]={p.x,p.y};
+      mix(static_cast<std::uint32_t>(std::lround(geo.latitude_deg*1'000'000.0)));
+      mix(static_cast<std::uint32_t>(std::lround(geo.longitude_deg*1'000'000.0)));
+    }
+    mix(ui_state_.route_point_count);
+    if(ui_state_.route_geometry_signature==0)ui_state_.route_geometry_signature=1;
+  }
+#endif
   project_waypoint_markers(snapshot, transform, ui_state_);
   project_speed_alert(snapshot, transform, ui_state_);
   project_road_context(snapshot, transform, ui_state_);

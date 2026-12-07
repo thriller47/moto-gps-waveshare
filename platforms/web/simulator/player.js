@@ -7,7 +7,7 @@
   const $ = id => document.getElementById(id);
   const names = ["trace-file","sample","snapshot","status","play","previous","next",
     "prev-event","next-event","speed","timeline","time","frame","maneuver",
-    "roads","ring-alignment","zoom","speed-kph","gps-position","gps-heading","heading-mode","heading-mode-note","map-origin","prediction-offset","heading-chart","offset-chart","diagnostic-summary","export-heading","performance","lvgl-performance","map-motion","events","profile","canvas","preview","summary","curve-zoom","geometry-zoom","predictor-mode","prediction-three","perspective","perspective-minus","perspective-plus","perspective-flatten","perspective-note"];
+    "roads","ring-alignment","zoom","speed-kph","gps-position","gps-heading","heading-mode","heading-mode-note","map-origin","prediction-offset","heading-chart","offset-chart","diagnostic-summary","export-heading","performance","lvgl-performance","map-motion","events","profile","canvas","preview","summary","curve-zoom","geometry-zoom","predictor-mode","prediction-three","perspective","perspective-minus","perspective-plus","perspective-flatten","perspective-note","lookahead","lookahead-budget","lookahead-note"];
   const ui = Object.fromEntries(names.map(id=>[id,$(id)]));
   const required = names.filter(id=>!ui[id]);
   if (required.length) throw Error("Controlli simulator mancanti: " + required.join(", "));
@@ -26,6 +26,7 @@
   const numeric = model.finite;
   let api = null, dataset = null, frames = [], events = [], motionSpans = [];
   let index = 0, rendered = -1, appliedRoute = null, appliedScene = null;
+  let appliedExtensionKey = null, appliedExtensionMatch = null, currentExtension = null;
   let playing = false, base = 0, started = 0;
   let lastProfilePaint = -Infinity, lastActiveEventFrame = null;
   let profileSpeeds = [], profileMaxSpeed = 40;
@@ -130,6 +131,9 @@
     rendered = -1;
     appliedRoute = null;
     appliedScene = null;
+    appliedExtensionKey = null;
+    appliedExtensionMatch = null;
+    currentExtension = null;
   }
   function coordinateLabel(lat,lon) {
     return Number.isFinite(lat)&&Number.isFinite(lon) ?
@@ -177,12 +181,24 @@
     const {snapshot:s,route,scene} = frame;
     // Non ricostruire centinaia di vertici ad ogni snapshot: una geometria
     // viene applicata solo quando l'evento Android la modifica realmente.
-    if (route !== appliedRoute) {
+    const routeChanged=route!==appliedRoute;
+    if (routeChanged) {
       if (route) {
         api.routeBegin(route.origin[0],route.origin[1],route.generation,route.token);
         route.points.forEach(p=>api.routePoint(p[0],p[1]));
       } else resetRenderer();
       appliedRoute = route;
+    }
+    if(api.extensionBegin&&api.extensionPoint){
+      const percent=Number(ui.lookahead.value),budget=Number(ui["lookahead-budget"].value);
+      const key=percent+":"+budget;
+      const match=frame.extensionMatch||null;
+      if(routeChanged||key!==appliedExtensionKey||match!==appliedExtensionMatch){
+        currentExtension=model.routeExtension(route,match,percent,budget);
+        api.extensionBegin();
+        for(const p of currentExtension.points)api.extensionPoint(p[0],p[1]);
+        appliedExtensionKey=key;appliedExtensionMatch=match;
+      }
     }
     if (scene !== appliedScene) {
       api.sceneBegin(scene ? scene.revision : 0);
@@ -201,6 +217,14 @@
       networks[s.network] ?? 0,s.has_turn===false?0:1,
       numeric(frame.t,0));
     rendered = nextIndex;
+    const e=currentExtension,active=api.perspectivePercent?.()>0;
+    ui["lookahead-note"].textContent=!api.extensionBegin?"Ricompila WASM per il look-ahead":
+      !e||!e.requested?"Finestra originale · 550 m nominali":
+      !active?"Estensione sospesa in 2D o senza navigazione valida":
+      e.status==="unavailable"?"Geometria completa non associabile · finestra originale":
+      "+"+Math.round(e.added)+" / "+Math.round(e.requested)+" m · "+
+      ((route?.points.length||0)+e.points.length)+" vertici"+
+      (e.status==="budget"?" · limite vertici":e.status==="destination"?" · fine percorso":"");
     updatePositionTelemetry({...s,__replay_t:frame.t},interpolated);
     const cost=performance.now()-updateStarted;
     diagUpdates++;
@@ -449,7 +473,7 @@
     diagInterpolated++;
     const frame=frames[index];
     projectWithLvgl({snapshot:{...frame.snapshot,...motion},
-      route:frame.route,scene:frame.scene,t:target},index,true);
+      route:frame.route,scene:frame.scene,extensionMatch:frame.extensionMatch,t:target},index,true);
     return true;
   }
   function tick(now){
@@ -591,6 +615,8 @@
           geometryZoom:optional("moto_web_replay_set_geometry_zoom_enabled",null,["number"]),
           setPerspective:optional("moto_web_replay_set_perspective",null,["number","number"]),
           perspectivePercent:optional("moto_web_replay_perspective_percent","number",[]),
+          extensionBegin:optional("moto_web_replay_extension_begin",null,[]),
+          extensionPoint:optional("moto_web_replay_extension_point",null,["number","number"]),
           zoomFactor:mod.cwrap("moto_web_replay_zoom_factor","number",[]),
           lvglRender:mod.cwrap("moto_web_lvgl_render_hz","number",[]),
           lvglFlush:mod.cwrap("moto_web_lvgl_flush_hz","number",[]),
@@ -607,6 +633,8 @@
         ui.perspective.disabled=!(api.setPerspective&&api.perspectivePercent);
         ui["perspective-flatten"].disabled=ui.perspective.disabled;
         syncPerspectiveButtons();
+        ui.lookahead.disabled=!(api.extensionBegin&&api.extensionPoint&&api.perspectivePercent);
+        ui["lookahead-budget"].disabled=ui.lookahead.disabled;
         ui["predictor-mode"].disabled=!api.predictorMode;
         if(!api.predictorMode)ui["predictor-mode"].value="0";
         api.curveZoom(ui["curve-zoom"].checked?1:0);
@@ -665,6 +693,10 @@
   ui["perspective-minus"].addEventListener("click",()=>stepPerspective(-1));
   ui["perspective-plus"].addEventListener("click",()=>stepPerspective(1));
   ui["perspective-flatten"].addEventListener("change",changePerspective);
+  for(const id of ["lookahead","lookahead-budget"])ui[id].addEventListener("change",()=>{
+    if(!api?.extensionBegin||!api?.extensionPoint)return;
+    pause();if(frames.length)display(index);
+  });
   ui["curve-zoom"].addEventListener("change",()=>{
     if (!api) return;
     api.curveZoom(ui["curve-zoom"].checked?1:0);

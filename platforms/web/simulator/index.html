@@ -95,6 +95,19 @@ code{background:#0b151a;padding:2px 4px;border-radius:3px}a{color:#90d8ff}
 </div>
 <label class="curve-control"><input id="perspective-flatten" type="checkbox" disabled> Ritorno graduale al 2D con zoom ≥ 2×</label>
 <p class="hint" id="perspective-note">2D originale · solo WASM</p>
+<label class="curve-control" for="lookahead">Orizzonte linea verde (2.5D)</label>
+<select id="lookahead" disabled>
+<option value="0" selected>Originale · 550 m</option>
+<option value="25">+25% · circa 688 m</option>
+<option value="50">+50% · 825 m</option>
+<option value="75">+75% · circa 963 m</option>
+</select>
+<label class="curve-control" for="lookahead-budget">Budget vertici linea verde</label>
+<select id="lookahead-budget" disabled>
+<option value="24" selected>24 · limite firmware</option>
+<option value="48">48 · prova solo simulatore</option>
+</select>
+<p class="hint" id="lookahead-note">Finestra originale · 550 m nominali</p>
 <label class="curve-control"><input id="curve-zoom" type="checkbox" disabled> Zoom tornanti sperimentale (renderer LVGL)</label>
 <label class="curve-control"><input id="geometry-zoom" type="checkbox" disabled> Zoom geometrico 17/11 · A/B (non consigliato)</label>
 <label class="curve-control">Predizione posizione · confronto A/B/C/C2

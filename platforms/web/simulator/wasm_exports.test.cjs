@@ -12,7 +12,7 @@ test("replay web bridge exports every bound C function",()=>{
   "batch_curve_along_m","batch_curve_lateral_m",
   "batch_c2_offset_m","batch_c2_along_m","batch_c2_lateral_m",
   "set_predictor_mode",
-  "origin_lat","origin_lon","set_perspective","perspective_percent"];
+  "origin_lat","origin_lon","set_perspective","perspective_percent","extension_begin","extension_point"];
  for(const suffix of suffixes){
    const symbol="moto_web_replay_"+suffix;
    assert.ok(cpp.includes(symbol),"C++ definition missing: "+symbol);
@@ -54,4 +54,11 @@ test("road-only perspective starts in original 2D",()=>{
  assert.match(player,/ui\.perspective\.addEventListener\("change",changePerspective\)/);
  assert.match(player,/stepPerspective\(-1\)/);
  assert.match(player,/stepPerspective\(1\)/);
+});
+
+test("look-ahead defaults preserve original 550m and 24 point budget",()=>{
+ const html=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
+ assert.match(html,/<select id="lookahead" disabled>\s*<option value="0" selected>/);
+ assert.match(html,/<select id="lookahead-budget" disabled>\s*<option value="24" selected>/);
+ assert.match(html,/<option value="48">48/);
 });

@@ -11,6 +11,8 @@
   const SCHEMA = "moto-replay-v1";
   const MAX_EVENTS = 100000;
   const MAX_ROUTE_POINTS = 24;
+  const MAX_DISPLAY_ROUTE_POINTS = 48; // WASM UI only; BLE stays 24
+  const MAX_FULL_ROUTE_POINTS = 100000;
   const MAX_ROADS = 24;
   const MAX_ROAD_POINTS = 192;
 
@@ -33,6 +35,99 @@
       token: finite(event.route_token, 0),
       generation: finite(event.generation, 1)
     };
+  }
+  function routeKey(route) { return route.token + ":" + route.generation; }
+  function distance(a,b) {
+    return Math.hypot((b[0]-a[0])*111195,
+      (b[1]-a[1])*111195*Math.cos((a[0]+b[0])*Math.PI/360));
+  }
+  function fullRouteFrom(event) {
+    if(!Array.isArray(event.points)||event.points.length<2||
+       event.points.length>MAX_FULL_ROUTE_POINTS||
+       !Number.isInteger(event.route_token)||!Number.isInteger(event.generation))return null;
+    const points=event.points.map(position);
+    if(points.some(p=>!p))return null;
+    const chain=new Float64Array(points.length);
+    for(let i=1;i<points.length;i++){
+      const segment=distance(points[i-1],points[i]);
+      if(!Number.isFinite(segment)||segment>50000)return null;
+      chain[i]=chain[i-1]+segment;
+    }
+    const declared=Number(event.total_shape_m);
+    if(!(chain.at(-1)>0)||!Number.isFinite(declared)||declared<=0||
+       Math.abs(chain.at(-1)-declared)>Math.max(10,declared*.01))return null;
+    return {token:event.route_token,generation:event.generation,points,chain};
+  }
+  function matchOnSegment(p,a,b){
+    const scale=111195*Math.cos(p[0]*Math.PI/180);
+    const x=(a[1]-p[1])*scale,y=(a[0]-p[0])*111195;
+    const dx=(b[1]-a[1])*scale,dy=(b[0]-a[0])*111195;
+    const sq=dx*dx+dy*dy;
+    const t=sq>1e-8?Math.max(0,Math.min(1,-(x*dx+y*dy)/sq)):0;
+    return {t,gap:Math.hypot(x+t*dx,y+t*dy)};
+  }
+  function matches(point,full,lo,hi){
+    const out=[];
+    const {points,chain}=full;
+    for(let i=0;i<points.length-1;i++){
+      if(chain[i+1]<lo)continue;
+      if(chain[i]>hi)break;
+      const m=matchOnSegment(point,points[i],points[i+1]);
+      const along=chain[i]+m.t*(chain[i+1]-chain[i]);
+      if(m.gap<=1&&along>=lo&&along<=hi)out.push({i,t:m.t,along,gap:m.gap});
+    }
+    return out;
+  }
+  // Match BOTH ends of the recorded 550m local window, using the recorded
+  // progress as a disambiguator. Never join a different route, an older leg
+  // of a loop, or a full route not yet present at the frame's timestamp.
+  function matchRouteWindow(route,full,progress){
+    if(!route||!full||routeKey(route)!==routeKey(full)||
+       !Number.isFinite(progress)||progress<0)return null;
+    const total=full.chain.at(-1);
+    const starts=matches(route.points[0],full,Math.max(0,progress-150),progress+150);
+    const candidates=[];
+    for(const start of starts){
+      // Android measures 550m in a local tangent plane using 111320m/deg.
+      // Route progress uses 111195m/deg. Allow small projection/rounding drift.
+      const expected=Math.min(total,start.along+550*111195/111320);
+      for(const end of matches(route.points.at(-1),full,
+          Math.max(start.along,expected-4),expected+4)){
+        candidates.push({start,end,score:Math.abs(start.along-progress)+
+          Math.abs(end.along-expected)+start.gap+end.gap});
+      }
+    }
+    candidates.sort((a,b)=>a.score-b.score);
+    const best=candidates[0];
+    if(!best||candidates.some(c=>c.score<=best.score+3&&
+       Math.abs(c.end.along-best.end.along)>4))return null;
+    return {full,end:best.end};
+  }
+  // Keep the entire original local window. Extra points are consecutive
+  // original route vertices, plus an interpolated endpoint on a real segment.
+  // Stop when the budget is exhausted rather than cutting across a bend.
+  function routeExtension(route,match,percent,budget){
+    const requested=[25,50,75].includes(percent)?550*percent/100:0;
+    const result={points:[],requested,added:0,status:requested?"unavailable":"off"};
+    if(!requested||!route||!match)return result;
+    budget=budget===48?MAX_DISPLAY_ROUTE_POINTS:MAX_ROUTE_POINTS;
+    const {full,end}=match;
+    const target=Math.min(full.chain.at(-1),end.along+requested);
+    let last=end.along;
+    for(let i=end.i+1;i<full.points.length&&last<target-0.03;i++){
+      if(full.chain[i]<=last+0.03)continue;
+      if(route.points.length+result.points.length>=budget){
+        result.status="budget";break;
+      }
+      const stop=Math.min(target,full.chain[i]);
+      const t=(stop-full.chain[i-1])/(full.chain[i]-full.chain[i-1]);
+      const p=full.points[i-1],q=full.points[i];
+      result.points.push(t>=1?q:[p[0]+t*(q[0]-p[0]),p[1]+t*(q[1]-p[1])]);
+      last=stop;
+    }
+    result.added=Math.max(0,last-end.along);
+    if(result.status!=="budget")result.status=target<end.along+requested-.03?"destination":"complete";
+    return result;
   }
   function sceneFrom(event) {
     const roads = [];
@@ -176,6 +271,7 @@
     const counts = {fix:0, route:0, scene:0, snapshot:0, waypoint:0};
     let route = null, scene = null, routeId = null, lastManeuver = null;
     let arrived = false, metadata = null;
+    let fullRoute = null, matchedRoute = null, matchedFull = null, matchedWindow = null;
     const frames = [], events = [];
     const mark = (kind, t, label) => events.push({kind, t, label});
     for (const e of records) {
@@ -184,7 +280,9 @@
       const t = Math.max(0, finite(e.t_ms));
       if (e.type === "meta" && metadata === null) metadata = e;
       if (Object.hasOwn(counts, e.type)) counts[e.type]++;
-      if (e.type === "route") {
+      if (e.type === "route_full") {
+        fullRoute=fullRouteFrom(e);
+      } else if (e.type === "route") {
         const next = routeFrom(e);
         if (!next) continue;
         const id = String(next.token) + ":" + String(next.generation);
@@ -209,7 +307,15 @@
           mark("arrived", t, "Arrivo finale"); arrived = true;
         }
         lastManeuver = maneuver;
-        frames.push({t, snapshot:e, route, scene});
+        const compatible=route&&fullRoute&&routeKey(route)===routeKey(fullRoute)&&
+          e.route_token===route.token&&e.generation===route.generation;
+        if(!compatible){
+          matchedRoute=matchedFull=matchedWindow=null;
+        }else if(matchedRoute!==route||matchedFull!==fullRoute){
+          matchedRoute=route;matchedFull=fullRoute;
+          matchedWindow=matchRouteWindow(route,fullRoute,Number(e.progress_m));
+        }
+        frames.push({t, snapshot:e, route, scene, extensionMatch:compatible?matchedWindow:null});
       }
     }
     if (!frames.length) throw Error("Nessuno snapshot con coordinate valide");
@@ -219,5 +325,5 @@
       firstMs: frames[0].t, lastMs: frames.at(-1).t};
   }
   return {parse, findFrameAtOrAfter, finite, position, routeFrom, sceneFrom,
-    buildMotionSpans, interpolateMotion, motionGapReason};
+    buildMotionSpans, interpolateMotion, motionGapReason, routeExtension};
 });

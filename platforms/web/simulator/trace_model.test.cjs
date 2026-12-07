@@ -160,3 +160,38 @@ test("interpolazione valida non segnala un buco GPS",()=>{
   assert.ok(model.interpolateMotion(f,spans,0,500));
   assert.equal(model.motionGapReason(spans,0,1000,f),"boundary");
 });
+
+test("look-ahead extends only matching full route and preserves local points/budget",()=>{
+  const north=m=>[44+m/111195,7];
+  const points=Array.from({length:121},(_,i)=>north(i*10));
+  const local=[north(0),north(100),north(300),north(550*111195/111320)];
+  const full=event("route_full",0,{route_token:7,generation:1,total_shape_m:1200,points});
+  const frames=model.parse([full,route(1,7,local),
+    snapshot(2,{route_token:7,generation:1,progress_m:0}),
+    route(3,8,local),snapshot(4,{route_token:8,generation:1,progress_m:0})].join("\n")).frames;
+  const f=frames[0], e=model.routeExtension(f.route,f.extensionMatch,75,48);
+  assert.deepEqual(f.route.points,local);
+  assert.equal(e.status,"complete");
+  assert.ok(Math.abs(e.added-412.5)<.05);
+  assert.ok(e.points.length+local.length<=48);
+  assert.ok(e.points.every(p=>p[1]===7));
+  const small=model.routeExtension(f.route,f.extensionMatch,75,24);
+  assert.equal(small.status,"budget");
+  assert.ok(small.added<e.added);
+  assert.equal(small.points.length+local.length,24);
+  assert.equal(model.routeExtension(frames[1].route,frames[1].extensionMatch,75,48).status,"unavailable");
+  assert.equal(model.routeExtension(f.route,f.extensionMatch,0,48).points.length,0);
+});
+test("no future route_full and no extension beyond actual destination",()=>{
+  const north=m=>[44+m/111195,7];
+  const local=[north(0),north(550*111195/111320)];
+  const records=[route(0,7,local),
+    snapshot(1,{route_token:7,generation:1,progress_m:0}),
+    event("route_full",2,{route_token:7,generation:1,total_shape_m:600,points:[north(0),north(600)]}),
+    snapshot(3,{route_token:7,generation:1,progress_m:0})];
+  const [before,after]=model.parse(records.join("\n")).frames;
+  assert.equal(before.extensionMatch,null);
+  const e=model.routeExtension(after.route,after.extensionMatch,75,48);
+  assert.equal(e.status,"destination");
+  assert.deepEqual(e.points.at(-1),north(600));
+});
