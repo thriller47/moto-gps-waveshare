@@ -96,7 +96,7 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
         frame.input.snapshot.routeToken == current.snapshot.routeToken &&
         frame.input.snapshot.routeGeneration == current.snapshot.routeGeneration
     val scene = if (sameRoute && current?.snapshot?.hasFix == true &&
-        !current.snapshot.gnssStale && frame?.viewport == viewport) frame.scene else null
+        !current.snapshot.gnssStale && frame?.viewport == viewport) frame?.scene else null
     val motion = remember { mutableStateOf<AnimatedRenderFrame?>(null) }
     val usable = scene != null
     LaunchedEffect(frame, usable) {
