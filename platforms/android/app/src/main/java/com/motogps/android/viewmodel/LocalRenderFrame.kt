@@ -10,5 +10,6 @@ data class LocalRenderFrame(
     val origin: GeoPointE6,
     val route: List<GeoPointE6>,
     val roads: List<MotoBLEMapRoadPolyline>,
-    val speedAlertDistanceM: Int? = null
+    val speedAlertDistanceM: Int? = null,
+    val fullRoute: List<GeoPointE6> = route
 )

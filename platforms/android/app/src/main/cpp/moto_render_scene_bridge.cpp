@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <cmath>
+#include <limits>
 #include <vector>
 #include "moto_nav_presenter.hpp"
 
@@ -71,5 +72,27 @@ Java_com_motogps_android_jni_MotoRenderScene_nativeProject(
     }
     auto result = env->NewIntArray(static_cast<jsize>(out.size()));
     if (result) env->SetIntArrayRegion(result, 0, static_cast<jsize>(out.size()), out.data());
+    return result;
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_motogps_android_jni_MotoRenderScene_nativeFullRoute(
+    JNIEnv* env, jobject, jint lat, jint lon, jdouble heading, jintArray route) {
+    if (!route || !valid(lat,lon) || !std::isfinite(heading)) return nullptr;
+    const jsize n=env->GetArrayLength(route);
+    if (n<4 || n%2) return nullptr;
+    std::vector<jint> raw(n);
+    env->GetIntArrayRegion(route,0,n,raw.data());
+    if (env->ExceptionCheck()) return nullptr;
+    std::vector<Gcj02Point> points;
+    points.reserve(n/2);
+    for (jsize i=0;i<n;i+=2) {
+        if (!valid(raw[i],raw[i+1])) return nullptr;
+        points.push_back(point(raw[i],raw[i+1]));
+    }
+    const auto segments=project_full_route_segments(point(lat,lon),heading,points);
+    if (segments.size()>static_cast<std::size_t>(std::numeric_limits<jsize>::max())) return nullptr;
+    auto result=env->NewFloatArray(static_cast<jsize>(segments.size()));
+    if (result && !segments.empty()) env->SetFloatArrayRegion(result,0,static_cast<jsize>(segments.size()),segments.data());
     return result;
 }

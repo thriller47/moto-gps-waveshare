@@ -38,3 +38,12 @@ the rider at 72% of map height; no expanded geographic window yet. Status bars
 remain visible. No 2.5D, interpolation, or projected camera markers yet.
 Test portrait/landscape, GPS loss, arrival, overview/back, stop confirmation,
 screen sleep after exit, day/night, and enabled/disabled speed alerts.
+
+### Full Android route
+Android now projects the complete current route (including traversed portions)
+using the same 1x camera transform as road context. The JNI worker clips true
+segments to a generous canonical rectangle and emits independent line segments;
+no artificial joins across offscreen gaps. Packed coordinates are reused until
+the route list changes. BLE retains the 24-point/550m window. The full route is
+scanned at snapshot cadence, not display refresh; profile long tours before
+adding 60Hz interpolation. The view still follows the rider, not fit-to-route.

@@ -11,6 +11,15 @@ object MotoRenderScene {
         lat: Int, lon: Int, heading: Double, route: IntArray, roads: IntArray
     ): IntArray?
 
+    private external fun nativeFullRoute(lat: Int, lon: Int, heading: Double, route: IntArray): FloatArray?
+
+    fun packFullRoute(route: List<GeoPointE6>): IntArray = IntArray(route.size * 2).also { raw ->
+        route.forEachIndexed { i, p -> raw[i*2] = p.latitudeE6; raw[i*2+1] = p.longitudeE6 }
+    }
+
+    fun projectFullRoute(origin: GeoPointE6, heading: Double, packed: IntArray): FloatArray? =
+        nativeFullRoute(origin.latitudeE6, origin.longitudeE6, heading, packed)
+
     data class Pixel(val x: Int, val y: Int)
     data class Road(val roadClass: Int, val points: List<Pixel>)
     data class Scene(val route: List<Pixel>, val roads: List<Road>)

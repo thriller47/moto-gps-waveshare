@@ -1332,7 +1332,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     private fun publishLocalRenderFrame(snapshot: MotoBLENavigationSnapshot, alert: MotoBLESpeedAlert) {
         val window = localRenderWindow
-        if (!_isNavigating.value || window == null ||
+        val full = currentGeometry
+        if (!_isNavigating.value || full == null || window == null ||
+            full.routeToken != snapshot.routeToken || full.routeGeneration != snapshot.routeGeneration ||
             window.routeToken != snapshot.routeToken ||
             window.routeGeneration != snapshot.routeGeneration) {
             _localRenderFrame.value = null
@@ -1346,7 +1348,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 it.viewOrigin.longitudeE6 / 1e6) <= it.radiusM
         }
         _localRenderFrame.value = LocalRenderFrame(snapshot, origin, window.points,
-            context?.roads.orEmpty(), alert.takeIf { it.point != null }?.distanceM)
+            context?.roads.orEmpty(), alert.takeIf { it.point != null }?.distanceM,
+            full.points)
     }
 
     @Volatile private var currentSnapshot: MotoBLENavigationSnapshot? = null

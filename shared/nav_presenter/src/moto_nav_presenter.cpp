@@ -348,7 +348,7 @@ struct ProjectedMapPoint {
   float y;
 };
 
-ProjectedMapPoint project_map_point_precise(const Gcj02Point& point,
+ProjectedMapPoint project_map_point_unclamped(const Gcj02Point& point,
                                            const MapTransform& transform) {
   // Subtract geographic doubles before converting to screen-space floats.
   // Casting lat/lon first would lose metres of precision; after subtraction,
@@ -369,8 +369,14 @@ ProjectedMapPoint project_map_point_precise(const Gcj02Point& point,
                          north * transform.cos_heading;
   const float x = static_cast<float>(kVehicleX) + right;
   const float y = static_cast<float>(kVehicleY) - forward;
-  return {std::clamp(x, -2'000.0F, 2'000.0F),
-          std::clamp(y, -2'000.0F, 2'000.0F)};
+  return {x, y};
+}
+
+ProjectedMapPoint project_map_point_precise(const Gcj02Point& point,
+                                           const MapTransform& transform) {
+  const auto p = project_map_point_unclamped(point, transform);
+  return {std::clamp(p.x, -2'000.0F, 2'000.0F),
+          std::clamp(p.y, -2'000.0F, 2'000.0F)};
 }
 
 moto_ui_point_t round_projected_map_point(const ProjectedMapPoint& p) {
@@ -496,6 +502,41 @@ void project_road_context(const NavSnapshot& snapshot,
 }
 
 }  // namespace
+
+#ifdef MOTO_NAV_PRESENTER_HEADLESS
+std::vector<float> project_full_route_segments(
+    Gcj02Point origin, double heading, const std::vector<Gcj02Point>& points) {
+  NavSnapshot s{};
+  s.route_view_origin = origin;
+  s.heading_deg = static_cast<float>(std::fmod(heading, 360.0));
+  const auto transform = map_transform(s, 1.0);
+  std::vector<float> result;
+  if (points.size() < 2) return result;
+  // Clip actual segments, not individual vertices. A generous canonical
+  // rectangle covers normal portrait/landscape viewports at the 466 scale.
+  constexpr double lo = -2000.0, hi = 2000.0;
+  auto a = project_map_point_unclamped(points.front(), transform);
+  for (std::size_t i = 1; i < points.size(); ++i) {
+    const auto b = project_map_point_unclamped(points[i], transform);
+    const double dx = double(b.x)-a.x, dy = double(b.y)-a.y;
+    double t0=0.0, t1=1.0;
+    const auto clip = [&](double p, double q) {
+      if (p == 0.0) return q >= 0.0;
+      const double t = q/p;
+      if (p < 0.0) t0 = std::max(t0,t);
+      else t1 = std::min(t1,t);
+      return t0 <= t1;
+    };
+    if (clip(-dx,a.x-lo) && clip(dx,hi-a.x) &&
+        clip(-dy,a.y-lo) && clip(dy,hi-a.y)) {
+      result.insert(result.end(), {float(a.x+t0*dx),float(a.y+t0*dy),
+                                  float(a.x+t1*dx),float(a.y+t1*dy)});
+    }
+    a=b;
+  }
+  return result;
+}
+#endif
 
 NavPresenter::NavPresenter() { update(NavSnapshot{}); }
 

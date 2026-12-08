@@ -8,6 +8,13 @@
 
 namespace moto::nav {
 
+#ifdef MOTO_NAV_PRESENTER_HEADLESS
+// Full route projection for Android; independent segments prevent false
+// connections when a route leaves and later re-enters the viewport.
+std::vector<float> project_full_route_segments(
+    Gcj02Point origin, double heading, const std::vector<Gcj02Point>& points);
+#endif
+
 // Deterministic bridge between the shared navigation model and the shared
 // LVGL view. The char pointers in ui_state() remain valid until the next
 // update() call or destruction of this presenter.

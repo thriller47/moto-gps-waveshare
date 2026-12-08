@@ -18,7 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private data class ProjectedFrame(val input: LocalRenderFrame, val scene: MotoRenderScene.Scene?)
+private data class ProjectedFrame(val input: LocalRenderFrame, val scene: MotoRenderScene.Scene?,
+                                  val fullSegments: FloatArray? = null)
 
 @Composable
 fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = Modifier,
@@ -29,6 +30,8 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
     val input by feed.collectAsState()
     // A latest-only, lifecycle-bound worker: never project inside Canvas.
     val projected by produceState<ProjectedFrame?>(null, feed) {
+        var cachedRoute: List<com.motogps.android.jni.GeoPointE6>? = null
+        var packed = IntArray(0)
         feed.collect { frame ->
             value = if (frame == null) null else withContext(Dispatchers.Default) {
                 val s = frame.snapshot
@@ -38,7 +41,14 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                             frame.route, frame.roads)
                     } catch (e: IllegalArgumentException) { null }
                     catch (e: LinkageError) { null }
-                ProjectedFrame(frame, scene)
+                val segments = if (scene == null) null else try {
+                    if (cachedRoute !== frame.fullRoute) {
+                        packed = MotoRenderScene.packFullRoute(frame.fullRoute)
+                        cachedRoute = frame.fullRoute
+                    }
+                    MotoRenderScene.projectFullRoute(frame.origin, s.headingCentiDegrees / 100.0, packed)
+                } catch (e: LinkageError) { null }
+                ProjectedFrame(frame, scene, segments)
             }
         }
     }
@@ -67,7 +77,15 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                             cap=StrokeCap.Round)
                     }
                 }
-                scene.route.zipWithNext().forEach { (a,b) ->
+                val segments = frame?.fullSegments
+                if (segments != null) {
+                    for (i in segments.indices step 4) {
+                        drawLine(Color(0xFF39D675),
+                            Offset(ox+segments[i]*scale, oy+segments[i+1]*scale),
+                            Offset(ox+segments[i+2]*scale, oy+segments[i+3]*scale),
+                            7f*scale, StrokeCap.Round)
+                    }
+                } else scene.route.zipWithNext().forEach { (a,b) ->
                     drawLine(Color(0xFF39D675), xy(a), xy(b), 7f*scale, StrokeCap.Round)
                 }
                 val x = ox + 233f*scale
