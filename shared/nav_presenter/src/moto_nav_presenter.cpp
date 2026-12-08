@@ -1,4 +1,5 @@
 #include "moto_nav_presenter.hpp"
+#include "moto_render_core.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -317,59 +318,19 @@ std::uint32_t route_geometry_signature(const NavSnapshot& snapshot) {
   return hash == 0 ? 1U : hash;
 }
 
-struct MapTransform {
-  double origin_latitude_deg = 0.0;
-  double origin_longitude_deg = 0.0;
-  double longitude_pixels_per_degree = 1.0;
-  double latitude_pixels_per_degree = 1.0;
-  float sin_heading = 0.0F;
-  float cos_heading = 1.0F;
-};
+using MapTransform = moto::render::Transform;
+using ProjectedMapPoint = moto::render::Point;
 
 MapTransform map_transform(const NavSnapshot& snapshot, double zoom_factor) {
-  const double finite_heading =
-      std::isfinite(snapshot.heading_deg) ? snapshot.heading_deg : 0.0;
-  const double heading = radians(finite_heading);
-  const double latitude_pixels_per_degree =
-      (kPi / 180.0 * kEarthRadiusM * kMapPixelsPerMeter * zoom_factor);
-  return {
-      snapshot.route_view_origin.latitude_deg,
-      snapshot.route_view_origin.longitude_deg,
-      std::cos(radians(snapshot.route_view_origin.latitude_deg)) *
-          latitude_pixels_per_degree,
-      latitude_pixels_per_degree,
-      static_cast<float>(std::sin(heading)),
-      static_cast<float>(std::cos(heading)),
-  };
+  return moto::render::make_transform(snapshot.route_view_origin.latitude_deg,
+      snapshot.route_view_origin.longitude_deg, snapshot.heading_deg,
+      kMapPixelsPerMeter, zoom_factor,
+      static_cast<float>(kVehicleX), static_cast<float>(kVehicleY));
 }
-
-struct ProjectedMapPoint {
-  float x;
-  float y;
-};
 
 ProjectedMapPoint project_map_point_unclamped(const Gcj02Point& point,
                                            const MapTransform& transform) {
-  // Subtract geographic doubles before converting to screen-space floats.
-  // Casting lat/lon first would lose metres of precision; after subtraction,
-  // float is precise well below one pixel and avoids software-double rotation
-  // for hundreds of points on the ESP32-S3's single-precision FPU.
-  const float east = static_cast<float>(
-      (point.longitude_deg - transform.origin_longitude_deg) *
-      transform.longitude_pixels_per_degree);
-  const float north = static_cast<float>(
-      (point.latitude_deg - transform.origin_latitude_deg) *
-      transform.latitude_pixels_per_degree);
-
-  // Heading-up transform: the rider remains fixed and every real street
-  // translates/rotates together under it, as on an automotive minimap.
-  const float right = east * transform.cos_heading -
-                       north * transform.sin_heading;
-  const float forward = east * transform.sin_heading +
-                         north * transform.cos_heading;
-  const float x = static_cast<float>(kVehicleX) + right;
-  const float y = static_cast<float>(kVehicleY) - forward;
-  return {x, y};
+  return moto::render::project(transform, point.latitude_deg, point.longitude_deg);
 }
 
 ProjectedMapPoint project_map_point_precise(const Gcj02Point& point,
@@ -518,19 +479,9 @@ std::vector<float> project_full_route_segments(
   auto a = project_map_point_unclamped(points.front(), transform);
   for (std::size_t i = 1; i < points.size(); ++i) {
     const auto b = project_map_point_unclamped(points[i], transform);
-    const double dx = double(b.x)-a.x, dy = double(b.y)-a.y;
-    double t0=0.0, t1=1.0;
-    const auto clip = [&](double p, double q) {
-      if (p == 0.0) return q >= 0.0;
-      const double t = q/p;
-      if (p < 0.0) t0 = std::max(t0,t);
-      else t1 = std::min(t1,t);
-      return t0 <= t1;
-    };
-    if (clip(-dx,a.x-lo) && clip(dx,hi-a.x) &&
-        clip(-dy,a.y-lo) && clip(dy,hi-a.y)) {
-      result.insert(result.end(), {float(a.x+t0*dx),float(a.y+t0*dy),
-                                  float(a.x+t1*dx),float(a.y+t1*dy)});
+    ProjectedMapPoint clipped_a{}, clipped_b{};
+    if (moto::render::clip_segment(a,b,{lo,lo,hi,hi},clipped_a,clipped_b)) {
+      result.insert(result.end(), {clipped_a.x,clipped_a.y,clipped_b.x,clipped_b.y});
     }
     a=b;
   }

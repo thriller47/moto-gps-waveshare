@@ -3,6 +3,7 @@
 #include <limits>
 #include <vector>
 #include "moto_nav_presenter.hpp"
+#include "moto_render_core.hpp"
 
 using namespace moto::nav;
 namespace {
@@ -97,5 +98,43 @@ Java_com_motogps_android_jni_MotoRenderScene_nativeFullRoute(
     if (segments.size()>static_cast<std::size_t>(std::numeric_limits<jsize>::max())) return nullptr;
     auto result=env->NewFloatArray(static_cast<jsize>(segments.size()));
     if (result && !segments.empty()) env->SetFloatArrayRegion(result,0,static_cast<jsize>(segments.size()),segments.data());
+    return result;
+}
+
+// Packed independent blocks: [count, latE6, lonE6, ...] repeated.
+// Block bounds are selected by the Android cache before crossing JNI.
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_motogps_android_jni_MotoRenderScene_nativeMetricSegments(
+    JNIEnv* env, jobject, jdouble lat, jdouble lon, jdouble heading,
+    jdouble radius, jintArray packed) {
+    if (!packed || !std::isfinite(lat) || !std::isfinite(lon) ||
+        lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0 ||
+        !std::isfinite(heading) || !std::isfinite(radius) || radius <= 0.0) return nullptr;
+    const jsize n = env->GetArrayLength(packed);
+    std::vector<jint> raw(n);
+    if (n) env->GetIntArrayRegion(packed,0,n,raw.data());
+    if (env->ExceptionCheck()) return nullptr;
+    const auto t = moto::render::make_transform(lat,lon,heading,1.0,1.0,0.0f,0.0f);
+    const moto::render::Rect rect{-radius,-radius,radius,radius};
+    std::vector<float> output;
+    for (jsize i=0; i<n;) {
+        const jint count=raw[i++];
+        if (count<2 || count>65 || count>(n-i)/2) return nullptr;
+        moto::render::Point previous{};
+        for (jint j=0; j<count; ++j) {
+            const jint y=raw[i++], x=raw[i++];
+            if (!valid(y,x)) return nullptr;
+            const auto next=moto::render::project(t,y/1000000.0,x/1000000.0);
+            moto::render::Point a{},b{};
+            if (j && moto::render::clip_segment(previous,next,rect,a,b)) {
+                output.insert(output.end(),{a.x,a.y,b.x,b.y});
+            }
+            previous=next;
+        }
+    }
+    if (output.size()>static_cast<std::size_t>(std::numeric_limits<jsize>::max())) return nullptr;
+    auto result=env->NewFloatArray(static_cast<jsize>(output.size()));
+    if (result && !output.empty()) env->SetFloatArrayRegion(result,0,
+        static_cast<jsize>(output.size()),output.data());
     return result;
 }

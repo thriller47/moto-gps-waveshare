@@ -20,6 +20,13 @@ object MotoRenderScene {
     fun projectFullRoute(origin: GeoPointE6, heading: Double, packed: IntArray): FloatArray? =
         nativeFullRoute(origin.latitudeE6, origin.longitudeE6, heading, packed)
 
+    private external fun nativeMetricSegments(lat: Double, lon: Double, heading: Double,
+                                              radius: Double, packed: IntArray): FloatArray?
+
+    internal fun projectMetricSegments(lat: Double, lon: Double, heading: Double,
+                                       radius: Double, packed: IntArray): FloatArray? =
+        nativeMetricSegments(lat, lon, heading, radius, packed)
+
     data class Pixel(val x: Int, val y: Int)
     data class Road(val roadClass: Int, val points: List<Pixel>)
     data class Scene(val route: List<Pixel>, val roads: List<Road>)

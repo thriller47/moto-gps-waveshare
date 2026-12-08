@@ -8,31 +8,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RenderGeometryIndexTest {
-    @Test fun crossingWithBothEndpointsOutsideIsRetained() {
-        val index = RenderGeometryIndex.build(listOf(listOf(
-            GeoPointE6(44000000,6990000),GeoPointE6(44000000,7010000))))
-        val segments = mutableListOf<List<Float>>()
-        index.visit(RenderCameraPose(44.0,7.0,0.0),100.0) { ax,ay,bx,by ->
-            segments.add(listOf(ax,ay,bx,by))
+    private val pose = RenderCameraPose(44.0,7.0,0.0)
+    private fun counts(packed: IntArray): List<Int> {
+        val result = mutableListOf<Int>()
+        var i = 0
+        while (i < packed.size) {
+            val count = packed[i]
+            result.add(count)
+            i += 1+count*2
         }
-        assertEquals(1,segments.size)
-        assertEquals(-100f,segments[0][0],0.001f)
-        assertEquals(100f,segments[0][2],0.001f)
+        assertEquals(packed.size,i)
+        return result
+    }
+
+    @Test fun crossingWithBothEndpointsOutsideIsRetained() {
+        val line = listOf(GeoPointE6(44000000,6990000),GeoPointE6(44000000,7010000))
+        val far = listOf(GeoPointE6(45000000,6990000),GeoPointE6(45000000,7010000))
+        assertEquals(listOf(2),counts(RenderGeometryIndex.build(listOf(line,far)).candidates(pose,100.0)))
     }
 
     @Test fun blockBoundaryDoesNotDropOrDuplicateAnEdge() {
         val line = (0..130).map { GeoPointE6(44000000,7000000+it) }
-        var count = 0
-        RenderGeometryIndex.build(listOf(line)).visit(RenderCameraPose(44.0,7.0,0.0),100.0) { _,_,_,_ -> count++ }
-        assertEquals(130,count)
+        val packed = RenderGeometryIndex.build(listOf(line)).candidates(pose,100.0)
+        assertEquals(listOf(65,65,3),counts(packed))
+        assertEquals(130,counts(packed).sumOf { it-1 })
+        assertEquals(packed[130],packed[133]) // shared longitude at boundary
     }
 
     @Test fun disconnectedWaysNeverJoin() {
         val lines = listOf(listOf(GeoPointE6(44000000,7000000),GeoPointE6(44000001,7000000)),
             listOf(GeoPointE6(44000010,7000010),GeoPointE6(44000011,7000010)))
-        var count = 0
-        RenderGeometryIndex.build(lines).visit(RenderCameraPose(44.0,7.0,90.0),100.0) { _,_,_,_ -> count++ }
-        assertEquals(2,count)
+        assertEquals(listOf(2,2),counts(RenderGeometryIndex.build(lines).candidates(pose,100.0)))
     }
 
     @Test fun viewportScaleIsIndependentOfOrientation() {

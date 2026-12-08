@@ -7,39 +7,29 @@ import kotlin.math.*
  * A bounding box covers complete segments, including long crossings with
  * both endpoints outside the view. Build once per route or local road scene. */
 internal class RenderGeometryIndex private constructor(private val blocks: List<Block>) {
-    private data class Block(val points: List<GeoPointE6>, val first: Int, val last: Int,
+    private data class Block(val packed: IntArray,
         val minLat: Int, val maxLat: Int, val minLon: Int, val maxLon: Int)
 
-    fun visit(pose: RenderCameraPose, radiusM: Double,
-              emit: (Float, Float, Float, Float) -> Unit) {
+    /** Only geographic candidate selection stays here. C++ owns projection
+     * and clipping. One packed JNI call per road class/route, no native handles. */
+    fun candidates(pose: RenderCameraPose, radiusM: Double): IntArray {
         val northScale = Math.PI * 6371000.0 / 180.0
         val eastScale = northScale * cos(Math.toRadians(pose.lat)).coerceAtLeast(0.000001)
-        // The supported MotoMap regions do not cross the antimeridian.
-        val latDelta = radiusM / northScale * 1e6
-        val lonDelta = radiusM / eastScale * 1e6
+        val latDelta = radiusM / northScale * 1e6 * sqrt(2.0)
+        val lonDelta = radiusM / eastScale * 1e6 * sqrt(2.0)
         val lat = pose.lat * 1e6
         val lon = pose.lon * 1e6
-        val angle = Math.toRadians(pose.heading)
-        val sine = sin(angle)
-        val cosine = cos(angle)
-        // The index prefilter uses a circle enclosing the rotated square.
-        val reach = sqrt(2.0)
-        for (block in blocks) {
-            if (block.maxLat < lat-latDelta*reach || block.minLat > lat+latDelta*reach ||
-                block.maxLon < lon-lonDelta*reach || block.minLon > lon+lonDelta*reach) continue
-            var ax = 0.0
-            var ay = 0.0
-            for (i in block.first..block.last) {
-                val p = block.points[i]
-                val east = (p.longitudeE6-lon) / 1e6 * eastScale
-                val north = (p.latitudeE6-lat) / 1e6 * northScale
-                val x = east*cosine-north*sine
-                val y = -east*sine-north*cosine
-                if (i != block.first) clipSegment(ax, ay, x, y, radiusM, emit)
-                ax = x
-                ay = y
-            }
+        val chosen = blocks.filter { block ->
+            block.maxLat >= lat-latDelta && block.minLat <= lat+latDelta &&
+                block.maxLon >= lon-lonDelta && block.minLon <= lon+lonDelta
         }
+        val result = IntArray(chosen.sumOf { it.packed.size })
+        var offset = 0
+        for (block in chosen) {
+            block.packed.copyInto(result, offset)
+            offset += block.packed.size
+        }
+        return result
     }
 
     companion object {
@@ -53,38 +43,23 @@ internal class RenderGeometryIndex private constructor(private val blocks: List<
                     var maxLat = Int.MIN_VALUE
                     var minLon = Int.MAX_VALUE
                     var maxLon = Int.MIN_VALUE
+                    val count = last-first+1
+                    val packed = IntArray(1+count*2)
+                    packed[0] = count
                     for (i in first..last) {
                         val p = points[i]
+                        packed[1+2*(i-first)] = p.latitudeE6
+                        packed[2+2*(i-first)] = p.longitudeE6
                         minLat = minOf(minLat,p.latitudeE6)
                         maxLat = maxOf(maxLat,p.latitudeE6)
                         minLon = minOf(minLon,p.longitudeE6)
                         maxLon = maxOf(maxLon,p.longitudeE6)
                     }
-                    blocks.add(Block(points,first,last,minLat,maxLat,minLon,maxLon))
+                    blocks.add(Block(packed,minLat,maxLat,minLon,maxLon))
                     first = last
                 }
             }
             return RenderGeometryIndex(blocks)
-        }
-
-        // Clip the actual segment, not its vertices; never join separated roads.
-        internal fun clipSegment(ax: Double, ay: Double, bx: Double, by: Double,
-                                 r: Double, emit: (Float, Float, Float, Float) -> Unit) {
-            val dx = bx-ax
-            val dy = by-ay
-            var t0 = 0.0
-            var t1 = 1.0
-            fun edge(p: Double, q: Double): Boolean {
-                if (p == 0.0) return q >= 0.0
-                val t = q/p
-                if (p < 0.0) t0 = maxOf(t0,t) else t1 = minOf(t1,t)
-                return t0 <= t1
-            }
-            if (edge(-dx,ax+r) && edge(dx,r-ax) &&
-                edge(-dy,ay+r) && edge(dy,r-ay)) {
-                emit((ax+t0*dx).toFloat(),(ay+t0*dy).toFloat(),
-                    (ax+t1*dx).toFloat(),(ay+t1*dy).toFloat())
-            }
         }
     }
 }

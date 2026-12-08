@@ -1,4 +1,5 @@
 #include "moto_nav_presenter.hpp"
+#include "moto_render_core.hpp"
 
 #ifdef MOTO_NAV_UI_TEST_STUB
 #include "moto_nav_ui_test_probe.hpp"
@@ -26,6 +27,31 @@ int failures = 0;
       ++failures;                                                          \
     }                                                                      \
   } while (false)
+
+void test_shared_render_core_metric_and_legacy_projection() {
+  using namespace moto::render;
+  const auto metric = make_transform(44.0,7.0,90.0,1.0,1.0,0.0f,0.0f);
+  const auto legacy = make_transform(44.0,7.0,90.0,0.44,2.0,180.0f,196.0f);
+  const auto m = project(metric,44.0001,7.0);
+  const auto p = project(legacy,44.0001,7.0);
+  CHECK(std::abs(m.x + 11.1195f) < 0.001f);
+  CHECK(std::abs(m.y) < 0.001f);
+  CHECK(std::abs(p.x - (180.0f + m.x*0.88f)) < 0.001f);
+  CHECK(std::abs(p.y - (196.0f + m.y*0.88f)) < 0.001f);
+  const auto origin = project(legacy,44.0,7.0);
+  CHECK(origin.x == 180.0f && origin.y == 196.0f);
+}
+
+void test_shared_render_core_clips_crossing_segments() {
+  using namespace moto::render;
+  Point a{}, b{};
+  const Rect rect{-100,-60,100,60};
+  CHECK(clip_segment({-1000,0},{1000,0},rect,a,b));
+  CHECK(a.x == -100.0f && b.x == 100.0f && a.y == 0.0f && b.y == 0.0f);
+  CHECK(!clip_segment({-1000,61},{1000,61},rect,a,b));
+  CHECK(clip_segment({0,0},{0,1000},rect,a,b));
+  CHECK(a.y == 0.0f && b.y == 60.0f);
+}
 
 void test_all_navigation_and_network_states() {
   struct StateCase {
@@ -881,6 +907,8 @@ void test_apply_to_lvgl_uses_last_owned_state() {
 }  // namespace
 
 int main() {
+  test_shared_render_core_metric_and_legacy_projection();
+  test_shared_render_core_clips_crossing_segments();
   test_all_navigation_and_network_states();
   test_display_pages_map_without_changing_navigation_mode();
   test_all_maneuvers();

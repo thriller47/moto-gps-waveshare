@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.motogps.android.jni.GeoPointE6
+import com.motogps.android.jni.MotoRenderScene
 import com.motogps.android.map.MapRoadSegment
 import com.motogps.android.viewmodel.LocalRenderFrame
 import kotlinx.coroutines.flow.StateFlow
@@ -38,15 +39,16 @@ private data class ProjectedFrame(val input: LocalRenderFrame, val scene: Metric
 }
 private data class AnimatedRenderFrame(val projected: ProjectedFrame, val pose: RenderCameraPose)
 
-private fun RenderGeometryIndex.path(pose: RenderCameraPose, radius: Double): Path {
-    val path = Path()
-    // Each segment is independent: never draw a synthetic connection across
-    // unrelated ways or clipped gaps. Round caps preserve junction continuity.
-    visit(pose, radius) { ax,ay,bx,by ->
-        path.moveTo(ax,ay)
-        path.lineTo(bx,by)
+private fun RenderGeometryIndex.path(pose: RenderCameraPose, radius: Double): Path? {
+    val segments = MotoRenderScene.projectMetricSegments(pose.lat,pose.lon,
+        pose.heading,radius,candidates(pose,radius)) ?: return null
+    if (segments.size % 4 != 0) return null
+    return Path().apply {
+        for (i in segments.indices step 4) {
+            moveTo(segments[i],segments[i+1])
+            lineTo(segments[i+2],segments[i+3])
+        }
     }
-    return path
 }
 
 @Composable
@@ -84,7 +86,14 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                         roadsSource = frame.roads
                     }
                     val radius = viewport.queryRadiusM
-                    MetricScene(routeIndex.path(pose,radius),roadIndexes.map { it.path(pose,radius) })
+                    try {
+                        val route = routeIndex.path(pose,radius)
+                        val roads = roadIndexes.map { it.path(pose,radius) }
+                        if (route == null || roads.any { it == null }) null
+                        else MetricScene(route, roads.filterNotNull())
+                    } catch (e: LinkageError) {
+                        null
+                    }
                 }
                 ProjectedFrame(frame,scene,viewport)
             }
