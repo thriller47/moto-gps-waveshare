@@ -734,8 +734,10 @@ void NavPresenter::update(const NavSnapshot& snapshot) {
 
 const moto_ui_state_t& NavPresenter::ui_state() const { return ui_state_; }
 
+#ifndef MOTO_NAV_PRESENTER_HEADLESS
 void NavPresenter::apply_to_lvgl() const {
   moto_nav_ui_set_state(&ui_state_);
 }
+#endif
 
 }  // namespace moto::nav

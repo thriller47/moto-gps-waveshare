@@ -29,3 +29,13 @@ target_link_options(motogps_jni PRIVATE
     "-Wl,-z,max-page-size=16384"
     "-Wl,-z,common-page-size=16384"
 )
+
+# Android owns projection; no LVGL dependency in this experimental path.
+target_sources(motogps_jni PRIVATE
+    moto_render_scene_bridge.cpp
+    ${SHARED_DIR}/nav_presenter/src/moto_nav_presenter.cpp)
+target_include_directories(motogps_jni PRIVATE
+    ${SHARED_DIR}
+    ${SHARED_DIR}/nav_presenter/include
+    ${SHARED_DIR}/nav_ui/include)
+target_compile_definitions(motogps_jni PRIVATE MOTO_NAV_PRESENTER_HEADLESS=1)

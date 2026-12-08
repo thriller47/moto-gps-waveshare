@@ -3057,6 +3057,13 @@ fun NavigationScreen(
                         onClick = { showDisplayProfile = !showDisplayProfile },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Test rendering ESP32") }
+                    var showAndroidRenderPreview by remember { mutableStateOf(false) }
+                    OutlinedButton(
+                        onClick = { showAndroidRenderPreview = !showAndroidRenderPreview },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Test rendering Android (sperimentale)") }
+                    if (showAndroidRenderPreview) RenderOffloadPreview()
+
                     if (showDisplayProfile) {
                         Text(displayProfileStatus, style = MaterialTheme.typography.bodyMedium)
                         if (displayProfileMetrics.isNotBlank()) {
