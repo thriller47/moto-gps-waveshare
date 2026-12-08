@@ -1,16 +1,51 @@
 # Moto Chat GPS — Roadmap operativa
 
-**Aggiornata:** 7 dicembre 2026 · **Stabile e ramo di riferimento:** `valhalla` · Display K3/L6/L8 integrato con PR #82; nuovi test in rami dedicati da valhalla.
+**Aggiornata:** 8 dicembre 2026 · **Stabile:** `valhalla` (`92256be`, PR #82 e #83 integrate) · **Sviluppo attivo:** `android-render-offload` · **Riferimento prospettiva:** `display-perspective-3d`.
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
 
-## P0 — Ricerca Road DNA offline (ramo road-dna-offline-poi)
+## P0 — Android render offload: collaudo D e fase E (priorità corrente)
+
+Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](../PROJECT_STATE.md#priorità-corrente--android-render-offload-e-autonomia-esp32-08122026) e [ANDROID_RENDER_OFFLOAD.md](ANDROID_RENDER_OFFLOAD.md). Caselle di implementazione non implicano collaudo.
+
+- [x] A/B/C: JNI headless, feed GPS locale, navigazione autonoma Android, percorso completo, UI adattiva.
+- [x] D0: dialoghi centrati, pannello Opzioni percorso, tastiera Tappe. Utente conferma secondo fix dialoghi su Samsung.
+- [x] D1: interpolazione posizione/heading 160 ms, reset >55 m.
+- [x] D2: viewport indipendente e geometrie originali MotoMap, cache ±1,5 km, indice 64 segmenti.
+- [x] D2.5: proiezione/clipping C++ condivisi. Utente conferma tre verdi prima di D3/D4; non verificato run ID.
+- [x] D3/D4: zoom 1–4× stateful e 2.5D Android 200%/250%/2D, rotta fino a 6 km nella query, niente edifici/flatten. Commit `6aa731a`, implementato non collaudato.
+- [ ] Build/test D3/D4 e verifica locale Android (`moto-android android-render-offload`), tre job effettivi al gate finale. Verificare Canvas 2.5D, zoom e allineamento in entrambe le orientazioni; stessa rotta con/ senza BLE. Non cambiare firmware per il primo confronto se non necessario.
+- [ ] D5: collaudo su strada Android + ESP32 stabile nello stesso giro; rotonde/tornanti/svolte, ricalcoli/tappe/arrivo, ritardo/incroci, copertura strade, linea verde lontana, modalità 2D/200/250; GPS stale/ripresa, BLE, offline, giorno/notte, UI. Benchmark Android frame time, CPU, proiezione/raster, memoria, energia. Replay a banco per cambi modalità, GPS indotti e test ripetibili; nessuna interazione col telefono durante la guida.
+
+### E — ESP32 terminale grafico, priorità autonomia
+
+Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare, riduzione corrente/energia, qualità e latenza non peggiorate. Niente rincorsa a 60 FPS. Cadenza adattiva da fermo. Nessun risultato energetico ancora misurato.
+
+| Fase | Stato | Attività / gate |
+| --- | --- | --- |
+| E0 | Da fare | Baseline A/B: replay identico privato, stessa luminosità, clock 240 MHz, buffer, TE, QSPI, qualità; BENCH_NAV/DISPLAY/CORE, memoria, corrente, temperatura, pacing/latency. |
+| E1a | Da fare | Specifica estensione V1 negoziata: full scene, camera, reset; delta differito. Identità scena/rotta, quantizzazione locale, guard-band, CRC, ACK, limiti, timeout e fallback. |
+| E1b | Da fare | Codec Kotlin/C++ e golden test: validazione, frammenti, duplicati, revisioni, capacità, reset/reconnect, assenza capability; nessun interleaving illegale. |
+| E1c | Da fare | Android genera scena 466×466 pre-prospettica, camera ~5 Hz latest-only, scene al cambio geometria; misurare byte, backlog/latency e coesistenza snapshot. |
+| E2a | Da fare | Cache ESP32 atomica e gestione validità scene; snapshot HUD/avvisi/tappe e comandi esistenti conservati. |
+| E2b | Da fare | Renderer 2D leggero, salta proiezione geografica/zoom policy nel percorso offload; trasformazioni locali e raster LVGL. |
+| E2c | Da fare | Interpolazione/correzione IMU, gestione perdita GPS/BLE/scena, niente indicazioni obsolete. |
+| E2d | Da fare | Prospettiva locale leggera dopo correzione camera, senza errore da trasformazione affine di punti già deformati; parità 2D/2.5D. |
+| E3a | Da fare | Selettore Legacy/Offload senza reflash, legacy default/fallback fino a collaudo. |
+| E3b | Da fare | Conservare topologia/uscite, pre-clipping e semplificazione conservativa, valutare cap punti e primitive vs pixel equivalence, memoria e qualità. |
+| E3c | Da fare | Benchmark stessa cadenza 25–30 e hardware. Solo dopo vantaggio isolato: prove 160 MHz, poi 80 MHz, DFS/light sleep compatibilità radio/IMU/display, idle/dirty/PSRAM/BLE; una variabile per volta. |
+| E4 | Da fare | Consolidamento con autonomia/energia misurate, stabilità e latenza non peggiorate, collaudo e tre verdi + consenso esplicito. |
+| F | Da fare | MotoPack: studio deduplica MotoMap, codifica compatta/indice, eventuale riuso grafo Valhalla se conserva geometria e topologia; confronto spazio/prestazioni, formato non deciso. |
+
+Proposta di messaggi non congelata: `RenderScene`, `RenderCamera`, `RenderReset`, `RenderSceneDelta` (successivo). Non framebuffer. Rispettare limiti reali UI e MTU, prima full replace atomico, poi delta se utile. Il motore attuale richiama NavPresenter anche nei motion tick; obiettivo sperimentale ridurre il costo della proiezione di almeno 70%, non risultato. Il consumo va misurato, non dedotto da FPS o CPU. Lasciare LVGL/QSPI/TE/buffer invariati durante prima A/B; eventuale pacing a 30 Hz non implica ripristinare toggle 2TE rimosso. Non eliminare la correzione IMU. Nessuna modifica firmware/protocollo E effettuata finora.
+
+## P0 — Ricerca Road DNA offline (integrata con PR #83)
 
 - [x] Collegare categorie geografiche Ristoranti/Hotel a Photon POI; Bar/caffetterie e Distributori nel solo menu zona, già supportati dal dataset. Raggio fisso 1–20 km, ordine per distanza e deduplica; non dipende da Tourist v1.
 - [x] Consigliati offline e online nella zona: penalità morbide per ripetizione categoria/distanza/concentrazione, whitelist turistica invariata; senza quote rigide. Geoapify saltato senza rete validata; mappa offline subito consultabile.
 - [x] BERTino condivide searchExactCategory; raggi/ancore/stop invariati; riconoscimento deterministico dei comandi espliciti completi di servizio vicino (grammatica esistente), test negativi località/tappe; nessun nuovo modello o MotoPack necessario.
 - [x] Collaudo APK generale confermato dall'utente 07/12 («correzione perfetta»); nessun dettaglio/log dei singoli scenari. Divertimenti resta online; servizi lungo corridoio non aggiunti.
-- [ ] CI finale autorizzata; Android su PR, Native/ESP32 invariati (workflow_dispatch per eseguirli realmente), verificare prima del merge autorizzato.
+- [x] PR #83 integrata in valhalla (`92256be`) e riallineata in android-render-offload (`a33bc96`); Android PR verde, Native/ESP32 skipped per path filter. Branch sorgente eliminato dall'utente. Ripetere verifica offline nell'APK sperimentale combinato.
 
 ## P0 — Valhalla Next e integrazione
 - [x] WSL abbd278e: grafo V6, auto/moto, locate A/B/C/D, route A–E, anello e fallback selettivo sperimentale.
@@ -23,7 +58,9 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 - [x] Bundle Maven congelato pubblicato: 214 file verificati, 6/6 test, build senza Maven locale, hash APK e avvisi, ELF 10/10, zipalign 16 KiB, installazione e funzionamento confermati dall'utente.
 - [x] CI Native/Android/ESP32 tutti verdi (run 47500642041, `7fc83955`); PR #81 integrata in `valhalla` (`cbf08b7`), tree identico. Nessuna modifica Photon abbreviazioni, BERTino o MotoPack. Vedi [procedura](VALHALLA_NEXT.md).
 
-## P0 — Display performance LVGL 9.6 (sessione 04/12)
+## Storico — Display performance LVGL 9.6 (sessione 04/12, consolidato)
+
+Le fasi e gli eventuali gate aperti qui sotto sono il diario tecnico precedente alla PR #82; non riaprire esperimenti FPS per default. La priorità corrente è E (autonomia a 25–30 FPS).
 
 Baseline storica pre-K/L: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE OFF, Dual Core, Tile1, dirty4x4, AA/subpixel preservati, pool 16 KiB SRAM + 2 MiB PSRAM. Baseline stabile attuale: K3 16ms, culling conservativo, fill IRAM, pool unico PSRAM2064KiB, GPIO reuse, lock diag, disarmo TE solo benchmark. GRID 21,32/28,39/35,63 FPS (1×/2×/4×); DENSE 1× 21,39 FPS senza profiler. Obiettivo 30 FPS DENSE: circa -28,7% del tempo per frame, non promessa. Consultare PROJECT_STATE per log, stato e comandi; risultati precedenti non vanno generalizzati.
 
@@ -143,6 +180,6 @@ Baseline storica pre-K/L: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE
 
 ## Regole
 
-Valhalla unica baseline stabile; precedenti rami di test eliminati dall'utente, riferimenti storici nei commit. Nuovi rami dedicati dalla stabile, display-pacing-k per K. Solo GitHub, controllo HEAD, commit intermedi [skip ci], una build/CI consolidata quando autorizzata, nessuna build per documentazione. Nessun merge senza consenso. Collaudi utente non sostituiscono CI e viceversa. Non riproporre come novità quanto già implementato.
+Valhalla unica baseline stabile; branch attivi verificati 08/12: android-render-offload e display-perspective-3d oltre a valhalla. Precedenti rami di test eliminati dall'utente, riferimenti storici nei commit. Non ricreare o cancellare rami senza consenso. Solo GitHub, controllo HEAD, commit intermedi [skip ci], una build/CI consolidata quando autorizzata, nessuna build per documentazione. Nessun merge senza consenso. Collaudi utente non sostituiscono CI e viceversa. Non riproporre come novità quanto già implementato.
 
 Riferimenti storici: [roadmap 21/11](archive/ROADMAP_2026-11-21.md), [Road DNA design](ROAD_DNA_DESIGN.md), [fonti dati](ROAD_DNA_DATA_SOURCES.md), [review Photon](PHOTON_ROAD_DNA_REVIEW.md).
