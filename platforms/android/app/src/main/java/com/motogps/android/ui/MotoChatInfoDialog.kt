@@ -6,11 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -37,8 +36,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 
 /**
  * Stitch Dark Touring attribution sheet. License texts and outgoing links remain
@@ -54,16 +51,11 @@ fun MotoChatInfoDialog(onDismiss: () -> Unit) {
             context.assets.open("motonlu/LICENSE.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrNull()
     }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-        androidx.compose.runtime.SideEffect { dialogWindow?.setGravity(android.view.Gravity.CENTER) }
-        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().systemBarsPadding().padding(8.dp),
-            contentAlignment = Alignment.Center) {
+    SafeCenteredDialog(onDismiss) {
+        val cardWidth = minOf(maxWidth * 0.92f, 760.dp)
+        val cardHeight = maxHeight * 0.88f
         Surface(
-            modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f),
+            modifier = Modifier.width(cardWidth).height(cardHeight),
             shape = RoundedCornerShape(28.dp),
             color = MotoChatColors.Surface,
             border = BorderStroke(1.dp, MotoChatColors.Outline)
@@ -231,7 +223,6 @@ fun MotoChatInfoDialog(onDismiss: () -> Unit) {
                     Text("✓  CHIUDI", style = MaterialTheme.typography.labelLarge)
                 }
             }
-        }
         }
     }
 }

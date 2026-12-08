@@ -2723,14 +2723,14 @@ fun NavigationScreen(
         CenteredSettingsDialog(
             onDismissRequest = { corridorConfirmation = null; corridorDestination = null },
             title = { Text("Prepara strade OpenFreeMap") },
-            text = { Text(
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(
                 if (count < 0) "Corridoio troppo grande o geometria non disponibile. " +
                     "Puoi navigare senza scaricare: importa un pacchetto MotoMap ZIP per le strade."
                 else "Scaricare ${count} tile mancanti del corridoio per uso offline? " +
                     "Limite: 3000 tile / 50 MB, una richiesta alla volta. " +
                     "Valhalla parte subito; le strade grigie saranno visibili al termine del download. " +
                     "Dati © OpenStreetMap contributors / OpenMapTiles / OpenFreeMap."
-            ) },
+            ) } },
             confirmButton = {
                 TextButton(onClick = {
                     val destination = corridorDestination!!
