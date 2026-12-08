@@ -32,6 +32,7 @@ import com.motogps.android.jni.MotoBLERouteGeometry
 import com.motogps.android.jni.MotoBLESpeedAlert
 import kotlin.math.roundToInt
 import com.motogps.android.map.HybridMapRepository
+import com.motogps.android.map.MapRoadSegment
 import com.motogps.android.map.RoadContextJunctions
 import com.motogps.android.map.OpenFreeMapTileProbe
 import com.motogps.android.map.OpenFreeMapRouteCorridor
@@ -1345,33 +1346,81 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         sendDeviceSpeedAlert(alert)
     }
 
-    // Local render feed is independent of the GATT connection. Keep the
-    // expensive route-window selection at its existing cadence.
+    // Android scene is independent of the GATT connection and BLE geometry budgets.
     private val _localRenderFrame = MutableStateFlow<LocalRenderFrame?>(null)
     val localRenderFrame: StateFlow<LocalRenderFrame?> = _localRenderFrame
-    @Volatile private var localRenderWindow: MotoBLERouteGeometry? = null
-    @Volatile private var localRenderRoads: MotoBLEMapScene? = null
+    private data class AndroidRoadContext(val center: GeoPointE6,
+        val roads: List<MapRoadSegment>)
+    @Volatile private var androidRoadContext: AndroidRoadContext? = null
+    private var androidRoadJob: Job? = null
+    private var androidRoadAttemptMs = 0L
+    private var androidRoadSuccessMs = 0L
+
+    private fun resetAndroidRoadContext() {
+        androidRoadJob?.cancel()
+        androidRoadJob = null
+        androidRoadContext = null
+        androidRoadAttemptMs = 0L
+        androidRoadSuccessMs = 0L
+    }
+
+    private fun refreshAndroidRoadContext(lat: Double, lon: Double, context: Context) {
+        if (!_isNavigating.value || androidRoadJob?.isActive == true) return
+        val now = SystemClock.elapsedRealtime()
+        val previous = androidRoadContext
+        if (now - androidRoadAttemptMs < 3_000L && androidRoadAttemptMs != 0L) return
+        if (previous != null && now - androidRoadSuccessMs < 25_000L &&
+            calculateDistanceMeters(lat, lon, previous.center.latitudeE6 / 1e6,
+                previous.center.longitudeE6 / 1e6) < 180.0) return
+        androidRoadAttemptMs = now
+        val session = navigationSessionId
+        androidRoadJob = viewModelScope.launch {
+            try {
+                val center = GeoPointE6((lat * 1e6).roundToInt(), (lon * 1e6).roundToInt())
+                // Independent geographic cache: 1.5 km in each direction,
+                // using original road vertices (no BLE simplification).
+                val latDelta = (1500.0 / 111195.0 * 1e6).roundToInt()
+                val lonDelta = (latDelta / kotlin.math.cos(Math.toRadians(lat))
+                    .coerceAtLeast(0.05)).roundToInt()
+                val roads = withContext(Dispatchers.IO) {
+                    getOrCreateRepo(context).loadFromRegionalFiles(
+                        queryMinLatE6 = (center.latitudeE6 - latDelta).coerceAtLeast(-90000000),
+                        queryMinLonE6 = (center.longitudeE6 - lonDelta).coerceAtLeast(-180000000),
+                        queryMaxLatE6 = (center.latitudeE6 + latDelta).coerceAtMost(90000000),
+                        queryMaxLonE6 = (center.longitudeE6 + lonDelta).coerceAtMost(180000000)
+                    ).filter { it.roadClass in 0..3 && it.points.size >= 2 }
+                }
+                if (session != navigationSessionId || !_isNavigating.value) return@launch
+                if (roads.isNotEmpty()) {
+                    androidRoadContext = AndroidRoadContext(center, roads)
+                    androidRoadSuccessMs = SystemClock.elapsedRealtime()
+                    DiagnosticLog.event("ANDROID_ROAD_SCENE",
+                        "roads=${roads.size} points=${roads.sumOf { it.points.size }} radius_m=1500")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("NavigationVM", "Android road context: ${e.message}")
+            }
+        }
+    }
 
     private fun publishLocalRenderFrame(snapshot: MotoBLENavigationSnapshot, alert: MotoBLESpeedAlert) {
-        val window = localRenderWindow
         val full = currentGeometry
-        if (!_isNavigating.value || full == null || window == null ||
-            full.routeToken != snapshot.routeToken || full.routeGeneration != snapshot.routeGeneration ||
-            window.routeToken != snapshot.routeToken ||
-            window.routeGeneration != snapshot.routeGeneration) {
+        if (!_isNavigating.value || full == null ||
+            full.routeToken != snapshot.routeToken || full.routeGeneration != snapshot.routeGeneration) {
             _localRenderFrame.value = null
             return
         }
         val (lat, lon) = currentLocation.value
         val origin = GeoPointE6((lat * 1e6).roundToInt(), (lon * 1e6).roundToInt())
         // Reject distant cached context after a GPS jump, but retain the route.
-        val context = localRenderRoads?.takeIf {
-            calculateDistanceMeters(lat, lon, it.viewOrigin.latitudeE6 / 1e6,
-                it.viewOrigin.longitudeE6 / 1e6) <= it.radiusM
+        val context = androidRoadContext?.takeIf {
+            calculateDistanceMeters(lat, lon, it.center.latitudeE6 / 1e6,
+                it.center.longitudeE6 / 1e6) <= 1200.0
         }
-        _localRenderFrame.value = LocalRenderFrame(snapshot, origin, window.points,
-            context?.roads.orEmpty(), alert.takeIf { it.point != null }?.distanceM,
-            full.points)
+        _localRenderFrame.value = LocalRenderFrame(snapshot, origin, full.points,
+            context?.roads.orEmpty(), alert.takeIf { it.point != null }?.distanceM)
     }
 
     @Volatile private var currentSnapshot: MotoBLENavigationSnapshot? = null
@@ -1405,7 +1454,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             window, activeWaypoints.drop(nextWaypointIndex).mapIndexed { i, stop ->
                 markerPlace(stop, activeStreetStops[nextWaypointIndex + i])
             }, activeDestination?.let { markerPlace(it, activeStreetDestination) })
-        localRenderWindow = window
         bleManager.sendRouteGeometry(window.copy(waypointMarkers = markers))
         val endpoint = route.points.lastOrNull()
         val endMeters = endpoint?.let {
@@ -2466,7 +2514,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         rerouteJob = null
         rerouteInProgress = false
         val sessionId = ++navigationSessionId
-        localRenderWindow = null
+        resetAndroidRoadContext()
         _localRenderFrame.value = null
         DiagnosticLog.event("ROUTE_START", "begin stops=${_routeWaypoints.value.size}")
         navigationJob = viewModelScope.launch {
@@ -2786,7 +2834,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         _routingSource.value = null
         currentSnapshot = null
         currentGeometry = null
-        localRenderWindow = null
+        resetAndroidRoadContext()
         _localRenderFrame.value = null
         analyseSpeedPackRoute(null)
         turnPlan = ValhallaTurnGuidance.Plan(0.0, emptyList())
@@ -3066,6 +3114,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     private fun updateSpeedLimitAndMapScene(lat: Double, lon: Double, context: Context) {
+        refreshAndroidRoadContext(lat, lon, context)
         if (mapSceneUpdateJob?.isActive == true) return
         mapSceneUpdateJob = viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -3236,7 +3285,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 DiagnosticLog.event("BLE_MAP_SCENE",
                     "revision=$lastMapSceneRevision roads=${roadPolylines.size} points=${roadPolylines.sumOf { it.points.size }} " +
                         "candidates=${segments.size} capacity=20/160")
-                localRenderRoads = scene
                 ReplayTraceRecorder.scene(scene)
                 bleManager.sendMapScene(scene)
             } catch (e: Exception) {

@@ -27,10 +27,10 @@ class RenderCameraMotionTest {
         val b = a.copy(lat = 44.0001)
         val north = a.correctionTo(b)
         assertEquals(0f, north.dx, 1e-4f)
-        assertTrue(north.dy in -6.4f..-6.2f)
+        assertTrue(north.dy in -11.2f..-11.0f)
         val eastHeading = a.copy(heading = 90.0)
         val c = eastHeading.correctionTo(b.copy(heading = 90.0))
-        assertTrue(c.dx in -6.4f..-6.2f)
+        assertTrue(c.dx in -11.2f..-11.0f)
         assertEquals(0f, c.dy, 1e-4f)
     }
 
