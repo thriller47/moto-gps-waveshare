@@ -63,7 +63,6 @@ fun RouteWaypointsSheet(
     onDismiss: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    val focusManager = LocalFocusManager.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.let {
         it.screenWidthDp > it.screenHeightDp && it.screenWidthDp >= 480
@@ -80,6 +79,14 @@ fun RouteWaypointsSheet(
             BottomSheetDefaults.DragHandle(color = MotoChatColors.Outline)
         }
     ) {
+        val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+        val sheetFocus = LocalFocusManager.current
+        fun submitSearch() {
+            if (query.isBlank()) return
+            sheetFocus.clearFocus(force = true)
+            keyboard?.hide()
+            onSearch(query.trim())
+        }
         Column(
             modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp)
                 .verticalScroll(rememberScrollState())
@@ -159,8 +166,7 @@ fun RouteWaypointsSheet(
                     trailingIcon = {
                         IconButton(
                             onClick = {
-                                focusManager.clearFocus()
-                                onSearch(query)
+                                submitSearch()
                             },
                             enabled = query.isNotBlank()
                         ) {
@@ -169,8 +175,7 @@ fun RouteWaypointsSheet(
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {
-                        focusManager.clearFocus()
-                        if (query.isNotBlank()) onSearch(query)
+                        submitSearch()
                     })
                 )
                 if (searching) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -184,6 +189,8 @@ fun RouteWaypointsSheet(
                 searchResults.take(6).forEach { place ->
                     Surface(
                         modifier = Modifier.fillMaxWidth().clickable {
+                            sheetFocus.clearFocus(force = true)
+                            keyboard?.hide()
                             onAdd(place)
                             query = ""
                         },

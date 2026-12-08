@@ -51,14 +51,8 @@ fun RoutePreferencesDialog(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var draftCurves by remember(preferences.curveLevel) {
-        mutableFloatStateOf(preferences.curveLevel.toFloat())
-    }
-    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.let {
-        it.screenWidthDp > it.screenHeightDp && it.screenWidthDp >= 480
-    }
     ModalBottomSheet(
-        sheetMaxWidth = if (landscape) 760.dp else 640.dp,
+        sheetMaxWidth = 640.dp,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MotoChatColors.Surface,
@@ -69,13 +63,27 @@ fun RoutePreferencesDialog(
             BottomSheetDefaults.DragHandle(color = MotoChatColors.Outline)
         }
     ) {
+        RoutePreferencesContent(preferences, onChange, Modifier.heightIn(max = 320.dp))
+    }
+}
+
+@Composable
+internal fun RoutePreferencesContent(
+    preferences: RoutePreferences,
+    onChange: (RoutePreferences) -> Unit,
+    modifier: Modifier = Modifier,
+    onClose: (() -> Unit)? = null
+) {
+    var draftCurves by remember(preferences.curveLevel) {
+        mutableFloatStateOf(preferences.curveLevel.toFloat())
+    }
         Column(
-            modifier = Modifier.fillMaxWidth()
-                .heightIn(max = 320.dp)
+            modifier = modifier.fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (onClose != null) androidx.compose.material3.TextButton(onClick = onClose) { Text("‹ Torna ai percorsi") }
             Text("OPZIONI PERCORSO", style = MaterialTheme.typography.labelSmall,
                 color = MotoChatColors.Green)
             Text("Scegli come viaggiare", style = MaterialTheme.typography.titleMedium)
@@ -200,5 +208,4 @@ fun RoutePreferencesDialog(
             )
             Spacer(Modifier.height(8.dp))
         }
-    }
 }

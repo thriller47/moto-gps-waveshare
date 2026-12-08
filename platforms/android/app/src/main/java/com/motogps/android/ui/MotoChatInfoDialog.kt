@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -56,6 +58,10 @@ fun MotoChatInfoDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        val dialogWindow = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        androidx.compose.runtime.SideEffect { dialogWindow?.setGravity(android.view.Gravity.CENTER) }
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().systemBarsPadding().padding(8.dp),
+            contentAlignment = Alignment.Center) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f),
             shape = RoundedCornerShape(28.dp),
@@ -225,6 +231,7 @@ fun MotoChatInfoDialog(onDismiss: () -> Unit) {
                     Text("✓  CHIUDI", style = MaterialTheme.typography.labelLarge)
                 }
             }
+        }
         }
     }
 }

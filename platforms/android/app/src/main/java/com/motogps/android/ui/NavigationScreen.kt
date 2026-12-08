@@ -678,12 +678,7 @@ fun OfflineMapsDialog(
         Triple("DNA turistico", "Luoghi da scoprire", roadDnaInstalledBytes),
         Triple("DNA stradale", "Tratti curvi per Explorer", roadIndexBytes)
     )
-    AlertDialog(
-        modifier = Modifier.fillMaxWidth(0.94f),
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        containerColor = MotoChatColors.Surface,
-        shape = RoundedCornerShape(24.dp),
-        tonalElevation = 0.dp,
+    CenteredSettingsDialog(
         onDismissRequest = onDismiss,
         title = { Text("MotoPack · Mappe offline", style = MaterialTheme.typography.titleMedium) },
         text = {
@@ -1129,12 +1124,7 @@ fun NavigationScreen(
     }
     if (showRoadDnaDialog && selectedRoadDnaPoi != null) {
         val poi = selectedRoadDnaPoi!!
-        AlertDialog(
-            modifier = Modifier.fillMaxWidth(0.94f),
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MotoChatColors.Surface,
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 0.dp,
+        CenteredSettingsDialog(
             onDismissRequest = { selectedRoadDnaPoi = null },
             title = { Text("Scheda ${poi.source}") },
             text = {
@@ -1417,12 +1407,7 @@ fun NavigationScreen(
             roadDnaZoneFocus.categoryId == zoneCategoryId &&
             (roadDnaZoneOffline.isNotEmpty() ||
                 !roadDnaZone?.places.isNullOrEmpty())
-        AlertDialog(
-            modifier = Modifier.fillMaxWidth(0.94f),
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MotoChatColors.Surface,
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 0.dp,
+        CenteredSettingsDialog(
             onDismissRequest = { showRoadDnaSearchParams = false },
             title = { Text("Road DNA", maxLines = 1) },
             text = {
@@ -1928,12 +1913,7 @@ fun NavigationScreen(
     // One dialog at a time: overview -> results -> selected-place details.
     if (showRoadDnaDialog && showRoadDnaResults && selectedRoadDnaPoi == null &&
         !showOnlineSuggestionsMap) {
-        AlertDialog(
-            modifier = Modifier.fillMaxWidth(0.94f),
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MotoChatColors.Surface,
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 0.dp,
+        CenteredSettingsDialog(
             onDismissRequest = { showRoadDnaResults = false },
             title = { Text("Luoghi lungo il percorso") },
             text = {
@@ -2143,12 +2123,7 @@ fun NavigationScreen(
     }
     if (showRoadDnaDialog && !showRoadDnaResults && !showSpeedPackMap &&
         selectedRoadDnaPoi == null && !showOnlineSuggestionsMap) {
-        AlertDialog(
-            modifier = Modifier.fillMaxWidth(0.94f),
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MotoChatColors.Surface,
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 0.dp,
+        CenteredSettingsDialog(
             onDismissRequest = { showRoadDnaDialog = false },
             title = { Text("Road DNA") },
             text = {
@@ -2409,12 +2384,7 @@ fun NavigationScreen(
     var savedTourName by remember { mutableStateOf("") }
     var showSavedToursDialog by remember { mutableStateOf(false) }
     if (showSaveCircularDialog) {
-        AlertDialog(
-            modifier = Modifier.fillMaxWidth(0.94f),
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MotoChatColors.Surface,
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 0.dp,
+        CenteredSettingsDialog(
             onDismissRequest = { showSaveCircularDialog = false },
             title = { Text("Salva tour per un altro giorno") },
             text = {
@@ -2439,12 +2409,7 @@ fun NavigationScreen(
         )
     }
     if (showSavedToursDialog) {
-        AlertDialog(
-            modifier = Modifier.fillMaxWidth(0.94f),
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MotoChatColors.Surface,
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 0.dp,
+        CenteredSettingsDialog(
             onDismissRequest = { showSavedToursDialog = false },
             title = { Text("I miei tour salvati") },
             text = {
@@ -2537,12 +2502,7 @@ fun NavigationScreen(
     }
     var circularPoiQuery by remember { mutableStateOf("") }
     if (showCircularTourDialog) {
-        AlertDialog(
-            modifier = Modifier.fillMaxWidth(0.94f),
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MotoChatColors.Surface,
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 0.dp,
+        CenteredSettingsDialog(
             onDismissRequest = { showCircularTourDialog = false },
             title = { Text(if (explorerEnabled) "Road DNA Explorer" else "Tour circolare con tappe") },
             text = {
@@ -2751,12 +2711,7 @@ fun NavigationScreen(
     var corridorDestination by remember { mutableStateOf<PlaceSearchResult?>(null) }
     if (corridorConfirmation != null && corridorDestination != null) {
         val count = corridorConfirmation!!
-        AlertDialog(
-            modifier = Modifier.fillMaxWidth(0.94f),
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MotoChatColors.Surface,
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 0.dp,
+        CenteredSettingsDialog(
             onDismissRequest = { corridorConfirmation = null; corridorDestination = null },
             title = { Text("Prepara strade OpenFreeMap") },
             text = { Text(
@@ -2792,12 +2747,7 @@ fun NavigationScreen(
     if (showRoadDnaKeysDialog) {
         var geoDraft by remember(showRoadDnaKeysDialog) { mutableStateOf("") }
         var tripDraft by remember(showRoadDnaKeysDialog) { mutableStateOf("") }
-        AlertDialog(
-            modifier = Modifier.fillMaxWidth(0.94f),
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MotoChatColors.Surface,
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 0.dp,
+        CenteredSettingsDialog(
             onDismissRequest = { showRoadDnaKeysDialog = false },
             title = { Text("API Road DNA") },
             text = {
@@ -2969,7 +2919,10 @@ fun NavigationScreen(
         )
     }
 
-    if (routePreview != null && !isNavigating && showRoutePreferencesDialog) {
+    val wideRouteOptions = androidx.compose.ui.platform.LocalConfiguration.current.let {
+        it.screenWidthDp > it.screenHeightDp && it.screenWidthDp >= 480
+    }
+    if (routePreview != null && !isNavigating && showRoutePreferencesDialog && !wideRouteOptions) {
         RoutePreferencesDialog(
             preferences = routePreferences,
             onChange = onRoutePreferencesChange,
@@ -2981,16 +2934,12 @@ fun NavigationScreen(
         var draftMinutes by remember(showCoffeeDialog) {
             mutableFloatStateOf(coffeeTimeoutMinutes.toFloat())
         }
-        AlertDialog(
-            modifier = Modifier.fillMaxWidth(0.94f),
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MotoChatColors.Surface,
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 0.dp,
+        CenteredSettingsDialog(
             onDismissRequest = { showCoffeeDialog = false },
             title = { Text("☕ Pausa caffè") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         "Dopo 30 secondi senza Bluetooth lo schermo si spegne, " +
                             "ma il dispositivo resta raggiungibile. Se torni " +
@@ -3052,12 +3001,7 @@ fun NavigationScreen(
         var teOffDisplay by remember { mutableStateOf(true) }
         var stationaryBench by remember { mutableStateOf(false) }
         var confirmDisplayRestart by remember { mutableStateOf(false) }
-        AlertDialog(
-            modifier = Modifier.fillMaxWidth(0.94f),
-            properties = DialogProperties(usePlatformDefaultWidth = false),
-            containerColor = MotoChatColors.Surface,
-            shape = RoundedCornerShape(24.dp),
-            tonalElevation = 0.dp,
+        CenteredSettingsDialog(
             onDismissRequest = { showDiagnosticsDialog = false },
             title = { Text("Diagnostica completa") },
             text = {
@@ -3386,6 +3330,9 @@ fun NavigationScreen(
         return
     }
 
+    androidx.activity.compose.BackHandler(enabled = wideRouteOptions && showRoutePreferencesDialog) {
+        showRoutePreferencesDialog = false
+    }
     Scaffold(
         containerColor = MotoChatColors.Background,
         contentColor = MotoChatColors.Text,
@@ -3623,12 +3570,7 @@ fun NavigationScreen(
                                 Text("Salta prossima tappa")
                             }
                             if (confirmSkip) {
-                                AlertDialog(
-                                    modifier = Modifier.fillMaxWidth(0.94f),
-                                    properties = DialogProperties(usePlatformDefaultWidth = false),
-                                    containerColor = MotoChatColors.Surface,
-                                    shape = RoundedCornerShape(24.dp),
-                                    tonalElevation = 0.dp,
+                                CenteredSettingsDialog(
                                     onDismissRequest = { confirmSkip = false },
                                     title = { Text("Saltare questa tappa?") },
                                     text = {
@@ -3966,7 +3908,11 @@ fun NavigationScreen(
                     secondary = { modifier, wide ->
                         Column(modifier) {
                             if (!wide) HorizontalDivider()
-                            previewDetails(Modifier.weight(1f).fillMaxWidth())
+                            if (wideRouteOptions && showRoutePreferencesDialog && !isNavigating) {
+                                RoutePreferencesContent(routePreferences, onRoutePreferencesChange,
+                                    Modifier.weight(1f).fillMaxWidth(),
+                                    onClose = { showRoutePreferencesDialog = false })
+                            } else previewDetails(Modifier.weight(1f).fillMaxWidth())
                             previewAction()
                         }
                     }
