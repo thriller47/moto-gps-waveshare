@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -43,6 +44,9 @@ fun FullNavigationOffload(
     val panel = if (night) Color(0xFF25292C) else Color.White
     var confirmStop by remember { mutableStateOf(false) }
     var perspective by rememberSaveable { mutableStateOf(200) }
+    var gyroHeading by rememberSaveable { mutableStateOf(false) }
+    val context=LocalContext.current
+    val gyroAvailable=remember(context) { hasGameRotationSensor(context) }
     fun distance(m: Long): String = if (m < 1000) "$m m"
         else String.format(Locale.ITALY, "%.1f km", m / 1000.0)
 
@@ -71,14 +75,22 @@ fun FullNavigationOffload(
     val map: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier) {
             LiveRenderOffload(feed, Modifier.fillMaxSize(), night, fullScreen = true,
-                perspectivePercent = perspective)
+                perspectivePercent = perspective, gyroHeading = gyroHeading && gyroAvailable)
             Surface(color = panel, contentColor = fg, shape = MaterialTheme.shapes.small,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-                TextButton(onClick = { perspective = when(perspective) {
-                    0 -> 200
-                    200 -> 250
-                    else -> 0
-                } }) { Text(if (perspective == 0) "2D" else "2.5D $perspective%") }
+                Row {
+                    TextButton(enabled=gyroAvailable,onClick={ gyroHeading=!gyroHeading },
+                        contentPadding=PaddingValues(horizontal=6.dp)) {
+                        Text(if(gyroHeading && gyroAvailable) "GPS+IMU" else "GPS")
+                    }
+                    TextButton(onClick = { perspective = when(perspective) {
+                        0 -> 200
+                        200 -> 250
+                        else -> 0
+                    } },contentPadding=PaddingValues(horizontal=6.dp)) {
+                        Text(if (perspective == 0) "2D" else "2.5D $perspective%")
+                    }
+                }
             }
             if (fresh && !hasArrived && snapshot != null) {
                 val limit = snapshot.speedLimitKPH

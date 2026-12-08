@@ -19,6 +19,8 @@ Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](.
 
 - [ ] D5a: feedback strada 08/12: ESP32 positivo; Android buona mappa, rotazione a scatti, occasionali strisce grigie rettilinee. Implementato primo fix: follower camera indipendente dagli snapshot, clipping segmenti prima del divide prospettico e disegno screen-space. Ricompilare, testare 2D/200/250 e misurare frame time; se persiste fornire replay/video. Causa non confermata, firmware invariato.
 
+- [ ] D5b: GPS+IMU Android opzionale, game rotation vector relativo senza magnetometro, GPS assoluto e correzione timestamp-aware; fallback, lifecycle, test e log. Implementata, da compilare e confrontare con solo GPS a telefono fissato. E resta subordinata a collaudo Android.
+
 ### E — ESP32 terminale grafico, priorità autonomia
 
 Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare, riduzione corrente/energia, qualità e latenza non peggiorate. Niente rincorsa a 60 FPS. Cadenza adattiva da fermo. Nessun risultato energetico ancora misurato.

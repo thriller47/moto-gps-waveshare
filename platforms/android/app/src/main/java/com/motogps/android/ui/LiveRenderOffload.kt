@@ -105,11 +105,12 @@ private fun RenderGeometryIndex.layer(pose: RenderCameraPose, radius: Double): M
 @Composable
 fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = Modifier,
                       night: Boolean = true, fullScreen: Boolean = false,
-                      perspectivePercent: Int = 0) {
+                      perspectivePercent: Int = 0, gyroHeading: Boolean = false) {
     val background = if (night) Color(0xFF141719) else Color(0xFFF4F3EF)
     val roadColor = if (night) Color(0xFF555B60) else Color(0xFFB4B8BA)
     val foreground = if (night) Color.White else Color(0xFF182020)
     val input by feed.collectAsState()
+    val fusedHeading = rememberAndroidCameraHeading(feed,gyroHeading)
     var bounds by remember { mutableStateOf(IntSize.Zero) }
     val viewport = remember(bounds,fullScreen) { RenderViewport(bounds.width,bounds.height,fullScreen) }
     // The branch's 2.5D homography is applied after D1 pose correction, so
@@ -182,7 +183,13 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
     val latestTarget = rememberUpdatedState(if (usable) frame else null)
     // One display-clock follower. Geometry refreshes rebase the cached
     // scene without restarting the camera animation or freezing its heading.
-    LaunchedEffect(viewport,perspectivePercent) {
+    LaunchedEffect(viewport,perspectivePercent,gyroHeading) {
+        fun fusedFor(target: ProjectedFrame): Double? = fusedHeading.value?.takeIf {
+            it.routeToken==target.input.snapshot.routeToken &&
+                it.routeGeneration==target.input.snapshot.routeGeneration &&
+                target.input.snapshot.hasFix && !target.input.snapshot.gnssStale &&
+                target.input.snapshot.speedDeciKPH>=72 && !target.input.snapshot.offRoute
+        }?.degrees
         var lastNs=0L
         while(isActive) {
             val next=latestTarget.value
@@ -193,30 +200,39 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                 snapshotFlow { latestTarget.value }.first { it!=null }
                 continue
             }
+            val nextPose=next.pose.copy(heading=fusedFor(next) ?: next.pose.heading)
             if(previous==null || !previous.projected.sameRoute(next) ||
                 previous.projected.viewport!=next.viewport ||
                 previous.pose.distanceTo(next.pose)>RenderCameraPose.RESET_DISTANCE_M) {
-                motion.value=AnimatedRenderFrame(next,next.pose)
+                motion.value=AnimatedRenderFrame(next,nextPose)
                 lastNs=0L
                 continue
             }
-            if(previous.pose==next.pose && previous.zoom==next.zoom) {
-                if(previous.projected!==next) motion.value=AnimatedRenderFrame(next,next.pose)
+            if(previous.pose==nextPose && previous.zoom==next.zoom) {
+                if(previous.projected!==next) motion.value=AnimatedRenderFrame(next,nextPose)
                 lastNs=0L
-                snapshotFlow { latestTarget.value }.first { it!==next }
+                val initialHeading=fusedFor(next)
+                snapshotFlow { latestTarget.value to fusedFor(next) }
+                    .first { (newTarget,newHeading) -> newTarget!==next || newHeading!=initialHeading }
                 continue
             }
             val now=withFrameNanos { it }
             val target=latestTarget.value ?: continue
+            val fused=fusedFor(target)
+            val targetPose=target.pose.copy(heading=fused ?: target.pose.heading)
             val dt=if(lastNs==0L) 1.0/60.0 else (now-lastNs)/1e9
             lastNs=now
             if(!previous.projected.sameRoute(target) ||
                 previous.projected.viewport!=target.viewport ||
                 previous.pose.distanceTo(target.pose)>RenderCameraPose.RESET_DISTANCE_M) {
-                motion.value=AnimatedRenderFrame(target,target.pose)
+                motion.value=AnimatedRenderFrame(target,targetPose)
                 lastNs=0L
             } else {
-                motion.value=AnimatedRenderFrame(target,previous.pose.follow(target.pose,dt),
+                val followed=previous.pose.follow(targetPose,dt)
+                // The fused heading already has drift correction. Do not
+                // apply another 160 ms GPS-only heading filter to it.
+                val pose=if(fused!=null) followed.copy(heading=fused) else followed
+                motion.value=AnimatedRenderFrame(target,pose,
                     RenderCameraPose.followZoom(previous.zoom,target.zoom,dt))
             }
         }

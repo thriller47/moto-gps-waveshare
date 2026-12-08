@@ -1428,7 +1428,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
         _localRenderFrame.value = LocalRenderFrame(snapshot, origin, full.points,
             context?.roads.orEmpty(), alert.takeIf { it.point != null }?.distanceM,
-            zoomWindow?.points.orEmpty())
+            zoomWindow?.points.orEmpty(), androidRenderCourse)
     }
 
     @Volatile private var currentSnapshot: MotoBLENavigationSnapshot? = null
@@ -2900,6 +2900,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private var offRouteFixCount = 0
     private var offRouteFirstFixMs = 0L
     private var lastOffRouteFixMs = 0L
+    @Volatile private var androidRenderCourse: RenderCourseFix? = null
     private var lastGpsSpeedMs = 0f
     private var lastReliableGpsBearing: Float? = null
     private var lastReliableGpsBearingMs = 0L
@@ -3003,6 +3004,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             bearingAccuracyDeg, lastFixAccuracyM)
         if (travelCourse != null) {
             currentHeadingCentiDeg = (travelCourse * 100f).toInt().coerceIn(0, 35999)
+            androidRenderCourse = RenderCourseFix(lastFixElapsedMs, travelCourse.toDouble())
+        } else if (speedMs < 2.0f) {
+            androidRenderCourse = null
+        }
+        if (travelCourse != null) {
             // When the GNSS provider has no bearing, two real fixes still
             // establish a reliable travel direction for the next reroute.
             if (speedMs >= 3f) {
