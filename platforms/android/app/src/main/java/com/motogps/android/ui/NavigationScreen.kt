@@ -1381,7 +1381,8 @@ fun NavigationScreen(
     // 1) Compact search panel: no vertical scrolling. The results map
     // action is pinned in AlertDialog's bottom bar.
     if (showRoadDnaSearchParams && !showRoadDnaCenterPicker && !isNavigating) {
-        val zoneResultsReady = zoneSearchStarted && !roadDnaZoneLoading &&
+        val zoneResultsReady = zoneSearchStarted &&
+            (!roadDnaZoneLoading || roadDnaZoneOffline.isNotEmpty()) &&
             roadDnaZoneFocus != null &&
             roadDnaZoneFocus.radiusKm == zoneRadiusKm &&
             roadDnaZoneFocus.categoryId == zoneCategoryId &&
@@ -1421,7 +1422,7 @@ fun NavigationScreen(
                             expanded = zoneCategoryMenuExpanded,
                             onDismissRequest = { zoneCategoryMenuExpanded = false }
                         ) {
-                            RoadDnaCategories.options.forEach { category ->
+                            RoadDnaCategories.zoneOptions.forEach { category ->
                                 DropdownMenuItem(
                                     text = { Text(category.title) },
                                     onClick = {
@@ -1497,7 +1498,7 @@ fun NavigationScreen(
                             color = MaterialTheme.colorScheme.error,
                             maxLines = 2)
                     }
-                    if (zoneSearchStarted && !roadDnaZoneLoading) {
+                    if (zoneSearchStarted && (!roadDnaZoneLoading || roadDnaZoneOffline.isNotEmpty())) {
                         Text("${roadDnaZoneOffline.size} offline · " +
                             "${roadDnaZone?.places?.size ?: 0} online",
                             style = MaterialTheme.typography.bodySmall)
@@ -1786,20 +1787,26 @@ fun NavigationScreen(
                         HorizontalDivider()
                         Text(poi.name + " · " + poi.category,
                             style = MaterialTheme.typography.titleSmall)
-                        Text("MotoPack offline · circa ${poi.distanceMeters} m " +
-                            "dal centro della ricerca.",
+                        Text((if (poi.serviceCategory != null) "Photon POI offline" else "MotoPack offline") +
+                            " · circa ${poi.distanceMeters} m dal centro della ricerca.",
                             style = MaterialTheme.typography.bodySmall)
-                        if (poi.exactLocation) {
-                            Text("Il punto OSM non garantisce un accesso stradale; " +
+                        if (poi.exactLocation || poi.serviceCategory != null) {
+                            Text(if (poi.serviceCategory != null)
+                                "Posizione del servizio indicativa, non un ingresso verificato; " +
+                                    "Valhalla verificherà il percorso."
+                            else "Il punto OSM non garantisce un accesso stradale; " +
                                 "Valhalla verificherà il percorso.",
                                 style = MaterialTheme.typography.bodySmall)
                             Button(onClick = {
                                 val place = PlaceSearchResult(
                                     name = poi.name,
                                     address = poi.category + " · MotoPack",
-                                    displayArea = "Road DNA offline",
+                                    displayArea = if (poi.serviceCategory != null)
+                                        "Photon POI offline" else "Road DNA offline",
                                     latitude = poi.latitude,
-                                    longitude = poi.longitude
+                                    longitude = poi.longitude,
+                                    searchSource = if (poi.serviceCategory != null) "Photon POI" else "",
+                                    photonKind = poi.serviceCategory.orEmpty()
                                 )
                                 if (routePreview == null) onRouteSelected(place)
                                 else onAddWaypoint(place)
@@ -2219,9 +2226,11 @@ fun NavigationScreen(
                                 style = MaterialTheme.typography.bodySmall)
                             if (offlineRoadDnaCategory in listOf(
                                     "ristoranti", "hotel", "divertimenti")) {
-                                Text("Questa categoria non è nel database turistico offline. " +
-                                    "Usa Cerca online; ristoranti e hotel sono " +
-                                    "nell'indice separato Photon.")
+                                Text(if (offlineRoadDnaCategory == "divertimenti")
+                                    "Divertimenti non è ancora indicizzato offline; usa Cerca online."
+                                else "Ristoranti e hotel sono nell'indice Photon offline. " +
+                                    "Usa Intorno a me o Cerca in questa zona; " +
+                                    "per il corridoio della rotta usa Cerca online.")
                             } else if (offlinePlaces.isEmpty()) {
                                 Text("Nessun luogo della categoria individuato lungo questa rotta.")
                             } else {

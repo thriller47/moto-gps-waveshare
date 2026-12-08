@@ -1,8 +1,16 @@
 # Moto Chat GPS — Roadmap operativa
 
-**Aggiornata:** 6 dicembre 2026 · **Stabile e ramo di riferimento:** `valhalla` · Display K3/L6/L8 integrato con PR #82; nuovi test in rami dedicati da valhalla.
+**Aggiornata:** 7 dicembre 2026 · **Stabile e ramo di riferimento:** `valhalla` · Display K3/L6/L8 integrato con PR #82; nuovi test in rami dedicati da valhalla.
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
+
+## P0 — Ricerca Road DNA offline (ramo road-dna-offline-poi)
+
+- [x] Collegare categorie geografiche Ristoranti/Hotel a Photon POI; Bar/caffetterie e Distributori nel solo menu zona, già supportati dal dataset. Raggio fisso 1–20 km, ordine per distanza e deduplica; non dipende da Tourist v1.
+- [x] Consigliati offline e online nella zona: penalità morbide per ripetizione categoria/distanza/concentrazione, whitelist turistica invariata; senza quote rigide. Geoapify saltato senza rete validata; mappa offline subito consultabile.
+- [x] BERTino condivide searchExactCategory; raggi/ancore/stop invariati; riconoscimento deterministico dei comandi espliciti completi di servizio vicino (grammatica esistente), test negativi località/tappe; nessun nuovo modello o MotoPack necessario.
+- [x] Collaudo APK generale confermato dall'utente 07/12 («correzione perfetta»); nessun dettaglio/log dei singoli scenari. Divertimenti resta online; servizi lungo corridoio non aggiunti.
+- [ ] CI finale autorizzata; Android su PR, Native/ESP32 invariati (workflow_dispatch per eseguirli realmente), verificare prima del merge autorizzato.
 
 ## P0 — Valhalla Next e integrazione
 - [x] WSL abbd278e: grafo V6, auto/moto, locate A/B/C/D, route A–E, anello e fallback selettivo sperimentale.
@@ -56,7 +64,7 @@ Baseline storica pre-K/L: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE
 - [x] **L8E6A — Timeout lock LVGL**: Dense28,726, zero errori; diagnostica attiva, messaggio failure non esercitato. Scope board_port_lock.
 - [x] **L8E6B — GPIO ISR ownership**: Dense28,714, zero ERROR, touch GPIO11/TE13 reuse OK, TE ON legacy e reboot BLE OK; touch/radio/WiFi confermati utente. Standby/power OK con BT off; reconnect automatico all'accensione con BT attivo confermato su strada. Caso BT OFF/ON separato.
 - [x] **Consolidamento display — collaudo hardware**: branch display-consolidated, codice96296b7; strada32,59 FPS nei campioni ricevuti, nessun artefatto/svolte/rotonde/ricalcoli OK, riconnessione automatica confermata, replay identico31,25 FPS (+3,00% J), SRAM min41464B, zero ERROR/timeout, reboot BLE OK. Pool2064 invariato. TE ON legacy verificato; 2TE non requisito. Caso BT telefono OFF/ON separato, consumi non misurati.
-- [x] **Consolidamento display — CI e promozione**: native (pixel equivalence), Android, ESP32 GRID tutti verdi, run 47663557541 su fc7a3d4; consenso esplicito e PR #82 integrata in valhalla, merge 2f9cfd1. Run post-merge 47664345891 in corso alla verifica; nessun esito ancora dichiarato.
+- [x] **Consolidamento display — CI e promozione**: native (pixel equivalence), Android, ESP32 GRID tutti verdi, run 47663557541 su fc7a3d4; consenso esplicito e PR #82 integrata in valhalla, merge 2f9cfd1. Run post-merge 47664345891 completato con successo, verificato 07/12.
 - [ ] **M — Cache writeback**: valutare solo con evidenza, nessuna rimozione sync; costo residuo misurato I 1,1525ms/frame.
 - [ ] **Alternativa swap (sospesa; solo fallback nativo)**: leggere implementazione upstream prima di riscriverla (potrebbe già essere SWAR). Microbenchmark 16/32 bit SWAR, eventuale 64 bit solo con prova; allineamento, aliasing e code dispari. IRAM solo dopo bilancio memoria; non rimuovere cache sync.
 - [ ] **TE ISR OFF**: valutare disarmo dopo probe quando TE OFF e non paced, mantenere riattivazione/probe/reset diagnostica e modalità TE ON/early_te; ANYEDGE fino a 120 interrupt/s teorici, non 60 context switch garantiti. Confrontare FPS/jitter, stabilità e consumi.

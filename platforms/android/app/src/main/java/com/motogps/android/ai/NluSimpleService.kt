@@ -40,9 +40,17 @@ internal object NluSimpleService {
         Regex(courtesyPrefix + body + " (?:a|ad|in) ")
     }
 
+    // Reuse the exact explicit service vocabulary already used for a named
+    // town. Only a complete affirmative request without a town/route clause
+    // may bypass uncertain model output.
+    private val explicitNearby = explicit.mapValues { (_, noun) ->
+        Regex(courtesyPrefix + "$searchVerb $noun" + nearbySuffix + courtesySuffix)
+    }
+
     fun match(normalized: String): String? =
         if (fuel.matches(normalized)) "fuel"
         else nearby.entries.singleOrNull { it.value.matches(normalized) }?.key
+            ?: explicitNearby.entries.singleOrNull { it.value.matches(normalized) }?.key
 
     /** Never guess the locality or discard a real waypoint, constraint or rejection. */
     fun categoryAtDestination(normalized: String, pred: NluPrediction): String? {
