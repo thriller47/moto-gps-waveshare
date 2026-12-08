@@ -50,3 +50,6 @@ adding 60Hz interpolation. The view still follows the rider, not fit-to-route.
 
 ### Adaptive landscape layout
 Wide viewports use a full-height map and a compact 192–280 dp right panel (target 30% width), independently scrollable for small heights or large fonts. Portrait keeps stacked guidance/map/summary. The landscape map anchor is 65% of its height. Test rotation during navigation, GPS loss, arrival, large fonts and stop confirmation; no changes to route state or BLE.
+
+### Adaptive route preview
+Wide available viewports (at least 480 dp) use a full-height route map and a 220–420 dp right panel (target 42% width). Existing route alternatives, weather, Road DNA, waypoint and options actions share the existing scroll owner; start/stop stays pinned below. Portrait retains its stacked layout. Verify route fit after rotation, variant selection, start/corridor confirmation, waypoint long press, and overview during navigation.

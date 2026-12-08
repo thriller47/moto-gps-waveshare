@@ -3471,13 +3471,12 @@ fun NavigationScreen(
                     extractGeoPoints(selectedRoute, fallbackOrigin, routePreview)
                 }
 
+                val previewMap: @Composable (Modifier) -> Unit = { layoutModifier ->
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     border = BorderStroke(1.dp, MotoChatColors.Outline),
                     colors = CardDefaults.cardColors(containerColor = MotoChatColors.SurfaceRaised),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                    modifier = layoutModifier
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .clipToBounds()
                 ) {
@@ -3533,8 +3532,7 @@ fun NavigationScreen(
                     }
                 }
 
-                HorizontalDivider()
-
+                }
                 // A single scroll owner for preview content. Fixed controls
                 // must not consume the height of a nested weighted route list.
                 val previewScroll = rememberScrollState()
@@ -3544,8 +3542,9 @@ fun NavigationScreen(
                 val routeWeather = rememberRouteWeather(
                     if (isLoading || isNavigating) emptyList() else routeOptions
                 )
+                val previewDetails: @Composable (Modifier) -> Unit = { layoutModifier ->
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth()
+                    modifier = layoutModifier
                         .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                         .background(MotoChatColors.Surface)
                         .verticalScroll(previewScroll)
@@ -3870,8 +3869,10 @@ fun NavigationScreen(
 
                 }
 
+                }
                 // Reserve the primary action before sharing remaining height
                 // between the map and scrollable details.
+                val previewAction: @Composable () -> Unit = {
                 Column(Modifier.fillMaxWidth().background(MotoChatColors.Surface)) {
                     if (isNavigating) {
                         Button(
@@ -3911,6 +3912,28 @@ fun NavigationScreen(
                                 .height(56.dp)
                         ) {
                             Text("AVVIA NAVIGAZIONE", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+                }
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    if (maxWidth > maxHeight && maxWidth >= 480.dp) {
+                        // Planning needs more room for route alternatives than
+                        // the compact live-navigation instrument panel.
+                        val panelWidth = (maxWidth * 0.42f).coerceIn(220.dp, 420.dp)
+                        Row(Modifier.fillMaxSize()) {
+                            previewMap(Modifier.weight(1f).fillMaxHeight())
+                            Column(Modifier.width(panelWidth).fillMaxHeight()) {
+                                previewDetails(Modifier.weight(1f).fillMaxWidth())
+                                previewAction()
+                            }
+                        }
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            previewMap(Modifier.weight(1f).fillMaxWidth())
+                            HorizontalDivider()
+                            previewDetails(Modifier.weight(1f).fillMaxWidth())
+                            previewAction()
                         }
                     }
                 }
