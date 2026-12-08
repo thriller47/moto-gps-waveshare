@@ -9,5 +9,6 @@ data class LocalRenderFrame(
     val snapshot: MotoBLENavigationSnapshot,
     val origin: GeoPointE6,
     val route: List<GeoPointE6>,
-    val roads: List<MotoBLEMapRoadPolyline>
+    val roads: List<MotoBLEMapRoadPolyline>,
+    val speedAlertDistanceM: Int? = null
 )

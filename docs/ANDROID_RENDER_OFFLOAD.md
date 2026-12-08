@@ -26,3 +26,15 @@ tokens/generations and stale GPS are rejected. No prediction, maneuver zoom,
 waypoint/alert rendering, persistent presenter, or 2.5D yet. The preview/planning
 map stays unchanged. Test a real route with BLE off, then with BLE on, including
 reroute, stop, GPS loss and arrival. No performance claim until measured.
+
+## Phase C
+Dedicated Android navigation view, default during an active route. The route
+overview remains accessible (including waypoint skip and tour pause).
+The view keeps the screen awake only while displayed. Day/night reuses the
+existing preference. Speed alert distance reuses the existing device alert
+eligibility policy before BLE transmission, including its opt-in. The map uses
+the existing square projection translated into the rectangular viewport, with
+the rider at 72% of map height; no expanded geographic window yet. Status bars
+remain visible. No 2.5D, interpolation, or projected camera markers yet.
+Test portrait/landscape, GPS loss, arrival, overview/back, stop confirmation,
+screen sleep after exit, day/night, and enabled/disabled speed alerts.

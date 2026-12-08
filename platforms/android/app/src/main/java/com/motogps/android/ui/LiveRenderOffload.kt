@@ -21,7 +21,11 @@ import kotlinx.coroutines.withContext
 private data class ProjectedFrame(val input: LocalRenderFrame, val scene: MotoRenderScene.Scene?)
 
 @Composable
-fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = Modifier) {
+fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = Modifier,
+                      night: Boolean = true, fullScreen: Boolean = false) {
+    val background = if (night) Color(0xFF141719) else Color(0xFFF4F3EF)
+    val roadColor = if (night) Color(0xFF555B60) else Color(0xFFB4B8BA)
+    val foreground = if (night) Color.White else Color(0xFF182020)
     val input by feed.collectAsState()
     // A latest-only, lifecycle-bound worker: never project inside Canvas.
     val projected by produceState<ProjectedFrame?>(null, feed) {
@@ -45,19 +49,20 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
         frame.input.snapshot.routeGeneration == current.snapshot.routeGeneration
     val scene = if (sameRoute && current?.snapshot?.hasFix == true &&
         !current.snapshot.gnssStale) frame?.scene else null
-    Box(modifier.background(Color(0xFF141719)), contentAlignment = Alignment.Center) {
+    Box(modifier.background(background), contentAlignment = Alignment.Center) {
         if (scene == null) {
             Text(if (current?.snapshot?.gnssStale == true) "GPS non aggiornato"
-                else "Attesa geometrie GPS", color = Color.White)
+                else "Attesa geometrie GPS", color = foreground)
         } else {
             Canvas(Modifier.fillMaxSize()) {
                 val scale = minOf(size.width, size.height) / 466f
                 val ox = (size.width - 466f * scale) / 2f
-                val oy = (size.height - 466f * scale) / 2f
+                val oy = if (fullScreen) size.height * 0.72f - (196f*466f/360f)*scale
+                    else (size.height - 466f * scale) / 2f
                 fun xy(p: MotoRenderScene.Pixel) = Offset(ox + p.x * scale, oy + p.y * scale)
                 scene.roads.forEach { road ->
                     road.points.zipWithNext().forEach { (a,b) ->
-                        drawLine(Color(0xFF555B60), xy(a), xy(b),
+                        drawLine(roadColor, xy(a), xy(b),
                             strokeWidth=(if (road.roadClass <= 2) 6f else 3f)*scale,
                             cap=StrokeCap.Round)
                     }
@@ -73,9 +78,9 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                     lineTo(x, y-4f*scale)
                     lineTo(x+12f*scale, y)
                     close()
-                }, Color.White)
+                }, foreground)
             }
-            Column(Modifier.align(Alignment.TopCenter).padding(10.dp)) {
+            if (!fullScreen) Column(Modifier.align(Alignment.TopCenter).padding(10.dp)) {
                 val s = current?.snapshot
                 Text("Android · navigazione sperimentale", color = Color.White)
                 if (s != null) {

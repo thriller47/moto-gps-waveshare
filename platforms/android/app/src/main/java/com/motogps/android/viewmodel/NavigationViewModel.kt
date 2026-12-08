@@ -1004,7 +1004,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
-    private fun sendDeviceSpeedAlert(snapshot: MotoBLENavigationSnapshot) {
+    private fun currentSpeedAlert(snapshot: MotoBLENavigationSnapshot): MotoBLESpeedAlert {
         val route = currentGeometry
         val progress = routeProgressMatcher.matchedProgressMeters()
         val active = if (_speedPackDiagnostic.value && _speedPackDeviceEnabled.value &&
@@ -1016,9 +1016,12 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             progress != null && progress.isFinite())
             deviceSpeedAlerts.firstOrNull { it.chainage-progress in 0.0..550.0 }
         else null
-        val message = if (active == null) MotoBLESpeedAlert(0L,0L) else
+        return if (active == null) MotoBLESpeedAlert(0L,0L) else
             MotoBLESpeedAlert(snapshot.routeToken,snapshot.routeGeneration,
                 (active.chainage-requireNotNull(progress)).roundToInt().coerceIn(0,550),active.point)
+    }
+
+    private fun sendDeviceSpeedAlert(message: MotoBLESpeedAlert) {
         val session = bleManager.getCurrentSessionId()
         val now = SystemClock.elapsedRealtime()
         val previous = lastSpeedAlertSent
@@ -1313,10 +1316,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private fun sendNavigationSnapshotWithStops(snapshot: MotoBLENavigationSnapshot) {
         val hasPendingStops = _isNavigating.value && !_hasArrived.value &&
             activeWaypoints.size > nextWaypointIndex
-        publishLocalRenderFrame(snapshot)
+        val alert = currentSpeedAlert(snapshot)
+        publishLocalRenderFrame(snapshot, alert)
         bleManager.sendNavigationSnapshot(
             snapshot.copy(hasPendingWaypoints = hasPendingStops))
-        sendDeviceSpeedAlert(snapshot)
+        sendDeviceSpeedAlert(alert)
     }
 
     // Local render feed is independent of the GATT connection. Keep the
@@ -1326,7 +1330,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     @Volatile private var localRenderWindow: MotoBLERouteGeometry? = null
     @Volatile private var localRenderRoads: MotoBLEMapScene? = null
 
-    private fun publishLocalRenderFrame(snapshot: MotoBLENavigationSnapshot) {
+    private fun publishLocalRenderFrame(snapshot: MotoBLENavigationSnapshot, alert: MotoBLESpeedAlert) {
         val window = localRenderWindow
         if (!_isNavigating.value || window == null ||
             window.routeToken != snapshot.routeToken ||
@@ -1342,7 +1346,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 it.viewOrigin.longitudeE6 / 1e6) <= it.radiusM
         }
         _localRenderFrame.value = LocalRenderFrame(snapshot, origin, window.points,
-            context?.roads.orEmpty())
+            context?.roads.orEmpty(), alert.takeIf { it.point != null }?.distanceM)
     }
 
     @Volatile private var currentSnapshot: MotoBLENavigationSnapshot? = null

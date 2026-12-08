@@ -3325,6 +3325,22 @@ fun NavigationScreen(
     }
 
     val displayConnected = NavigationReconnectPolicy.isReady(connectionState)
+    var showFullNavigation by remember(isNavigating) { mutableStateOf(true) }
+    if (isNavigating && localRenderFrame != null && showFullNavigation) {
+        androidx.activity.compose.BackHandler { showFullNavigation = false }
+        FullNavigationOffload(
+            feed = localRenderFrame,
+            night = nightMapEnabled,
+            onToggleNight = {
+                nightMapEnabled = !nightMapEnabled
+                mapPreferences.edit().putBoolean("night_map", nightMapEnabled).apply()
+            },
+            hasArrived = hasArrived,
+            onOverview = { showFullNavigation = false },
+            onStop = onStopNavigation
+        )
+        return
+    }
 
     Scaffold(
         containerColor = MotoChatColors.Background,
@@ -3544,6 +3560,12 @@ fun NavigationScreen(
                     }
 
                     if (isNavigating) {
+                        if (localRenderFrame != null) {
+                            Button(onClick = { showFullNavigation = true },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                Text("Navigazione a schermo intero")
+                            }
+                        }
                         if (!hasArrived && nextWaypointToSkip != null) {
                             var confirmSkip by remember(nextWaypointToSkip) {
                                 mutableStateOf(false)
