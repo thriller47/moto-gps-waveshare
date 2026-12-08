@@ -16,3 +16,13 @@ presenter fixture tests. No production navigation behavior should change.
 Next: feed the same immutable snapshot/route-window/scene into JNI before BLE
 gating, maintain presenter per navigation session and reset on reroute/replay seek.
 Measure projection, rasterization, BLE backlog and end-to-end latency separately.
+
+## Phase B
+The existing navigation loop publishes local immutable frame inputs before BLE
+transmission. The local renderer reuses the bounded route window and cached road
+scene, and projects from the latest accepted GPS fix. It is shown in the existing
+route card during active navigation. The screen does not require BLE. Old route
+tokens/generations and stale GPS are rejected. No prediction, maneuver zoom,
+waypoint/alert rendering, persistent presenter, or 2.5D yet. The preview/planning
+map stays unchanged. Test a real route with BLE off, then with BLE on, including
+reroute, stop, GPS loss and arrival. No performance claim until measured.

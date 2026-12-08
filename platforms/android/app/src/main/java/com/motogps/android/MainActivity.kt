@@ -624,6 +624,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onTestRoadDnaKey = { viewModel.testRoadDnaKey(it) },
                     isNavigating = isNavigating,
                     hasArrived = hasArrived,
+                    localRenderFrame = viewModel.localRenderFrame,
                     currentLocation = currentLocation,
                     savedMaps = savedMaps,
                     onRouteOptionSelect = { index ->

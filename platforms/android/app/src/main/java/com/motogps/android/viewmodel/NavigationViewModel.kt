@@ -1313,9 +1313,36 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private fun sendNavigationSnapshotWithStops(snapshot: MotoBLENavigationSnapshot) {
         val hasPendingStops = _isNavigating.value && !_hasArrived.value &&
             activeWaypoints.size > nextWaypointIndex
+        publishLocalRenderFrame(snapshot)
         bleManager.sendNavigationSnapshot(
             snapshot.copy(hasPendingWaypoints = hasPendingStops))
         sendDeviceSpeedAlert(snapshot)
+    }
+
+    // Local render feed is independent of the GATT connection. Keep the
+    // expensive route-window selection at its existing cadence.
+    private val _localRenderFrame = MutableStateFlow<LocalRenderFrame?>(null)
+    val localRenderFrame: StateFlow<LocalRenderFrame?> = _localRenderFrame
+    @Volatile private var localRenderWindow: MotoBLERouteGeometry? = null
+    @Volatile private var localRenderRoads: MotoBLEMapScene? = null
+
+    private fun publishLocalRenderFrame(snapshot: MotoBLENavigationSnapshot) {
+        val window = localRenderWindow
+        if (!_isNavigating.value || window == null ||
+            window.routeToken != snapshot.routeToken ||
+            window.routeGeneration != snapshot.routeGeneration) {
+            _localRenderFrame.value = null
+            return
+        }
+        val (lat, lon) = currentLocation.value
+        val origin = GeoPointE6((lat * 1e6).roundToInt(), (lon * 1e6).roundToInt())
+        // Reject distant cached context after a GPS jump, but retain the route.
+        val context = localRenderRoads?.takeIf {
+            calculateDistanceMeters(lat, lon, it.viewOrigin.latitudeE6 / 1e6,
+                it.viewOrigin.longitudeE6 / 1e6) <= it.radiusM
+        }
+        _localRenderFrame.value = LocalRenderFrame(snapshot, origin, window.points,
+            context?.roads.orEmpty())
     }
 
     @Volatile private var currentSnapshot: MotoBLENavigationSnapshot? = null
@@ -1349,6 +1376,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             window, activeWaypoints.drop(nextWaypointIndex).mapIndexed { i, stop ->
                 markerPlace(stop, activeStreetStops[nextWaypointIndex + i])
             }, activeDestination?.let { markerPlace(it, activeStreetDestination) })
+        localRenderWindow = window
         bleManager.sendRouteGeometry(window.copy(waypointMarkers = markers))
         val endpoint = route.points.lastOrNull()
         val endMeters = endpoint?.let {
@@ -2409,6 +2437,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         rerouteJob = null
         rerouteInProgress = false
         val sessionId = ++navigationSessionId
+        localRenderWindow = null
+        _localRenderFrame.value = null
         DiagnosticLog.event("ROUTE_START", "begin stops=${_routeWaypoints.value.size}")
         navigationJob = viewModelScope.launch {
             _isLoading.value = true
@@ -2727,6 +2757,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         _routingSource.value = null
         currentSnapshot = null
         currentGeometry = null
+        localRenderWindow = null
+        _localRenderFrame.value = null
         analyseSpeedPackRoute(null)
         turnPlan = ValhallaTurnGuidance.Plan(0.0, emptyList())
         routeDistanceGuard.reset()
@@ -3175,6 +3207,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 DiagnosticLog.event("BLE_MAP_SCENE",
                     "revision=$lastMapSceneRevision roads=${roadPolylines.size} points=${roadPolylines.sumOf { it.points.size }} " +
                         "candidates=${segments.size} capacity=20/160")
+                localRenderRoads = scene
                 ReplayTraceRecorder.scene(scene)
                 bleManager.sendMapScene(scene)
             } catch (e: Exception) {

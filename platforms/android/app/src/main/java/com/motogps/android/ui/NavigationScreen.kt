@@ -976,6 +976,7 @@ fun NavigationScreen(
     onRoutePreferencesChange: (RoutePreferences) -> Unit = {},
     isNavigating: Boolean = false,
     hasArrived: Boolean = false,
+    localRenderFrame: kotlinx.coroutines.flow.StateFlow<com.motogps.android.viewmodel.LocalRenderFrame?>? = null,
     currentLocation: Pair<Double, Double>? = null,
     savedMaps: List<SavedMapInfo> = emptyList(),
     photonInstalledBytes: Long = 0L,
@@ -3465,7 +3466,9 @@ fun NavigationScreen(
                         .clipToBounds()
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                    RouteMapView(
+                    if (isNavigating && localRenderFrame != null) {
+                        LiveRenderOffload(localRenderFrame, Modifier.fillMaxSize())
+                    } else RouteMapView(
                         nightMode = nightMapEnabled,
                         geoPoints = geoPoints,
                         routeFitKey = selectedRoute?.let { it.id + ":" + it.rawRouteJson.optString("route_id") }

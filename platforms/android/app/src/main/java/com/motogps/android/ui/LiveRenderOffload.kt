@@ -1,0 +1,88 @@
+package com.motogps.android.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.dp
+import com.motogps.android.jni.MotoRenderScene
+import com.motogps.android.viewmodel.LocalRenderFrame
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private data class ProjectedFrame(val input: LocalRenderFrame, val scene: MotoRenderScene.Scene?)
+
+@Composable
+fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = Modifier) {
+    val input by feed.collectAsState()
+    // A latest-only, lifecycle-bound worker: never project inside Canvas.
+    val projected by produceState<ProjectedFrame?>(null, feed) {
+        feed.collect { frame ->
+            value = if (frame == null) null else withContext(Dispatchers.Default) {
+                val s = frame.snapshot
+                val scene = if (!s.hasFix || s.gnssStale || frame.route.size !in 2..24) null
+                    else try {
+                        MotoRenderScene.project(frame.origin, s.headingCentiDegrees / 100.0,
+                            frame.route, frame.roads)
+                    } catch (e: IllegalArgumentException) { null }
+                    catch (e: LinkageError) { null }
+                ProjectedFrame(frame, scene)
+            }
+        }
+    }
+    val frame = projected
+    val current = input
+    val sameRoute = frame != null && current != null &&
+        frame.input.snapshot.routeToken == current.snapshot.routeToken &&
+        frame.input.snapshot.routeGeneration == current.snapshot.routeGeneration
+    val scene = if (sameRoute && current?.snapshot?.hasFix == true &&
+        !current.snapshot.gnssStale) frame?.scene else null
+    Box(modifier.background(Color(0xFF141719)), contentAlignment = Alignment.Center) {
+        if (scene == null) {
+            Text(if (current?.snapshot?.gnssStale == true) "GPS non aggiornato"
+                else "Attesa geometrie GPS", color = Color.White)
+        } else {
+            Canvas(Modifier.fillMaxSize()) {
+                val scale = minOf(size.width, size.height) / 466f
+                val ox = (size.width - 466f * scale) / 2f
+                val oy = (size.height - 466f * scale) / 2f
+                fun xy(p: MotoRenderScene.Pixel) = Offset(ox + p.x * scale, oy + p.y * scale)
+                scene.roads.forEach { road ->
+                    road.points.zipWithNext().forEach { (a,b) ->
+                        drawLine(Color(0xFF555B60), xy(a), xy(b),
+                            strokeWidth=(if (road.roadClass <= 2) 6f else 3f)*scale,
+                            cap=StrokeCap.Round)
+                    }
+                }
+                scene.route.zipWithNext().forEach { (a,b) ->
+                    drawLine(Color(0xFF39D675), xy(a), xy(b), 7f*scale, StrokeCap.Round)
+                }
+                val x = ox + 233f*scale
+                val y = oy + (196f*466f/360f)*scale
+                drawPath(Path().apply {
+                    moveTo(x, y-18f*scale)
+                    lineTo(x-12f*scale, y)
+                    lineTo(x, y-4f*scale)
+                    lineTo(x+12f*scale, y)
+                    close()
+                }, Color.White)
+            }
+            Column(Modifier.align(Alignment.TopCenter).padding(10.dp)) {
+                val s = current?.snapshot
+                Text("Android · navigazione sperimentale", color = Color.White)
+                if (s != null) {
+                    Text(s.instructionText, color = Color.White)
+                    Text("All’arrivo: ${s.remainingDistanceM / 1000.0} km", color = Color.White)
+                }
+            }
+        }
+    }
+}
