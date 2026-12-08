@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,6 +42,7 @@ fun FullNavigationOffload(
     val fg = if (night) Color.White else Color(0xFF182020)
     val panel = if (night) Color(0xFF25292C) else Color.White
     var confirmStop by remember { mutableStateOf(false) }
+    var perspective by rememberSaveable { mutableStateOf(200) }
     fun distance(m: Long): String = if (m < 1000) "$m m"
         else String.format(Locale.ITALY, "%.1f km", m / 1000.0)
 
@@ -68,7 +70,16 @@ fun FullNavigationOffload(
     }
     val map: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier) {
-            LiveRenderOffload(feed, Modifier.fillMaxSize(), night, fullScreen = true)
+            LiveRenderOffload(feed, Modifier.fillMaxSize(), night, fullScreen = true,
+                perspectivePercent = perspective)
+            Surface(color = panel, contentColor = fg, shape = MaterialTheme.shapes.small,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
+                TextButton(onClick = { perspective = when(perspective) {
+                    0 -> 200
+                    200 -> 250
+                    else -> 0
+                } }) { Text(if (perspective == 0) "2D" else "2.5D $perspective%") }
+            }
             if (fresh && !hasArrived && snapshot != null) {
                 val limit = snapshot.speedLimitKPH
                 if (limit > 0) {

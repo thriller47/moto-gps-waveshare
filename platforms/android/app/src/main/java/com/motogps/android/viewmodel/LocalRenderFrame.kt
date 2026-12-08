@@ -10,5 +10,6 @@ data class LocalRenderFrame(
     val origin: GeoPointE6,
     val fullRoute: List<GeoPointE6>,
     val roads: List<MapRoadSegment>,
-    val speedAlertDistanceM: Int? = null
+    val speedAlertDistanceM: Int? = null,
+    val zoomWindow: List<GeoPointE6> = emptyList()
 )

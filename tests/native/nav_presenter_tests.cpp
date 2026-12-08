@@ -53,6 +53,23 @@ void test_shared_render_core_clips_crossing_segments() {
   CHECK(a.y == 0.0f && b.y == 60.0f);
 }
 
+void test_shared_perspective_keeps_anchor_and_far_route() {
+  using namespace moto::render;
+  const auto optics=perspective(400,576,800,250);
+  CHECK(optics.depth>0 && optics.vertical>0);
+  const auto anchor=perspective_point({0,0},optics);
+  CHECK(anchor.x==0 && anchor.y==0);
+  const auto near=perspective_point({100,-100},optics);
+  const auto far=perspective_point({100,-4000},optics);
+  CHECK(std::abs(far.x)<std::abs(near.x));
+  CHECK(far.y<near.y);
+  CHECK(far.y+576>0 && far.y+576<150);
+  const auto behind=perspective_point({0,optics.max_behind},optics);
+  CHECK(std::isfinite(behind.y));
+  const auto flat=perspective_point({20,-30},perspective(400,576,800,0));
+  CHECK(flat.x==20 && flat.y==-30);
+}
+
 void test_all_navigation_and_network_states() {
   struct StateCase {
     NavState input;
@@ -909,6 +926,7 @@ void test_apply_to_lvgl_uses_last_owned_state() {
 int main() {
   test_shared_render_core_metric_and_legacy_projection();
   test_shared_render_core_clips_crossing_segments();
+  test_shared_perspective_keeps_anchor_and_far_route();
   test_all_navigation_and_network_states();
   test_display_pages_map_without_changing_navigation_mode();
   test_all_maneuvers();

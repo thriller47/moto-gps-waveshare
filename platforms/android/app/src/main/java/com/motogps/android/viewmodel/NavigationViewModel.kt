@@ -1349,6 +1349,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     // Android scene is independent of the GATT connection and BLE geometry budgets.
     private val _localRenderFrame = MutableStateFlow<LocalRenderFrame?>(null)
     val localRenderFrame: StateFlow<LocalRenderFrame?> = _localRenderFrame
+    @Volatile private var androidZoomWindow: MotoBLERouteGeometry? = null
     private data class AndroidRoadContext(val center: GeoPointE6,
         val roads: List<MapRoadSegment>)
     @Volatile private var androidRoadContext: AndroidRoadContext? = null
@@ -1357,6 +1358,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private var androidRoadSuccessMs = 0L
 
     private fun resetAndroidRoadContext() {
+        androidZoomWindow = null
         androidRoadJob?.cancel()
         androidRoadJob = null
         androidRoadContext = null
@@ -1419,8 +1421,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             calculateDistanceMeters(lat, lon, it.center.latitudeE6 / 1e6,
                 it.center.longitudeE6 / 1e6) <= 1200.0
         }
+        val zoomWindow = androidZoomWindow?.takeIf {
+            it.routeToken == snapshot.routeToken && it.routeGeneration == snapshot.routeGeneration &&
+                calculateDistanceMeters(lat, lon, it.viewOrigin.latitudeE6 / 1e6,
+                    it.viewOrigin.longitudeE6 / 1e6) <= 100.0
+        }
         _localRenderFrame.value = LocalRenderFrame(snapshot, origin, full.points,
-            context?.roads.orEmpty(), alert.takeIf { it.point != null }?.distanceM)
+            context?.roads.orEmpty(), alert.takeIf { it.point != null }?.distanceM,
+            zoomWindow?.points.orEmpty())
     }
 
     @Volatile private var currentSnapshot: MotoBLENavigationSnapshot? = null
@@ -1431,6 +1439,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         val (lat, lon) = currentLocation.value
         val window = RouteGeometryWindow.around(
             route, lat, lon, routeProgressMatcher.matchedProgressMeters())
+        androidZoomWindow = window
         val first = window.points.firstOrNull()
         if (first != null) {
             val gapMeters = calculateDistanceMeters(

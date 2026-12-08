@@ -1,6 +1,8 @@
 #include <jni.h>
 #include <cmath>
 #include <limits>
+#include <new>
+#include <cstdint>
 #include <vector>
 #include "moto_nav_presenter.hpp"
 #include "moto_render_core.hpp"
@@ -136,5 +138,82 @@ Java_com_motogps_android_jni_MotoRenderScene_nativeMetricSegments(
     auto result=env->NewFloatArray(static_cast<jsize>(output.size()));
     if (result && !output.empty()) env->SetFloatArrayRegion(result,0,
         static_cast<jsize>(output.size()),output.data());
+    return result;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_motogps_android_jni_MotoRenderScene_nativeCreateZoom(JNIEnv*, jobject) {
+    auto* p = new(std::nothrow) NavPresenter();
+    if (p) {
+        p->set_geometry_aware_zoom_enabled(true);
+        p->set_experimental_curve_zoom_enabled(true);
+    }
+    return reinterpret_cast<jlong>(p);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_motogps_android_jni_MotoRenderScene_nativeDestroyZoom(JNIEnv*, jobject, jlong handle) {
+    delete reinterpret_cast<NavPresenter*>(handle);
+}
+
+extern "C" JNIEXPORT jdouble JNICALL
+Java_com_motogps_android_jni_MotoRenderScene_nativeZoom(
+    JNIEnv* env, jobject, jlong handle, jint lat, jint lon, jdouble heading,
+    jlong token, jlong generation, jint maneuver, jdouble distance,
+    jdouble speed, jboolean active, jintArray route) {
+    auto* p = reinterpret_cast<NavPresenter*>(handle);
+    if (!p) return 1.0;
+    NavSnapshot s{};
+    s.route_id = std::to_string(token) + ":" + std::to_string(generation);
+    s.route_generation = static_cast<std::uint32_t>(generation);
+    if (active && route && valid(lat,lon) && std::isfinite(heading)) {
+        const auto n=env->GetArrayLength(route);
+        if (n>=4 && n%2==0 && n<=2*kRouteViewPointCapacity) {
+            jint raw[2*kRouteViewPointCapacity]{};
+            env->GetIntArrayRegion(route,0,n,raw);
+            if (env->ExceptionCheck()) return 1.0;
+            s.state=NavState::Navigating;
+            s.has_destination=true;
+            s.has_usable_fix=true;
+            s.gnss_stale=false;
+            s.has_route_view=true;
+            s.heading_deg=static_cast<float>(heading);
+            s.speed_mps=static_cast<float>(speed);
+            s.route_view_origin=point(lat,lon);
+            for (jsize i=0;i<n;i+=2) {
+                if (!valid(raw[i],raw[i+1])) {
+                    s.has_route_view=false;
+                    break;
+                }
+                s.route_view_points[s.route_view_point_count++]=point(raw[i],raw[i+1]);
+            }
+            switch (maneuver) {
+                case 2: s.next_maneuver.type=ManeuverType::SlightLeft; break;
+                case 3: s.next_maneuver.type=ManeuverType::Left; break;
+                case 5: s.next_maneuver.type=ManeuverType::UTurnLeft; break;
+                case 6: s.next_maneuver.type=ManeuverType::SlightRight; break;
+                case 7: s.next_maneuver.type=ManeuverType::Right; break;
+                case 10: s.next_maneuver.type=ManeuverType::Roundabout; break;
+                case 12: s.next_maneuver.type=ManeuverType::Arrive; break;
+                default: s.next_maneuver.type=ManeuverType::Continue; break;
+            }
+            s.has_next_maneuver=maneuver!=1;
+            s.distance_to_next_maneuver_m=distance;
+        }
+    }
+    // Same stateful policy as ESP32; this small policy input does not bound
+    // the Android visual route or local street geometry.
+    p->update(s);
+    return p->applied_zoom_factor();
+}
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_motogps_android_jni_MotoRenderScene_nativePerspective(
+    JNIEnv* env, jobject, jfloat shortSide, jfloat anchorY, jfloat height, jint percent) {
+    const auto p=moto::render::perspective(shortSide,anchorY,height,
+        static_cast<unsigned>(std::max(0,percent)));
+    const jfloat values[]={p.depth,p.vertical,p.max_behind};
+    auto result=env->NewFloatArray(3);
+    if (result) env->SetFloatArrayRegion(result,0,3,values);
     return result;
 }

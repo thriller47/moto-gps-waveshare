@@ -68,4 +68,27 @@ inline bool clip_segment(Point a, Point b, const Rect& rect,
   return true;
 }
 
+// Road-only homography recovered from display-perspective-3d.
+// y is downward, relative to the rider. The rectangular phone viewport
+// stretches the vertical optics only as needed to keep the horizon ahead.
+// The caller clips the plane before the denominator can fall below 0.55.
+struct Perspective {
+  float depth = 0.0f;
+  float vertical = 1.0f;
+  float max_behind = 0.0f;
+};
+inline Perspective perspective(float short_side, float anchor_y, float height,
+                               unsigned percent) noexcept {
+  if (percent == 0 || short_side <= 0 || height <= 0) return {};
+  const float strength = static_cast<float>(std::min(percent,250U))/100.0f;
+  const float depth = 0.55f*strength/short_side;
+  const float vertical = std::max(1.0f-0.22f*strength,
+      depth*std::max(0.0f,anchor_y-height*0.08f));
+  return {depth,vertical,0.45f/depth};
+}
+inline Point perspective_point(Point p, const Perspective& optics) noexcept {
+  const float w = std::max(0.55f,1.0f-optics.depth*p.y);
+  return {p.x/w,p.y*optics.vertical/w};
+}
+
 } // namespace moto::render

@@ -27,6 +27,48 @@ object MotoRenderScene {
                                        radius: Double, packed: IntArray): FloatArray? =
         nativeMetricSegments(lat, lon, heading, radius, packed)
 
+    private external fun nativeCreateZoom(): Long
+    private external fun nativeDestroyZoom(handle: Long)
+    private external fun nativeZoom(handle: Long, lat: Int, lon: Int, heading: Double,
+        token: Long, generation: Long, maneuver: Int, distance: Double, speed: Double,
+        active: Boolean, route: IntArray): Double
+    private external fun nativePerspective(shortSide: Float, anchorY: Float,
+        height: Float, percent: Int): FloatArray?
+
+    internal fun perspective(shortSide: Float, anchorY: Float, height: Float, percent: Int) =
+        nativePerspective(shortSide, anchorY, height, percent)
+
+    internal class ZoomSession : AutoCloseable {
+        private var handle = nativeCreateZoom()
+        fun update(snapshot: MotoBLENavigationSnapshot, origin: GeoPointE6,
+                   route: List<GeoPointE6>): Double {
+            if (handle == 0L) return 1.0
+            val maneuver = when(snapshot.maneuverName) {
+                "keep_left" -> 2
+                "turn_left" -> 3
+                "u_turn" -> 5
+                "keep_right" -> 6
+                "turn_right" -> 7
+                "roundabout" -> 10
+                "arrive" -> 12
+                else -> 1
+            }
+            return nativeZoom(handle, origin.latitudeE6, origin.longitudeE6,
+                snapshot.headingCentiDegrees / 100.0, snapshot.routeToken,
+                snapshot.routeGeneration, maneuver, snapshot.distanceToManeuverM.toDouble(),
+                snapshot.speedDeciKPH / 36.0,
+                snapshot.stateName == "navigating" && snapshot.hasFix &&
+                    !snapshot.gnssStale && !snapshot.offRoute,
+                packFullRoute(route)).coerceIn(1.0,4.0)
+        }
+        override fun close() {
+            if (handle != 0L) {
+                nativeDestroyZoom(handle)
+                handle = 0L
+            }
+        }
+    }
+
     data class Pixel(val x: Int, val y: Int)
     data class Road(val roadClass: Int, val points: List<Pixel>)
     data class Scene(val route: List<Pixel>, val roads: List<Road>)
