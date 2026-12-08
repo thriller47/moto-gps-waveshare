@@ -1382,9 +1382,10 @@ fun NavigationScreen(
                             AdaptiveTwoPane(Modifier.fillMaxSize(), primary = dialogMap,
                                 secondary = { modifier, _ -> dialogDetails(modifier) })
                         } else {
+                            val detailsHeight = minOf(210.dp, maxHeight * 0.42f)
                             Column(Modifier.fillMaxSize()) {
                                 dialogMap(Modifier.weight(1f).fillMaxWidth())
-                                dialogDetails(Modifier.fillMaxWidth().heightIn(max = minOf(210.dp, maxHeight * 0.42f)))
+                                dialogDetails(Modifier.fillMaxWidth().heightIn(max = detailsHeight))
                             }
                         }
                     }
@@ -1894,9 +1895,10 @@ fun NavigationScreen(
                             AdaptiveTwoPane(Modifier.fillMaxSize(), primary = dialogMap,
                                 secondary = { modifier, _ -> dialogDetails(modifier) })
                         } else {
+                            val detailsHeight = minOf(176.dp, maxHeight * 0.42f)
                             Column(Modifier.fillMaxSize()) {
                                 dialogMap(Modifier.weight(1f).fillMaxWidth())
-                                dialogDetails(Modifier.fillMaxWidth().heightIn(max = minOf(176.dp, maxHeight * 0.42f)))
+                                dialogDetails(Modifier.fillMaxWidth().heightIn(max = detailsHeight))
                             }
                         }
                     }
@@ -4317,8 +4319,9 @@ fun NavigationScreen(
                             }
                         )
                     } else {
+                        val controlsHeight = maxHeight * 0.43f
                         Column(Modifier.fillMaxSize()) {
-                            Column(Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.43f)
+                            Column(Modifier.fillMaxWidth().heightIn(max = controlsHeight)
                                 .verticalScroll(rememberScrollState())) { homeControls() }
                             homeMap(Modifier.weight(1f).fillMaxWidth())
                             homeActions()
