@@ -56,6 +56,9 @@ Java_com_motogps_android_jni_MotoRenderScene_nativeProject(
     }
     s.has_road_context = s.road_context_polyline_count > 0;
     NavPresenter presenter;
+    // D1 camera corrections and full-route projection use the same fixed scale.
+    // D3 will introduce a shared dynamic zoom explicitly.
+    presenter.set_benchmark_zoom(1.0);
     presenter.update(s);
     const auto& u = presenter.ui_state();
     std::vector<jint> out{u.route_point_count, u.road_polyline_count};
