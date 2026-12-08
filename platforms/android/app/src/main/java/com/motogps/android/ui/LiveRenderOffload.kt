@@ -67,7 +67,8 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
             Canvas(Modifier.fillMaxSize()) {
                 val scale = minOf(size.width, size.height) / 466f
                 val ox = (size.width - 466f * scale) / 2f
-                val oy = if (fullScreen) size.height * 0.72f - (196f*466f/360f)*scale
+                val riderFraction = if (size.width > size.height) 0.65f else 0.72f
+                val oy = if (fullScreen) size.height * riderFraction - (196f*466f/360f)*scale
                     else (size.height - 466f * scale) / 2f
                 fun xy(p: MotoRenderScene.Pixel) = Offset(ox + p.x * scale, oy + p.y * scale)
                 scene.roads.forEach { road ->

@@ -1,6 +1,8 @@
 package com.motogps.android.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
@@ -42,30 +44,35 @@ fun FullNavigationOffload(
     fun distance(m: Long): String = if (m < 1000) "$m m"
         else String.format(Locale.ITALY, "%.1f km", m / 1000.0)
 
-    Column(Modifier.fillMaxSize().background(bg).systemBarsPadding()) {
-        Surface(color = panel, contentColor = fg, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
+    val guidance: @Composable (Modifier, Boolean) -> Unit = { modifier, compact ->
+        Surface(color = panel, contentColor = fg, modifier = modifier) {
+            Column(Modifier.padding(if (compact) 10.dp else 16.dp)) {
                 if (hasArrived) {
-                    Text("Destinazione raggiunta", fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("Destinazione raggiunta", fontSize = if (compact) 20.sp else 25.sp,
+                        fontWeight = FontWeight.Bold)
                 } else if (!fresh) {
-                    Text("Attesa GPS", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("Attesa GPS", fontSize = if (compact) 20.sp else 24.sp,
+                        fontWeight = FontWeight.Bold)
                 } else if (snapshot != null) {
                     if (snapshot.maneuverName !in setOf("continue", "none", "arrive") &&
                         snapshot.distanceToManeuverM <= 200L) {
-                        Text(distance(snapshot.distanceToManeuverM), fontSize = 32.sp,
-                            fontWeight = FontWeight.Bold)
+                        Text(distance(snapshot.distanceToManeuverM),
+                            fontSize = if (compact) 28.sp else 32.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(snapshot.instructionText.ifBlank { "Segui il percorso" },
-                        fontSize = 19.sp, maxLines = 3)
+                        fontSize = if (compact) 16.sp else 19.sp, maxLines = 3,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+    }
+    val map: @Composable (Modifier) -> Unit = { modifier ->
+        Box(modifier) {
             LiveRenderOffload(feed, Modifier.fillMaxSize(), night, fullScreen = true)
             if (fresh && !hasArrived && snapshot != null) {
                 val limit = snapshot.speedLimitKPH
                 if (limit > 0) {
-                    Box(Modifier.align(Alignment.BottomStart).padding(16.dp)
+                    Box(Modifier.align(Alignment.BottomStart).padding(12.dp)
                         .size(64.dp).background(Color.White, CircleShape)
                         .border(5.dp, Color(0xFFD63838), CircleShape),
                         contentAlignment = Alignment.Center) {
@@ -82,34 +89,70 @@ fun FullNavigationOffload(
                 }
             }
         }
-        Surface(color = panel, contentColor = fg, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+    }
+    val summary: @Composable (Modifier, Boolean) -> Unit = { modifier, compact ->
+        Surface(color = panel, contentColor = fg, modifier = modifier) {
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
                 if (snapshot != null && fresh && !hasArrived) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text("All’arrivo")
-                            Text(distance(snapshot.remainingDistanceM), fontSize = 28.sp,
+                        Column(Modifier.weight(1f)) {
+                            Text("All’arrivo", fontSize = if (compact) 12.sp else 14.sp)
+                            Text(distance(snapshot.remainingDistanceM),
+                                fontSize = if (compact) 22.sp else 28.sp,
                                 fontWeight = FontWeight.Bold)
                         }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("Tempo residuo")
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                            Text("Tempo residuo", fontSize = if (compact) 12.sp else 14.sp)
                             val minutes = (snapshot.remainingDurationS + 59) / 60
                             Text(if (minutes >= 60) "${minutes/60} h ${minutes%60} min"
-                                else "$minutes min", fontSize = 24.sp,
+                                else "$minutes min", fontSize = if (compact) 18.sp else 24.sp,
                                 fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onOverview, modifier = Modifier.weight(1f)) {
-                        Text("Percorso")
-                    }
-                    OutlinedButton(onClick = onToggleNight, modifier = Modifier.weight(1f)) {
-                        Text(if (night) "Giorno" else "Notte")
+                if (compact) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(onClick = onOverview, modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Percorso") }
+                        OutlinedButton(onClick = onToggleNight, modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text(if (night) "Giorno" else "Notte")
+                        }
                     }
                     Button(onClick = { if (hasArrived) onStop() else confirmStop = true },
-                        modifier = Modifier.weight(1f)) { Text(if (hasArrived) "Concludi" else "Termina") }
+                        modifier = Modifier.fillMaxWidth()) { Text(if (hasArrived) "Concludi" else "Termina") }
+                } else {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onOverview, modifier = Modifier.weight(1f)) { Text("Percorso") }
+                        OutlinedButton(onClick = onToggleNight, modifier = Modifier.weight(1f)) {
+                            Text(if (night) "Giorno" else "Notte")
+                        }
+                        Button(onClick = { if (hasArrived) onStop() else confirmStop = true },
+                            modifier = Modifier.weight(1f)) { Text(if (hasArrived) "Concludi" else "Termina") }
+                    }
                 }
+            }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(bg).systemBarsPadding()) {
+        // Use the available viewport, not device orientation: split-screen and
+        // foldables can have landscape constraints in portrait configuration.
+        if (maxWidth > maxHeight && maxWidth >= 480.dp) {
+            val sideWidth = (maxWidth * 0.30f).coerceIn(192.dp, 280.dp)
+            Row(Modifier.fillMaxSize()) {
+                map(Modifier.weight(1f).fillMaxHeight())
+                Column(Modifier.width(sideWidth).fillMaxHeight().background(panel)
+                    .verticalScroll(rememberScrollState())) {
+                    guidance(Modifier.fillMaxWidth(), true)
+                    summary(Modifier.fillMaxWidth(), true)
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                guidance(Modifier.fillMaxWidth(), false)
+                map(Modifier.weight(1f).fillMaxWidth())
+                summary(Modifier.fillMaxWidth(), false)
             }
         }
     }

@@ -47,3 +47,6 @@ no artificial joins across offscreen gaps. Packed coordinates are reused until
 the route list changes. BLE retains the 24-point/550m window. The full route is
 scanned at snapshot cadence, not display refresh; profile long tours before
 adding 60Hz interpolation. The view still follows the rider, not fit-to-route.
+
+### Adaptive landscape layout
+Wide viewports use a full-height map and a compact 192–280 dp right panel (target 30% width), independently scrollable for small heights or large fonts. Portrait keeps stacked guidance/map/summary. The landscape map anchor is 65% of its height. Test rotation during navigation, GPS loss, arrival, large fonts and stop confirmation; no changes to route state or BLE.
