@@ -27,9 +27,9 @@ inline Transform make_transform(double lat, double lon, double heading_deg,
                                 double units_per_metre, double zoom,
                                 float anchor_x, float anchor_y) noexcept {
   const double heading = (std::isfinite(heading_deg) ? heading_deg : 0.0)
-      * (kPi / 180.0);
+      * kPi / 180.0;
   const double scale = kMetresPerDegree * units_per_metre * zoom;
-  return {lat, lon, std::cos(lat * (kPi / 180.0)) * scale, scale,
+  return {lat, lon, std::cos(lat * kPi / 180.0) * scale, scale,
           static_cast<float>(std::sin(heading)),
           static_cast<float>(std::cos(heading)), anchor_x, anchor_y};
 }
