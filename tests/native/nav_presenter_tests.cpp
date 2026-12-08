@@ -70,6 +70,27 @@ void test_shared_perspective_keeps_anchor_and_far_route() {
   CHECK(flat.x==20 && flat.y==-30);
 }
 
+void test_perspective_segment_is_clipped_before_pole() {
+  using namespace moto::render;
+  for (const unsigned strength : {200U,250U}) {
+    const auto optics=perspective(400,576,800,strength);
+    const ScreenCamera camera{0,0,0,1,1,200,576,
+        {-200,-576,200,224},optics};
+    Point a{},b{}; float weight=0;
+    CHECK(!screen_segment({-100,1000},{100,1200},camera,a,b,weight));
+    CHECK(screen_segment({0,-300},{0,1000},camera,a,b,weight));
+    CHECK(std::abs(a.x-200)<0.001f && std::abs(b.x-200)<0.001f);
+    CHECK(a.y>=0 && a.y<576 && b.y>=576 && b.y<=800.001f);
+    CHECK(std::isfinite(a.y) && std::isfinite(b.y));
+    CHECK(screen_segment({-100,-500},{100,-500},camera,a,b,weight));
+    CHECK(a.x<b.x && std::abs(a.y-b.y)<0.001f);
+    CHECK(weight>=0.18f && weight<1.0f);
+    // Rotated camera: geometry fully behind still cannot fold into the front.
+    auto rotated=camera; rotated.cosine=0; rotated.sine=1;
+    CHECK(!screen_segment({1000,-100},{1200,100},rotated,a,b,weight));
+  }
+}
+
 void test_all_navigation_and_network_states() {
   struct StateCase {
     NavState input;
@@ -927,6 +948,7 @@ int main() {
   test_shared_render_core_metric_and_legacy_projection();
   test_shared_render_core_clips_crossing_segments();
   test_shared_perspective_keeps_anchor_and_far_route();
+  test_perspective_segment_is_clipped_before_pole();
   test_all_navigation_and_network_states();
   test_display_pages_map_without_changing_navigation_mode();
   test_all_maneuvers();

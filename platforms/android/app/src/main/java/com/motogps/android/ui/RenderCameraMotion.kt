@@ -4,12 +4,28 @@ import kotlin.math.*
 
 /** Pure camera math. No prediction: only interpolate between accepted poses. */
 internal data class RenderCameraPose(val lat: Double, val lon: Double, val heading: Double) {
-    fun interpolate(to: RenderCameraPose, fraction: Double): RenderCameraPose {
+    fun interpolate(to: RenderCameraPose, fraction: Double,
+                    headingFraction: Double = fraction): RenderCameraPose {
         val t = fraction.coerceIn(0.0, 1.0)
-        if (t == 1.0) return to
+        val h = headingFraction.coerceIn(0.0,1.0)
+        if (t == 1.0 && h == 1.0) return to
         return RenderCameraPose(lat + (to.lat-lat)*t,
             normalizeLongitude(lon + shortestAngle(to.lon-lon)*t),
-            normalizeHeading(heading + shortestAngle(to.heading-heading)*t))
+            normalizeHeading(heading + shortestAngle(to.heading-heading)*h))
+    }
+
+    /** Display-clock follower; repeated snapshots do not restart an animation.
+     * Position remains responsive; heading converges more gradually and never
+     * extrapolates beyond the accepted GPS course. */
+    fun follow(to: RenderCameraPose, dtSeconds: Double): RenderCameraPose {
+        val dt=dtSeconds.coerceIn(0.0,0.1)
+        val next=interpolate(to,1.0-exp(-dt/POSITION_TAU_S),
+            1.0-exp(-dt/HEADING_TAU_S))
+        val atPosition=next.distanceTo(to)<=0.08
+        val atHeading=abs(shortestAngle(to.heading-next.heading))<=0.10
+        return RenderCameraPose(if(atPosition) to.lat else next.lat,
+            if(atPosition) to.lon else next.lon,
+            if(atHeading) to.heading else next.heading)
     }
 
     fun distanceTo(to: RenderCameraPose): Double {
@@ -38,7 +54,13 @@ internal data class RenderCameraPose(val lat: Double, val lon: Double, val headi
         private fun normalizeLongitude(value: Double) = shortestAngle(value)
 
         const val RESET_DISTANCE_M = 55.0
-        const val TRANSITION_NS = 160_000_000L
+        const val POSITION_TAU_S = 0.055
+        const val HEADING_TAU_S = 0.16
+
+        fun followZoom(from: Double, to: Double, dtSeconds: Double): Double {
+            val next=from+(to-from)*(1.0-exp(-dtSeconds.coerceIn(0.0,0.1)/0.10))
+            return if(abs(to-next)<0.002) to else next
+        }
     }
 }
 

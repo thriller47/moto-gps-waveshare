@@ -38,6 +38,16 @@ object MotoRenderScene {
     internal fun perspective(shortSide: Float, anchorY: Float, height: Float, percent: Int) =
         nativePerspective(shortSide, anchorY, height, percent)
 
+    private external fun nativeScreenSegments(segments: FloatArray, output: FloatArray,
+        dx: Float, dy: Float, rotation: Float, ppm: Float, anchorX: Float, anchorY: Float,
+        width: Float, height: Float, margin: Float, depth: Float, vertical: Float, behind: Float): Int
+
+    internal fun screenSegments(segments: FloatArray, output: FloatArray,
+        dx: Float, dy: Float, rotation: Float, ppm: Float, anchorX: Float, anchorY: Float,
+        width: Float, height: Float, margin: Float, optics: FloatArray): Int =
+        nativeScreenSegments(segments,output,dx,dy,rotation,ppm,anchorX,anchorY,
+            width,height,margin,optics[0],optics[1],optics[2])
+
     internal class ZoomSession : AutoCloseable {
         private var handle = nativeCreateZoom()
         fun update(snapshot: MotoBLENavigationSnapshot, origin: GeoPointE6,

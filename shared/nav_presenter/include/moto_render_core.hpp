@@ -91,4 +91,49 @@ inline Point perspective_point(Point p, const Perspective& optics) noexcept {
   return {p.x/w,p.y*optics.vertical/w};
 }
 
+// Screen-space segment projection for animated 2.5D paths. Clip the
+// ground plane BEFORE dividing by w, not just the Canvas output. A clip
+// applied after a projective Canvas matrix cannot repair a segment that
+// crosses the pole (or its stroked outline).
+struct ScreenCamera {
+  float dx, dy, sine, cosine, pixels_per_metre;
+  float anchor_x, anchor_y;
+  Rect screen_relative;
+  Perspective optics;
+};
+
+inline bool screen_segment(Point a, Point b, const ScreenCamera& camera,
+                           Point& out_a, Point& out_b,
+                           float& width_factor) noexcept {
+  const auto local = [&](Point p) -> Point {
+    const float x=(p.x-camera.dx)*camera.pixels_per_metre;
+    const float y=(p.y-camera.dy)*camera.pixels_per_metre;
+    return {x*camera.cosine-y*camera.sine,x*camera.sine+y*camera.cosine};
+  };
+  a=local(a);
+  b=local(b);
+  if (!std::isfinite(a.x) || !std::isfinite(a.y) ||
+      !std::isfinite(b.x) || !std::isfinite(b.y)) return false;
+  const auto& optics=camera.optics;
+  if (optics.depth>0.0f) {
+    const float limit=optics.max_behind;
+    if (a.y>limit && b.y>limit) return false;
+    const auto trim = [limit](Point outside, Point inside) -> Point {
+      const double t=(double(limit)-inside.y)/(double(outside.y)-inside.y);
+      return {float(inside.x+t*(double(outside.x)-inside.x)),limit};
+    };
+    if (a.y>limit) a=trim(a,b);
+    else if (b.y>limit) b=trim(b,a);
+    a=perspective_point(a,optics);
+    b=perspective_point(b,optics);
+  }
+  if (!clip_segment(a,b,camera.screen_relative,out_a,out_b)) return false;
+  const float mid_y=(out_a.y+out_b.y)*0.5f;
+  width_factor=optics.depth>0.0f ?
+      std::clamp(1.0f+optics.depth*mid_y/optics.vertical,0.18f,1.35f) : 1.0f;
+  out_a.x+=camera.anchor_x; out_a.y+=camera.anchor_y;
+  out_b.x+=camera.anchor_x; out_b.y+=camera.anchor_y;
+  return true;
+}
+
 } // namespace moto::render

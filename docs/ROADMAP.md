@@ -17,6 +17,8 @@ Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](.
 - [ ] Build/test D3/D4 e verifica locale Android (`moto-android android-render-offload`), tre job effettivi al gate finale. Verificare Canvas 2.5D, zoom e allineamento in entrambe le orientazioni; stessa rotta con/ senza BLE. Non cambiare firmware per il primo confronto se non necessario.
 - [ ] D5: collaudo su strada Android + ESP32 stabile nello stesso giro; rotonde/tornanti/svolte, ricalcoli/tappe/arrivo, ritardo/incroci, copertura strade, linea verde lontana, modalità 2D/200/250; GPS stale/ripresa, BLE, offline, giorno/notte, UI. Benchmark Android frame time, CPU, proiezione/raster, memoria, energia. Replay a banco per cambi modalità, GPS indotti e test ripetibili; nessuna interazione col telefono durante la guida.
 
+- [ ] D5a: feedback strada 08/12: ESP32 positivo; Android buona mappa, rotazione a scatti, occasionali strisce grigie rettilinee. Implementato primo fix: follower camera indipendente dagli snapshot, clipping segmenti prima del divide prospettico e disegno screen-space. Ricompilare, testare 2D/200/250 e misurare frame time; se persiste fornire replay/video. Causa non confermata, firmware invariato.
+
 ### E — ESP32 terminale grafico, priorità autonomia
 
 Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare, riduzione corrente/energia, qualità e latenza non peggiorate. Niente rincorsa a 60 FPS. Cadenza adattiva da fermo. Nessun risultato energetico ancora misurato.

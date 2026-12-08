@@ -217,3 +217,47 @@ Java_com_motogps_android_jni_MotoRenderScene_nativePerspective(
     if (result) env->SetFloatArrayRegion(result,0,3,values);
     return result;
 }
+
+// Reproject cached metric segments, not geographic vertices. Write only
+// finite, individually clipped screen segments plus a stroke-width factor.
+// Output is caller-owned and reused; no perspective Canvas matrix is needed.
+extern "C" JNIEXPORT jint JNICALL
+Java_com_motogps_android_jni_MotoRenderScene_nativeScreenSegments(
+    JNIEnv* env, jobject, jfloatArray segments, jfloatArray output,
+    jfloat dx, jfloat dy, jfloat rotation, jfloat ppm, jfloat anchorX,
+    jfloat anchorY, jfloat width, jfloat height, jfloat margin,
+    jfloat depth, jfloat vertical, jfloat behind) {
+    if (!segments || !output || !std::isfinite(dx) || !std::isfinite(dy) ||
+        !std::isfinite(rotation) || !std::isfinite(ppm) || ppm<=0 ||
+        !std::isfinite(anchorX) || !std::isfinite(anchorY) ||
+        !std::isfinite(width) || !std::isfinite(height) || width<=0 || height<=0 ||
+        !std::isfinite(margin) || margin<0 || !std::isfinite(depth) || depth<0 ||
+        !std::isfinite(vertical) || vertical<=0 || !std::isfinite(behind) || behind<0)
+        return 0;
+    const jsize n=env->GetArrayLength(segments);
+    if (n==0 || n%4 || n/4>env->GetArrayLength(output)/5) return 0;
+    auto* in=env->GetFloatArrayElements(segments,nullptr);
+    if (!in) return 0;
+    auto* out=env->GetFloatArrayElements(output,nullptr);
+    if (!out) {
+        env->ReleaseFloatArrayElements(segments,in,JNI_ABORT);
+        return 0;
+    }
+    const double angle=rotation*moto::render::kPi/180.0;
+    const moto::render::ScreenCamera camera{
+        dx,dy,float(std::sin(angle)),float(std::cos(angle)),ppm,anchorX,anchorY,
+        {-anchorX-margin,-anchorY-margin,width-anchorX+margin,height-anchorY+margin},
+        {depth,vertical,behind}};
+    jsize count=0;
+    for (jsize i=0;i<n;i+=4) {
+        moto::render::Point a{},b{};
+        float weight=1.0f;
+        if (moto::render::screen_segment({in[i],in[i+1]},{in[i+2],in[i+3]},camera,a,b,weight)) {
+            out[count++]=a.x; out[count++]=a.y;
+            out[count++]=b.x; out[count++]=b.y; out[count++]=weight;
+        }
+    }
+    env->ReleaseFloatArrayElements(segments,in,JNI_ABORT);
+    env->ReleaseFloatArrayElements(output,out,0);
+    return count;
+}

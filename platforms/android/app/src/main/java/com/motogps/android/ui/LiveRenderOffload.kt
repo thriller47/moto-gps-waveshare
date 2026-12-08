@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -29,8 +30,55 @@ import com.motogps.android.viewmodel.LocalRenderFrame
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.first
 
-private data class MetricScene(val route: Path, val roads: List<Path>)
+private data class MetricLayer(val segments: FloatArray, val path: Path)
+private data class MetricScene(val route: MetricLayer, val roads: List<MetricLayer>)
+
+/** Scratch arrays are draw-thread owned and grown only when necessary.
+ * Group by perspective width to avoid one Canvas command per segment. */
+private class ScreenLineScratch {
+    private var projected=FloatArray(0)
+    private var bins=Array(4) { FloatArray(0) }
+    private val counts=IntArray(4)
+    private val widths=floatArrayOf(0.25f,0.50f,0.85f,1.25f)
+    private val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap=android.graphics.Paint.Cap.ROUND
+        style=android.graphics.Paint.Style.STROKE
+    }
+    fun draw(canvas: android.graphics.Canvas, layer: MetricLayer,
+             correction: RenderCameraCorrection, ppm: Float, viewport: RenderViewport,
+             optics: FloatArray, color: Int, stroke: Float) {
+        val n=layer.segments.size
+        if(n==0) return
+        if(projected.size<n/4*5) projected=FloatArray(n/4*5)
+        if(bins[0].size<n) bins=Array(4) { FloatArray(n) }
+        counts.fill(0)
+        val count=MotoRenderScene.screenSegments(layer.segments,projected,
+            correction.dx,correction.dy,correction.rotation,ppm,
+            viewport.anchorX,viewport.anchorY,viewport.width.toFloat(),viewport.height.toFloat(),
+            maxOf(12f,stroke*2f),optics)
+        for(i in 0 until count step 5) {
+            val weight=projected[i+4]
+            val bin=when {
+                weight<0.375f -> 0
+                weight<0.675f -> 1
+                weight<1.05f -> 2
+                else -> 3
+            }
+            val offset=counts[bin]
+            projected.copyInto(bins[bin],offset,i,i+4)
+            counts[bin]=offset+4
+        }
+        paint.color=color
+        for(i in widths.indices) {
+            if(counts[i]==0) continue
+            paint.strokeWidth=maxOf(1f,stroke*widths[i])
+            canvas.drawLines(bins[i],0,counts[i],paint)
+        }
+    }
+}
 private data class ProjectedFrame(val input: LocalRenderFrame, val scene: MetricScene?,
                                   val viewport: RenderViewport, val zoom: Double = 1.0) {
     val pose = RenderCameraPose(input.origin.latitudeE6 / 1e6,
@@ -42,16 +90,16 @@ private data class ProjectedFrame(val input: LocalRenderFrame, val scene: Metric
 private data class AnimatedRenderFrame(val projected: ProjectedFrame, val pose: RenderCameraPose,
                                        val zoom: Double = projected.zoom)
 
-private fun RenderGeometryIndex.path(pose: RenderCameraPose, radius: Double): Path? {
+private fun RenderGeometryIndex.layer(pose: RenderCameraPose, radius: Double): MetricLayer? {
     val segments = MotoRenderScene.projectMetricSegments(pose.lat,pose.lon,
         pose.heading,radius,candidates(pose,radius)) ?: return null
     if (segments.size % 4 != 0) return null
-    return Path().apply {
+    return MetricLayer(segments,Path().apply {
         for (i in segments.indices step 4) {
             moveTo(segments[i],segments[i+1])
             lineTo(segments[i+2],segments[i+3])
         }
-    }
+    })
 }
 
 @Composable
@@ -73,11 +121,7 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                 viewport.height.toFloat(), perspectivePercent)?.takeIf { it.size == 3 && it[0] > 0f }
         } catch (e: LinkageError) { null }
     }
-    val perspectiveMatrix = remember(optics) {
-        optics?.let { values -> android.graphics.Matrix().apply {
-            setValues(floatArrayOf(1f,0f,0f,0f,values[1],0f,0f,-values[0],1f))
-        } }
-    }
+    val scratch = remember { ScreenLineScratch() }
     val projected by produceState<ProjectedFrame?>(null, feed, viewport, perspectivePercent) {
         value = null
         if (viewport.width <= 0 || viewport.height <= 0) return@produceState
@@ -113,8 +157,8 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                     val radius = if (perspectivePercent > 0) maxOf(viewport.queryRadiusM,6000.0)
                         else viewport.queryRadiusM
                     try {
-                        val route = routeIndex.path(pose,radius)
-                        val roads = roadIndexes.map { it.path(pose,radius) }
+                        val route = routeIndex.layer(pose,radius)
+                        val roads = roadIndexes.map { it.layer(pose,radius) }
                         if (route == null || roads.any { it == null }) null
                         else MetricScene(route, roads.filterNotNull())
                     } catch (e: LinkageError) {
@@ -135,31 +179,47 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
         !current.snapshot.gnssStale && frame?.viewport == viewport) frame?.scene else null
     val motion = remember { mutableStateOf<AnimatedRenderFrame?>(null) }
     val usable = scene != null
-    LaunchedEffect(frame, usable) {
-        val next = frame
-        if (!usable || next == null) {
-            motion.value = null
-            return@LaunchedEffect
+    val latestTarget = rememberUpdatedState(if (usable) frame else null)
+    // One display-clock follower. Geometry refreshes rebase the cached
+    // scene without restarting the camera animation or freezing its heading.
+    LaunchedEffect(viewport,perspectivePercent) {
+        var lastNs=0L
+        while(isActive) {
+            val next=latestTarget.value
+            val previous=motion.value
+            if(next==null) {
+                motion.value=null
+                lastNs=0L
+                snapshotFlow { latestTarget.value }.first { it!=null }
+                continue
+            }
+            if(previous==null || !previous.projected.sameRoute(next) ||
+                previous.projected.viewport!=next.viewport ||
+                previous.pose.distanceTo(next.pose)>RenderCameraPose.RESET_DISTANCE_M) {
+                motion.value=AnimatedRenderFrame(next,next.pose)
+                lastNs=0L
+                continue
+            }
+            if(previous.pose==next.pose && previous.zoom==next.zoom) {
+                if(previous.projected!==next) motion.value=AnimatedRenderFrame(next,next.pose)
+                lastNs=0L
+                snapshotFlow { latestTarget.value }.first { it!==next }
+                continue
+            }
+            val now=withFrameNanos { it }
+            val target=latestTarget.value ?: continue
+            val dt=if(lastNs==0L) 1.0/60.0 else (now-lastNs)/1e9
+            lastNs=now
+            if(!previous.projected.sameRoute(target) ||
+                previous.projected.viewport!=target.viewport ||
+                previous.pose.distanceTo(target.pose)>RenderCameraPose.RESET_DISTANCE_M) {
+                motion.value=AnimatedRenderFrame(target,target.pose)
+                lastNs=0L
+            } else {
+                motion.value=AnimatedRenderFrame(target,previous.pose.follow(target.pose,dt),
+                    RenderCameraPose.followZoom(previous.zoom,target.zoom,dt))
+            }
         }
-        val previous = motion.value
-        val target = next.pose
-        if (previous == null || !previous.projected.sameRoute(next) ||
-            previous.projected.viewport != next.viewport ||
-            previous.pose.distanceTo(target) > RenderCameraPose.RESET_DISTANCE_M ||
-            (previous.pose == target && previous.zoom == next.zoom)) {
-            motion.value = AnimatedRenderFrame(next,target)
-            return@LaunchedEffect
-        }
-        val from = previous.pose
-        val fromZoom = previous.zoom
-        motion.value = AnimatedRenderFrame(next,from,fromZoom)
-        val start = withFrameNanos { it }
-        do {
-            val elapsed = withFrameNanos { it-start }
-            val fraction = (elapsed.toDouble()/RenderCameraPose.TRANSITION_NS).coerceIn(0.0,1.0)
-            motion.value = AnimatedRenderFrame(next,from.interpolate(target,fraction),
-                fromZoom+(next.zoom-fromZoom)*fraction)
-        } while (fraction < 1.0)
     }
     Box(modifier.background(background).clipToBounds().onSizeChanged { bounds = it },
         contentAlignment = Alignment.Center) {
@@ -179,34 +239,39 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                 val y = viewport.anchorY
                 val zoom = displayed.zoom.toFloat()
                 val ppm = viewport.pixelsPerMetre * zoom
-                drawIntoCanvas { canvas ->
-                    val native = canvas.nativeCanvas
-                    val save = native.save()
-                    try {
-                        native.translate(x,y)
-                        if (perspectiveMatrix != null && optics != null) {
-                            native.concat(perspectiveMatrix)
-                            // Exclude the pole behind the rider before drawing.
-                            // The far route remains a separate, clipped path.
-                            val reach = maxOf(viewport.queryRadiusM,6000.0).toFloat()*ppm + 100f
-                            native.clipRect(-reach,-reach,reach,optics[2])
-                        }
-                    rotate(correction.rotation,pivot = Offset.Zero) {
-                        scale(ppm,ppm,pivot = Offset.Zero) {
-                            translate(-correction.dx,-correction.dy) {
-                                // Minor roads first; use metric stroke sizes so
-                                // future zoom can change the camera independently.
-                                for (cls in 3 downTo 0) {
-                                    drawPath(active.roads[cls],roadColor,
-                                        style = Stroke(width = (if (cls <= 2) 10.5f else 5.3f)/zoom,
-                                            cap = StrokeCap.Round, join = StrokeJoin.Round))
+                if(optics!=null) {
+                    // Clip each segment before the projective divide. Draw
+                    // bounded 2D lines, never a projective stroked Path.
+                    drawIntoCanvas { canvas ->
+                        val native=canvas.nativeCanvas
+                        val save=native.save()
+                        try {
+                            native.clipRect(0f,0f,size.width,size.height)
+                            for(cls in 3 downTo 0) {
+                                scratch.draw(native,active.roads[cls],correction,ppm,viewport,optics,
+                                    roadColor.toArgb(),(if(cls<=2) 10.5f else 5.3f)*viewport.pixelsPerMetre)
+                            }
+                            scratch.draw(native,active.route,correction,ppm,viewport,optics,
+                                Color(0xFF39D675).toArgb(),12.3f*viewport.pixelsPerMetre)
+                        } finally { native.restoreToCount(save) }
+                    }
+                } else {
+                    translate(x,y) {
+                        rotate(correction.rotation,pivot=Offset.Zero) {
+                            scale(ppm,ppm,pivot=Offset.Zero) {
+                                translate(-correction.dx,-correction.dy) {
+                                    for(cls in 3 downTo 0) {
+                                        drawPath(active.roads[cls].path,roadColor,
+                                            style=Stroke(width=(if(cls<=2) 10.5f else 5.3f)/zoom,
+                                                cap=StrokeCap.Round,join=StrokeJoin.Round))
+                                    }
+                                    drawPath(active.route.path,Color(0xFF39D675),
+                                        style=Stroke(width=12.3f/zoom,cap=StrokeCap.Round,
+                                            join=StrokeJoin.Round))
                                 }
-                                drawPath(active.route,Color(0xFF39D675),
-                                    style = Stroke(width = 12.3f/zoom,cap = StrokeCap.Round,join = StrokeJoin.Round))
                             }
                         }
                     }
-                    } finally { native.restoreToCount(save) }
                 }
                 val marker = viewport.shortSide
                 drawPath(Path().apply {

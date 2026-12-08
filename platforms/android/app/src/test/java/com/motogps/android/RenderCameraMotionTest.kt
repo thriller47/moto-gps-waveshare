@@ -42,6 +42,29 @@ class RenderCameraMotionTest {
         assertEquals(0f, c.rotation, 0f)
     }
 
+    @Test fun repeatedTargetsConvergeWithoutRestartOrOvershoot() {
+        val start=RenderCameraPose(44.0,7.0,350.0)
+        val target=RenderCameraPose(44.0001,7.0,10.0)
+        var pose=start
+        repeat(12) { pose=pose.follow(target,1.0/60.0) }
+        assertTrue(pose.distanceTo(target)<0.4)
+        assertTrue(pose.heading in 0.0..10.0)
+        assertNotEquals(target.heading,pose.heading)
+        repeat(120) { pose=pose.follow(target,1.0/60.0) }
+        assertEquals(target,pose)
+    }
+
+    @Test fun headingFollowerIsIndependentOfRefreshRate() {
+        val start=RenderCameraPose(44.0,7.0,0.0)
+        val target=start.copy(heading=90.0)
+        var a=start
+        var b=start
+        repeat(12) { a=a.follow(target,1.0/60.0) }
+        repeat(24) { b=b.follow(target,1.0/120.0) }
+        assertEquals(a.heading,b.heading,1e-8)
+        assertTrue(a.heading in 0.0..90.0)
+    }
+
     @Test fun gpsJumpIsDetectable() {
         val a = RenderCameraPose(44.0, 7.0, 0.0)
         assertTrue(a.distanceTo(a.copy(lat = 44.001)) > RenderCameraPose.RESET_DISTANCE_M)
