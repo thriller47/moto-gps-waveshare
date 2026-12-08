@@ -53,3 +53,6 @@ Wide viewports use a full-height map and a compact 192–280 dp right panel (tar
 
 ### Adaptive route preview
 Wide available viewports (at least 480 dp) use a full-height route map and a 220–420 dp right panel (target 42% width). Existing route alternatives, weather, Road DNA, waypoint and options actions share the existing scroll owner; start/stop stays pinned below. Portrait retains its stacked layout. Verify route fit after rotation, variant selection, start/corridor confirmation, waypoint long press, and overview during navigation.
+
+### Global adaptive layout — first pass
+Shared AdaptiveTwoPane used by route preview, home and both Road DNA result maps. Home controls scroll independently in landscape; portrait reserves map height. Offline map management splits summary and controls in wide dialogs. Road DNA search parameters scroll on short screens. Route preference, waypoint and voice sheets permit a wider landscape surface. Existing live navigation layout is retained. Diagnostics, info and AI test already have scrollable bodies; they still require device verification, as do the center picker, SpeedPack map, small dialogs, keyboard and large-font layouts. No routing, BLE or firmware changes. Test actual landscape and portrait before merge.

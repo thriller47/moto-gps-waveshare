@@ -687,11 +687,7 @@ fun OfflineMapsDialog(
         onDismissRequest = onDismiss,
         title = { Text("MotoPack · Mappe offline", style = MaterialTheme.typography.titleMedium) },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            val packSummary: @Composable () -> Unit = {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
@@ -741,6 +737,8 @@ fun OfflineMapsDialog(
                     }
                 }
 
+            }
+            val packControls: @Composable () -> Unit = {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MotoChatColors.SurfaceRaised)
@@ -860,6 +858,22 @@ fun OfflineMapsDialog(
                     }
                 }
                 } // Advanced per-component controls
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+                if (maxWidth >= 480.dp && maxWidth > maxHeight) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) { packSummary() }
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) { packControls() }
+                    }
+                } else {
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        packSummary()
+                        packControls()
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1190,8 +1204,9 @@ fun NavigationScreen(
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 16.dp))
+                    val dialogMap: @Composable (Modifier) -> Unit = { layoutModifier ->
                     Surface(
-                        modifier = Modifier.fillMaxWidth().weight(1f)
+                        modifier = layoutModifier
                             .padding(horizontal = 10.dp),
                         shape = RoundedCornerShape(14.dp),
                         tonalElevation = 2.dp
@@ -1227,9 +1242,10 @@ fun NavigationScreen(
                     )
                         }
                     }
+                    }
+                    val dialogDetails: @Composable (Modifier) -> Unit = { layoutModifier ->
                     Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .heightIn(max = 210.dp)
+                        modifier = layoutModifier
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1360,6 +1376,18 @@ fun NavigationScreen(
                         }
                     }
                     }
+                    }
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        if (maxWidth > maxHeight && maxWidth >= 480.dp) {
+                            AdaptiveTwoPane(Modifier.fillMaxSize(), primary = dialogMap,
+                                secondary = { modifier, _ -> dialogDetails(modifier) })
+                        } else {
+                            Column(Modifier.fillMaxSize()) {
+                                dialogMap(Modifier.weight(1f).fillMaxWidth())
+                                dialogDetails(Modifier.fillMaxWidth().heightIn(max = minOf(210.dp, maxHeight * 0.42f)))
+                            }
+                        }
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth()
                             .padding(horizontal = 12.dp),
@@ -1398,7 +1426,7 @@ fun NavigationScreen(
             title = { Text("Road DNA", maxLines = 1) },
             text = {
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text("Raggio: ${zoneRadiusKm} km",
@@ -1700,7 +1728,8 @@ fun NavigationScreen(
                     else "${shownSuggestions.size} luoghi suggeriti",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 16.dp))
-                    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    val dialogMap: @Composable (Modifier) -> Unit = { layoutModifier ->
+                    Box(modifier = layoutModifier) {
                     if (routePreview != null || roadDnaNearbyCenter != null ||
                         (zoneMapMode && roadDnaZoneFocus != null)) {
                         Surface(
@@ -1750,9 +1779,10 @@ fun NavigationScreen(
                     }
 
                     }
+                    }
+                    val dialogDetails: @Composable (Modifier) -> Unit = { layoutModifier ->
                     Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .heightIn(max = 176.dp)
+                        modifier = layoutModifier
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1857,6 +1887,18 @@ fun NavigationScreen(
                             "Imposta come destinazione" else "Aggiungi come tappa") }
                     }
 
+                    }
+                    }
+                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                        if (maxWidth > maxHeight && maxWidth >= 480.dp) {
+                            AdaptiveTwoPane(Modifier.fillMaxSize(), primary = dialogMap,
+                                secondary = { modifier, _ -> dialogDetails(modifier) })
+                        } else {
+                            Column(Modifier.fillMaxSize()) {
+                                dialogMap(Modifier.weight(1f).fillMaxWidth())
+                                dialogDetails(Modifier.fillMaxWidth().heightIn(max = minOf(176.dp, maxHeight * 0.42f)))
+                            }
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth()
@@ -3916,28 +3958,19 @@ fun NavigationScreen(
                     }
                 }
                 }
-                BoxWithConstraints(Modifier.fillMaxSize()) {
-                    if (maxWidth > maxHeight && maxWidth >= 480.dp) {
-                        // Planning needs more room for route alternatives than
-                        // the compact live-navigation instrument panel.
-                        val panelWidth = (maxWidth * 0.42f).coerceIn(220.dp, 420.dp)
-                        Row(Modifier.fillMaxSize()) {
-                            previewMap(Modifier.weight(1f).fillMaxHeight())
-                            Column(Modifier.width(panelWidth).fillMaxHeight()) {
-                                previewDetails(Modifier.weight(1f).fillMaxWidth())
-                                previewAction()
-                            }
-                        }
-                    } else {
-                        Column(Modifier.fillMaxSize()) {
-                            previewMap(Modifier.weight(1f).fillMaxWidth())
-                            HorizontalDivider()
+                AdaptiveTwoPane(
+                    modifier = Modifier.fillMaxSize(),
+                    primary = previewMap,
+                    secondary = { modifier, wide ->
+                        Column(modifier) {
+                            if (!wide) HorizontalDivider()
                             previewDetails(Modifier.weight(1f).fillMaxWidth())
                             previewAction()
                         }
                     }
-                }
+                )
             } else {
+                val homeControls: @Composable () -> Unit = {
                 OutlinedButton(
                     onClick = {
                         showRoadDnaDialog = false
@@ -4135,8 +4168,8 @@ fun NavigationScreen(
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
-                    LazyColumn(modifier = Modifier.heightIn(max = 200.dp).fillMaxWidth()) {
-                        items(searchResults) { place ->
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        searchResults.forEach { place ->
                             ListItem(
                                 headlineContent = { Text(place.name) },
                                 supportingContent = {
@@ -4154,15 +4187,15 @@ fun NavigationScreen(
                     }
                 }
 
+                }
+                val homeMap: @Composable (Modifier) -> Unit = { layoutModifier ->
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     border = BorderStroke(1.dp, MotoChatColors.Outline),
                     colors = CardDefaults.cardColors(
                         containerColor = MotoChatColors.SurfaceRaised
                     ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
+                    modifier = layoutModifier
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .clipToBounds()
                 ) {
@@ -4188,6 +4221,8 @@ fun NavigationScreen(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
+                }
+                val homeActions: @Composable () -> Unit = {
                 Column(
                     modifier = Modifier.fillMaxWidth()
                         .background(MotoChatColors.Surface)
@@ -4266,6 +4301,29 @@ fun NavigationScreen(
                         color = MotoChatColors.TextMuted,
                         modifier = Modifier.align(Alignment.CenterHorizontally)
                     )
+                }
+                }
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    if (maxWidth > maxHeight && maxWidth >= 480.dp) {
+                        AdaptiveTwoPane(
+                            modifier = Modifier.fillMaxSize(), fraction = 0.46f,
+                            minimum = 230.dp, maximum = 420.dp,
+                            primary = homeMap,
+                            secondary = { modifier, _ ->
+                                Column(modifier.verticalScroll(rememberScrollState())) {
+                                    homeControls()
+                                    homeActions()
+                                }
+                            }
+                        )
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            Column(Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.43f)
+                                .verticalScroll(rememberScrollState())) { homeControls() }
+                            homeMap(Modifier.weight(1f).fillMaxWidth())
+                            homeActions()
+                        }
+                    }
                 }
             }
         }

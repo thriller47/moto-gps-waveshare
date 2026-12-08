@@ -883,7 +883,11 @@ fun MotoAiVoiceSheet(
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val landscape = androidx.compose.ui.platform.LocalConfiguration.current.let {
+        it.screenWidthDp > it.screenHeightDp && it.screenWidthDp >= 480
+    }
     ModalBottomSheet(
+        sheetMaxWidth = if (landscape) 760.dp else 640.dp,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MotoChatColors.Surface,
