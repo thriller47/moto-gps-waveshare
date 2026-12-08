@@ -185,6 +185,7 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
     // scene without restarting the camera animation or freezing its heading.
     LaunchedEffect(viewport,perspectivePercent,gyroHeading) {
         fun fusedFor(target: ProjectedFrame): Double? = fusedHeading.value?.takeIf {
+            gyroHeading &&
             it.routeToken==target.input.snapshot.routeToken &&
                 it.routeGeneration==target.input.snapshot.routeGeneration &&
                 target.input.snapshot.hasFix && !target.input.snapshot.gnssStale &&

@@ -16,6 +16,7 @@ internal class RelativeHeadingFusion {
     private var desiredOffset = 0.0
     private var lastSampleMs = 0L
     private var lastAnchorMs = 0L
+    private var minimumAnchorMs = 0L
 
     fun reset() {
         history.clear()
@@ -24,6 +25,7 @@ internal class RelativeHeadingFusion {
         desiredOffset = 0.0
         lastSampleMs = 0L
         lastAnchorMs = 0L
+        minimumAnchorMs = 0L
     }
 
     /** Positive clockwise, expressed in degrees; never use absolute device azimuth. */
@@ -36,6 +38,7 @@ internal class RelativeHeadingFusion {
             if (dt > 0.20 || abs(deltaDeg) > maxOf(5.0,300.0*dt)) {
                 reset()
                 lastSampleMs=ms
+                minimumAnchorMs=ms
                 history.addLast(Sample(ms,0.0))
                 return false
             }
@@ -71,7 +74,7 @@ internal class RelativeHeadingFusion {
     /** Anchor the predicted heading AT the fix time, not its arrival time.
      * Each accepted course is consumed at most once. */
     fun anchor(fixMs: Long, course: Double, nowMs: Long): Boolean {
-        if (fixMs<=lastAnchorMs || !course.isFinite() ||
+        if (fixMs<minimumAnchorMs || fixMs<=lastAnchorMs || !course.isFinite() ||
             nowMs-fixMs !in 0L..MAX_ANCHOR_AGE_MS) return false
         val atFix=yawAt(fixMs) ?: return false
         if(lastAnchorMs==0L || fixMs-lastAnchorMs>MAX_ANCHOR_AGE_MS) {

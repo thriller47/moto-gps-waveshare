@@ -39,6 +39,7 @@ class RelativeHeadingFusionTest {
         f.anchor(1000,90.0,1000)
         assertFalse(f.sample(1010,90.0))
         assertNull(f.heading(1010))
+        assertFalse(f.anchor(1000,90.0,1010))
         assertTrue(f.anchor(1010,100.0,1010))
         assertEquals(100.0,f.heading(1010)!!,1e-8)
     }
