@@ -3398,6 +3398,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             rawRemainingMeters, lat, lon)
         val snapshot = baseSnapshot.copy(
             remainingDistanceM = remainingMeters,
+            remainingDurationS = turnPlan.remainingDurationS(remainingMeters)
+                ?: baseSnapshot.remainingDurationS,
             routeProgressM = (turnPlan.totalShapeMeters - remainingMeters)
                 .coerceAtLeast(0.0).toLong()
         )

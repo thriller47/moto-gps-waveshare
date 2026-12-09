@@ -224,6 +224,13 @@ internal object ValhallaRouteAdapter {
                 val maneuver = legManeuvers.getJSONObject(j)
                 val index = maneuvers.length()
                 val type = maneuver.optInt("type", 8)
+                // Keep timing for every maneuver (including continue and
+                // roundabout exits), not only the actionable guidance subset.
+                val begin = maneuver.optInt("begin_shape_index", -1)
+                val end = maneuver.optInt("end_shape_index", -1)
+                val seconds = maneuver.optDouble("time", Double.NaN)
+                val validTiming = begin in points.indices && end in begin..points.lastIndex &&
+                    seconds.isFinite() && seconds >= 0.0
                 val names = maneuver.optJSONArray("street_names")
                 val roadName = if (names != null && names.length() > 0)
                     names.optString(0, "") else ""
@@ -237,6 +244,8 @@ internal object ValhallaRouteAdapter {
                     .put("route_offset_m", distanceBeforeLegM)
                     .put("step_distance_m",
                         (maneuver.optDouble("length", 0.0) * 1000).roundToLong())
+                    .put("step_end_point_index", if (validTiming) legStart + end else -1)
+                    .put("step_duration_s", if (validTiming) seconds else JSONObject.NULL)
                     .put("road_name", roadName)
                     .put("instruction", maneuver.optString("instruction", "Prosegui"))
                     .put("roundabout_exit", maneuver.optInt("roundabout_exit_count", 0))

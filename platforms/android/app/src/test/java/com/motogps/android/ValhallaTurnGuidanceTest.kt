@@ -64,6 +64,29 @@ class ValhallaTurnGuidanceTest {
         assertNull(plan.next(-1))
     }
 
+    @Test fun timingUsesContinueStepsAndDoesNotRequireActionableManeuvers() {
+        val route=route().put("estimated_duration_s",180)
+        val steps=route.getJSONArray("maneuvers")
+        for(i in 0..2) {
+            steps.getJSONObject(i).put("type","continue")
+                .put("step_end_point_index",(i+1)*2)
+                .put("step_duration_s",if(i==0) 120.0 else 30.0)
+        }
+        steps.getJSONObject(3).put("step_end_point_index",6)
+            .put("step_duration_s",0.0)
+        val plan=ValhallaTurnGuidance.fromRoute(route)
+        val afterFirst=(plan.totalShapeMeters*2/3).toLong()
+        assertEquals(60L,plan.remainingDurationS(afterFirst)!!)
+        assertEquals(0L,plan.remainingDurationS(0)!!)
+    }
+
+    @Test fun oldPayloadUsesSummaryAsImmutableFallback() {
+        val plan=ValhallaTurnGuidance.fromRoute(route().put("estimated_duration_s",180))
+        val remaining=(plan.totalShapeMeters/2).toLong()
+        assertEquals(90L,plan.remainingDurationS(remaining)!!)
+        assertEquals(90L,plan.remainingDurationS(remaining)!!)
+    }
+
     @Test fun noManeuverPayloadDoesNotInventTurns() {
         val noSteps = JSONObject().put("geometry_gcj02",
             route().getJSONArray("geometry_gcj02"))

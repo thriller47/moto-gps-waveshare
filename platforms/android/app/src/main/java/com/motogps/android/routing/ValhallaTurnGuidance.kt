@@ -21,7 +21,10 @@ internal object ValhallaTurnGuidance {
         val releaseMeters: Double = shapeMeters
     )
 
-    data class Plan(val totalShapeMeters: Double, val actions: List<Action>) {
+    data class Plan(val totalShapeMeters: Double, val actions: List<Action>,
+                    val timeProfile: RouteTimeProfile? = null) {
+        fun remainingDurationS(remainingMeters: Long): Long? =
+            timeProfile?.remainingSeconds(remainingMeters)
         data class Next(val action: Action, val meters: Long)
         fun next(remainingMeters: Long): Next? {
             if (actions.isEmpty() || remainingMeters < 0L) return null
@@ -59,8 +62,28 @@ internal object ValhallaTurnGuidance {
             cumulative[i] = cumulative[i - 1] + distanceMeters(
                 points[i - 1], points[i])
         }
+        val totalSeconds=route.optLong("estimated_duration_s",
+            route.optLong("totalDurationS",-1L))
         val maneuvers = route.optJSONArray("maneuvers")
-            ?: return Plan(cumulative.last(), emptyList())
+        val timing = ArrayList<RouteTimeProfile.Span>()
+        var completeTiming = maneuvers != null
+        if(maneuvers!=null) {
+            for(i in 0 until maneuvers.length()) {
+                val m=maneuvers.optJSONObject(i)
+                val start=m?.optInt("route_point_index",-1) ?: -1
+                val end=m?.optInt("step_end_point_index",-1) ?: -1
+                val seconds=m?.optDouble("step_duration_s",Double.NaN) ?: Double.NaN
+                if(start !in points.indices || end !in start..points.lastIndex ||
+                    !seconds.isFinite() || seconds<0.0) {
+                    completeTiming=false
+                    break
+                }
+                timing.add(RouteTimeProfile.Span(cumulative[start],cumulative[end],seconds))
+            }
+        }
+        val timeProfile=if(totalSeconds>=0L) RouteTimeProfile.build(
+            cumulative.last(),totalSeconds,if(completeTiming) timing else emptyList()) else null
+        if(maneuvers==null) return Plan(cumulative.last(),emptyList(),timeProfile)
         val actions = ArrayList<Action>()
         for(i in 0 until maneuvers.length()) {
             val m = maneuvers.optJSONObject(i) ?: continue
@@ -89,7 +112,7 @@ internal object ValhallaTurnGuidance {
                 cumulative[releaseIndex]
             ))
         }
-        return Plan(cumulative.last(), actions.sortedBy { it.shapeMeters })
+        return Plan(cumulative.last(), actions.sortedBy { it.shapeMeters }, timeProfile)
     }
 
     private fun distanceMeters(a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
