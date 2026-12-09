@@ -1,6 +1,7 @@
 package com.motogps.android.ai
 
 import java.util.Locale
+import com.motogps.android.routing.CircularTourPlanner
 
 /** Conservative Kotlin policy: no invented place, no silent conflicting anchors. */
 internal data class NluMapped(val intent: AiRouteIntent, val review: List<String>, val raw: NluPrediction? = null)
@@ -8,6 +9,30 @@ internal object NluIntentMapper {
     private val numbers=mapOf("un" to 1,"uno" to 1,"una" to 1,"due" to 2,"tre" to 3,"quattro" to 4,
         "cinque" to 5,"sei" to 6,"sette" to 7,"otto" to 8,"nove" to 9,"dieci" to 10,
         "quindici" to 15,"venti" to 20,"trenta" to 30,"quaranta" to 40,"quarantacinque" to 45,"sessanta" to 60)
+    // BERTino's existing DURATION role can cover an explicit kilometre
+    // quantity. Resolve units deterministically; the ONNX schema is unchanged.
+    private val distanceUnit=Regex("(?<![\\p{L}\\p{N}])([0-9]+|[\\p{L}]+)\\s*(?:km|chilometri|chilometro|kilometri|kilometro)\\b")
+    private val distanceWords=buildMap<String,Int> {
+        val ones=listOf("","uno","due","tre","quattro","cinque","sei","sette","otto","nove")
+        val small=listOf("dieci","undici","dodici","tredici","quattordici","quindici","sedici",
+            "diciassette","diciotto","diciannove")
+        val tens=listOf("","","venti","trenta","quaranta","cinquanta","sessanta","settanta","ottanta","novanta")
+        fun under100(n:Int):String=when {
+            n<10 -> ones[n]
+            n<20 -> small[n-10]
+            else -> (if(n%10 in listOf(1,8)) tens[n/10].dropLast(1) else tens[n/10])+ones[n%10]
+        }
+        for(n in 1..399) {
+            val h=n/100
+            val rest=n%100
+            val prefix=when(h) {0->"";1->"cento";2->"duecento";else->"trecento"}
+            val word=(if(rest in 80..89 && h>0) prefix.dropLast(1) else prefix)+under100(rest)
+            put(word,n)
+        }
+    }
+    private fun distanceNumber(raw:String):Int? =
+        raw.toIntOrNull() ?: distanceWords[raw.replace("é","e")]
+
     fun duration(text: String): Int? {
         val s=NluText.normalize(text).text
         if (s in listOf("mezz ora","mezza ora")) return 30
@@ -110,8 +135,41 @@ internal object NluIntentMapper {
                 "Specifica la durata massima del viaggio: la soglia di risparmio non è supportata dal pilot."
             }
         }
-        val duration=dur.singleOrNull()?.let { duration(name(it)) ?: error("Durata non riconosciuta: usa ore o minuti.") }
+        // Mask every geographic span, including rejected locations: a road
+        // name or a civic number is not a requested loop distance.
+        val quantityText=StringBuilder(normalized.text)
+        pred.spans.filter { it.role!="DURATION" }.asReversed().forEach {
+            quantityText.replace(it.start,it.end," ".repeat(it.end-it.start))
+        }
+        val kmMatches=if(loop) distanceUnit.findAll(quantityText).toList() else emptyList()
+        require(kmMatches.size<=1) { "Specifica una sola distanza obiettivo per il giro." }
+        val kmMatch=kmMatches.singleOrNull()
+        val targetKm=kmMatch?.let {
+            val km=distanceNumber(it.groupValues[1])
+            require(km!=null && km in CircularTourPlanner.MIN_DISTANCE_KM..CircularTourPlanner.MAX_DISTANCE_KM) {
+                "Indica una distanza tra ${CircularTourPlanner.MIN_DISTANCE_KM} e ${CircularTourPlanner.MAX_DISTANCE_KM} km."
+            }
+            // Reject decimal-like or negated quantities rather than truncating.
+            val before=quantityText.substring(0,it.range.first).trimEnd()
+            require(!Regex("\\d+$").containsMatchIn(before) &&
+                !Regex("\\b(?:non|anziché|invece di|meno di|più di|oltre)\\s*$").containsMatchIn(before)) {
+                "Distanza ambigua: specifica un unico obiettivo in chilometri."
+            }
+            km
+        }
+        val duration=dur.singleOrNull()?.let { span ->
+            if(kmMatch!=null && span.start<=kmMatch.range.last && span.end>kmMatch.range.first) {
+                // A DURATION span containing "100 km" is a distance, not time.
+                // Do not swallow a separate duration embedded in the same span.
+                require(!Regex("\\b(?:ora|ore|minuto|minuti)\\b").containsMatchIn(name(span).lowercase(Locale.ROOT))) {
+                    "Scegli una distanza oppure una durata per il giro."
+                }
+                null
+            } else duration(name(span)) ?: throw IllegalArgumentException("Durata non riconosciuta: usa ore o minuti.")
+        }
+        require(targetKm==null || duration==null) { "Scegli una distanza oppure una durata per il giro." }
         require(duration==null || loop || "HIGHWAY_THRESHOLD" in tags) { "Durata del viaggio ambigua." }
+        if(targetKm!=null) review.add("Distanza obiettivo: $targetKm km")
         val curve=when {
             "CURVY_HIGH" in tags -> CurvyLevel.HIGH
             "CURVY_MEDIUM" in tags -> CurvyLevel.MEDIUM
@@ -124,6 +182,6 @@ internal object NluIntentMapper {
             preferHairpins="PREFER_HAIRPINS" in tags,asphaltOnly=asphalt,touristCategories=tourist,
             avoidBadWeather="AVOID_BAD_WEATHER" in tags,transcript=original,rawSttTranscript=original,
             poiCategory=poi,poiStopLocation=stop.singleOrNull()?.let(::name) ?: if ("MIDPOINT" in tags) "MIDPOINT" else null,
-            serviceAlongRoute="SERVICE_ALONG_ROUTE" in tags),review)
+            serviceAlongRoute="SERVICE_ALONG_ROUTE" in tags,targetDistanceKm=targetKm),review)
     }
 }

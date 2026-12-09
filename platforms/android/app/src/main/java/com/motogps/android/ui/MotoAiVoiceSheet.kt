@@ -366,10 +366,14 @@ internal fun AiDnaStopsBlock(
         value = if (effectiveAvoidHighways) "No (evitate)" else "Sì (consentite)",
         valueColor = if (effectiveAvoidHighways) MotoChatColors.Warning else MotoChatColors.Green
     )
-    AiIntentSummaryRow(
-        label = if (parsedIntent.isRoundTrip) "Durata max" else "Soglia tempo",
-        value = parsedIntent.maxDurationMin?.let { "$it min" } ?: "Non specificata"
-    )
+    if(parsedIntent.targetDistanceKm!=null) {
+        AiIntentSummaryRow(label="Distanza obiettivo",value="${parsedIntent.targetDistanceKm} km (indicativa)")
+    } else {
+        AiIntentSummaryRow(
+            label = if (parsedIntent.isRoundTrip) "Durata max" else "Soglia tempo",
+            value = parsedIntent.maxDurationMin?.let { "$it min" } ?: "Non specificata"
+        )
+    }
     if (parsedIntent.avoidBadWeather) {
         AiIntentSummaryRow(
             label = "Filtro maltempo",

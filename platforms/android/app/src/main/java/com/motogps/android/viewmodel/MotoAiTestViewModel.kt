@@ -908,6 +908,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 put("waypoints",JSONArray(intent.waypoints))
                 put("is_round_trip",intent.isRoundTrip)
                 put("max_duration_min",intent.maxDurationMin ?: JSONObject.NULL)
+                put("target_distance_km",intent.targetDistanceKm ?: JSONObject.NULL)
                 put("curvy_level",intent.curvyLevel.name)
                 put("avoid_highways",intent.avoidHighways)
                 put("asphalt_only",intent.asphaltOnly)

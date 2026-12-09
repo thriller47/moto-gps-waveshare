@@ -24,7 +24,9 @@ data class AiRouteIntent(
     val poiCategory: String? = null,
     val poiStopLocation: String? = null,
     val serviceAlongRoute: Boolean = false,
-    val noAction: Boolean = false
+    val noAction: Boolean = false,
+    /** Explicit indicative road-loop distance; never interpreted as minutes. */
+    val targetDistanceKm: Int? = null
 ) {
     val hasRouteTarget: Boolean
         get() = !noAction && (isRoundTrip || !destination.isNullOrBlank() || poiCategory != null)

@@ -840,7 +840,7 @@ fun MotoAiTestScreen(
                         SelectionContainer {
                             Text("destination: ${intent.destination}\npoiCategory: ${intent.poiCategory}\n" +
                                 "poiStopLocation: ${intent.poiStopLocation}\nserviceAlongRoute: ${intent.serviceAlongRoute}\n" +
-                                "isRoundTrip: ${intent.isRoundTrip}\nnoAction: ${intent.noAction}\nwaypoints: ${intent.waypoints}",
+                                "isRoundTrip: ${intent.isRoundTrip}\ntargetDistanceKm: ${intent.targetDistanceKm}\nmaxDurationMin: ${intent.maxDurationMin}\nnoAction: ${intent.noAction}\nwaypoints: ${intent.waypoints}",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
                         }
                     }

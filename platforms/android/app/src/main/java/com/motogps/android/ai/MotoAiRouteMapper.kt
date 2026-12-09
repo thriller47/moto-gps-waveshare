@@ -496,8 +496,10 @@ object MotoAiRouteMapper {
 
     fun dnaSearchRadiusKm(
         maxDurationMin: Int?,
-        curvyLevel: CurvyLevel
+        curvyLevel: CurvyLevel,
+        targetDistanceKm: Int? = null
     ): Int {
+        if(targetDistanceKm!=null) return (targetDistanceKm/2.2).roundToInt().coerceIn(15,90)
         if (maxDurationMin == null || maxDurationMin <= 0) {
             return DEFAULT_DNA_RADIUS_KM
         }
@@ -905,10 +907,11 @@ object MotoAiRouteMapper {
                     )
                 }
                 val estimatedKm = effectiveCircularDistanceKm(
-                    requestedDistanceKm = estimateRoundTripDistanceKm(intent.maxDurationMin, intent.curvyLevel),
+                    requestedDistanceKm = (intent.targetDistanceKm ?: estimateRoundTripDistanceKm(intent.maxDurationMin, intent.curvyLevel)),
                     origin = validGps,
                     mandatoryStops = roundTripMandatoryStops,
-                    hasExplicitDuration = intent.maxDurationMin != null
+                    hasExplicitDuration = intent.maxDurationMin != null,
+                    hasExplicitDistance = intent.targetDistanceKm != null
                 )
                 val baseStops = buildCircularBaseStops(
                     origin = validGps,
@@ -1038,7 +1041,7 @@ object MotoAiRouteMapper {
             return AiDnaSelection()
         }
 
-        val radiusKm = dnaSearchRadiusKm(intent.maxDurationMin, intent.curvyLevel)
+        val radiusKm = dnaSearchRadiusKm(intent.maxDurationMin, intent.curvyLevel, intent.targetDistanceKm)
         val curvySegment = if (shouldQueryRoadDna) {
             MotoAiDnaRepository.findBestCurvySegments(
                 context = context,
@@ -1111,7 +1114,7 @@ object MotoAiRouteMapper {
             return AiDnaSelection()
         }
 
-        val radiusKm = dnaSearchRadiusKm(intent.maxDurationMin, intent.curvyLevel)
+        val radiusKm = dnaSearchRadiusKm(intent.maxDurationMin, intent.curvyLevel, intent.targetDistanceKm)
         val rawRoads = if (shouldQueryRoadDna) {
             MotoAiDnaRepository.findDirectionalRoadCandidates(
                 context = context,
@@ -1231,9 +1234,10 @@ object MotoAiRouteMapper {
         requestedDistanceKm: Int,
         origin: Pair<Double, Double>,
         mandatoryStops: List<PlaceSearchResult>,
-        hasExplicitDuration: Boolean
+        hasExplicitDuration: Boolean,
+        hasExplicitDistance: Boolean = false
     ): Int {
-        if (mandatoryStops.isEmpty() || hasExplicitDuration) {
+        if (mandatoryStops.isEmpty() || hasExplicitDuration || hasExplicitDistance) {
             return requestedDistanceKm
         }
         val minStraightKm = CircularTourPlanner.straightLineMinimumKm(
@@ -1261,13 +1265,17 @@ object MotoAiRouteMapper {
         basePreferences: RoutePreferences = RoutePreferences()
     ): Result<MappedAiRouteAction> = runCatching {
         require(intent.hasRouteTarget) { "Richiesta senza una meta o un giro valido. Specifica una destinazione, un servizio o un giro ad anello." }
+        require(intent.targetDistanceKm==null || (intent.isRoundTrip && intent.maxDurationMin==null &&
+            intent.targetDistanceKm in CircularTourPlanner.MIN_DISTANCE_KM..CircularTourPlanner.MAX_DISTANCE_KM)) {
+            "Distanza del giro non valida: scegli 30–300 km oppure una durata."
+        }
         val preferences = toRoutePreferences(intent, basePreferences)
         val waypointQueries = intent.waypoints
             .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
         if (intent.isRoundTrip) {
             MappedAiRouteAction.CircularTourPlan(
                 preferences = preferences,
-                distanceKm = estimateRoundTripDistanceKm(intent.maxDurationMin, intent.curvyLevel),
+                distanceKm = (intent.targetDistanceKm ?: estimateRoundTripDistanceKm(intent.maxDurationMin, intent.curvyLevel)),
                 orientationDegrees = 0,
                 explorerProfile = toExplorerProfile(intent.curvyLevel),
                 curvyLevel = intent.curvyLevel,

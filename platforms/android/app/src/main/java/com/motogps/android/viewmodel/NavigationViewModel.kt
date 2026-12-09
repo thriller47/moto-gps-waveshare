@@ -2220,7 +2220,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 val mandatory = (resolvedStopsOrNull + dna?.toMandatoryPlaces().orEmpty())
                                     .take(ValhallaRouteLocations.MAX_STOPS)
                                 val km = MotoAiRouteMapper.effectiveCircularDistanceKm(
-                                    action.distanceKm, initialBias, mandatory, intent.maxDurationMin != null)
+                                    action.distanceKm, initialBias, mandatory, intent.maxDurationMin != null,
+                                    intent.targetDistanceKm != null)
                                 require(CircularTourPlanner.straightLineMinimumKm(initialBias.first, initialBias.second,
                                     mandatory.map { it.latitude to it.longitude }) <= km) {
                                     "Le tappe obbligatorie superano la distanza indicativa del giro già in linea d'aria."
@@ -2293,7 +2294,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             requestedDistanceKm = action.distanceKm,
                             origin = currentLocation.value,
                             mandatoryStops = combinedStops,
-                            hasExplicitDuration = intent.maxDurationMin != null
+                            hasExplicitDuration = intent.maxDurationMin != null,
+                            hasExplicitDistance = intent.targetDistanceKm != null
                         )
                         val bleLabel = resolvedLoopPoi?.let {
                             "Anello ${effectiveKm} km · ${it.name}".take(42)

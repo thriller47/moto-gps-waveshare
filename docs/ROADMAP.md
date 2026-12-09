@@ -36,8 +36,9 @@ Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](.
 ### NLU-P — Latenza ricerca dopo BERTino
 
 - [ ] P0: strumentazione baseline implementata (durate, req/phase, duplicate lookup, nessuna cache), build e ZIP diagnostico da ottenere.
-- [ ] P1: analizzare tempi voce/testo, online/offline, distinguere fase preflight/conferma/route; poi eliminare ricerche duplicate e riutilizzare dati validati senza alterare ranking e sicurezza.
-- [ ] P2: ripetere stessi test A/B, valutare riuso percorsi e ulteriori query solo se misurato.
+- [ ] P1: analisi log completata (Corso Nizza: due timeout online ~12 s); qualifica preventiva, memo validati per richiesta, skip rete non validata implementati; collaudo A/B pendente.
+- [ ] P2: giri ad anello con distanza esplicita 30–300 km (targetDistanceKm), distinguere durata, budget, anteprima e regressioni; implementato, da collaudare.
+- [ ] P3: ripetere stessi test A/B, valutare riuso percorsi e ulteriori query solo se misurato.
 
 ### E — ESP32 terminale grafico, priorità autonomia
 
