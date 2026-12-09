@@ -1432,24 +1432,34 @@ object MotoAiRouteMapper {
         OfflineCoordinateSearch.parse(query)?.let { parsed ->
             return ResolvedPlace(primary = parsed, candidates = listOf(parsed))
         }
-        val results = searchPlace(query, bias).filter { isValidAiPlace(query, it) }
-        // Prefer a confirmed exact/qualified match over any fuzzy alternative.
-        val candidate = results.firstOrNull { HybridPlaceSearch.confident(query, it) }
-            ?: results.firstOrNull()
-        if (candidate != null) return ResolvedPlace(primary = candidate, candidates = results)
-
-        // Preserve the original query and existing validation. Only retry a
-        // recognizable street + municipality with an explicit comma separator.
+        val request=AiPipelineTrace.scope()?.request
+        request?.cached(query,bias)?.let { cached ->
+            AiPipelineTrace.event("AI_CACHE","reused=true count=${cached.size}")
+            return ResolvedPlace(cached.first(),cached)
+        }
+        fun accept(primary: PlaceSearchResult, candidates: List<PlaceSearchResult>): ResolvedPlace {
+            val ordered=listOf(primary)+candidates.filterNot { it==primary }
+            request?.remember(query,bias,ordered)
+            return ResolvedPlace(primary,ordered)
+        }
+        // Resolve an explicit spoken street/municipality first. Require exact
+        // street, municipality and civic number; never accept a fuzzy address.
         val spoken = SpokenStreetAddress.parse(query)
         if (spoken != null) {
             val qualified = spoken.qualifiedQuery
+            AiPipelineTrace.event("AI_ADDRESS","qualified_first=true")
             val confirmed = searchPlace(qualified, bias).filter {
                 isValidAiPlace(qualified, it) && spoken.matches(it)
             }
-            confirmed.firstOrNull()?.let {
-                return ResolvedPlace(primary = it, candidates = confirmed)
-            }
+            confirmed.firstOrNull()?.let { return accept(it,confirmed) }
         }
+        // The apparent preposition can instead be part of a real street name.
+        // Preserve the original strict validation as a fallback.
+        val results = searchPlace(query, bias).filter { isValidAiPlace(query, it) }
+        val candidate = results.firstOrNull { HybridPlaceSearch.confident(query, it) }
+            ?: results.firstOrNull()
+        if(candidate!=null) return accept(candidate,results)
+
         throw AiPlaceValidation.DestinationNotFound(query, isWaypoint)
         }
     }

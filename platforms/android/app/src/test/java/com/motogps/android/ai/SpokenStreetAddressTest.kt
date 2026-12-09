@@ -11,20 +11,19 @@ class SpokenStreetAddressTest {
     private fun intent(destination: String, waypoints: List<String> = emptyList()) =
         AiRouteIntent(destination, false, CurvyLevel.LOW, false, null, waypoints = waypoints)
 
-    @Test fun failedOriginalValidationRetriesQualifiedStreet() = runBlocking {
+    @Test fun qualifiedStreetFirstAvoidsUnnecessaryFallback() = runBlocking {
         val original = "corso Francia a  cuneo"
         val calls = mutableListOf<String>()
         val result = MotoAiRouteMapper.validateExplicitPlaces(intent(original)) { query, _ ->
             calls.add(query)
-            // Manual search may show this result, but the AI rejects the
-            // original query because its extra preposition is not in the address.
+            // Exact qualified result must not trigger the original query.
             listOf(cuneo)
         }
-        assertEquals(listOf(original, "corso Francia, cuneo"), calls)
+        assertEquals(listOf("corso Francia, cuneo"), calls)
         assertEquals(cuneo, (result as AiPlaceValidation.Resolved).destination)
     }
 
-    @Test fun originalValidResultWinsWithoutRetry() = runBlocking {
+    @Test fun originalValidResultWinsWhenQualificationDoesNotMatch() = runBlocking {
         val road = PlaceSearchResult("Via A Roma", "Via A Roma, Cuneo", "Cuneo, Piemonte", 44.37, 7.54)
         val calls = mutableListOf<String>()
         val result = MotoAiRouteMapper.validateExplicitPlaces(intent("Via A Roma")) { q, _ ->
@@ -33,6 +32,18 @@ class SpokenStreetAddressTest {
         }
         assertEquals(listOf("Via A Roma"), calls)
         assertEquals(road, (result as AiPlaceValidation.Resolved).destination)
+    }
+
+    @Test fun actualStreetWithInternalPrepositionStillWorks() = runBlocking {
+        val road=PlaceSearchResult("Via Ponte a Elsa","Via Ponte a Elsa, Empoli",
+            "Empoli, Toscana",43.7,10.9)
+        val calls=mutableListOf<String>()
+        val result=MotoAiRouteMapper.validateExplicitPlaces(intent("Via Ponte a Elsa")) { q,_ ->
+            calls.add(q)
+            if(q=="Via Ponte a Elsa") listOf(road) else emptyList()
+        }
+        assertEquals(listOf("Via Ponte, Elsa","Via Ponte a Elsa"),calls)
+        assertEquals(road,(result as AiPlaceValidation.Resolved).destination)
     }
 
     @Test fun requiresExactStreetMunicipalityAndCivic() = runBlocking {

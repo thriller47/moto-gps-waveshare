@@ -1,6 +1,8 @@
 package com.motogps.android.diagnostics
 
 import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.viewmodel.PlaceSearchResult
+import kotlin.math.*
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.CoroutineContext
@@ -8,7 +10,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asContextElement
 
-/** Observability only: no cached search results, no extra requests, no
+/** Request-scoped diagnostics and validated-place memoization; no extra requests, no
  * transcript, place names, coordinates or exception messages in the log.
  * Request-local duplicate keys are bounded and never serialized. */
 internal object AiPipelineTrace {
@@ -18,6 +20,26 @@ internal object AiPipelineTrace {
         private val queries=HashSet<String>()
         private val keys=HashSet<Key>()
         private var calls=0
+        private val started=System.nanoTime()
+        private val resolved=LinkedHashMap<Key,List<PlaceSearchResult>>()
+        private var anchor: Pair<Double,Double>?=null
+        private fun fresh()=System.nanoTime()-started in 0L..300_000_000_000L
+        @Synchronized fun setAnchor(bias: Pair<Double,Double>?) { anchor=bias }
+        // Preserve the geographic ranking the user just reviewed, unless
+        // their position changed materially during the confirmation.
+        @Synchronized fun confirmationBias(bias: Pair<Double,Double>?): Pair<Double,Double>? {
+            val a=anchor ?: return bias
+            if(!fresh() || bias==null) return bias
+            val distance=hypot((a.first-bias.first)*111195.0,
+                (a.second-bias.second)*111195.0*cos(Math.toRadians(a.first)))
+            return if(distance<=50.0) a else bias
+        }
+        @Synchronized fun cached(query: String,bias: Pair<Double,Double>?): List<PlaceSearchResult>? =
+            if(fresh()) resolved[Key(query.trim(),bias)] else null
+        @Synchronized fun remember(query: String,bias: Pair<Double,Double>?,places: List<PlaceSearchResult>) {
+            if(fresh() && places.isNotEmpty() && (resolved.size<128 || Key(query.trim(),bias) in resolved))
+                resolved[Key(query.trim(),bias)]=places.toList()
+        }
         @Synchronized fun lookup(query: String,bias: Pair<Double,Double>?): Lookup {
             val q=query.trim()
             val key=Key(q,bias)
@@ -44,6 +66,8 @@ internal object AiPipelineTrace {
         return current.asContextElement(if(phase==null) scope else scope.copy(phase=phase))
     }
     fun scope()=current.get()
+    fun confirmationBias(bias: Pair<Double,Double>?): Pair<Double,Double>? =
+        current.get()?.request?.confirmationBias(bias) ?: bias
     inline fun <T> scoped(request: Request,phase: String,block: ()->T): T {
         val previous=current.get()
         current.set(Scope(request,phase))

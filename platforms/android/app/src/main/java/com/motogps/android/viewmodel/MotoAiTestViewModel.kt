@@ -684,6 +684,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     private suspend fun refreshPreviewEnrichmentBody(intent: AiRouteIntent) {
         if (_uiState.value.parsedIntent != intent) return
         val center = currentCenterLocation
+        AiPipelineTrace.scope()?.request?.setAnchor(center)
         _uiState.update { state ->
             if (state.parsedIntent == intent) state.copy(
                 placeValidation = AiPlaceValidation.Pending,

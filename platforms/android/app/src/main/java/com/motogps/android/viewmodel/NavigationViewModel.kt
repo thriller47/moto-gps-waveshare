@@ -2197,7 +2197,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             val waypointsResult = if (waypointQueriesForLoop.isNotEmpty()) {
                                 MotoAiRouteMapper.resolveWaypointsInOrder(
                                     waypointQueries = waypointQueriesForLoop,
-                                    initialBias = initialBias
+                                    initialBias = AiPipelineTrace.confirmationBias(initialBias)
                                 ) { query, bias ->
                                     searchPhotonPlaces(query, signal, bias)
                                 }
@@ -2371,7 +2371,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             }
                             val planResult = MotoAiRouteMapper.resolveDestinationPlan(
                                 plan = planForResolution,
-                                initialBias = initialBias
+                                initialBias = AiPipelineTrace.confirmationBias(initialBias)
                             ) { query, bias ->
                                 searchPhotonPlaces(query, signal, bias)
                             }
@@ -2496,7 +2496,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             val resolvedWaypointsResult = if (action.waypointQueries.isNotEmpty()) {
                                 MotoAiRouteMapper.resolveWaypointsInOrder(
                                     waypointQueries = action.waypointQueries,
-                                    initialBias = initialBias
+                                    initialBias = AiPipelineTrace.confirmationBias(initialBias)
                                 ) { query, bias ->
                                     searchPhotonPlaces(query, signal, bias)
                                 }

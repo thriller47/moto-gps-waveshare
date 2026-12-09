@@ -5,7 +5,7 @@ import com.motogps.android.viewmodel.PlaceSearchResult
 
 /**
  * A spoken street qualified by a municipality ("Corso Francia a Cuneo").
- * Only used after the original query has no valid result. Preserve the full
+ * Tried before the unqualified query; exact validation is required. Preserve the full
  * street (including its internal prepositions and house number); never use a
  * fuzzy street or town match for this fallback.
  */

@@ -5,6 +5,8 @@ import com.motogps.android.diagnostics.AiPipelineTrace
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.CancellationSignal
 import android.provider.OpenableColumns
 import android.util.Log
@@ -167,6 +169,23 @@ internal object OfflinePhotonPlaceSearch {
             AiPipelineTrace.event("AI_PHOTON_RESULT","local=${local.size} tourist=${touristHits.size} online=0 decision=offline_confident")
             onHybridDecision?.invoke(offline.size, 0, "offline_confident")
             return withDistances(HybridPlaceSearch.merge(query, offline, emptyList()), gps)
+        }
+        // Do not wait for HTTP timeouts when Android knows there is no
+        // validated Internet connection. An unavailable status API does not
+        // itself prove that the network is offline.
+        val internetAvailable=context?.let { ctx ->
+            runCatching {
+                val cm=ctx.getSystemService(ConnectivityManager::class.java)
+                val network=cm?.activeNetwork
+                network!=null && cm.getNetworkCapabilities(network)
+                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)==true
+            }.getOrDefault(true)
+        } ?: true
+        if(!internetAvailable) {
+            signal?.throwIfCanceled()
+            AiPipelineTrace.event("AI_PHOTON_RESULT","local=${local.size} tourist=${touristHits.size} online=0 decision=no_validated_network")
+            onHybridDecision?.invoke(offline.size,0,"no_validated_network")
+            return withDistances(HybridPlaceSearch.merge(query,offline,emptyList()),gps)
         }
         val remote = try {
             AiPipelineTrace.measure("AI_PHOTON_ONLINE") {
