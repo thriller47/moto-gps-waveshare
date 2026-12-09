@@ -1428,7 +1428,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
         _localRenderFrame.value = LocalRenderFrame(snapshot, origin, full.points,
             context?.roads.orEmpty(), alert.takeIf { it.point != null }?.distanceM,
-            zoomWindow?.points.orEmpty(), androidRenderCourse, lastFixElapsedMs)
+            zoomWindow?.points.orEmpty(), androidRenderCourse, lastFixElapsedMs,
+            routeProgressMatcher.matchedProgressMeters())
     }
 
     @Volatile private var currentSnapshot: MotoBLENavigationSnapshot? = null

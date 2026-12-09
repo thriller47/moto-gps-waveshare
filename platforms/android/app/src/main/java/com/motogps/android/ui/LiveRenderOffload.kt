@@ -50,16 +50,17 @@ private class ScreenLineScratch {
     }
     fun draw(canvas: android.graphics.Canvas, layer: MetricLayer,
              correction: RenderCameraCorrection, ppm: Float, viewport: RenderViewport,
-             optics: FloatArray, color: Int, stroke: Float) {
+             optics: FloatArray, color: Int, stroke: Float,
+             cut: RenderRouteCut = RenderRouteCut()) {
         val n=layer.segments.size
-        if(n==0) return
+        if(n==0 || cut.offset>=n) return
         if(projected.size<n/4*5) projected=FloatArray(n/4*5)
         if(bins[0].size<n) bins=Array(4) { FloatArray(n) }
         counts.fill(0)
         val count=MotoRenderScene.screenSegments(layer.segments,projected,
             correction.dx,correction.dy,correction.rotation,ppm,
             viewport.anchorX,viewport.anchorY,viewport.width.toFloat(),viewport.height.toFloat(),
-            maxOf(12f,stroke*2f),optics)
+            maxOf(12f,stroke*2f),optics,cut.offset,cut.fraction)
         for(i in 0 until count step 5) {
             val weight=projected[i+4]
             val bin=when {
@@ -91,9 +92,10 @@ private data class ProjectedFrame(val input: LocalRenderFrame, val scene: Metric
 private data class AnimatedRenderFrame(val projected: ProjectedFrame, val pose: RenderCameraPose,
                                        val zoom: Double = projected.zoom)
 
-private fun RenderGeometryIndex.layer(pose: RenderCameraPose, radius: Double): MetricLayer? {
+private fun RenderGeometryIndex.layer(pose: RenderCameraPose, radius: Double,
+                                      fromProgressM: Double = 0.0): MetricLayer? {
     val segments = MotoRenderScene.projectMetricSegments(pose.lat,pose.lon,
-        pose.heading,radius,candidates(pose,radius)) ?: return null
+        pose.heading,radius,candidates(pose,radius,fromProgressM)) ?: return null
     if (segments.size % 4 != 0) return null
     return MetricLayer(segments,Path().apply {
         for (i in segments.indices step 4) {
@@ -124,6 +126,11 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
         } catch (e: LinkageError) { null }
     }
     val scratch = remember { ScreenLineScratch() }
+    val routePaint=remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color=0xFF39D675.toInt()
+        strokeCap=android.graphics.Paint.Cap.ROUND
+        style=android.graphics.Paint.Style.STROKE
+    } }
     val projected by produceState<ProjectedFrame?>(null, feed, viewport, perspectivePercent) {
         value = null
         if (viewport.width <= 0 || viewport.height <= 0) return@produceState
@@ -161,7 +168,9 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                     val radius = if (perspectivePercent > 0) maxOf(viewport.queryRadiusM,6000.0)
                         else viewport.queryRadiusM
                     try {
-                        val route = routeIndex.layer(pose,radius)
+                        val from=if(snapshot.stateName=="arrived") Double.POSITIVE_INFINITY
+                            else frame.matchedShapeProgressM ?: 0.0
+                        val route = routeIndex.layer(pose,radius,from)
                         val roads = roadIndexes.map { it.layer(pose,radius) }
                         if (route == null || roads.any { it == null }) null
                         else MetricScene(route, roads.filterNotNull())
@@ -275,6 +284,11 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                 val y = viewport.anchorY
                 val zoom = displayed.zoom.toFloat()
                 val ppm = viewport.pixelsPerMetre * zoom
+                val showRoute=current?.snapshot?.stateName!="arrived"
+                val routeCut=if(showRoute && source.input.matchedShapeProgressM!=null &&
+                    !source.input.snapshot.offRoute)
+                    RenderRouteCut.find(active.route.segments,correction.dx,correction.dy,7f/zoom)
+                    else RenderRouteCut()
                 if(optics!=null) {
                     // Clip each segment before the projective divide. Draw
                     // bounded 2D lines, never a projective stroked Path.
@@ -287,8 +301,8 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                                 scratch.draw(native,active.roads[cls],correction,ppm,viewport,optics,
                                     roadColor.toArgb(),(if(cls<=2) 10.5f else 5.3f)*viewport.pixelsPerMetre)
                             }
-                            scratch.draw(native,active.route,correction,ppm,viewport,optics,
-                                Color(0xFF39D675).toArgb(),12.3f*viewport.pixelsPerMetre)
+                            if(showRoute) scratch.draw(native,active.route,correction,ppm,viewport,optics,
+                                Color(0xFF39D675).toArgb(),12.3f*viewport.pixelsPerMetre,routeCut)
                         } finally { native.restoreToCount(save) }
                     }
                 } else {
@@ -301,9 +315,22 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                                             style=Stroke(width=(if(cls<=2) 10.5f else 5.3f)/zoom,
                                                 cap=StrokeCap.Round,join=StrokeJoin.Round))
                                     }
-                                    drawPath(active.route.path,Color(0xFF39D675),
-                                        style=Stroke(width=12.3f/zoom,cap=StrokeCap.Round,
-                                            join=StrokeJoin.Round))
+                                    if(showRoute) {
+                                        val segments=active.route.segments
+                                        val i=routeCut.offset
+                                        if(i<segments.size) {
+                                            routePaint.strokeWidth=12.3f/zoom
+                                            drawIntoCanvas { canvas ->
+                                                val native=canvas.nativeCanvas
+                                                val t=routeCut.fraction
+                                                native.drawLine(segments[i]+(segments[i+2]-segments[i])*t,
+                                                    segments[i+1]+(segments[i+3]-segments[i+1])*t,
+                                                    segments[i+2],segments[i+3],routePaint)
+                                                if(i+4<segments.size) native.drawLines(segments,i+4,
+                                                    segments.size-i-4,routePaint)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

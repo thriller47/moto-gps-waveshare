@@ -16,5 +16,6 @@ data class LocalRenderFrame(
     val speedAlertDistanceM: Int? = null,
     val zoomWindow: List<GeoPointE6> = emptyList(),
     val courseFix: RenderCourseFix? = null,
-    val positionFixElapsedMs: Long = 0L
+    val positionFixElapsedMs: Long = 0L,
+    val matchedShapeProgressM: Double? = null
 )

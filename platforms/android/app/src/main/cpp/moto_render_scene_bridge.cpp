@@ -226,7 +226,7 @@ Java_com_motogps_android_jni_MotoRenderScene_nativeScreenSegments(
     JNIEnv* env, jobject, jfloatArray segments, jfloatArray output,
     jfloat dx, jfloat dy, jfloat rotation, jfloat ppm, jfloat anchorX,
     jfloat anchorY, jfloat width, jfloat height, jfloat margin,
-    jfloat depth, jfloat vertical, jfloat behind) {
+    jfloat depth, jfloat vertical, jfloat behind, jint firstOffset, jfloat firstFraction) {
     if (!segments || !output || !std::isfinite(dx) || !std::isfinite(dy) ||
         !std::isfinite(rotation) || !std::isfinite(ppm) || ppm<=0 ||
         !std::isfinite(anchorX) || !std::isfinite(anchorY) ||
@@ -235,7 +235,9 @@ Java_com_motogps_android_jni_MotoRenderScene_nativeScreenSegments(
         !std::isfinite(vertical) || vertical<=0 || !std::isfinite(behind) || behind<0)
         return 0;
     const jsize n=env->GetArrayLength(segments);
-    if (n==0 || n%4 || n/4>env->GetArrayLength(output)/5) return 0;
+    if (n==0 || n%4 || n/4>env->GetArrayLength(output)/5 ||
+        firstOffset<0 || firstOffset>=n || firstOffset%4 ||
+        !std::isfinite(firstFraction) || firstFraction<0 || firstFraction>1) return 0;
     auto* in=env->GetFloatArrayElements(segments,nullptr);
     if (!in) return 0;
     auto* out=env->GetFloatArrayElements(output,nullptr);
@@ -249,10 +251,13 @@ Java_com_motogps_android_jni_MotoRenderScene_nativeScreenSegments(
         {-anchorX-margin,-anchorY-margin,width-anchorX+margin,height-anchorY+margin},
         {depth,vertical,behind}};
     jsize count=0;
-    for (jsize i=0;i<n;i+=4) {
+    for (jsize i=firstOffset;i<n;i+=4) {
         moto::render::Point a{},b{};
         float weight=1.0f;
-        if (moto::render::screen_segment({in[i],in[i+1]},{in[i+2],in[i+3]},camera,a,b,weight)) {
+        const float fraction=i==firstOffset ? firstFraction : 0.0f;
+        const moto::render::Point start{in[i]+(in[i+2]-in[i])*fraction,
+            in[i+1]+(in[i+3]-in[i+1])*fraction};
+        if (moto::render::screen_segment(start,{in[i+2],in[i+3]},camera,a,b,weight)) {
             out[count++]=a.x; out[count++]=a.y;
             out[count++]=b.x; out[count++]=b.y; out[count++]=weight;
         }

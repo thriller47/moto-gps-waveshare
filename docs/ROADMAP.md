@@ -27,6 +27,7 @@ Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](.
 
 - [x] Retest D5c/d 09/12: fluidità avanzamento/rotazione durante guida raggiunta; zoom da rifinire. Scatti dopo arrivo ancora presenti nella build provata.
 - [ ] D5e: policy camera condivisa permette previsione/IMU anche in arrived, mantiene guardie fix e routing; easing zoom logaritmico 300/450 ms con limite velocità relativa. Implementato, da compilare e provare oltre l'arrivo, rotonde/svolte e arresto.
+- [ ] D5f: verde solo sul tracciato residuo, taglio per chainage e piccolo rifilo visuale durante predizione; nessun verde dopo arrivo. Implementato, testare 2D/2.5D, loop e ricalcoli.
 - [ ] D6 (studio): navigazione libera Android senza meta, produttore camera/contesto indipendente dalla rotta, HUD/zoom/cache/lifecycle dedicati, poi supporto ESP32 tramite E; specifica e decisione utente prima della realizzazione. Niente rotta fittizia, niente avvisi corridoio senza percorso.
 
 ### E — ESP32 terminale grafico, priorità autonomia

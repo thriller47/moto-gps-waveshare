@@ -41,6 +41,27 @@ class RenderGeometryIndexTest {
         assertEquals(listOf(2,2),counts(RenderGeometryIndex.build(lines).candidates(pose,100.0)))
     }
 
+    @Test fun trimUsesOrderedChainageAndRetainsFutureReturnLeg() {
+        val a=GeoPointE6(44000000,7000000)
+        val b=GeoPointE6(44001000,7000000)
+        val c=GeoPointE6(44002000,7000000)
+        val index=RenderGeometryIndex.build(listOf(listOf(a,b,c,b,a)))
+        val packed=index.candidates(pose,6000.0,55.5975)
+        assertEquals(listOf(5),counts(packed))
+        assertEquals(44000500,packed[1])
+        assertEquals(a.latitudeE6,packed[packed.size-2])
+        assertEquals(a.longitudeE6,packed.last())
+        assertTrue(index.candidates(pose,6000.0,Double.POSITIVE_INFINITY).isEmpty())
+    }
+
+    @Test fun trimAtBlockBoundaryDoesNotDuplicatePastEdges() {
+        val line=(0..130).map { GeoPointE6(44000000+it*10,7000000) }
+        val index=RenderGeometryIndex.build(listOf(line))
+        val packed=index.candidates(pose,6000.0,64*1.11195+0.00001)
+        assertEquals(listOf(65,3),counts(packed))
+        assertEquals(44000640,packed[1])
+    }
+
     @Test fun viewportScaleIsIndependentOfOrientation() {
         val portrait = RenderViewport(400,800,true)
         val landscape = RenderViewport(800,400,true)
