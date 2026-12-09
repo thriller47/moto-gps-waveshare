@@ -1428,7 +1428,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
         _localRenderFrame.value = LocalRenderFrame(snapshot, origin, full.points,
             context?.roads.orEmpty(), alert.takeIf { it.point != null }?.distanceM,
-            zoomWindow?.points.orEmpty(), androidRenderCourse)
+            zoomWindow?.points.orEmpty(), androidRenderCourse, lastFixElapsedMs)
     }
 
     @Volatile private var currentSnapshot: MotoBLENavigationSnapshot? = null
@@ -2612,7 +2612,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     val gnssStale = NavigationFixFreshness.isStaleWithSkewTolerance(hasFirstFix, ageMs)
                     // GPS accepted by LocationFixFilter is authoritative for
                     // route progress, distances, maneuvers and recorded replay.
-                    // Prediction belongs exclusively to the ESP32 map renderer.
+                    // Position prediction belongs only to display cameras (ESP32/Android).
                     val updatedSnap = if (_hasArrived.value)
                         (currentSnapshot?.copy() ?: snapshot.copy())
                     else updateManeuverAndDistance(lat, lon)

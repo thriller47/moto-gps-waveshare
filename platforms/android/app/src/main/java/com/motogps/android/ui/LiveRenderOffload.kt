@@ -1,5 +1,6 @@
 package com.motogps.android.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -131,6 +132,7 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
         var routeIndex = RenderGeometryIndex.build(emptyList())
         var roadIndexes = List(4) { RenderGeometryIndex.build(emptyList()) }
         val zoomSession = try { MotoRenderScene.ZoomSession() } catch (e: LinkageError) { null }
+        val zoomStabilizer=RenderZoomStabilizer()
         try {
         feed.collect { frame ->
             value = if (frame == null) {
@@ -139,7 +141,8 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                 val snapshot = frame.snapshot
                 val pose = RenderCameraPose(frame.origin.latitudeE6 / 1e6,
                     frame.origin.longitudeE6 / 1e6, snapshot.headingCentiDegrees / 100.0)
-                val zoom = zoomSession?.update(snapshot,frame.origin,frame.zoomWindow) ?: 1.0
+                val rawZoom = zoomSession?.update(snapshot,frame.origin,frame.zoomWindow) ?: 1.0
+                val zoom = zoomStabilizer.update(snapshot,rawZoom)
                 val scene = if (!snapshot.hasFix || snapshot.gnssStale || frame.fullRoute.size < 2) null
                 else {
                     if (routeSource !== frame.fullRoute) {
@@ -191,12 +194,19 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                 target.input.snapshot.hasFix && !target.input.snapshot.gnssStale &&
                 target.input.snapshot.speedDeciKPH>=72 && !target.input.snapshot.offRoute
         }?.degrees
+        val predictor=RenderPositionPredictor()
+        fun speed(target: ProjectedFrame)=target.input.snapshot.speedDeciKPH/36.0
+        fun canPredict(target: ProjectedFrame): Boolean {
+            val s=target.input.snapshot
+            return s.stateName=="navigating" && s.hasFix && !s.gnssStale && !s.offRoute
+        }
         var lastNs=0L
         while(isActive) {
             val next=latestTarget.value
             val previous=motion.value
             if(next==null) {
                 motion.value=null
+                predictor.reset()
                 lastNs=0L
                 snapshotFlow { latestTarget.value }.first { it!=null }
                 continue
@@ -205,12 +215,19 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
             if(previous==null || !previous.projected.sameRoute(next) ||
                 previous.projected.viewport!=next.viewport ||
                 previous.pose.distanceTo(next.pose)>RenderCameraPose.RESET_DISTANCE_M) {
+                predictor.reset()
+                predictor.advance(next.pose,next.input.positionFixElapsedMs,SystemClock.elapsedRealtime(),
+                    speed(next),nextPose.heading,canPredict(next))
                 motion.value=AnimatedRenderFrame(next,nextPose)
                 lastNs=0L
                 continue
             }
-            if(previous.pose==nextPose && previous.zoom==next.zoom) {
-                if(previous.projected!==next) motion.value=AnimatedRenderFrame(next,nextPose)
+            val needsPositionTick=predictor.needsTick(SystemClock.elapsedRealtime(),
+                next.input.positionFixElapsedMs,speed(next),canPredict(next))
+            // After a bounded GPS outage, keep the last predicted position
+            // rather than springing backwards to the old measured fix.
+            if(!needsPositionTick && previous.pose.heading==nextPose.heading && previous.zoom==next.zoom) {
+                if(previous.projected!==next) motion.value=AnimatedRenderFrame(next,previous.pose,previous.zoom)
                 lastNs=0L
                 val initialHeading=fusedFor(next)
                 snapshotFlow { latestTarget.value to fusedFor(next) }
@@ -226,14 +243,19 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
             if(!previous.projected.sameRoute(target) ||
                 previous.projected.viewport!=target.viewport ||
                 previous.pose.distanceTo(target.pose)>RenderCameraPose.RESET_DISTANCE_M) {
+                predictor.reset()
+                predictor.advance(target.pose,target.input.positionFixElapsedMs,SystemClock.elapsedRealtime(),
+                    speed(target),targetPose.heading,canPredict(target))
                 motion.value=AnimatedRenderFrame(target,targetPose)
                 lastNs=0L
             } else {
                 val followed=previous.pose.follow(targetPose,dt)
-                // The fused heading already has drift correction. Do not
-                // apply another 160 ms GPS-only heading filter to it.
-                val pose=if(fused!=null) followed.copy(heading=fused) else followed
-                motion.value=AnimatedRenderFrame(target,pose,
+                val displayHeading=fused ?: followed.heading
+                val predicted=predictor.advance(target.pose,target.input.positionFixElapsedMs,
+                    SystemClock.elapsedRealtime(),speed(target),displayHeading,canPredict(target))
+                // Position prediction is display-only, and heading fusion
+                // remains independent of the geometry worker.
+                motion.value=AnimatedRenderFrame(target,predicted.copy(heading=displayHeading),
                     RenderCameraPose.followZoom(previous.zoom,target.zoom,dt))
             }
         }

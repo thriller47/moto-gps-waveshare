@@ -21,6 +21,10 @@ Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](.
 
 - [ ] D5b: GPS+IMU Android opzionale, game rotation vector relativo senza magnetometro, GPS assoluto e correzione timestamp-aware; fallback, lifecycle, test e log. Implementata, da compilare e confrontare con solo GPS a telefono fissato. E resta subordinata a collaudo Android.
 
+- [x] Retest D5a/b 09/12: artefatti assenti 2D/2.5D e rotazione GPS+IMU confermata su strada.
+- [ ] D5c: previsione posizione camera tra fix (1,6 s, correzione graduale, heading visuale, stop/reset). Implementata, da compilare e collaudare.
+- [ ] D5d: stabilizzazione zoom per manovra/progresso, rilascio dopo uscita e isteresi geometrica. Implementata, da verificare su svolte/rotonde/tornanti. E resta subordinata a collaudo Android.
+
 ### E — ESP32 terminale grafico, priorità autonomia
 
 Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare, riduzione corrente/energia, qualità e latenza non peggiorate. Niente rincorsa a 60 FPS. Cadenza adattiva da fermo. Nessun risultato energetico ancora misurato.
