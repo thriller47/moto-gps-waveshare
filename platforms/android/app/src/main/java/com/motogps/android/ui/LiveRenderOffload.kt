@@ -108,7 +108,7 @@ private fun RenderGeometryIndex.layer(pose: RenderCameraPose, radius: Double,
 @Composable
 fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = Modifier,
                       night: Boolean = true, fullScreen: Boolean = false,
-                      perspectivePercent: Int = 0, gyroHeading: Boolean = false) {
+                      perspectivePercent: Int = 0, gyroHeading: Boolean = true) {
     val background = if (night) Color(0xFF141719) else Color(0xFFF4F3EF)
     val roadColor = if (night) Color(0xFF555B60) else Color(0xFFB4B8BA)
     val foreground = if (night) Color.White else Color(0xFF182020)
@@ -148,9 +148,12 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                 val snapshot = frame.snapshot
                 val pose = RenderCameraPose(frame.origin.latitudeE6 / 1e6,
                     frame.origin.longitudeE6 / 1e6, snapshot.headingCentiDegrees / 100.0)
-                val rawZoom = zoomSession?.update(snapshot,frame.origin,frame.zoomWindow) ?: 1.0
-                val zoom = zoomStabilizer.update(snapshot,rawZoom)
-                val scene = if (!snapshot.hasFix || snapshot.gnssStale || frame.fullRoute.size < 2) null
+                val free=snapshot.stateName=="free"
+                val zoom = if(free) FreeMapZoom.target(snapshot.speedDeciKPH)
+                    else zoomStabilizer.update(snapshot,
+                        zoomSession?.update(snapshot,frame.origin,frame.zoomWindow) ?: 1.0)
+                val scene = if (!snapshot.hasFix || snapshot.gnssStale ||
+                    (!free && frame.fullRoute.size < 2)) null
                 else {
                     if (routeSource !== frame.fullRoute) {
                         routeIndex = RenderGeometryIndex.build(listOf(frame.fullRoute))
@@ -168,7 +171,7 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                     val radius = if (perspectivePercent > 0) maxOf(viewport.queryRadiusM,6000.0)
                         else viewport.queryRadiusM
                     try {
-                        val from=if(snapshot.stateName=="arrived") Double.POSITIVE_INFINITY
+                        val from=if(snapshot.stateName=="arrived" || free) Double.POSITIVE_INFINITY
                             else frame.matchedShapeProgressM ?: 0.0
                         val route = routeIndex.layer(pose,radius,from)
                         val roads = roadIndexes.map { it.layer(pose,radius) }
@@ -284,7 +287,7 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                 val y = viewport.anchorY
                 val zoom = displayed.zoom.toFloat()
                 val ppm = viewport.pixelsPerMetre * zoom
-                val showRoute=current?.snapshot?.stateName!="arrived"
+                val showRoute=current?.snapshot?.stateName=="navigating"
                 val routeCut=if(showRoute && source.input.matchedShapeProgressM!=null &&
                     !source.input.snapshot.offRoute)
                     RenderRouteCut.find(active.route.segments,correction.dx,correction.dy,7f/zoom)

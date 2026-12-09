@@ -28,8 +28,9 @@ Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](.
 - [x] Retest D5c/d 09/12: fluidità avanzamento/rotazione durante guida raggiunta; zoom da rifinire. Scatti dopo arrivo ancora presenti nella build provata.
 - [ ] D5e: policy camera condivisa permette previsione/IMU anche in arrived, mantiene guardie fix e routing; easing zoom logaritmico 300/450 ms con limite velocità relativa. Implementato, da compilare e provare oltre l'arrivo, rotonde/svolte e arresto.
 - [ ] D5f: verde solo sul tracciato residuo, taglio per chainage e piccolo rifilo visuale durante predizione; nessun verde dopo arrivo. Implementato, testare 2D/2.5D, loop e ricalcoli.
-- [ ] D5g: tempo residuo aggiornato sul progresso effettivo, tempi Valhalla per step e fallback dal totale iniziale, senza nuove richieste. Implementato, testare sosta/tappe/reroute/arrivo e snapshot BLE.
-- [ ] D6 (studio): navigazione libera Android senza meta, produttore camera/contesto indipendente dalla rotta, HUD/zoom/cache/lifecycle dedicati, poi supporto ESP32 tramite E; specifica e decisione utente prima della realizzazione. Niente rotta fittizia, niente avvisi corridoio senza percorso.
+- [x] D5g: tempo residuo aggiornato sul progresso effettivo, tempi Valhalla per step e fallback dal totale iniziale, senza nuove richieste. Utente conferma compilazione e collaudo OK 09/12; scenari specifici e CI non documentati.
+- [ ] D6a: navigazione libera Android senza meta implementata, feed separato, GPS+IMU automatico e fallback, mappa offline, selettore 2D/200/250, zoom per velocità, limite locale, lifecycle. Build/strada da verificare.
+- [ ] D6b: studiare matching direzionale, avvisi libera, transizione dopo arrivo; supporto ESP32 tramite E. Niente rotta fittizia o avvisi corridoio senza percorso.
 
 ### E — ESP32 terminale grafico, priorità autonomia
 

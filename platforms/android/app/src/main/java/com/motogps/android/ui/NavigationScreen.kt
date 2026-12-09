@@ -986,6 +986,10 @@ fun NavigationScreen(
     isNavigating: Boolean = false,
     hasArrived: Boolean = false,
     localRenderFrame: kotlinx.coroutines.flow.StateFlow<com.motogps.android.viewmodel.LocalRenderFrame?>? = null,
+    freeNavigation: Boolean = false,
+    freeRenderFrame: kotlinx.coroutines.flow.StateFlow<com.motogps.android.viewmodel.LocalRenderFrame?>? = null,
+    onStartFreeNavigation: () -> Unit = {},
+    onStopFreeNavigation: () -> Unit = {},
     currentLocation: Pair<Double, Double>? = null,
     savedMaps: List<SavedMapInfo> = emptyList(),
     photonInstalledBytes: Long = 0L,
@@ -3321,6 +3325,23 @@ fun NavigationScreen(
         )
     }
 
+    if (freeNavigation && freeRenderFrame != null && !isNavigating) {
+        androidx.activity.compose.BackHandler { onStopFreeNavigation() }
+        FullNavigationOffload(
+            feed = freeRenderFrame,
+            night = nightMapEnabled,
+            onToggleNight = {
+                nightMapEnabled = !nightMapEnabled
+                mapPreferences.edit().putBoolean("night_map", nightMapEnabled).apply()
+            },
+            hasArrived = false,
+            onOverview = onStopFreeNavigation,
+            onStop = onStopFreeNavigation,
+            freeMode = true
+        )
+        return
+    }
+
     val displayConnected = NavigationReconnectPolicy.isReady(connectionState)
     var showFullNavigation by remember(isNavigating) { mutableStateOf(true) }
     if (isNavigating && localRenderFrame != null && showFullNavigation) {
@@ -4186,6 +4207,16 @@ fun NavigationScreen(
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Button(
+                        onClick = {
+                            focusManager.clearFocus()
+                            onStartFreeNavigation()
+                        },
+                        enabled = !isLoading && !isNavigating && !isDownloadingMap &&
+                            !photonImporting && !valhallaImporting,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(28.dp)
+                    ) { Text("Navigazione libera", style = MaterialTheme.typography.labelLarge) }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)

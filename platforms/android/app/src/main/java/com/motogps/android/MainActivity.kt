@@ -431,6 +431,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val roadDnaKeyStatus = viewModel.roadDnaKeyStatus.collectAsState().value
             val roadDnaKeyBusy = viewModel.roadDnaKeyBusy.collectAsState().value
             val isNavigating = viewModel.isNavigating.collectAsState().value
+            val freeNavigation = viewModel.freeNavigation.collectAsState().value
             val hasArrived = viewModel.hasArrived.collectAsState().value
             val currentLocation = viewModel.currentLocation.collectAsState().value
             val downloadStatus = viewModel.downloadStatus.collectAsState().value
@@ -625,6 +626,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     isNavigating = isNavigating,
                     hasArrived = hasArrived,
                     localRenderFrame = viewModel.localRenderFrame,
+                    freeNavigation = freeNavigation,
+                    freeRenderFrame = viewModel.freeRenderFrame,
+                    onStartFreeNavigation = { viewModel.startFreeNavigation(this@MainActivity) },
+                    onStopFreeNavigation = { viewModel.stopFreeNavigation() },
                     currentLocation = currentLocation,
                     savedMaps = savedMaps,
                     onRouteOptionSelect = { index ->
@@ -770,10 +775,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     override fun onResume() {
         super.onResume()
+        viewModel.setFreeMapForeground(true)
         registerSensors()
     }
 
     override fun onPause() {
+        viewModel.setFreeMapForeground(false)
         super.onPause()
         unregisterSensors()
     }

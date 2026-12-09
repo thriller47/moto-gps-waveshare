@@ -1349,6 +1349,112 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     // Android scene is independent of the GATT connection and BLE geometry budgets.
     private val _localRenderFrame = MutableStateFlow<LocalRenderFrame?>(null)
     val localRenderFrame: StateFlow<LocalRenderFrame?> = _localRenderFrame
+    // A separate local-only feed: legacy idle BLE telemetry must never
+    // overwrite a free-map frame or send an unsupported free state to ESP32.
+    private val _freeNavigation = MutableStateFlow(false)
+    val freeNavigation: StateFlow<Boolean> = _freeNavigation
+    private val _freeRenderFrame = MutableStateFlow<LocalRenderFrame?>(null)
+    val freeRenderFrame: StateFlow<LocalRenderFrame?> = _freeRenderFrame
+    private var freeMapJob: Job? = null
+    private var freeMapForeground = false
+    private var freeMapContext: Context? = null
+
+    fun startFreeNavigation(context: Context) {
+        if (_freeNavigation.value || componentImportBlocked()) return
+        freeMapContext=context.applicationContext
+        resetAndroidRoadContext()
+        _freeNavigation.value=true
+        DiagnosticLog.event("ANDROID_FREE_MAP","start")
+        resumeFreeMap()
+    }
+
+    fun setFreeMapForeground(visible: Boolean) {
+        freeMapForeground=visible
+        if(visible) resumeFreeMap()
+        else {
+            freeMapJob?.cancel()
+            freeMapJob=null
+            if(_freeNavigation.value) {
+                resetAndroidRoadContext()
+                _freeRenderFrame.value=null
+            }
+        }
+    }
+
+    fun stopFreeNavigation() {
+        if(!_freeNavigation.value) return
+        _freeNavigation.value=false
+        freeMapJob?.cancel()
+        freeMapJob=null
+        freeMapContext=null
+        resetAndroidRoadContext()
+        _freeRenderFrame.value=null
+        DiagnosticLog.event("ANDROID_FREE_MAP","stop")
+    }
+
+    private fun resumeFreeMap() {
+        val context=freeMapContext ?: return
+        if(!_freeNavigation.value || !freeMapForeground || freeMapJob?.isActive==true) return
+        freeMapJob=viewModelScope.launch {
+            var limitFix=-1L
+            var limitRoads: List<MapRoadSegment>?=null
+            var limit=0
+            while(_freeNavigation.value && freeMapForeground) {
+                val now=SystemClock.elapsedRealtime()
+                val fix=lastFixElapsedMs
+                val fresh=!NavigationFixFreshness.isStaleWithSkewTolerance(hasFirstFix,now-fix)
+                val (lat,lon)=currentLocation.value
+                if(fresh && hasFirstFix) refreshAndroidRoadContext(lat,lon,context)
+                val roads=androidRoadContext?.takeIf {
+                    calculateDistanceMeters(lat,lon,it.center.latitudeE6/1e6,
+                        it.center.longitudeE6/1e6)<=1200.0
+                }?.roads.orEmpty()
+                if(fresh && hasFirstFix && (fix!=limitFix || roads!==limitRoads)) {
+                    // Same local road evidence as guided mode, but do not
+                    // inherit a speed limit from a completed itinerary.
+                    limit=withContext(Dispatchers.Default) {
+                        var nearest=50.0
+                        var result=0
+                        for(road in roads) for(i in 0 until road.points.lastIndex) {
+                            val distance=distanceToSegmentMeters(lat,lon,road.points[i],road.points[i+1])
+                            if(distance<nearest) {
+                                nearest=distance
+                                result=road.maxSpeedKph
+                            }
+                        }
+                        result
+                    }
+                    limitFix=fix
+                    limitRoads=roads
+                }
+                // Do not publish mixed positions/timestamps if a newer fix
+                // arrived while the speed-limit worker was running.
+                if(fix==lastFixElapsedMs && _freeNavigation.value && freeMapForeground) {
+                    val snapshot=MotoBLENavigationSnapshot(
+                        stateName="free",networkName="online",displayPageName="navigation",
+                        maneuverName="none",trafficName="none",hasDestination=false,
+                        hasFix=hasFirstFix,gnssStale=!fresh,offRoute=false,
+                        routeRequestInFlight=false,trafficRequestInFlight=false,
+                        routeToken=0L,routeGeneration=0L,maneuverID=0L,
+                        distanceToManeuverM=0L,remainingDistanceM=0L,remainingDurationS=0L,
+                        routeProgressM=0L,totalDistanceM=0L,
+                        speedDeciKPH=if(fresh) currentSpeedDeciKph else 0,
+                        speedLimitKPH=if(fresh) limit else 0,
+                        headingCentiDegrees=currentHeadingCentiDeg,
+                        accuracyDecimeters=50,crossTrackDecimeters=0,roundaboutExit=0,
+                        instructionText="")
+                    _freeRenderFrame.value=LocalRenderFrame(snapshot,
+                        GeoPointE6((lat*1e6).roundToInt(),(lon*1e6).roundToInt()),
+                        emptyList(),roads,courseFix=androidRenderCourse,
+                        positionFixElapsedMs=fix)
+                }
+                delay(200L)
+            }
+        }
+    }
+
+    private fun androidCameraActive(): Boolean =
+        _isNavigating.value || (_freeNavigation.value && freeMapForeground)
     @Volatile private var androidZoomWindow: MotoBLERouteGeometry? = null
     private data class AndroidRoadContext(val center: GeoPointE6,
         val roads: List<MapRoadSegment>)
@@ -1367,7 +1473,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     private fun refreshAndroidRoadContext(lat: Double, lon: Double, context: Context) {
-        if (!_isNavigating.value || androidRoadJob?.isActive == true) return
+        if (!androidCameraActive() || androidRoadJob?.isActive == true) return
         val now = SystemClock.elapsedRealtime()
         val previous = androidRoadContext
         if (now - androidRoadAttemptMs < 3_000L && androidRoadAttemptMs != 0L) return
@@ -1376,6 +1482,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 previous.center.longitudeE6 / 1e6) < 180.0) return
         androidRoadAttemptMs = now
         val session = navigationSessionId
+        val free = _freeNavigation.value
         androidRoadJob = viewModelScope.launch {
             try {
                 val center = GeoPointE6((lat * 1e6).roundToInt(), (lon * 1e6).roundToInt())
@@ -1392,7 +1499,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         queryMaxLonE6 = (center.longitudeE6 + lonDelta).coerceAtMost(180000000)
                     ).filter { it.roadClass in 0..3 && it.points.size >= 2 }
                 }
-                if (session != navigationSessionId || !_isNavigating.value) return@launch
+                if (session != navigationSessionId || !androidCameraActive() ||
+                    free != _freeNavigation.value) return@launch
                 if (roads.isNotEmpty()) {
                     androidRoadContext = AndroidRoadContext(center, roads)
                     androidRoadSuccessMs = SystemClock.elapsedRealtime()
@@ -2505,6 +2613,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             return
         }
         if (_isLoading.value || _isNavigating.value) return
+        stopFreeNavigation()
 
         aiBleConfirmationText = null
         aiBleConfirmationUntilMs = 0L
@@ -3542,7 +3651,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     private fun componentImportBlocked(): Boolean =
-        _isNavigating.value || _isLoading.value || _isDownloadingMap.value ||
+        _freeNavigation.value || _isNavigating.value || _isLoading.value || _isDownloadingMap.value ||
             _photonImporting.value || _valhallaImporting.value || mapDownloadJob?.isActive == true
 
     private fun importStandaloneComponent(context: Context, label: String,
@@ -4289,6 +4398,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     override fun onCleared() {
+        stopFreeNavigation()
         activeSearchSignal?.cancel()
         roadDnaCancelSignal?.cancel()
         rerouteJob?.cancel()

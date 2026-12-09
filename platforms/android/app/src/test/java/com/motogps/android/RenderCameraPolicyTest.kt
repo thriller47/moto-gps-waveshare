@@ -27,6 +27,15 @@ class RenderCameraPolicyTest {
         assertTrue(RenderCameraPolicy.canFuse(arrived.copy(offRoute=true)))
     }
 
+    @Test fun freeMapNeedsNoRouteIdentityOrDestination() {
+        val free=navigating.copy(stateName="free",hasDestination=false,
+            routeToken=0L,routeGeneration=0L)
+        assertTrue(RenderCameraPolicy.canTrack(free))
+        assertTrue(RenderCameraPolicy.canFuse(free))
+        assertFalse(RenderCameraPolicy.canTrack(free.copy(gnssStale=true)))
+        assertFalse(RenderCameraPolicy.canFuse(free.copy(speedDeciKPH=0)))
+    }
+
     @Test fun safetyGuardsRemainEffective() {
         val arrived=navigating.copy(stateName="arrived")
         assertFalse(RenderCameraPolicy.canTrack(arrived.copy(gnssStale=true)))

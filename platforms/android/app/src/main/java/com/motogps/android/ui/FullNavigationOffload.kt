@@ -13,7 +13,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,7 +27,8 @@ fun FullNavigationOffload(
     onToggleNight: () -> Unit,
     hasArrived: Boolean,
     onOverview: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    freeMode: Boolean = false
 ) {
     val view = LocalView.current
     DisposableEffect(view) {
@@ -44,16 +44,17 @@ fun FullNavigationOffload(
     val panel = if (night) Color(0xFF25292C) else Color.White
     var confirmStop by remember { mutableStateOf(false) }
     var perspective by rememberSaveable { mutableStateOf(200) }
-    var gyroHeading by rememberSaveable { mutableStateOf(false) }
-    val context=LocalContext.current
-    val gyroAvailable=remember(context) { hasGameRotationSensor(context) }
     fun distance(m: Long): String = if (m < 1000) "$m m"
         else String.format(Locale.ITALY, "%.1f km", m / 1000.0)
 
     val guidance: @Composable (Modifier, Boolean) -> Unit = { modifier, compact ->
         Surface(color = panel, contentColor = fg, modifier = modifier) {
             Column(Modifier.padding(if (compact) 10.dp else 16.dp)) {
-                if (hasArrived) {
+                if (freeMode) {
+                    Text("Navigazione libera", fontSize = if (compact) 20.sp else 25.sp,
+                        fontWeight = FontWeight.Bold)
+                    if (!fresh) Text("Attesa GPS", fontSize = 14.sp)
+                } else if (hasArrived) {
                     Text("Destinazione raggiunta", fontSize = if (compact) 20.sp else 25.sp,
                         fontWeight = FontWeight.Bold)
                 } else if (!fresh) {
@@ -75,14 +76,10 @@ fun FullNavigationOffload(
     val map: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier) {
             LiveRenderOffload(feed, Modifier.fillMaxSize(), night, fullScreen = true,
-                perspectivePercent = perspective, gyroHeading = gyroHeading && gyroAvailable)
+                perspectivePercent = perspective)
             Surface(color = panel, contentColor = fg, shape = MaterialTheme.shapes.small,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
                 Row {
-                    TextButton(enabled=gyroAvailable,onClick={ gyroHeading=!gyroHeading },
-                        contentPadding=PaddingValues(horizontal=6.dp)) {
-                        Text(if(gyroHeading && gyroAvailable) "GPS+IMU" else "GPS")
-                    }
                     TextButton(onClick = { perspective = when(perspective) {
                         0 -> 200
                         200 -> 250
@@ -103,7 +100,7 @@ fun FullNavigationOffload(
                             fontWeight = FontWeight.Bold)
                     }
                 }
-                frame?.speedAlertDistanceM?.let { meters ->
+                if (!freeMode) frame?.speedAlertDistanceM?.let { meters ->
                     Surface(color = Color(0xFFFFC45B), contentColor = Color(0xFF242018),
                         modifier = Modifier.align(Alignment.TopCenter).padding(8.dp)) {
                         Text("Autovelox · ${distance(meters.toLong())}",
@@ -116,7 +113,7 @@ fun FullNavigationOffload(
     val summary: @Composable (Modifier, Boolean) -> Unit = { modifier, compact ->
         Surface(color = panel, contentColor = fg, modifier = modifier) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                if (snapshot != null && fresh && !hasArrived) {
+                if (snapshot != null && fresh && !hasArrived && !freeMode) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text("All’arrivo", fontSize = if (compact) 12.sp else 14.sp)
@@ -133,7 +130,14 @@ fun FullNavigationOffload(
                         }
                     }
                 }
-                if (compact) {
+                if (freeMode) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onToggleNight, modifier = Modifier.weight(1f)) {
+                            Text(if (night) "Giorno" else "Notte")
+                        }
+                        Button(onClick = onStop, modifier = Modifier.weight(1f)) { Text("Termina") }
+                    }
+                } else if (compact) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutlinedButton(onClick = onOverview, modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Percorso") }

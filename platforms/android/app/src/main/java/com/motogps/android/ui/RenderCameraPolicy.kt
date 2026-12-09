@@ -14,7 +14,7 @@ internal object RenderCameraPolicy {
         return when(snapshot.stateName) {
             "navigating" -> !snapshot.offRoute
             // The previous route's offRoute flag is no longer meaningful.
-            "arrived" -> true
+            "arrived", "free" -> true
             else -> false
         }
     }
