@@ -9,6 +9,7 @@ internal class RenderPositionPredictor {
     private var pose: RenderCameraPose?=null
     private var lastFixMs=0L
     private var lastTickMs=0L
+    private var lastUsable=false
     private var lastAnchorHeading=0.0
     private var previousHeading=0.0
     private var northResidual=0.0
@@ -18,6 +19,7 @@ internal class RenderPositionPredictor {
         pose=null
         lastFixMs=0L
         lastTickMs=0L
+        lastUsable=false
         northResidual=0.0
         eastResidual=0.0
     }
@@ -27,7 +29,7 @@ internal class RenderPositionPredictor {
             speed.isFinite() && speed in 1.5..50.0
 
     fun needsTick(now: Long, fixMs: Long, speed: Double, usable: Boolean): Boolean =
-        pose==null || fixMs!=lastFixMs || moving(now,fixMs,speed,usable) ||
+        pose==null || usable!=lastUsable || fixMs!=lastFixMs || moving(now,fixMs,speed,usable) ||
             hypot(northResidual,eastResidual)>0.05
 
     fun advance(measured: RenderCameraPose, fixMs: Long, now: Long, speed: Double,
@@ -42,6 +44,7 @@ internal class RenderPositionPredictor {
             pose=measured
             lastFixMs=fixMs
             lastTickMs=now
+            lastUsable=usable
             lastAnchorHeading=heading
             previousHeading=heading
             return measured
@@ -82,7 +85,14 @@ internal class RenderPositionPredictor {
         position=move(position,dn,de)
         northResidual-=dn
         eastResidual-=de
+        // Bound spatial drift as well as time. In particular a fast rider
+        // must never cross the 55 m discontinuity guard on the same fix.
+        val gap=position.distanceTo(measured)
+        if(gap>MAX_PREDICTION_METRES) {
+            position=measured.interpolate(position,MAX_PREDICTION_METRES/gap)
+        }
         lastTickMs=now
+        lastUsable=usable
         previousHeading=heading
         pose=position
         return position
@@ -90,6 +100,7 @@ internal class RenderPositionPredictor {
 
     companion object {
         const val MAX_PREDICTION_MS=1600L
+        const val MAX_PREDICTION_METRES=45.0
         private const val METRES_PER_DEGREE=111195.0
         private fun delta(deg: Double)=((deg+180.0)%360.0+360.0)%360.0-180.0
         private fun move(p: RenderCameraPose,north: Double,east: Double): RenderCameraPose =

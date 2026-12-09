@@ -33,6 +33,14 @@ class RenderPositionPredictorTest {
         assertEquals(0.0,a.distanceTo(b),0.01)
         assertFalse(p.needsTick(2800,1000,10.0,true))
     }
+    @Test fun fastMotionCannotCrossDiscontinuityGuard() {
+        val p=RenderPositionPredictor()
+        p.advance(origin,1000,1000,50.0,0.0,true)
+        var a=origin
+        for(i in 1..16) a=p.advance(origin,1000,1000+i*100L,50.0,0.0,true)
+        assertTrue(origin.distanceTo(a) in 44.9..45.1)
+        assertTrue(p.needsTick(2800,1000,50.0,false))
+    }
     @Test fun stoppedBikeDoesNotDriftAndInvalidRouteResets() {
         val p=RenderPositionPredictor()
         p.advance(origin,1000,1000,0.0,0.0,true)
