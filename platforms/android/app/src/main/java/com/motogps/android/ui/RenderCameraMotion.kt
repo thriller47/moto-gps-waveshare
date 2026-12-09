@@ -57,9 +57,27 @@ internal data class RenderCameraPose(val lat: Double, val lon: Double, val headi
         const val POSITION_TAU_S = 0.055
         const val HEADING_TAU_S = 0.16
 
+        // Perceived scale changes are multiplicative. Ease in log space,
+        // with a bounded relative rate, so a native 1x -> 4x target step
+        // does not become an abrupt expansion of the entire viewport.
+        // Release is intentionally a little slower than approach.
+        const val ZOOM_IN_TAU_S = 0.30
+        const val ZOOM_OUT_TAU_S = 0.45
+        const val ZOOM_IN_MAX_LOG_RATE = 2.4
+        const val ZOOM_OUT_MAX_LOG_RATE = 1.8
+
         fun followZoom(from: Double, to: Double, dtSeconds: Double): Double {
-            val next=from+(to-from)*(1.0-exp(-dtSeconds.coerceIn(0.0,0.1)/0.10))
-            return if(abs(to-next)<0.002) to else next
+            val target=if(to.isFinite()) to.coerceIn(1.0,4.0) else 1.0
+            val start=if(from.isFinite()) from.coerceIn(1.0,4.0) else target
+            val dt=dtSeconds.coerceIn(0.0,0.1)
+            if(dt==0.0 || start==target) return start
+            val error=ln(target/start)
+            val entering=error>0.0
+            val tau=if(entering) ZOOM_IN_TAU_S else ZOOM_OUT_TAU_S
+            val rate=if(entering) ZOOM_IN_MAX_LOG_RATE else ZOOM_OUT_MAX_LOG_RATE
+            val step=(error*(1.0-exp(-dt/tau))).coerceIn(-rate*dt,rate*dt)
+            val next=(start*exp(step)).coerceIn(minOf(start,target),maxOf(start,target))
+            return if(abs(target-next)<0.002 && abs(ln(target/start))<=rate*dt) target else next
         }
     }
 }

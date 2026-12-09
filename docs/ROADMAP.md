@@ -25,6 +25,10 @@ Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](.
 - [ ] D5c: previsione posizione camera tra fix (1,6 s/45 m, correzione graduale, heading visuale, stop/reset). Implementata, da compilare e collaudare.
 - [ ] D5d: stabilizzazione zoom per manovra/progresso, rilascio dopo uscita e isteresi geometrica. Implementata, da verificare su svolte/rotonde/tornanti. E resta subordinata a collaudo Android.
 
+- [x] Retest D5c/d 09/12: fluidità avanzamento/rotazione durante guida raggiunta; zoom da rifinire. Scatti dopo arrivo ancora presenti nella build provata.
+- [ ] D5e: policy camera condivisa permette previsione/IMU anche in arrived, mantiene guardie fix e routing; easing zoom logaritmico 300/450 ms con limite velocità relativa. Implementato, da compilare e provare oltre l'arrivo, rotonde/svolte e arresto.
+- [ ] D6 (studio): navigazione libera Android senza meta, produttore camera/contesto indipendente dalla rotta, HUD/zoom/cache/lifecycle dedicati, poi supporto ESP32 tramite E; specifica e decisione utente prima della realizzazione. Niente rotta fittizia, niente avvisi corridoio senza percorso.
+
 ### E — ESP32 terminale grafico, priorità autonomia
 
 Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare, riduzione corrente/energia, qualità e latenza non peggiorate. Niente rincorsa a 60 FPS. Cadenza adattiva da fermo. Nessun risultato energetico ancora misurato.

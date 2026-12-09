@@ -191,15 +191,12 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
             gyroHeading &&
             it.routeToken==target.input.snapshot.routeToken &&
                 it.routeGeneration==target.input.snapshot.routeGeneration &&
-                target.input.snapshot.hasFix && !target.input.snapshot.gnssStale &&
-                target.input.snapshot.speedDeciKPH>=72 && !target.input.snapshot.offRoute
+                RenderCameraPolicy.canFuse(target.input.snapshot)
         }?.degrees
         val predictor=RenderPositionPredictor()
         fun speed(target: ProjectedFrame)=target.input.snapshot.speedDeciKPH/36.0
-        fun canPredict(target: ProjectedFrame): Boolean {
-            val s=target.input.snapshot
-            return s.stateName=="navigating" && s.hasFix && !s.gnssStale && !s.offRoute
-        }
+        fun canPredict(target: ProjectedFrame): Boolean =
+            RenderCameraPolicy.canTrack(target.input.snapshot)
         var lastNs=0L
         while(isActive) {
             val next=latestTarget.value

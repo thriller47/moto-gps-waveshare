@@ -65,6 +65,33 @@ class RenderCameraMotionTest {
         assertTrue(a.heading in 0.0..90.0)
     }
 
+    @Test fun zoomApproachAndReleaseAreMonotonicAndRateLimited() {
+        var zoom=1.0
+        val dt=1.0/60.0
+        repeat(240) {
+            val next=RenderCameraPose.followZoom(zoom,4.0,dt)
+            assertTrue(next in zoom..4.0)
+            assertTrue(kotlin.math.ln(next/zoom)<=RenderCameraPose.ZOOM_IN_MAX_LOG_RATE*dt+1e-8)
+            zoom=next
+        }
+        assertEquals(4.0,zoom,0.002)
+        repeat(360) {
+            val next=RenderCameraPose.followZoom(zoom,1.0,dt)
+            assertTrue(next in 1.0..zoom)
+            assertTrue(kotlin.math.ln(zoom/next)<=RenderCameraPose.ZOOM_OUT_MAX_LOG_RATE*dt+1e-8)
+            zoom=next
+        }
+        assertEquals(1.0,zoom,0.002)
+    }
+
+    @Test fun zoomResponseIsFrameRateIndependentForSmallChanges() {
+        var a=2.0
+        var b=2.0
+        repeat(12) { a=RenderCameraPose.followZoom(a,2.4,1.0/60.0) }
+        repeat(24) { b=RenderCameraPose.followZoom(b,2.4,1.0/120.0) }
+        assertEquals(a,b,1e-8)
+    }
+
     @Test fun gpsJumpIsDetectable() {
         val a = RenderCameraPose(44.0, 7.0, 0.0)
         assertTrue(a.distanceTo(a.copy(lat = 44.001)) > RenderCameraPose.RESET_DISTANCE_M)

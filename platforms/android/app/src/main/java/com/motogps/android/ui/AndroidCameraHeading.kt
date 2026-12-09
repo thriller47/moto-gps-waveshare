@@ -65,8 +65,7 @@ private class AndroidCameraHeadingController(
         val old=frame
         frame=next
         val s=next?.snapshot
-        val usable=s!=null && s.stateName=="navigating" &&
-            s.hasFix && !s.gnssStale && !s.offRoute && s.speedDeciKPH>=72
+        val usable=s!=null && RenderCameraPolicy.canFuse(s)
         val changed=old?.snapshot?.routeToken!=s?.routeToken ||
             old?.snapshot?.routeGeneration!=s?.routeGeneration
         if(changed || !usable) reset()
