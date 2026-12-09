@@ -38,6 +38,9 @@ internal class SpeedPackLocalData(
         return result
     }
 
+    fun evidenceForRecord(raw: SpeedPackRouteMatcher.Evidence): List<SpeedPackRouteMatcher.Evidence> =
+        byRecord[raw.source to raw.id].orEmpty()
+
     fun evidenceFor(raw: List<SpeedPackRouteMatcher.Match>): List<SpeedPackRouteMatcher.Evidence> =
         raw.map { it.evidence.source to it.evidence.id }.distinct()
             .flatMap { byRecord[it].orEmpty() }

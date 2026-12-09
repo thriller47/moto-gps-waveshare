@@ -7,6 +7,10 @@ import com.motogps.android.map.MapRoadSegment
 /** Accepted travel-course timestamp in the Android elapsed-realtime clock. */
 data class RenderCourseFix(val elapsedMs: Long, val headingDeg: Double)
 
+enum class LocalMarkerKind { WAYPOINT, ARRIVAL, CAMERA_CONTEXT, CAMERA_ACTIVE }
+data class LocalMapMarker(val point: GeoPointE6,val kind: LocalMarkerKind,
+                          val label: String = "")
+
 /** Immutable local frame input, not a BLE payload. */
 data class LocalRenderFrame(
     val snapshot: MotoBLENavigationSnapshot,
@@ -17,5 +21,6 @@ data class LocalRenderFrame(
     val zoomWindow: List<GeoPointE6> = emptyList(),
     val courseFix: RenderCourseFix? = null,
     val positionFixElapsedMs: Long = 0L,
-    val matchedShapeProgressM: Double? = null
+    val matchedShapeProgressM: Double? = null,
+    val markers: List<LocalMapMarker> = emptyList()
 )

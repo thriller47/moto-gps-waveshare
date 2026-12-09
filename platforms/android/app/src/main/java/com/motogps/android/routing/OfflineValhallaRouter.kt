@@ -60,6 +60,31 @@ internal object OfflineValhallaRouter {
         strictBearing: Boolean = false,
         streetHints: List<String?> = emptyList(),
     ): JSONObject? {
+        val actor = ensureEngine(context) ?: return null
+        val request = JSONObject()
+            .put("locations", ValhallaRouteLocations.build(
+                originLat, originLon, destinationLat, destinationLon,
+                waypoints, isReroute, travelBearingDegrees, strictBearing))
+            .put("costing", "auto")
+            .put("shape_format", "polyline6")
+            // Samples in meters; generated only when the routing graph has DEM data.
+            .put("elevation_interval", 30)
+            .put("directions_options", JSONObject().put("units", "kilometers").put("language", "it-IT"))
+        ValhallaRouteLocations.suppressUnsupportedAlternates(preferences.applyTo(request))
+        val requested = listOf(originLat to originLon) + waypoints + (destinationLat to destinationLon)
+        val result = StreetHintRouting.route(request,
+            if (BuildConfig.VALHALLA_STREET_HINT) streetHints else emptyList(),
+            requested, preferences.avoidFerries,
+            calculate = { JSONObject(actor.routeRaw(it.toString())) },
+            diagnostic = { DiagnosticLog.event("VALHALLA_STREET_HINT", it) })
+        return ValhallaRouteAdapter.toMotoRoute(
+            result.response, originLat, originLon, destinationLat, destinationLon).also {
+                StreetHintRouting.writeTargets(it.getJSONObject("route"), result.targets)
+            }
+    }
+
+    // Called only under the synchronized route/trace entry points.
+    private fun ensureEngine(context: Context): Valhalla? {
         val tiles = tileFile(context)
         if (!tiles.isFile || tiles.length() == 0L) return null
         val path = tiles.absolutePath
@@ -86,36 +111,18 @@ internal object OfflineValhallaRouter {
             loadedTileLength = length
             loadedTileLastModified = mtime
         }
-        val request = JSONObject()
-            .put("locations", ValhallaRouteLocations.build(
-                originLat, originLon, destinationLat, destinationLon,
-                waypoints, isReroute, travelBearingDegrees, strictBearing))
-            .put("costing", "auto")
-            .put("shape_format", "polyline6")
-            // Samples in meters; generated only when the routing graph has DEM data.
-            .put("elevation_interval", 30)
-            .put("directions_options", JSONObject().put("units", "kilometers").put("language", "it-IT"))
-        ValhallaRouteLocations.suppressUnsupportedAlternates(preferences.applyTo(request))
-        val actor = requireNotNull(engine)
-        val requested = listOf(originLat to originLon) + waypoints + (destinationLat to destinationLon)
-        val result = StreetHintRouting.route(request,
-            if (BuildConfig.VALHALLA_STREET_HINT) streetHints else emptyList(),
-            requested, preferences.avoidFerries,
-            calculate = { JSONObject(actor.routeRaw(it.toString())) },
-            diagnostic = { DiagnosticLog.event("VALHALLA_STREET_HINT", it) })
-        return ValhallaRouteAdapter.toMotoRoute(
-            result.response, originLat, originLon, destinationLat, destinationLon).also {
-                StreetHintRouting.writeTargets(it.getJSONObject("route"), result.targets)
-            }
+        return engine
     }
 
-    /** Diagnostic only: reuse the already loaded graph, never rematch via map_snap. */
+    /** Existing route diagnostics reuse the loaded graph. The local free-map
+     * verifier may explicitly load it, but never computes a fake route. */
     @Synchronized
     fun traceWayAttributes(context: Context, points: List<Pair<Double, Double>>,
-                           preferences: RoutePreferences): JSONObject? {
+                           preferences: RoutePreferences,
+                           allowLoad: Boolean = false): JSONObject? {
         if (points.size !in 2..9) return null
         val tiles = tileFile(context)
-        val actor = engine ?: return null
+        val actor = (if(allowLoad) ensureEngine(context) else engine) ?: return null
         if (!tiles.isFile || tiles.absolutePath != loadedTilePath ||
             tiles.length() != loadedTileLength || tiles.lastModified() != loadedTileLastModified) return null
         val shape = JSONArray()

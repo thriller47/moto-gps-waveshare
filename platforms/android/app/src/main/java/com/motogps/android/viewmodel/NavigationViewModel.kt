@@ -1356,12 +1356,27 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private val _freeRenderFrame = MutableStateFlow<LocalRenderFrame?>(null)
     val freeRenderFrame: StateFlow<LocalRenderFrame?> = _freeRenderFrame
     private var freeMapJob: Job? = null
+    private var freeCameraJob: Job? = null
+    private var freeCameraResult = FreeMapSpeedPack.Result()
+    private var freeCameraResultFix = 0L
+    private var freeCameraAttemptMs = 0L
+    private var freeCameraMatcher = FreeMapSpeedPack()
+
+    private fun clearFreeCameras() {
+        freeCameraJob?.cancel()
+        freeCameraJob=null
+        freeCameraResult=FreeMapSpeedPack.Result()
+        freeCameraResultFix=0L
+        freeCameraAttemptMs=0L
+        freeCameraMatcher=FreeMapSpeedPack()
+    }
     private var freeMapForeground = false
     private var freeMapContext: Context? = null
 
     fun startFreeNavigation(context: Context) {
         if (_freeNavigation.value || componentImportBlocked()) return
         freeMapContext=context.applicationContext
+        clearFreeCameras()
         resetAndroidRoadContext()
         _freeNavigation.value=true
         DiagnosticLog.event("ANDROID_FREE_MAP","start")
@@ -1375,6 +1390,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             freeMapJob?.cancel()
             freeMapJob=null
             if(_freeNavigation.value) {
+                clearFreeCameras()
                 resetAndroidRoadContext()
                 _freeRenderFrame.value=null
             }
@@ -1387,6 +1403,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         freeMapJob?.cancel()
         freeMapJob=null
         freeMapContext=null
+        clearFreeCameras()
         resetAndroidRoadContext()
         _freeRenderFrame.value=null
         DiagnosticLog.event("ANDROID_FREE_MAP","stop")
@@ -1427,6 +1444,50 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     limitFix=fix
                     limitRoads=roads
                 }
+                if(fresh && hasFirstFix && _speedPackDiagnostic.value &&
+                    now-freeCameraAttemptMs>=1000L && freeCameraJob?.isActive!=true) {
+                    freeCameraAttemptMs=now
+                    val matcher=freeCameraMatcher
+                    val course=androidRenderCourse?.takeIf { now-it.elapsedMs in 0L..2500L }?.headingDeg
+                    val speed=lastGpsSpeedMs.toDouble()
+                    val accuracy=lastFixAccuracyM.toDouble()
+                    val enabled=_speedPackDeviceEnabled.value
+                    val preferences=_routePreferences.value
+                    freeCameraJob=viewModelScope.launch {
+                        try {
+                            val result=withContext(Dispatchers.IO) {
+                                val job=currentCoroutineContext()[Job]
+                                val check: ()->Unit = { job?.ensureActive() }
+                                val data=SpeedPackIndex.localData(context,check)
+                                matcher.evaluate(data,SpeedPackRouteMatcher.Point(lat,lon),
+                                    roads,course,speed,accuracy,fix,enabled,check) { points ->
+                                    check()
+                                    try {
+                                        OfflineValhallaRouter.traceWayAttributes(context,
+                                            points.map { it.lat to it.lon },preferences,allowLoad=true)
+                                    } catch(e: CancellationException) { throw e }
+                                      catch(_: Exception) { null }
+                                }
+                            }
+                            if(_freeNavigation.value && freeMapForeground && matcher===freeCameraMatcher) {
+                                freeCameraResult=result
+                                freeCameraResultFix=fix
+                            }
+                        } catch(e: CancellationException) { throw e }
+                          catch(_: Exception) {
+                            if(matcher===freeCameraMatcher) {
+                                freeCameraResult=FreeMapSpeedPack.Result()
+                                freeCameraResultFix=0L
+                            }
+                        }
+                    }
+                }
+                val cameraResult=if(fresh && _speedPackDiagnostic.value &&
+                    now-freeCameraResultFix in 0L..2000L) freeCameraResult else FreeMapSpeedPack.Result()
+                val cameraActive=_speedPackDeviceEnabled.value && currentSpeedDeciKph>=108 &&
+                    androidRenderCourse?.let { now-it.elapsedMs in 0L..2500L }==true
+                val cameraMarkers=if(cameraActive) cameraResult.markers else
+                    cameraResult.markers.map { it.copy(kind=LocalMarkerKind.CAMERA_CONTEXT) }
                 // Do not publish mixed positions/timestamps if a newer fix
                 // arrived while the speed-limit worker was running.
                 if(fix==lastFixElapsedMs && _freeNavigation.value && freeMapForeground) {
@@ -1445,8 +1506,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         instructionText="")
                     _freeRenderFrame.value=LocalRenderFrame(snapshot,
                         GeoPointE6((lat*1e6).roundToInt(),(lon*1e6).roundToInt()),
-                        emptyList(),roads,courseFix=androidRenderCourse,
-                        positionFixElapsedMs=fix)
+                        emptyList(),roads,speedAlertDistanceM=if(cameraActive) cameraResult.distanceM else null,
+                        courseFix=androidRenderCourse,positionFixElapsedMs=fix,markers=cameraMarkers)
                 }
                 delay(200L)
             }
@@ -1465,6 +1526,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     private fun resetAndroidRoadContext() {
         androidZoomWindow = null
+        androidMarkerRoute=null
+        androidWaypointMarkers=emptyList()
+        androidMarkerPending=emptyList()
+        androidMarkerDestination=null
         androidRoadJob?.cancel()
         androidRoadJob = null
         androidRoadContext = null
@@ -1515,6 +1580,31 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
+    private var androidMarkerRoute: MotoBLERouteGeometry? = null
+    private var androidMarkerPending: List<PlaceSearchResult> = emptyList()
+    private var androidMarkerDestination: PlaceSearchResult? = null
+    private var androidMarkerOffset = -1
+    private var androidWaypointMarkers: List<LocalMapMarker> = emptyList()
+
+    private fun localWaypointMarkers(full: MotoBLERouteGeometry): List<LocalMapMarker> {
+        val pending=activeWaypoints.drop(nextWaypointIndex).mapIndexed { i,stop ->
+            markerPlace(stop,activeStreetStops[nextWaypointIndex+i])
+        }
+        val destination=activeDestination?.let { markerPlace(it,activeStreetDestination) }
+        if(androidMarkerRoute!==full || androidMarkerPending!=pending ||
+            androidMarkerDestination!=destination || androidMarkerOffset!=nextWaypointIndex) {
+            androidMarkerRoute=full
+            androidMarkerPending=pending
+            androidMarkerDestination=destination
+            androidMarkerOffset=nextWaypointIndex
+            androidWaypointMarkers=WaypointMarkerWindow.visible(full,pending,destination).map {
+                LocalMapMarker(it.point,if(it.index==0) LocalMarkerKind.ARRIVAL else LocalMarkerKind.WAYPOINT,
+                    if(it.index==0) "A" else (it.index+nextWaypointIndex).toString())
+            }
+        }
+        return androidWaypointMarkers
+    }
+
     private fun publishLocalRenderFrame(snapshot: MotoBLENavigationSnapshot, alert: MotoBLESpeedAlert) {
         val full = currentGeometry
         if (!_isNavigating.value || full == null ||
@@ -1534,10 +1624,13 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 calculateDistanceMeters(lat, lon, it.viewOrigin.latitudeE6 / 1e6,
                     it.viewOrigin.longitudeE6 / 1e6) <= 100.0
         }
+        val markers=if(snapshot.stateName=="navigating" && snapshot.hasFix && !snapshot.gnssStale)
+            localWaypointMarkers(full)+listOfNotNull(alert.point?.let { LocalMapMarker(it,LocalMarkerKind.CAMERA_ACTIVE) })
+            else emptyList()
         _localRenderFrame.value = LocalRenderFrame(snapshot, origin, full.points,
             context?.roads.orEmpty(), alert.takeIf { it.point != null }?.distanceM,
             zoomWindow?.points.orEmpty(), androidRenderCourse, lastFixElapsedMs,
-            routeProgressMatcher.matchedProgressMeters())
+            routeProgressMatcher.matchedProgressMeters(),markers)
     }
 
     @Volatile private var currentSnapshot: MotoBLENavigationSnapshot? = null
