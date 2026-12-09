@@ -770,7 +770,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 val internetAvailable = runCatching {
                     val cm = context.getSystemService(ConnectivityManager::class.java)
                     val network = cm?.activeNetwork
-                    network != null && cm?.getNetworkCapabilities(network)
+                    network != null && cm.getNetworkCapabilities(network)
                         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
                 }.getOrDefault(true)
                 if (internetAvailable && RoadDnaCategories.get(categoryId).geo.isNotEmpty() &&
