@@ -1,5 +1,7 @@
 package com.motogps.android.viewmodel
 
+import com.motogps.android.diagnostics.AiPipelineTrace
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -669,6 +671,17 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     private suspend fun refreshPreviewEnrichmentAsync(intent: AiRouteIntent) {
+        val trace=AiPipelineTrace.forIntent(intent) ?: AiPipelineTrace.newRequest("ai_refresh").also {
+            AiPipelineTrace.attach(intent,it)
+        }
+        withContext(AiPipelineTrace.context(trace,"preflight")) {
+            AiPipelineTrace.measure("AI_PREFLIGHT") { refreshPreviewEnrichmentBody(intent) }
+            val state=_uiState.value
+            AiPipelineTrace.event("AI_PREFLIGHT_RESULT","phase_result=${state.voicePhase.name} current=${state.parsedIntent==intent}")
+        }
+    }
+
+    private suspend fun refreshPreviewEnrichmentBody(intent: AiRouteIntent) {
         if (_uiState.value.parsedIntent != intent) return
         val center = currentCenterLocation
         _uiState.update { state ->
@@ -678,8 +691,10 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             ) else state
         }
         val validation = withContext(Dispatchers.IO) {
-            MotoAiRouteMapper.validateExplicitPlaces(intent, center) { query, bias ->
-                OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+            AiPipelineTrace.measure("AI_VALIDATE","stops=${intent.waypoints.size}") {
+                MotoAiRouteMapper.validateExplicitPlaces(intent, center) { query, bias ->
+                    OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+                }
             }
         }
         if (validation !is AiPlaceValidation.Resolved) {
@@ -871,10 +886,14 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             dnaSelection=null,poiSelection=null,routeComparison=null,nluReview=emptyList(),streamedOutput="",
             jsonValid=null,parseError=null,errorMessage=null,weatherBriefing=null,weatherCompactSummary=null,weatherError=null,
             statusMessage="BERTino interpreta la richiesta...") }
+        val trace=AiPipelineTrace.newRequest(if(isAudio) "voice" else "ai_text")
         val started=System.nanoTime()
         try {
-            val mapped=withContext(Dispatchers.IO) { nlu.infer(text) }
+            val mapped=withContext(Dispatchers.IO+AiPipelineTrace.context(trace,"nlu")) {
+                AiPipelineTrace.measure("AI_NLU") { nlu.infer(text) }
+            }
             val intent=mapped.intent.copy(rawSttTranscript=if(isAudio)text else null)
+            AiPipelineTrace.attach(intent,trace)
             if(intent.noAction) {
                 _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isGenerating=false,jsonValid=true,
                     errorMessage="Nessun comando di navigazione riconosciuto.",statusMessage="Nessuna azione") }

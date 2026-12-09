@@ -1,5 +1,7 @@
 package com.motogps.android.routing
 
+import com.motogps.android.diagnostics.AiPipelineTrace
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -42,6 +44,7 @@ internal object OnlineValhallaRouter {
         waypoints: List<Pair<Double, Double>> = emptyList(),
         strictBearing: Boolean = false
     ): JSONObject {
+        return AiPipelineTrace.measure("AI_VALHALLA","provider=online stops=${waypoints.size}") {
         val requestJson = request(
             fromLat, fromLon, toLat, toLon, rerouting, gpsBearing, preferences, waypoints,
             strictBearing)
@@ -89,6 +92,7 @@ internal object OnlineValhallaRouter {
                 response, fromLat, fromLon, toLat, toLon, "valhalla-online")
         } finally {
             conn.disconnect()
+        }
         }
     }
 }

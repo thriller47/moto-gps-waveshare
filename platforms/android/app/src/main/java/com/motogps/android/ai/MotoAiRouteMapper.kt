@@ -1,5 +1,7 @@
 package com.motogps.android.ai
 
+import com.motogps.android.diagnostics.AiPipelineTrace
+
 import android.content.Context
 import android.util.Log
 import com.motogps.android.routing.CircularTourPlanner
@@ -333,6 +335,7 @@ object MotoAiRouteMapper {
         preselectedDnaStops: List<PlaceSearchResult> = emptyList(),
         selectedServicePoi: PlaceSearchResult? = null
     ): AiRouteComparison? {
+        return AiPipelineTrace.measure("AI_COMPARISON") {
         val appContext = context.applicationContext
         return resolveHighwayComparisonWithRouters(
             intent = intent,
@@ -380,6 +383,7 @@ object MotoAiRouteMapper {
                 )
             }
         )
+        }
     }
 
     internal suspend fun resolveHighwayComparisonWithRouters(
@@ -793,7 +797,7 @@ object MotoAiRouteMapper {
         roundTripMandatoryStops: List<PlaceSearchResult> = emptyList(),
         roundTripOrientationDegrees: Int = 0,
         searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>
-    ): AiPoiSelection? = resolveServicePoiSelectionWithSearch(
+    ): AiPoiSelection? = AiPipelineTrace.measure("AI_POI") { resolveServicePoiSelectionWithSearch(
         intent = intent,
         gpsCenter = gpsCenter,
         roundTripMandatoryStops = roundTripMandatoryStops,
@@ -809,7 +813,7 @@ object MotoAiRouteMapper {
             limit = 4,
             centerLabel = centerLabel
         )
-    }
+    } }
 
     internal suspend fun resolveServicePoiSelectionWithSearch(
         intent: AiRouteIntent,
@@ -1096,6 +1100,7 @@ object MotoAiRouteMapper {
         centerLat: Double,
         centerLon: Double
     ): AiDnaSelection {
+        return AiPipelineTrace.measure("AI_DNA") {
         val exploratory = isExploratoryRequest(intent)
         val shouldQueryRoadDna = intent.preferHairpins ||
             intent.avoidBadWeather ||
@@ -1215,6 +1220,7 @@ object MotoAiRouteMapper {
             weatherOfflineNotice = weatherOfflineNotice,
             weatherResidualWarning = weatherResidualWarning
         )
+        }
     }
 
     /**
@@ -1422,6 +1428,7 @@ object MotoAiRouteMapper {
         bias: Pair<Double, Double>?,
         searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>
     ): ResolvedPlace {
+        return AiPipelineTrace.measure("AI_RESOLVE","waypoint=$isWaypoint") {
         OfflineCoordinateSearch.parse(query)?.let { parsed ->
             return ResolvedPlace(primary = parsed, candidates = listOf(parsed))
         }
@@ -1444,5 +1451,6 @@ object MotoAiRouteMapper {
             }
         }
         throw AiPlaceValidation.DestinationNotFound(query, isWaypoint)
+        }
     }
 }

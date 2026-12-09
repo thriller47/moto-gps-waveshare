@@ -1,5 +1,7 @@
 package com.motogps.android.routing
 
+import com.motogps.android.diagnostics.AiPipelineTrace
+
 import android.content.Context
 import com.motogps.android.BuildConfig
 import com.motogps.android.diagnostics.DiagnosticLog
@@ -60,6 +62,7 @@ internal object OfflineValhallaRouter {
         strictBearing: Boolean = false,
         streetHints: List<String?> = emptyList(),
     ): JSONObject? {
+        return AiPipelineTrace.measure("AI_VALHALLA","provider=offline stops=${waypoints.size}") {
         val actor = ensureEngine(context) ?: return null
         val request = JSONObject()
             .put("locations", ValhallaRouteLocations.build(
@@ -81,6 +84,7 @@ internal object OfflineValhallaRouter {
             result.response, originLat, originLon, destinationLat, destinationLon).also {
                 StreetHintRouting.writeTargets(it.getJSONObject("route"), result.targets)
             }
+        }
     }
 
     // Called only under the synchronized route/trace entry points.

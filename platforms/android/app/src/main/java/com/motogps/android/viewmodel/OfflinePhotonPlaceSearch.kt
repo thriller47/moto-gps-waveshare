@@ -1,5 +1,7 @@
 package com.motogps.android.viewmodel
 
+import com.motogps.android.diagnostics.AiPipelineTrace
+
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
@@ -130,15 +132,18 @@ internal object OfflinePhotonPlaceSearch {
         signal: CancellationSignal? = null,
         onHybridDecision: ((localCount: Int, onlineCount: Int, decision: String) -> Unit)? = null
     ): List<PlaceSearchResult> {
+        AiPipelineTrace.lookup(query,gps)
         val touristHits = if (context != null) try {
-            OfflineTouristPlaceSearch.searchNames(context, query, gps)
+            AiPipelineTrace.measure("AI_TOURIST") {
+                OfflineTouristPlaceSearch.searchNames(context, query, gps)
+            }
         } catch (e: Exception) {
             Log.w("MotoGPS_Photon", "Tourist name search unavailable", e)
             emptyList()
         } else emptyList()
         val local = if (context != null && installed(context)) {
             try {
-                search(context, query, gps, signal)
+                AiPipelineTrace.measure("AI_PHOTON_LOCAL") { search(context, query, gps, signal) }
             } catch (e: Exception) {
                 signal?.throwIfCanceled()
                 if (e is CancellationException) throw e
@@ -159,11 +164,14 @@ internal object OfflinePhotonPlaceSearch {
             .map { it.copy(searchSource = "Offline") }
         val confident = offline.any { !it.requiresRoadAccess && HybridPlaceSearch.confident(query, it) }
         if (confident) {
+            AiPipelineTrace.event("AI_PHOTON_RESULT","local=${local.size} tourist=${touristHits.size} online=0 decision=offline_confident")
             onHybridDecision?.invoke(offline.size, 0, "offline_confident")
             return withDistances(HybridPlaceSearch.merge(query, offline, emptyList()), gps)
         }
         val remote = try {
-            PhotonPlaceSearch.search(query, gps).map { it.copy(searchSource = "Online") }
+            AiPipelineTrace.measure("AI_PHOTON_ONLINE") {
+                PhotonPlaceSearch.search(query, gps).map { it.copy(searchSource = "Online") }
+            }
         } catch (e: Exception) {
             signal?.throwIfCanceled()
             if (e is CancellationException) throw e
@@ -171,6 +179,7 @@ internal object OfflinePhotonPlaceSearch {
             emptyList()
         }
         signal?.throwIfCanceled()
+        AiPipelineTrace.event("AI_PHOTON_RESULT","local=${local.size} tourist=${touristHits.size} online=${remote.size} decision=merge")
         onHybridDecision?.invoke(offline.size, remote.size, "merge")
         return withDistances(HybridPlaceSearch.merge(query, offline, remote), gps)
     }

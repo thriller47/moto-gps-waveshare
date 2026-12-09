@@ -33,6 +33,12 @@ Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](.
 - [ ] D6b: segnalini guidata e libera, matching conservativo OSM/Valhalla (admin IT), contesto azzurro e avvisi ambra, dedup, test e misure. Implementata prima versione, da collaudare. Nessuna rotta fittizia o avviso corridoio senza percorso.
 - [ ] D6c: transizione dopo arrivo e supporto libera ESP32 tramite E; eventuale estensione matching su way connesse da valutare.
 
+### NLU-P — Latenza ricerca dopo BERTino
+
+- [ ] P0: strumentazione baseline implementata (durate, req/phase, duplicate lookup, nessuna cache), build e ZIP diagnostico da ottenere.
+- [ ] P1: analizzare tempi voce/testo, online/offline, distinguere fase preflight/conferma/route; poi eliminare ricerche duplicate e riutilizzare dati validati senza alterare ranking e sicurezza.
+- [ ] P2: ripetere stessi test A/B, valutare riuso percorsi e ulteriori query solo se misurato.
+
 ### E — ESP32 terminale grafico, priorità autonomia
 
 Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare, riduzione corrente/energia, qualità e latenza non peggiorate. Niente rincorsa a 60 FPS. Cadenza adattiva da fermo. Nessun risultato energetico ancora misurato.

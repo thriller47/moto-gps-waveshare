@@ -1,5 +1,7 @@
 package com.motogps.android.viewmodel
 
+import com.motogps.android.diagnostics.AiPipelineTrace
+
 import android.content.Context
 import android.net.Uri
 import android.net.ConnectivityManager
@@ -1775,6 +1777,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
+    private var textSearchTrace: AiPipelineTrace.Request? = null
     private var destinationSearchJob: Job? = null
     private var activeSearchSignal: CancellationSignal? = null
 
@@ -1785,7 +1788,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         activeSearchSignal?.cancel()
         activeSearchSignal = null
         _isLoading.value = false
+        textSearchTrace=null
         if (query.isBlank()) return
+        val trace=AiPipelineTrace.newRequest("text")
+        textSearchTrace=trace
 
         // Coordinates typed as "lat, lon" bypass Photon entirely.
         OfflineCoordinateSearch.parse(query)?.let { destination ->
@@ -1799,17 +1805,18 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
         val signal = CancellationSignal()
         activeSearchSignal = signal
-        destinationSearchJob = viewModelScope.launch {
+        destinationSearchJob = viewModelScope.launch(AiPipelineTrace.context(trace,"search")) {
             _isLoading.value = true
             _errorMessage.value = null
             _routePreview.value = null
 
             try {
                 val results = withContext(Dispatchers.IO) {
-                    searchPhotonPlaces(query, signal)
+                    AiPipelineTrace.measure("AI_TEXT_SEARCH") { searchPhotonPlaces(query, signal) }
                 }
                 if (activeSearchSignal !== signal) return@launch
                 _searchResults.value = results
+                AiPipelineTrace.event("AI_TEXT_RESULT","count=${results.size}")
                 if (results.isEmpty()) {
                     _errorMessage.value = "Nessun risultato trovato per '$query'"
                 }
@@ -1929,7 +1936,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         _routePreviewError.value = null
         _errorMessage.value = null
         _isLoading.value = true
-        routePreviewJob = viewModelScope.launch {
+        routePreviewJob = viewModelScope.launch(AiPipelineTrace.inherited("route")) {
             try {
                 val options = withContext(Dispatchers.IO) {
                     val candidates = mutableListOf<Pair<RouteOption, RoadDnaExplorer.Footprint>>()
@@ -2099,6 +2106,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         selectedServicePoi: PlaceSearchResult? = null,
         selectedComparisonOption: RouteComparisonOption? = null
     ) {
+        val trace=AiPipelineTrace.forIntent(intent) ?: AiPipelineTrace.newRequest("ai_apply")
+        AiPipelineTrace.scoped(trace,"apply") {
+        AiPipelineTrace.event("AI_CONFIRM","stops=${intent.waypoints.size}")
         if (_isNavigating.value) {
             _errorMessage.value = "Termina prima la navigazione attiva per avviare un percorso AI"
             return
@@ -2168,7 +2178,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 val initialBias = currentLocation.value
                 val signal = CancellationSignal()
                 activeSearchSignal = signal
-                destinationSearchJob = viewModelScope.launch {
+                destinationSearchJob = viewModelScope.launch(AiPipelineTrace.inherited()) {
                     _isLoading.value = true
                     _errorMessage.value = null
                     try {
@@ -2341,7 +2351,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 val initialBias = if (hasFirstFix) currentLocation.value else null
                 val signal = CancellationSignal()
                 activeSearchSignal = signal
-                destinationSearchJob = viewModelScope.launch {
+                destinationSearchJob = viewModelScope.launch(AiPipelineTrace.inherited()) {
                     _isLoading.value = true
                     _errorMessage.value = null
                     try {
@@ -2478,7 +2488,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 val initialBias = currentLocation.value
                 val signal = CancellationSignal()
                 activeSearchSignal = signal
-                destinationSearchJob = viewModelScope.launch {
+                destinationSearchJob = viewModelScope.launch(AiPipelineTrace.inherited()) {
                     _isLoading.value = true
                     _errorMessage.value = null
                     try {
@@ -2560,11 +2570,18 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 }
             }
         }
+        }
     }
 
-    fun previewRoute(place: PlaceSearchResult) = previewRouteInternal(
-        place, _routeAccessIssue.value?.takeIf { _routePreview.value == place }?.maxDurationMin
-    )
+    fun previewRoute(place: PlaceSearchResult) {
+        val trace=textSearchTrace?.takeIf { place in _searchResults.value }
+            ?: AiPipelineTrace.newRequest("manual_route")
+        AiPipelineTrace.scoped(trace,"route") {
+            AiPipelineTrace.event("AI_CONFIRM")
+            previewRouteInternal(place,
+                _routeAccessIssue.value?.takeIf { _routePreview.value == place }?.maxDurationMin)
+        }
+    }
 
     private fun publishRouteAccessIssue(
         target: PlaceSearchResult, index: Int?, distance: Double?,
@@ -2639,12 +2656,13 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             return
         }
 
-        routePreviewJob = viewModelScope.launch {
+        routePreviewJob = viewModelScope.launch(AiPipelineTrace.inherited("route")) {
             _isLoading.value = true
             try {
                 val options = withContext(Dispatchers.IO) {
-                    fetchRouteOptions(place)
+                    AiPipelineTrace.measure("AI_ROUTE_PREVIEW") { fetchRouteOptions(place) }
                 }
+                AiPipelineTrace.event("AI_ROUTE_READY","options=${options.size}")
                 _routeOptions.value = options.map { it.copy(aiMaxDurationMin = maxDurationMin) }
                 DiagnosticLog.event("ROUTE_PREVIEW",
                     "ready stops=${_routeWaypoints.value.size} options=${options.size}")
