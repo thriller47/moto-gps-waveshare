@@ -1359,6 +1359,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private var freeCameraJob: Job? = null
     private var freeCameraResult = FreeMapSpeedPack.Result()
     private var freeCameraResultFix = 0L
+    private var freeCameraResultOrigin: Pair<Double,Double>? = null
+    private var freeCameraResultHeading: Double? = null
     private var freeCameraAttemptMs = 0L
     private var freeCameraMatcher = FreeMapSpeedPack()
 
@@ -1367,6 +1369,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         freeCameraJob=null
         freeCameraResult=FreeMapSpeedPack.Result()
         freeCameraResultFix=0L
+        freeCameraResultOrigin=null
+        freeCameraResultHeading=null
         freeCameraAttemptMs=0L
         freeCameraMatcher=FreeMapSpeedPack()
     }
@@ -1472,6 +1476,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             if(_freeNavigation.value && freeMapForeground && matcher===freeCameraMatcher) {
                                 freeCameraResult=result
                                 freeCameraResultFix=fix
+                                freeCameraResultOrigin=lat to lon
+                                freeCameraResultHeading=course
                             }
                         } catch(e: CancellationException) { throw e }
                           catch(_: Exception) {
@@ -1482,12 +1488,25 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         }
                     }
                 }
+                val cameraMove=freeCameraResultOrigin?.let {
+                    calculateDistanceMeters(lat,lon,it.first,it.second)
+                } ?: Double.POSITIVE_INFINITY
                 val cameraResult=if(fresh && _speedPackDiagnostic.value &&
-                    now-freeCameraResultFix in 0L..2000L) freeCameraResult else FreeMapSpeedPack.Result()
+                    now-freeCameraResultFix in 0L..10000L && cameraMove<=250.0)
+                    freeCameraResult else FreeMapSpeedPack.Result()
                 val cameraActive=_speedPackDeviceEnabled.value && currentSpeedDeciKph>=108 &&
-                    androidRenderCourse?.let { now-it.elapsedMs in 0L..2500L }==true
+                    now-freeCameraResultFix in 0L..2000L && cameraMove<=50.0 &&
+                    androidRenderCourse?.let { course ->
+                        now-course.elapsedMs in 0L..2500L &&
+                            freeCameraResultHeading?.let {
+                                kotlin.math.abs(((course.headingDeg-it+540.0)%360.0)-180.0)<=25.0
+                            }==true
+                    }==true
                 val cameraMarkers=if(cameraActive) cameraResult.markers else
-                    cameraResult.markers.map { it.copy(kind=LocalMarkerKind.CAMERA_CONTEXT) }
+                    cameraResult.markers.map {
+                        if(it.kind==LocalMarkerKind.CAMERA_ACTIVE) it.copy(kind=LocalMarkerKind.CAMERA_CONTEXT)
+                        else it
+                    }
                 // Do not publish mixed positions/timestamps if a newer fix
                 // arrived while the speed-limit worker was running.
                 if(fix==lastFixElapsedMs && _freeNavigation.value && freeMapForeground) {

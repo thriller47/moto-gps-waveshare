@@ -100,7 +100,7 @@ fun FullNavigationOffload(
                             fontWeight = FontWeight.Bold)
                     }
                 }
-                if (!freeMode) frame?.speedAlertDistanceM?.let { meters ->
+                frame?.speedAlertDistanceM?.let { meters ->
                     Surface(color = Color(0xFFFFC45B), contentColor = Color(0xFF242018),
                         modifier = Modifier.align(Alignment.TopCenter).padding(8.dp)) {
                         Text("Autovelox · ${distance(meters.toLong())}",

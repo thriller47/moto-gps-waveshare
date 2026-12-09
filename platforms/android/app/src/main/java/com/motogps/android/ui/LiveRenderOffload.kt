@@ -28,6 +28,8 @@ import com.motogps.android.jni.GeoPointE6
 import com.motogps.android.jni.MotoRenderScene
 import com.motogps.android.map.MapRoadSegment
 import com.motogps.android.viewmodel.LocalRenderFrame
+import com.motogps.android.viewmodel.LocalMapMarker
+import com.motogps.android.viewmodel.LocalMarkerKind
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -81,6 +83,47 @@ private class ScreenLineScratch {
         }
     }
 }
+/** Small upright badges; draw after roads/route and before the rider. */
+private class MapMarkerPainter {
+    private val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign=android.graphics.Paint.Align.CENTER
+        typeface=android.graphics.Typeface.DEFAULT_BOLD
+    }
+    private val camera=android.graphics.Path()
+    fun draw(canvas: android.graphics.Canvas,marker: LocalMapMarker,
+             p: RenderMapMarkerProjection.Point,density: Float) {
+        val isCamera=marker.kind==LocalMarkerKind.CAMERA_ACTIVE ||
+            marker.kind==LocalMarkerKind.CAMERA_CONTEXT
+        val r=(if(isCamera) 12f else 14f)*density*p.scale
+        val x=p.x;val y=p.y
+        paint.style=android.graphics.Paint.Style.FILL
+        paint.color=0xFF303539.toInt()
+        canvas.drawCircle(x,y,r+1.3f*density,paint)
+        paint.color=when(marker.kind) {
+            LocalMarkerKind.ARRIVAL -> 0xFF2D8CF0.toInt()
+            LocalMarkerKind.CAMERA_CONTEXT -> 0xFF79C6E8.toInt()
+            else -> 0xFFE6C84F.toInt()
+        }
+        canvas.drawCircle(x,y,r,paint)
+        paint.color=if(marker.kind==LocalMarkerKind.ARRIVAL) 0xFFFFFFFF.toInt() else 0xFF161A1C.toInt()
+        if(isCamera) {
+            canvas.drawRoundRect(x-r*0.60f,y-r*0.36f,x+r*0.18f,y+r*0.36f,
+                r*0.12f,r*0.12f,paint)
+            camera.reset()
+            camera.moveTo(x+r*0.12f,y-r*0.16f)
+            camera.lineTo(x+r*0.58f,y-r*0.43f)
+            camera.lineTo(x+r*0.58f,y+r*0.43f)
+            camera.lineTo(x+r*0.12f,y+r*0.16f)
+            camera.close()
+            canvas.drawPath(camera,paint)
+        } else {
+            paint.textSize=r*1.25f
+            val baseline=y-(paint.ascent()+paint.descent())*0.5f
+            canvas.drawText(marker.label,x,baseline,paint)
+        }
+    }
+}
+
 private data class ProjectedFrame(val input: LocalRenderFrame, val scene: MetricScene?,
                                   val viewport: RenderViewport, val zoom: Double = 1.0) {
     val pose = RenderCameraPose(input.origin.latitudeE6 / 1e6,
@@ -126,6 +169,7 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
         } catch (e: LinkageError) { null }
     }
     val scratch = remember { ScreenLineScratch() }
+    val markerPainter=remember { MapMarkerPainter() }
     val routePaint=remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
         color=0xFF39D675.toInt()
         strokeCap=android.graphics.Paint.Cap.ROUND
@@ -337,6 +381,18 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
                                 }
                             }
                         }
+                    }
+                }
+                // Use the newest marker list on the same route, not a stale
+                // projected snapshot (completed stops/disabled alerts disappear).
+                // Context cameras go under active badges; rider stays on top.
+                drawIntoCanvas { canvas ->
+                    val markers=current?.markers.orEmpty()
+                    for(contextPass in listOf(true,false)) for(m in markers) {
+                        if((m.kind==LocalMarkerKind.CAMERA_CONTEXT)!=contextPass) continue
+                        val point=RenderMapMarkerProjection.project(m.point,source.pose,
+                            correction,ppm,viewport,optics) ?: continue
+                        markerPainter.draw(canvas.nativeCanvas,m,point,density)
                     }
                 }
                 val marker = viewport.shortSide

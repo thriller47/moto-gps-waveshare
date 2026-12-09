@@ -30,7 +30,8 @@ Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](.
 - [ ] D5f: verde solo sul tracciato residuo, taglio per chainage e piccolo rifilo visuale durante predizione; nessun verde dopo arrivo. Implementato, testare 2D/2.5D, loop e ricalcoli.
 - [x] D5g: tempo residuo aggiornato sul progresso effettivo, tempi Valhalla per step e fallback dal totale iniziale, senza nuove richieste. Utente conferma compilazione e collaudo OK 09/12; scenari specifici e CI non documentati.
 - [ ] D6a: navigazione libera Android senza meta implementata, feed separato, GPS+IMU automatico e fallback, mappa offline, selettore 2D/200/250, zoom per velocità, limite locale, lifecycle. Build/strada da verificare.
-- [ ] D6b: studiare matching direzionale, avvisi libera, transizione dopo arrivo; supporto ESP32 tramite E. Niente rotta fittizia o avvisi corridoio senza percorso.
+- [ ] D6b: segnalini guidata e libera, matching conservativo OSM/Valhalla (admin IT), contesto azzurro e avvisi ambra, dedup, test e misure. Implementata prima versione, da collaudare. Nessuna rotta fittizia o avviso corridoio senza percorso.
+- [ ] D6c: transizione dopo arrivo e supporto libera ESP32 tramite E; eventuale estensione matching su way connesse da valutare.
 
 ### E — ESP32 terminale grafico, priorità autonomia
 
