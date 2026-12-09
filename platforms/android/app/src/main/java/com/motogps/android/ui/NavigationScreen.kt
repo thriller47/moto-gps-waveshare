@@ -1034,6 +1034,7 @@ fun NavigationScreen(
     onCancelDownload: () -> Unit = {},
     onRefreshMaps: () -> Unit = {},
     onExportDiagnostics: () -> Unit = {},
+    onExportAndroidLogs: () -> Unit = {},
     displayProfileSupported: Boolean = false,
     displayIsolationSupported: Boolean = false,
     stationaryBenchSupported: Boolean = false,
@@ -3023,8 +3024,9 @@ fun NavigationScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        "Una sessione registra insieme il GPS Android e gli eventi ESP32 " +
-                            "ricevuti via Bluetooth. Collega l'ESP32 prima di avviare.",
+                        "La registrazione GPS Android funziona anche senza ESP32. " +
+                            "Gli eventi del display si aggiungono quando il Bluetooth è operativo. " +
+                            "I log Android sono già disponibili senza avviare una registrazione.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Surface(
@@ -3046,7 +3048,7 @@ fun NavigationScreen(
                                         "Registrazione attiva: GPS + ESP32 (" +
                                             (if (diagnosticMode == 2) "DEBUG" else "BASE") + ")"
                                     replayRecording ->
-                                        "GPS attivo · ESP32 disconnesso o log non disponibile"
+                                        "Android attivo · ESP32 assente o log non disponibile"
                                     else -> "Registrazione disattivata"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
@@ -3111,7 +3113,7 @@ fun NavigationScreen(
                         }
                     }
                     if (!replayRecording) {
-                        Text("Dettaglio eventi ESP32", style = MaterialTheme.typography.labelLarge)
+                        Text("Dettaglio eventi ESP32 (se disponibile)", style = MaterialTheme.typography.labelLarge)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for ((mode, label) in listOf(1 to "BASE", 2 to "DEBUG")) {
                                 OutlinedButton(
@@ -3149,6 +3151,15 @@ fun NavigationScreen(
                         Text(if (replayRecording) "Ferma diagnostica completa"
                             else "Avvia diagnostica completa")
                     }
+                    OutlinedButton(
+                        onClick = {
+                            showDiagnosticsDialog = false
+                            onExportAndroidLogs()
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                    ) { Text("Esporta solo log Android (ZIP)") }
+                    Text("Per ricerca, BERTino e problemi dell'app: nessun replay GPS o log ESP32.",
+                        style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(
                         onClick = {
                             showDiagnosticsDialog = false

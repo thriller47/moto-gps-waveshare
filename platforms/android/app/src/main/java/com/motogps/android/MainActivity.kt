@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
     }
 
-    /** Start/stop GPS replay and ESP32 BLE events as one explicit session. */
+    /** Start/stop GPS replay independently; include ESP32 events if available. */
     private fun setCompleteDiagnosticMode(mode: Int) {
         if (mode == 0) {
             ReplayTraceRecorder.stop()
@@ -106,19 +106,19 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             return
         }
         if (mode !in 1..2) return
-        if (!bleManager.setDiagnosticMode(mode)) {
-            Toast.makeText(this, "Connetti l’ESP32 per registrare GPS e BLE insieme",
-                Toast.LENGTH_LONG).show()
-            return
-        }
         try {
             ReplayTraceRecorder.start(this)
             replayRecording = ReplayTraceRecorder.isRecording()
-            diagnosticMode = mode
             requestedDiagnosticMode = mode
+            // No BLE dependency for local capture. Reconnect callback can
+            // enable the requested device level during this same session.
+            val deviceStarted = bleManager.setDiagnosticMode(mode)
+            diagnosticMode = if (deviceStarted) mode else 0
             diagnosticTimeoutHandler.removeCallbacks(diagnosticRefresh)
-            diagnosticTimeoutHandler.postDelayed(diagnosticRefresh, 45L * 60L * 1000L)
-            DiagnosticLog.event("FULL_DIAGNOSTICS", "started mode=$mode")
+            diagnosticTimeoutHandler.postDelayed(diagnosticRefresh,
+                if (deviceStarted) 45L * 60L * 1000L else 60_000L)
+            DiagnosticLog.event("FULL_DIAGNOSTICS",
+                "started mode=$mode esp32=$deviceStarted")
         } catch (e: Exception) {
             bleManager.setDiagnosticMode(0)
             ReplayTraceRecorder.stop()
@@ -130,12 +130,18 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         }
     }
 
-    private fun exportDiagnostics() {
+    private fun exportDiagnostics(androidOnly: Boolean = false) {
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                // Freeze both streams before exporting a consistent, single snapshot.
-                withContext(Dispatchers.Main) { setCompleteDiagnosticMode(0) }
-                val file = DiagnosticLog.exportCompleteZip(this@MainActivity)
+                val file = if (androidOnly) {
+                    // Local rolling logs are always recorded. No GPS replay
+                    // or BLE session is required or stopped by this export.
+                    DiagnosticLog.exportZip(androidOnly = true)
+                } else {
+                    // Freeze both streams before exporting a consistent snapshot.
+                    withContext(Dispatchers.Main) { setCompleteDiagnosticMode(0) }
+                    DiagnosticLog.exportCompleteZip(this@MainActivity)
+                }
                 val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.diagnostics", file)
                 withContext(Dispatchers.Main) {
                     if (!isFinishing && !isDestroyed) {
@@ -477,6 +483,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             ) {
                 NavigationScreen(
                     onExportDiagnostics = { exportDiagnostics() },
+                    onExportAndroidLogs = { exportDiagnostics(androidOnly = true) },
                     displayProfileSupported = displayProfileSupported,
                     displayIsolationSupported = displayIsolationSupported,
                     stationaryBenchSupported = stationaryBenchSupported,

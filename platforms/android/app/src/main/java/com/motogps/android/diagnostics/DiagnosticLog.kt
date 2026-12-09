@@ -145,13 +145,16 @@ object DiagnosticLog {
     }
 
     /** Call from a background thread; waits for pending log events first. */
-    fun exportZip(): File {
+    fun exportZip(androidOnly: Boolean = false): File {
         val dir = requireNotNull(root) { "Diagnostic logger not initialized" }
         return worker.submit<File> {
             val exportDir = File(dir, "exports").apply { mkdirs() }
-            val zipFile = File(exportDir, "motogps-android-diagnostics.zip")
+            val zipFile = File(exportDir, if (androidOnly)
+                "motogps-android-logs.zip" else "motogps-android-diagnostics.zip")
+            val names = if (androidOnly) listOf("previous.log", "current.log")
+                else listOf("previous.log", "current.log", "esp32-previous.log", "esp32-current.log")
             ZipOutputStream(zipFile.outputStream().buffered()).use { zip ->
-                for (name in listOf("previous.log", "current.log", "esp32-previous.log", "esp32-current.log")) {
+                for (name in names) {
                     val file = File(dir, name)
                     if (file.isFile) {
                         zip.putNextEntry(ZipEntry(name))
