@@ -45,6 +45,44 @@ class FreeMapSpeedPackTest {
             assertNull(a.distanceM)
         }
     }
+    @Test fun fallbackStillRequiresGraphWayAndItalianAdmin() {
+        val m=FreeMapSpeedPack()
+        var snaps=0
+        repeat(2) { i ->
+            val a=m.evaluate(data,center,listOf(road),90.0,10.0,5.0,
+                1000L+i*1000,true,{},snapTrace={ snaps++;response() }) { null }
+            if(i==1) {
+                assertEquals(LocalMarkerKind.CAMERA_ACTIVE,a.markers.single().kind)
+                assertEquals(1,snaps) // rider and camera use same cached segment
+            }
+        }
+        val wrong=FreeMapSpeedPack()
+        repeat(2) { i ->
+            val a=wrong.evaluate(data,center,listOf(road),90.0,10.0,5.0,
+                1000L+i*1000,true,{},snapTrace={ response("FR") }) { null }
+            assertNull(a.distanceM)
+        }
+    }
+
+    @Test fun perpendicularJunctionDoesNotMaskAlignedRoad() {
+        val cross=road.copy(osmWayId=43L,minLatE6=-100,maxLatE6=100,
+            minLonE6=0,maxLonE6=0,points=listOf(GeoPointE6(-100,0),GeoPointE6(100,0)))
+        val m=FreeMapSpeedPack()
+        repeat(2) { i ->
+            val a=m.evaluate(data,center,listOf(road,cross),90.0,10.0,5.0,
+                1000L+i*1000,true,{}) { response() }
+            if(i==1) assertEquals(LocalMarkerKind.CAMERA_ACTIVE,a.markers.single().kind)
+        }
+    }
+
+    @Test fun snappedShapeRejectsOtherWaysAndIncompleteSpans() {
+        val points=listOf(center,SpeedPackRouteMatcher.Point(0.0,.0001))
+        assertTrue(SpeedPackWayVerifier.snappedSegmentWay(points,response(),42L))
+        assertFalse(SpeedPackWayVerifier.snappedSegmentWay(points,response(),43L))
+        assertFalse(SpeedPackWayVerifier.snappedSegmentWay(points,response("FR"),42L))
+        assertFalse(SpeedPackWayVerifier.snappedSegmentWay(points,response().put("edges",JSONArray()),42L))
+    }
+
     @Test fun disabledAlertsStillShowContext() {
         val a=FreeMapSpeedPack().evaluate(data,center,listOf(road),90.0,10.0,
             5.0,1000,false,{}) { error("disabled") }

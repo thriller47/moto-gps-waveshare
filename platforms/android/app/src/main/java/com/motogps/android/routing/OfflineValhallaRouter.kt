@@ -123,7 +123,8 @@ internal object OfflineValhallaRouter {
     @Synchronized
     fun traceWayAttributes(context: Context, points: List<Pair<Double, Double>>,
                            preferences: RoutePreferences,
-                           allowLoad: Boolean = false): JSONObject? {
+                           allowLoad: Boolean = false,
+                           mapSnap: Boolean = false): JSONObject? {
         if (points.size !in 2..9) return null
         val tiles = tileFile(context)
         val actor = (if(allowLoad) ensureEngine(context) else engine) ?: return null
@@ -134,10 +135,12 @@ internal object OfflineValhallaRouter {
             shape.put(JSONObject().put("lat",lat).put("lon",lon))
         }
         val request = JSONObject().put("shape",shape)
-            .put("shape_match","edge_walk")
+            .put("shape_match",if(mapSnap) "map_snap" else "edge_walk")
             .put("filters",JSONObject().put("action","include")
                 .put("attributes",JSONArray(listOf("shape","edge.way_id",
                     "edge.begin_shape_index","edge.end_shape_index","admin.country_code","node.admin_index"))))
+        if(mapSnap) request.put("trace_options",JSONObject()
+            .put("search_radius",10.0).put("gps_accuracy",5.0))
         preferences.applyTo(request)
         return JSONObject(actor.traceAttributesRaw(request.toString()))
     }

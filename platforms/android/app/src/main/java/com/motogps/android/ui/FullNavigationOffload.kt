@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.motogps.android.viewmodel.LocalRenderFrame
+import com.motogps.android.viewmodel.PlaceSearchResult
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 
@@ -28,7 +29,10 @@ fun FullNavigationOffload(
     hasArrived: Boolean,
     onOverview: () -> Unit,
     onStop: () -> Unit,
-    freeMode: Boolean = false
+    freeMode: Boolean = false,
+    nextWaypointToSkip: PlaceSearchResult? = null,
+    isLoading: Boolean = false,
+    onSkipNextWaypoint: () -> Unit = {}
 ) {
     val view = LocalView.current
     DisposableEffect(view) {
@@ -43,6 +47,7 @@ fun FullNavigationOffload(
     val fg = if (night) Color.White else Color(0xFF182020)
     val panel = if (night) Color(0xFF25292C) else Color.White
     var confirmStop by remember { mutableStateOf(false) }
+    var confirmSkip by remember(nextWaypointToSkip) { mutableStateOf(false) }
     var perspective by rememberSaveable { mutableStateOf(200) }
     fun distance(m: Long): String = if (m < 1000) "$m m"
         else String.format(Locale.ITALY, "%.1f km", m / 1000.0)
@@ -130,6 +135,13 @@ fun FullNavigationOffload(
                         }
                     }
                 }
+                if (!freeMode && !hasArrived && nextWaypointToSkip != null) {
+                    OutlinedButton(onClick = { confirmSkip = true },
+                        enabled = !isLoading && snapshot?.routeRequestInFlight != true,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("Salta tappa")
+                    }
+                }
                 if (freeMode) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onToggleNight, modifier = Modifier.weight(1f)) {
@@ -182,6 +194,20 @@ fun FullNavigationOffload(
                 summary(Modifier.fillMaxWidth(), false)
             }
         }
+    }
+    if (confirmSkip && !freeMode && !hasArrived && nextWaypointToSkip != null) {
+        CenteredSettingsDialog(
+            onDismissRequest = { confirmSkip = false },
+            title = { Text("Saltare questa tappa?") },
+            text = { Text("Saltare \"${nextWaypointToSkip.name}\"? Il percorso verrà ricalcolato verso la tappa successiva o la destinazione. Le altre tappe resteranno invariate.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSkip = false
+                    onSkipNextWaypoint()
+                }, enabled = !isLoading && snapshot?.routeRequestInFlight != true) { Text("Salta tappa") }
+            },
+            dismissButton = { TextButton(onClick = { confirmSkip = false }) { Text("Annulla") } }
+        )
     }
     if (confirmStop) {
         AlertDialog(onDismissRequest = { confirmStop = false },

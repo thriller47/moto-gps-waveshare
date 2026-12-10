@@ -1365,6 +1365,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private var freeCameraResultHeading: Double? = null
     private var freeCameraAttemptMs = 0L
     private var freeCameraMatcher = FreeMapSpeedPack()
+    private var freeCameraLogMs = 0L
 
     private fun clearFreeCameras() {
         freeCameraJob?.cancel()
@@ -1375,6 +1376,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         freeCameraResultHeading=null
         freeCameraAttemptMs=0L
         freeCameraMatcher=FreeMapSpeedPack()
+        freeCameraLogMs=0L
     }
     private var freeMapForeground = false
     private var freeMapContext: Context? = null
@@ -1465,25 +1467,34 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 val job=currentCoroutineContext()[Job]
                                 val check: ()->Unit = { job?.ensureActive() }
                                 val data=SpeedPackIndex.localData(context,check)
-                                matcher.evaluate(data,SpeedPackRouteMatcher.Point(lat,lon),
-                                    roads,course,speed,accuracy,fix,enabled,check) { points ->
+                                fun verify(points: List<SpeedPackRouteMatcher.Point>,snap: Boolean): JSONObject? {
                                     check()
-                                    try {
+                                    return try {
                                         OfflineValhallaRouter.traceWayAttributes(context,
-                                            points.map { it.lat to it.lon },preferences,allowLoad=true)
+                                            points.map { it.lat to it.lon },preferences,allowLoad=true,mapSnap=snap)
                                     } catch(e: CancellationException) { throw e }
                                       catch(_: Exception) { null }
                                 }
+                                matcher.evaluate(data,SpeedPackRouteMatcher.Point(lat,lon),
+                                    roads,course,speed,accuracy,fix,enabled,check,
+                                    snapTrace={ points -> verify(points,true) }) { points -> verify(points,false) }
                             }
                             if(_freeNavigation.value && freeMapForeground && matcher===freeCameraMatcher) {
                                 freeCameraResult=result
                                 freeCameraResultFix=fix
                                 freeCameraResultOrigin=lat to lon
                                 freeCameraResultHeading=course
+                                val logNow=SystemClock.elapsedRealtime()
+                                if(logNow-freeCameraLogMs>=3000L) {
+                                    freeCameraLogMs=logNow
+                                    DiagnosticLog.event("FREE_SPEEDPACK",result.diagnostic+
+                                        " age_ms=${logNow-fix}")
+                                }
                             }
                         } catch(e: CancellationException) { throw e }
-                          catch(_: Exception) {
+                          catch(e: Exception) {
                             if(matcher===freeCameraMatcher) {
+                                DiagnosticLog.event("FREE_SPEEDPACK_ERROR","type=${e.javaClass.simpleName}")
                                 freeCameraResult=FreeMapSpeedPack.Result()
                                 freeCameraResultFix=0L
                             }

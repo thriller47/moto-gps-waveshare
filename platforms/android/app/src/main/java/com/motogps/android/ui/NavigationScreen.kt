@@ -3366,7 +3366,10 @@ fun NavigationScreen(
             },
             hasArrived = hasArrived,
             onOverview = { showFullNavigation = false },
-            onStop = onStopNavigation
+            onStop = onStopNavigation,
+            nextWaypointToSkip = nextWaypointToSkip,
+            isLoading = isLoading,
+            onSkipNextWaypoint = onSkipNextWaypoint
         )
         return
     }

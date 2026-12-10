@@ -41,6 +41,52 @@ internal object SpeedPackWayVerifier {
         return ways.takeIf { array -> array.all { it > 0 } }
     }
 
+    /** Free-map-only fallback: MotoMap vertices may not be Valhalla edge
+     * boundaries. Permit a snapped two-vertex trace only if every graph span
+     * is the SAME original OSM way, the complete returned shape stays within
+     * 8 m of the segment, and endpoints/length agree. Never use proximity
+     * alone as proof. Guided route exact verification remains unchanged. */
+    fun snappedSegmentWay(input: List<SpeedPackRouteMatcher.Point>,
+                          response: JSONObject,expectedWay: Long): Boolean {
+        if(input.size!=2 || expectedWay<=0 || !italianWindow(response)) return false
+        val encoded=response.optString("shape","")
+        if(encoded.isEmpty()) return false
+        val shape=try { ValhallaRouteAdapter.decodePolyline6(encoded) }
+            catch(_:IllegalArgumentException) { return false }
+        if(shape.size !in 2..512) return false
+        val ways=LongArray(shape.size-1)
+        val edges=response.optJSONArray("edges") ?: return false
+        for(i in 0 until edges.length()) {
+            val edge=edges.optJSONObject(i) ?: return false
+            val begin=edge.optInt("begin_shape_index",-1)
+            val end=edge.optInt("end_shape_index",-1)
+            if(edge.optLong("way_id",0)!=expectedWay ||
+                begin<0 || end<=begin || end>=shape.size) return false
+            for(s in begin until end) ways[s]=expectedWay
+        }
+        if(ways.any { it!=expectedWay }) return false
+        val a=input[0];val b=input[1]
+        val sx=111195.0*cos(Math.toRadians(a.lat))
+        val dx=(b.lon-a.lon)*sx;val dy=(b.lat-a.lat)*111195.0
+        val length=hypot(dx,dy)
+        if(length !in 1.0..400.0 || sx<=1000.0) return false
+        val xy=shape.map { (lat,lon) -> (lon-a.lon)*sx to (lat-a.lat)*111195.0 }
+        if(hypot(xy.first().first,xy.first().second)>8.0 ||
+            hypot(xy.last().first-dx,xy.last().second-dy)>8.0) return false
+        var previous=-8.0
+        for((x,y) in xy) {
+            val along=(x*dx+y*dy)/length
+            if(along < previous-2.0) return false
+            val f=(along/length).coerceIn(0.0,1.0)
+            if(hypot(x-f*dx,y-f*dy)>8.0) return false
+            previous=along
+        }
+        val snappedLength=xy.zipWithNext().sumOf { (p,q) ->
+            hypot(q.first-p.first,q.second-p.second)
+        }
+        return abs(snappedLength-length)<=16.0
+    }
+
     /** Missing or non-Italian admin data never authorizes a device alert. */
     fun italianWindow(response: JSONObject): Boolean {
         val admins = response.optJSONArray("admins") ?: return false
