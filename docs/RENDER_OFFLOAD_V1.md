@@ -1,0 +1,215 @@
+# Render Offload V1 — E1a wire contract (11 dicembre 2026)
+
+Status: specification frozen for E1b implementation and golden tests, not
+implemented or advertised. Existing V1 frame, GATT service and payloads
+remain unchanged. Source of truth for legacy is shared/ble_protocol code,
+not older prose descriptions. Android remains the navigation authority.
+
+## Negotiation and mode
+
+Reserve capability bit 18 (0x00040000) RenderOffloadV1 and message types
+0x16 RenderScene, 0x17 RenderCamera, 0x18 RenderReset, phone to device only.
+Both peers must explicitly advertise the capability in ConnectionStatus
+and complete the existing encrypted/subscribed Starting/Ready handshake.
+The device checks the phone's Ready capabilities, session and connection
+epoch. Android currently populates capabilities with GATT requirements;
+E1b must add the new explicit bit on both Starting and Ready, not interpret
+those old low bits as offload support. No new type sent to a legacy peer.
+Legacy remains default; advertisement is not permission to switch.
+E1b codecs must not enable advertisement in production until consumer
+and fallback integration is complete. E3a adds opt-in selector.
+
+Three messages use revision 1, all integer fields little-endian, signed
+two's complement. No C struct ABI, floats, pointers or padding on wire.
+Existing frame magic B7/version 1/header 10/CRC16 CCITT-FALSE 2 bytes,
+16-bit nonzero sequence, max message 4096 and 1000 ms reassembly timeout.
+CRC is not authentication; use existing BLE encryption/bond.
+
+## Coordinates and camera
+
+Scene is a fixed local tangent plane, east positive X, south positive Y,
+origin selected by Android and immutable for scene revision. Coordinates
+are signed int16 in 1/8 metre (range -4096 to +4095.875 m); never clamp
+overflow into a false line. Use shared render-core tangent convention
+(6371000 m earth radius, cosine at scene origin) and same source CRS
+for all layers and camera. Geographic origin is not transmitted; no
+device geographic projection. A scene replacement changes coordinate
+basis atomically. Quantization error <=0.0625 m per axis before scaling.
+At 4x legacy scale (~2.278 px/m), <=0.143 px per axis; total screen
+error including transforms/clipping is to be measured, not guaranteed.
+
+Phone targets 466x466 canvas; anchor derived from legacy presenter
+(233, 196*466/360), transmitted as unsigned Q12.4 pixels. Scale as
+unsigned Q4.12 pixels/metre (nonzero, max 4.0); heading clockwise from
+north in centidegrees 0..35999. For scene-local point (x,y) in metres,
+camera (cx,cy), c=cos(heading), s=sin(heading):
+  right = ((x-cx)*c + (y-cy)*s)*scale
+  down  = (-(x-cx)*s + (y-cy)*c)*scale
+  screen = anchor + (right,down)
+No geographic math per motion frame. Compute sine/cosine once per frame.
+2.5D uses shared render_core optics AFTER local rotation/translation,
+clip before denominator floor (0.55) and viewport clipping. E2b accepts
+only perspective=0; E2d adds 200/250 after parity tests. Until then phone
+must send 0. No affine correction of already perspective-divided points.
+Device IMU may apply bounded relative heading correction with existing
+freshness gates, not run a competing zoom/route policy.
+
+## RenderScene (0x16), full replacement, ACK requested
+
+| Field | Type |
+| --- | --- |
+| revision | u8 = 1 |
+| session_id | u32 nonzero, current negotiated session |
+| stream_epoch | u32 nonzero |
+| scene_revision | u32 nonzero |
+| route_token | u32 |
+| route_generation | u32 |
+| mode | u8: 1 guided, 2 free (reserved until E free integration) |
+| safe_min_x, safe_min_y, safe_max_x, safe_max_y | 4 i16 |
+| route_count, road_point_count, road_span_count, waypoint_count, alert_count | 5 u8 |
+| route points | route_count * (i16 x, i16 y) |
+| road points | road_point_count * (i16 x, i16 y) |
+| spans | road_span_count * (u8 first, u8 count, u8 class) |
+| waypoints | waypoint_count * (u8 index, i16 x, i16 y) |
+| alert points | alert_count * (i16 x, i16 y) |
+
+Fixed header 35 bytes. Caps route 24 (0 or >=2), roads 192, spans 24,
+waypoints 9 (index 0 final, 1..8 intermediates, unique), alert 1.
+Road class existing MapRoadClass 0..5. Each span >=2 points, contiguous
+packed nonoverlapping coverage of road array in increasing order; no
+orphan vertices. Empty road array iff spans empty. Guided token and
+generation must match accepted legacy snapshot/route identity (token
+nonzero; generation may be zero); free requires both zero, no route or
+waypoints, no fake itinerary. Free mode not enabled in E2b.
+No buildings. Alert geometry is not authorization: existing valid
+SpeedAlert and route/session identity govern HUD and visibility; if
+geometry/alert identity cannot be paired, hide marker. E1c must bind
+marker to the exact accepted SpeedAlert (e.g. scene replacement and
+legacy alert point equality on producer, synchronized invalidation
+on consumer); until this is proven do not enable offload alert marker.
+Likewise route line must be remaining geometry only, not traveled
+prefix: E1c must preserve progress-driven trimming through scene
+updates or explicit cut position in a future revision; do not activate
+offload if required visual semantics cannot be preserved.
+
+Safe bounds are inclusive camera-centre envelope in scene units,
+min<=max, nondegenerate. They are NOT vertex bounding box and do not
+prove coverage. Producer must compute a conservative guard band for
+the viewport over supported heading/scale/perspective and movement
+during scene replacement; do not claim coverage if input road context
+is incomplete. Clip retained geometry outside guard band only with
+correct segment intersection and span separation; no invented
+connections, preserve roundabout exits. If scene cannot fit caps
+without quality loss, remain legacy. Full payload max
+35+96+768+72+45+4=1020 bytes. Validate counts and exact total length
+before allocation; decode to staging then atomic swap; no partial apply.
+Commit scene only when route identity/current epoch agree. ACK Ok after
+commit, not just receipt. New scene has no valid camera until matching
+camera arrives; legacy remains visible during handover. Scene_revision
+strictly increasing within epoch, never wrap; identical same revision
+can be idempotently ACKed only if payload identical, conflict reject.
+
+## RenderCamera (0x17), latest-only, no ACK
+
+| Field | Type |
+| --- | --- |
+| revision | u8 = 1 |
+| session_id, stream_epoch, scene_revision | 3 u32 |
+| route_token, route_generation | 2 u32 |
+| camera_serial | u32 nonzero |
+| fix_age_ms | u16 (0..1500) |
+| cx, cy | 2 i16 in scene units |
+| heading_cdeg | u16 (0..35999) |
+| scale_q12 | u16 (1..16384) |
+| anchor_x_q4, anchor_y_q4 | 2 u16 (0..7440) |
+| perspective_percent | u8 (0 initially; 200/250 in E2d) |
+| flags | u8 bit0 usable_fix, bit1 maneuver_zoom; other bits zero |
+
+Exactly 41 bytes. Camera serial strictly increases in epoch, no wrap.
+Accept only matching committed scene/session/epoch/route and usable fix,
+camera centre inside safe bounds. Producer calculates fix_age using
+monotonic clock at send, never wall clock; receiver adds local elapsed
+since receipt, rejects if >1500 ms. No clock sync assumption. Cap
+interpolation/prediction by remaining freshness budget; never extrapolate
+beyond safe bounds. Local IMU correction must obey existing freshness
+limits. If stale, missing scene, invalid flags or coverage, immediately
+use coherent current legacy geometry/HUD, otherwise hide map geometry
+and show existing acquiring/offline state. Never leave stale green
+route displayed as valid. Serial comparison and route consistency
+are independent of V1 transport sequence wrap.
+
+## RenderReset (0x18), ACK requested
+
+revision u8=1, session_id u32, stream_epoch u32, reason u8.
+Exactly 10 bytes. Reasons 0 disable, 1 route change, 2 mode change,
+3 resync, 4 coverage loss. Reset invalidates scene/camera and selects
+legacy; epoch must be strictly newer than current (first nonzero
+accepted). Same epoch reset idempotent only for same reset payload
+before any new scene has been committed; delayed duplicate cannot
+invalidate a newer scene. Phone waits for ACK Ok before scene for
+new epoch. Reset on disconnect/new handshake/stop/power lifecycle
+locally regardless of whether packet arrives. Epoch counters reset
+on connection; never wrap within session.
+
+## Scheduling, reliability and fallback
+
+Keep legacy navigation snapshot, RouteGeometry, MapScene, speed alert,
+heartbeat, touch/skip and lifecycle authoritative throughout E1/E2.
+Initially send graphic extension in addition to legacy; measure actual
+overhead before deciding any suppression. Device renderer switches only
+when enabled locally/negotiated and both scene and fresh camera are
+coherent with live snapshot. Route generation changes invalidate
+offload immediately even before Reset arrives. No changes to coffee
+pause, auto-off, radio or BLE reconnect.
+
+Current Android queue is a FIFO of frames, with replacement helpers.
+E1b/c must add logical-message ownership: once START is submitted,
+finish all its fragments or abort the whole message and explicitly
+resync; never insert heartbeat/urgent/snapshot between its fragments.
+Use one pending scene/reset ACK per direction; ACK command_id=0,
+match sequence, session and connection epoch. ESP transport currently
+caches last RX ACK only and otherwise emits Duplicate; Android JNI
+does not populate inbound jAck and manager does not consume it.
+Implement ACK delivery and bounded pending state. Treat only explicit
+Ok as commit evidence (Duplicate alone is not success). On timeout
+750 ms after final successful GATT write, retry same complete payload
+with NEW sequence (max two attempts) and idempotent application identity,
+not old sequence after intervening traffic. If failed/unsupported/
+InvalidState/ambiguous duplicate, stop offload, keep legacy, reset with
+new epoch before any later retry. No ACK-requested flag on Ack itself.
+No blocking UI/GATT callback waiting for ACK. Purge on disconnect.
+
+Camera latest-only at ~5 Hz; replace pending unsent complete camera
+before encoding/sequence assignment; never cut active fragments.
+Scene latest pending replacement only (coalesce), max one active and one
+pending bounded object, no unbounded history. Reset/heartbeat/legacy
+control prioritized at logical-message boundaries. If negotiated
+frame is too small to finish scene within heartbeat budget under measured
+throughput, disable offload; do not assume MTU 185 everywhere.
+
+Observed MTU185 -> characteristic182 -> payload fragment170.
+Max scene1020 => 6 frames, 1092 bytes characteristic payload including
+frame overhead; camera41 => 53 bytes. At one max scene/3s +5 cameras/s
+~629 B/s, excluding ACK, ATT/L2CAP, retransmissions and legacy traffic.
+At MTU23 payload8 => 128 frames scene, 2556 bytes; camera 6 frames.
+Initial E1c gate frame>=100 bytes and measured queue latency, not
+a universal BLE performance claim. Track queue bytes, active sequence,
+send/ACK latency, drops/coalescing, bytes/s, scene revision, camera age,
+fallback reason; no GPS/coordinates in persistent diagnostic logs.
+
+## E1b validation gates
+
+- C++ and Kotlin/JNI golden byte vectors for all three types, 182 and
+  20-byte frames, CRC, exact length, signed coordinates and boundary caps.
+- Reject reserved bits/revision, wrong session/route/epoch, stale
+  serial, malformed spans, duplicate marker indices, bad envelope,
+  out-of-range scale/heading/fix age, trailing and truncated payloads.
+- Fault tests: missing/duplicate/conflicting fragment, timeout,
+  ACK lost/rejected, duplicate payload, conflicting revision, disconnect,
+  legacy peer, reset while scene pending, sequence wrap.
+- Keep existing golden fixtures unchanged, native + Android tests
+  and ESP32 compile; no production capability advertisement before
+  complete integration. E1c/E2a must prove scene coverage, progress
+  trimming, alert identity, atomic scene publication and legacy fallback.
+- E0 reference is local replay without BLE; E3 must also benchmark live
+  BLE traffic and battery runtime. No claimed energy saving yet.
