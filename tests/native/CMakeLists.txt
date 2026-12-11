@@ -200,3 +200,9 @@ target_include_directories(signal_serial_line_tests PRIVATE
   "${CMAKE_CURRENT_LIST_DIR}/../../platforms/esp32/main")
 target_compile_features(signal_serial_line_tests PRIVATE cxx_std_17)
 add_test(NAME signal_serial_line_tests COMMAND signal_serial_line_tests)
+
+add_executable(render_scene_cache_tests render_scene_cache_tests.cpp)
+target_include_directories(render_scene_cache_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../platforms/esp32/main")
+target_link_libraries(render_scene_cache_tests PRIVATE moto_ble_protocol Threads::Threads)
+target_compile_features(render_scene_cache_tests PRIVATE cxx_std_17)
+add_test(NAME render_scene_cache_tests COMMAND render_scene_cache_tests)
