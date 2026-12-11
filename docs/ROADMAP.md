@@ -55,7 +55,7 @@ Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare
 | E1c | Producer base | Generatore isolato guided 2D da finestre legacy, basis locale, revision/serial, progress/alert/guard; test scritti. Feed, coverage reale, cadenza e GATT pendenti; niente invio. |
 | E2a | Cache base implementata | Ricevitore isolato, commit atomico, gate sessione/epoch/rotta, camera freshness, reset e test native. Integrazione PhoneNavBridge/LVGL e verifica build pendenti. |
 | E2b | Base implementata | Proiezione locale 2D a moto_ui_state_t, HUD-only presenter, cache scene immutabili senza copie per frame. Test native scritti; integrazione LVGL/bridge, prove parità e build pendenti. |
-| E2c | Da fare | Interpolazione/correzione IMU, gestione perdita GPS/BLE/scena, niente indicazioni obsolete. |
+| E2c | Motion base implementata | Follower locale, IMU relativa con gate timestamp/anchor, predizione limitata e fallback; test nativi scritti. Collegamento bridge, handoff e verifica build/replay pendenti. |
 | E2d | Da fare | Prospettiva locale leggera dopo correzione camera, senza errore da trasformazione affine di punti già deformati; parità 2D/2.5D. |
 | E3a | Da fare | Selettore Legacy/Offload senza reflash, legacy default/fallback fino a collaudo. |
 | E3b | Da fare | Conservare topologia/uscite, pre-clipping e semplificazione conservativa, valutare cap punti e primitive vs pixel equivalence, memoria e qualità. |
