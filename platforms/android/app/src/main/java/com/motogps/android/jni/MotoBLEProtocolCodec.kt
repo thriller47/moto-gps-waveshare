@@ -82,6 +82,7 @@ class MotoBLEProtocolCodec {
         const val MSG_RENDER_CAMERA: Byte = 0x17
         const val MSG_RENDER_RESET: Byte = 0x18
         const val CAPABILITY_RENDER_OFFLOAD_V1: Long = 262144L
+        const val CAPABILITY_RENDER_SHADOW: Long = 524288L
         const val CAPABILITY_SPEED_ALERT: Long = 512L
         const val CAPABILITY_DISPLAY_PROFILE: Long = 1024L
         const val CAPABILITY_DISPLAY_PACING: Long = 2048L
@@ -175,14 +176,14 @@ class MotoBLEProtocolCodec {
         instances[ptr]?.resetInbound()
     }
 
-    fun nativeEncodePhoneStarting(ptr: Long, sessionID: Long): Array<ByteArray> {
+    fun nativeEncodePhoneStarting(ptr: Long, sessionID: Long, shadow: Boolean = false): Array<ByteArray> {
         val storage = instances[ptr] ?: return emptyArray()
         val payload = buildConnectionStatusPayload(
             role = 1, // Phone
             state = 0, // Starting
             minVersion = 1,
             maxVersion = 1,
-            capabilities = 19L, // GattWrite | GattWriteWithoutResponse | GattEncryptedPermission
+            capabilities = 19L or (if (shadow) CAPABILITY_RENDER_SHADOW else 0L), // explicit diagnostic opt-in
             sessionId = sessionID,
             maxFrameSize = storage.maxFrameSize,
             heartbeatIntervalMs = 1000
@@ -190,14 +191,14 @@ class MotoBLEProtocolCodec {
         return fragmentMessage(storage, MSG_CONNECTION_STATUS, payload, ackRequested = false, urgent = true)
     }
 
-    fun nativeEncodePhoneReady(ptr: Long, sessionID: Long): Array<ByteArray> {
+    fun nativeEncodePhoneReady(ptr: Long, sessionID: Long, shadow: Boolean = false): Array<ByteArray> {
         val storage = instances[ptr] ?: return emptyArray()
         val payload = buildConnectionStatusPayload(
             role = 1, // Phone
             state = 1, // Ready
             minVersion = 1,
             maxVersion = 1,
-            capabilities = 19L,
+            capabilities = 19L or (if (shadow) CAPABILITY_RENDER_SHADOW else 0L),
             sessionId = sessionID,
             maxFrameSize = storage.maxFrameSize,
             heartbeatIntervalMs = 1000

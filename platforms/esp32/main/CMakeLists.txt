@@ -486,3 +486,10 @@ option(MOTO_SIGNAL_AUDIO_BOOT_TEST "Run one-shot speaker test with GPS UI" OFF)
 if(MOTO_SIGNAL_AUDIO_BOOT_TEST AND NOT MOTO_SIGNAL_WIFI_LAB_BOOT)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_SIGNAL_AUDIO_BOOT_TEST=1)
 endif()
+
+# Opt-in transport-only experiment. Display remains legacy, even if a
+# phone sends valid RenderScene/Camera. No 2.5D or clock changes.
+option(MOTO_ESP_RENDER_SHADOW "Receive experimental render V1 shadow stream" OFF)
+if(MOTO_ESP_RENDER_SHADOW)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MOTO_ESP_RENDER_SHADOW=1)
+endif()

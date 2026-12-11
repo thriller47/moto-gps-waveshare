@@ -1046,6 +1046,8 @@ fun NavigationScreen(
     onDisplayProfileApply: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
     replayRecording: Boolean = false,
     diagnosticMode: Int = 0,
+    renderShadowRequested: Boolean = false,
+    onRenderShadowRequested: (Boolean) -> Unit = {},
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
     aiTestUiState: MotoAiTestUiState = MotoAiTestUiState(),
     onAiStartVoiceSheet: () -> Unit = {},
@@ -3067,6 +3069,12 @@ fun NavigationScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Test rendering Android (sperimentale)") }
                     if (showAndroidRenderPreview) RenderOffloadPreview()
+                    FilterChip(selected = renderShadowRequested,
+                        onClick = { onRenderShadowRequested(!renderShadowRequested) },
+                        label = { Text("Offload shadow BLE (sperimentale)") })
+                    if (renderShadowRequested) Text(
+                        "Riconnetti il display con firmware shadow. Solo misure: la mappa ESP32 resta legacy.",
+                        style = MaterialTheme.typography.bodySmall)
 
                     if (showDisplayProfile) {
                         Text(displayProfileStatus, style = MaterialTheme.typography.bodyMedium)

@@ -51,12 +51,13 @@ Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare
 | --- | --- | --- |
 | E0 | Baseline acquisita | 11/12: 31,12 FPS, projection2490 us, 656/656, zero timeout, reboot/BLE OK; ripetizioni e autonomia pendenti. Nessun misuratore USB, confronto durata batteria futuro. |
 | E1a | Specificata | [Render Offload V1](RENDER_OFFLOAD_V1.md): wire contract per E1b; bit18, tipi 0x16–18, scene max1020 B, camera41 B, reset10 B, ACK e fallback. Non implementata. |
-| E1b | Base implementata | Codec C++/Kotlin, golden, ACK inbound, policy sender isolata e test; build/test e collegamento effettivo GATT pendenti. Capability non pubblicizzata. |
-| E1c | Producer base | Generatore isolato guided 2D da finestre legacy, basis locale, revision/serial, progress/alert/guard; test scritti. Feed, coverage reale, cadenza e GATT pendenti; niente invio. |
-| E2a | Cache base implementata | Ricevitore isolato, commit atomico, gate sessione/epoch/rotta, camera freshness, reset e test native. Integrazione PhoneNavBridge/LVGL e verifica build pendenti. |
+| E1b | Shadow integrato | Codec C++/Kotlin, ACK e policy collegati alla FIFO nel solo esperimento bit19, build/test e collaudo GATT pendenti. Bit18 live non pubblicizzato. |
+| E1c | Shadow integrato | Feed guidato e finestre legacy al producer shadow; camera 200 ms max, zoom 1x e envelope diagnostico, non proof. Coverage/progress/zoom reali da integrare. |
+| E2a | Shadow integrato | Cache collegata a PhoneNavBridge con Starting/Ready bit19, invalidazione legacy lifecycle, ACK. Default off; nessun output LVGL. Build/test pendenti. |
 | E2b | Base implementata | Proiezione locale 2D a moto_ui_state_t, HUD-only presenter, cache scene immutabili senza copie per frame. Test native scritti; integrazione LVGL/bridge, prove parità e build pendenti. |
-| E2c | Motion base implementata | Follower locale, IMU relativa con gate timestamp/anchor, predizione limitata e fallback; test nativi scritti. Collegamento bridge, handoff e verifica build/replay pendenti. |
+| E2c | Probe shadow | Follower locale e riferimenti IMU/speed collegati al render task solo per probe; handoff reale, validazione build e fluidità pendenti. |
 | E2d | Proiezione base implementata | Ottiche 200/250, clipping, segmenti indipendenti con width factor, marker e gate coverage; test scritti. Far field producer, raster LVGL e parità ancora da integrare. |
+| E-INT1 | Implementato non collaudato | [Shadow BLE](RENDER_OFFLOAD_V1.md#e-int1-shadow-transport-checkpoint): trasporto e probe diagnostici, bit19 distinto, opt-in. Eseguire build/test e qualifica prima di E-INT2 live proof/handoff. |
 | E3a | Da fare | Selettore Legacy/Offload senza reflash, legacy default/fallback fino a collaudo. |
 | E3b | Da fare | Conservare topologia/uscite, pre-clipping e semplificazione conservativa, valutare cap punti e primitive vs pixel equivalence, memoria e qualità. |
 | E3c | Da fare | Benchmark stessa cadenza 25–30 e hardware. Solo dopo vantaggio isolato: prove 160 MHz, poi 80 MHz, DFS/light sleep compatibilità radio/IMU/display, idle/dirty/PSRAM/BLE; una variabile per volta. |

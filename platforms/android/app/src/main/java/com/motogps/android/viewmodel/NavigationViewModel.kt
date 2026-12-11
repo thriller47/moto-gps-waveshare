@@ -1346,6 +1346,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         bleManager.sendNavigationSnapshot(
             snapshot.copy(hasPendingWaypoints = hasPendingStops))
         sendDeviceSpeedAlert(alert)
+        bleManager.offerRenderShadow(_localRenderFrame.value,alert)
     }
 
     // Android scene is independent of the GATT connection and BLE geometry budgets.

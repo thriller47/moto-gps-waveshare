@@ -50,7 +50,7 @@ internal class RenderOffloadProducer {
     private data class Key(val token:Long,val generation:Long,
         val route:List<GeoPointE6>,val roads:List<MotoBLEMapRoadPolyline>,
         val markers:List<MotoBLEWaypointMarker>,val alert:GeoPointE6?,
-        val coverage:Coverage)
+        val coverage:Coverage,val shadow:Boolean)
     private var session=0L
     private var epoch=0L
     private var revision=0L
@@ -65,7 +65,13 @@ internal class RenderOffloadProducer {
         basis=null;key=null;scene=null
         return Output.Legacy(reason)
     }
-    fun build(i:Input):Output {
+    fun build(i:Input):Output = buildInternal(i,false)
+
+    /** Test transport with nominal legacy geometry. Its envelope is a motion
+     * bound, not a coverage proof. Never use these candidates for live render. */
+    fun buildShadow(i:Input):Output = buildInternal(i,true)
+
+    private fun buildInternal(i:Input,shadow:Boolean):Output {
         val s=i.frame.snapshot
         if(i.session !in 1L..0xffffffffL || i.epoch !in 1L..0xffffffffL)
             return invalidate("identity")
@@ -87,6 +93,7 @@ internal class RenderOffloadProducer {
             return invalidate("route_identity")
         // The moving route window must start on the accepted progress leg,
         // not an arbitrary nearest point. Require a real progress match.
+        if (!shadow) {
         val progress=i.frame.matchedShapeProgressM
         if(progress==null || !progress.isFinite() || progress<0 || i.frame.fullRoute.size<2)
             return invalidate("progress")
@@ -122,6 +129,7 @@ internal class RenderOffloadProducer {
             abs(start.latitudeE6.toLong()-cut.latitudeE6)>1 ||
             abs(start.longitudeE6.toLong()-cut.longitudeE6)>1)
             return invalidate("progress_cut")
+        }
         if(i.route.points.size !in 2..24 || i.roads.roads.size>24 ||
             i.roads.roads.sumOf { it.points.size }>192 || i.roads.buildings.isNotEmpty())
             return invalidate("geometry_budget")
@@ -133,7 +141,8 @@ internal class RenderOffloadProducer {
         val ppm=0.44*466.0/360.0
         val anchorY=196.0*466.0/360.0
         val viewportRadius=hypot(233.0,max(anchorY,466-anchorY))/ppm
-        val half=(i.coverage.radiusM-viewportRadius-12.0/ppm-80.0)/sqrt(2.0)
+        val half=if(shadow) minOf(120.0,i.coverage.radiusM/2.0)
+            else (i.coverage.radiusM-viewportRadius-12.0/ppm-80.0)/sqrt(2.0)
         if(half<5.0) return invalidate("coverage_guard")
         val alert=i.alert.point
         if(alert!=null && (i.alert.routeToken!=s.routeToken ||
@@ -145,7 +154,7 @@ internal class RenderOffloadProducer {
             return invalidate("alert_identity")
         val newKey=Key(s.routeToken,s.routeGeneration,i.route.points.toList(),
             i.roads.roads.map { it.copy(points=it.points.toList()) },
-            i.route.waypointMarkers.toList(),alert,i.coverage)
+            i.route.waypointMarkers.toList(),alert,i.coverage,shadow)
         var replacement:RenderScene?=null
         if(newKey!=key || scene==null || basis==null) {
             if(revision>=0xffffffffL) return invalidate("revision_wrap")

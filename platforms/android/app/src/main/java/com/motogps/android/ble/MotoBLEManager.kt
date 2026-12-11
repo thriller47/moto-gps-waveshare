@@ -17,6 +17,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import android.os.SystemClock
+import com.motogps.android.viewmodel.LocalRenderFrame
 import android.util.Log
 import com.motogps.android.diagnostics.DiagnosticLog
 import com.motogps.android.jni.MotoBLEDiagnosticRecord
@@ -133,6 +135,88 @@ class MotoBLEManager(private val context: Context) {
     // Synchronized FIFO Write Queue for GATT Characteristic Writes
     private val writeQueue = ArrayDeque<ByteArray>()
     private var writeInProgress = false
+    // Opt-in per application run, then reconnect for bilateral negotiation.
+    // The shadow capability is separate from the future live renderer bit.
+    @Volatile private var shadowRequested=false
+    private var shadowAdvertised=false
+    private var shadowFrameSize=20
+    private var shadowConnection=0L
+    private val shadow=RenderShadowStream()
+    private var shadowDispatch:RenderTxPolicy.Dispatch?=null
+    private var shadowSequence=0
+    private var shadowLastLog=0L
+    private var shadowBytes=0L
+    private var shadowMessages=0L
+    private val shadowTick=object:Runnable {
+        override fun run() {
+            synchronized(writeQueue) {
+                if(!shadow.enabled || shadow.tx.failure!=null || gracefulClosing ||
+                    closed || bluetoothGatt==null || handshakeState!=HandshakeState.COMPLETED) return
+                if(!writeInProgress) {
+                    writeInProgress=true
+                    mainHandler.post { processNextWrite() }
+                }
+                mainHandler.postDelayed(this,200L)
+            }
+        }
+    }
+    fun setRenderShadowRequested(enabled:Boolean) {
+        synchronized(writeQueue) {
+            shadowRequested=enabled
+            if(!enabled) {
+                // In-flight fragments are drained by the ordinary FIFO.
+                // No UI uses the shadow stream; receiver expires its camera.
+                shadow.disconnect()
+                mainHandler.removeCallbacks(shadowTick)
+            }
+        }
+        DiagnosticLog.event("RENDER_SHADOW","requested=$enabled reconnect_required=true")
+    }
+    fun renderShadowRequested():Boolean=shadowRequested
+    internal fun offerRenderShadow(frame:LocalRenderFrame?,alert:MotoBLESpeedAlert) {
+        synchronized(writeQueue) {
+            if(!shadow.enabled || gracefulClosing || closed) return
+            val now=SystemClock.elapsedRealtime()
+            val reason=shadow.offer(frame,alert,now)
+            if(now-shadowLastLog>=3000L) {
+                shadowLastLog=now
+                DiagnosticLog.event("RENDER_SHADOW","reason=${reason ?: shadow.tx.failure ?: "ok"} messages=$shadowMessages bytes=$shadowBytes queued_frames=${writeQueue.size}")
+            }
+        }
+    }
+    private fun clearShadowLocked() {
+        shadow.disconnect();shadowDispatch=null;shadowSequence=0
+        shadowAdvertised=false;shadowFrameSize=20;shadowLastLog=0L
+        shadowBytes=0L;shadowMessages=0L
+        mainHandler.removeCallbacks(shadowTick)
+    }
+    // Called only at a completely idle logical-message boundary, under the
+    // same lock as all legacy encoding/enqueue pairs. Never interleave START.
+    private fun enqueueShadowAtBoundaryLocked() {
+        if(!shadow.enabled || gracefulClosing || closed || shadowDispatch!=null ||
+            activeMessageSequence!=null || writeQueue.isNotEmpty()) return
+        val now=SystemClock.elapsedRealtime()
+        val d=shadow.tx.poll(now,true) ?: return
+        val frames=shadow.frames(bleCodec,codecPtr,d,now)
+        if(frames.isEmpty()) {
+            if(d.payload is RenderTxPolicy.Payload.Camera) shadow.tx.discardUnencodedCamera(d)
+            else shadow.tx.written(d,false,now)
+            return
+        }
+        val seq=sequenceOf(frames[0])
+        if(!shadow.tx.encoded(d,seq)) {shadow.tx.written(d,false,now);return}
+        shadowDispatch=d;shadowSequence=seq
+        frames.forEach { writeQueue.addLast(it) }
+        shadowBytes+=frames.sumOf { it.size }.toLong()
+        shadowMessages++
+    }
+    private fun finishShadowWriteLocked(frame:ByteArray?,success:Boolean) {
+        val d=shadowDispatch ?: return
+        if(frame==null || sequenceOf(frame)!=shadowSequence) return
+        if(success && (frame[3].toInt() and MotoBLEProtocolCodec.FRAME_END)==0) return
+        shadowDispatch=null;shadowSequence=0
+        shadow.tx.written(d,success,SystemClock.elapsedRealtime())
+    }
     // Protect the remaining fragments of a message whose START frame was sent.
     private var activeWriteFrame: ByteArray? = null
     private var activeMessageSequence: Int? = null
@@ -173,12 +257,14 @@ class MotoBLEManager(private val context: Context) {
     }
 
     private fun sendCoffeeTimeoutPolicy() {
-        if (bluetoothGatt == null || handshakeState != HandshakeState.COMPLETED ||
-            codecPtr == 0L) return
-        val frames = bleCodec.nativeEncodePowerPolicy(codecPtr, coffeeTimeoutMinutes)
-        if (frames.isNotEmpty()) {
-            enqueueSendFramesTask(frames)
-            DiagnosticLog.event("BLE_POWER_POLICY", "minutes=$coffeeTimeoutMinutes sent")
+        synchronized(writeQueue) {
+            if (bluetoothGatt == null || handshakeState != HandshakeState.COMPLETED ||
+                codecPtr == 0L) return
+            val frames = bleCodec.nativeEncodePowerPolicy(codecPtr, coffeeTimeoutMinutes)
+            if (frames.isNotEmpty()) {
+                enqueueSendFramesTask(frames)
+                DiagnosticLog.event("BLE_POWER_POLICY", "minutes=$coffeeTimeoutMinutes sent")
+            }
         }
     }
 
@@ -215,37 +301,43 @@ class MotoBLEManager(private val context: Context) {
         (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_AUTO_BENCHMARK) != 0L
 
     fun requestDisplayProfile(mhz: Int? = null, earlyTe: Boolean = false, paced: Boolean = false, core1: Boolean = false, teOff: Boolean = false, stationaryBench: Boolean = false, dualCore: Boolean = false, fineDirtyTiles: Boolean = false, compactDirtyTiles: Boolean = false, autoBenchmark: Boolean = false): Boolean {
-        if (!supportsDisplayProfile() || codecPtr == 0L || gracefulClosing || closed) return false
-        if (paced && !supportsDisplayPacing()) return false
-        if ((core1 || teOff) && !supportsDisplayIsolation()) return false
-        if (stationaryBench && !supportsStationaryBench()) return false
-        if (dualCore && !supportsDualCore()) return false
-        if (fineDirtyTiles && !supportsFineDirtyTiles()) return false
-        if (compactDirtyTiles && !supportsCompactDirtyTiles()) return false
-        if (autoBenchmark && !supportsAutoBenchmark()) return false
-        val frames = bleCodec.nativeEncodeDisplayProfile(codecPtr, mhz, earlyTe, paced, core1, teOff, stationaryBench, dualCore, fineDirtyTiles, compactDirtyTiles, autoBenchmark)
-        if (frames.isEmpty()) return false
-        enqueueSendFramesTask(frames)
-        DiagnosticLog.event("DISPLAY_PROFILE", if (mhz == null) "query"
-            else "requested_mhz=$mhz early_te=$earlyTe paced=$paced core1=$core1 te_off=$teOff stationary_bench=$stationaryBench dual_core=$dualCore fine_dirty_tiles=$fineDirtyTiles compact_dirty_tiles=$compactDirtyTiles auto_benchmark=$autoBenchmark")
-        return true
+        synchronized(writeQueue) {
+            if (!supportsDisplayProfile() || codecPtr == 0L || gracefulClosing || closed) return false
+            if (paced && !supportsDisplayPacing()) return false
+            if ((core1 || teOff) && !supportsDisplayIsolation()) return false
+            if (stationaryBench && !supportsStationaryBench()) return false
+            if (dualCore && !supportsDualCore()) return false
+            if (fineDirtyTiles && !supportsFineDirtyTiles()) return false
+            if (compactDirtyTiles && !supportsCompactDirtyTiles()) return false
+            if (autoBenchmark && !supportsAutoBenchmark()) return false
+            val frames = bleCodec.nativeEncodeDisplayProfile(codecPtr, mhz, earlyTe, paced, core1, teOff, stationaryBench, dualCore, fineDirtyTiles, compactDirtyTiles, autoBenchmark)
+            if (frames.isEmpty()) return false
+            enqueueSendFramesTask(frames)
+            DiagnosticLog.event("DISPLAY_PROFILE", if (mhz == null) "query"
+                else "requested_mhz=$mhz early_te=$earlyTe paced=$paced core1=$core1 te_off=$teOff stationary_bench=$stationaryBench dual_core=$dualCore fine_dirty_tiles=$fineDirtyTiles compact_dirty_tiles=$compactDirtyTiles auto_benchmark=$autoBenchmark")
+            return true
+        }
     }
 
     /** No diagnostic capture is sent at boot or reconnect: explicit user opt-in only. */
     fun setDiagnosticMode(mode: Int): Boolean {
-        if (mode !in 0..2 || bluetoothGatt == null ||
-            handshakeState != HandshakeState.COMPLETED || codecPtr == 0L) return false
-        val frames = bleCodec.nativeEncodeDiagnosticControl(codecPtr, mode)
-        if (frames.isEmpty()) return false
-        enqueueSendFramesTask(frames)
-        return true
+        synchronized(writeQueue) {
+            if (mode !in 0..2 || bluetoothGatt == null ||
+                handshakeState != HandshakeState.COMPLETED || codecPtr == 0L) return false
+            val frames = bleCodec.nativeEncodeDiagnosticControl(codecPtr, mode)
+            if (frames.isEmpty()) return false
+            enqueueSendFramesTask(frames)
+            return true
+        }
     }
 
     fun sendNavigationSnapshot(snapshot: MotoBLENavigationSnapshot) {
-        if (bluetoothGatt == null || handshakeState != HandshakeState.COMPLETED) return
-        if (codecPtr != 0L) {
-            val frames = bleCodec.nativeEncodeNavigationSnapshot(codecPtr, snapshot)
-            enqueueSendSnapshotFramesTask(frames)
+        synchronized(writeQueue) {
+            if (bluetoothGatt == null || handshakeState != HandshakeState.COMPLETED) return
+            if (codecPtr != 0L) {
+                val frames = bleCodec.nativeEncodeNavigationSnapshot(codecPtr, snapshot)
+                enqueueSendSnapshotFramesTask(frames)
+            }
         }
     }
 
@@ -271,29 +363,37 @@ class MotoBLEManager(private val context: Context) {
     }
 
     fun sendRouteGeometry(geometry: MotoBLERouteGeometry) {
-        if (bluetoothGatt == null || handshakeState != HandshakeState.COMPLETED) return
-        if (codecPtr != 0L) {
-            val frames = bleCodec.nativeEncodeRouteGeometry(codecPtr, geometry)
-            enqueueLatestFramesTask(frames, MotoBLEProtocolCodec.MSG_ROUTE_GEOMETRY)
+        synchronized(writeQueue) {
+            if (bluetoothGatt == null || handshakeState != HandshakeState.COMPLETED) return
+            if (codecPtr != 0L) {
+                val frames = bleCodec.nativeEncodeRouteGeometry(codecPtr, geometry)
+                enqueueLatestFramesTask(frames, MotoBLEProtocolCodec.MSG_ROUTE_GEOMETRY)
+                if(frames.isNotEmpty()) shadow.route(geometry)
+            }
         }
     }
 
     /** Latest-only extension, never sent to older firmware. */
     fun sendSpeedAlert(alert: MotoBLESpeedAlert): Boolean {
-        if (bluetoothGatt == null || handshakeState != HandshakeState.COMPLETED ||
-            codecPtr == 0L ||
-            (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_SPEED_ALERT) == 0L) return false
-        val frames = bleCodec.nativeEncodeSpeedAlert(codecPtr,currentSessionId,alert)
-        if (frames.isEmpty()) return false
-        enqueueLatestFramesTask(frames,MotoBLEProtocolCodec.MSG_SPEED_ALERT)
-        return true
+        synchronized(writeQueue) {
+            if (bluetoothGatt == null || handshakeState != HandshakeState.COMPLETED ||
+                codecPtr == 0L ||
+                (deviceCapabilities and MotoBLEProtocolCodec.CAPABILITY_SPEED_ALERT) == 0L) return false
+            val frames = bleCodec.nativeEncodeSpeedAlert(codecPtr,currentSessionId,alert)
+            if (frames.isEmpty()) return false
+            enqueueLatestFramesTask(frames,MotoBLEProtocolCodec.MSG_SPEED_ALERT)
+            return true
+        }
     }
 
     fun sendMapScene(scene: MotoBLEMapScene) {
-        if (bluetoothGatt == null || handshakeState != HandshakeState.COMPLETED) return
-        if (codecPtr != 0L) {
-            val frames = bleCodec.nativeEncodeMapScene(codecPtr, scene)
-            enqueueLatestFramesTask(frames, MotoBLEProtocolCodec.MSG_MAP_SCENE)
+        synchronized(writeQueue) {
+            if (bluetoothGatt == null || handshakeState != HandshakeState.COMPLETED) return
+            if (codecPtr != 0L) {
+                val frames = bleCodec.nativeEncodeMapScene(codecPtr, scene)
+                enqueueLatestFramesTask(frames, MotoBLEProtocolCodec.MSG_MAP_SCENE)
+                if(frames.isNotEmpty()) shadow.map(scene)
+            }
         }
     }
 
@@ -366,6 +466,7 @@ class MotoBLEManager(private val context: Context) {
     private fun processNextWrite() {
         val frame: ByteArray?
         synchronized(writeQueue) {
+            if(writeQueue.isEmpty()) enqueueShadowAtBoundaryLocked()
             frame = if (writeQueue.isNotEmpty()) writeQueue.removeFirst() else null
             if (frame == null) {
                 activeWriteFrame = null
@@ -373,14 +474,12 @@ class MotoBLEManager(private val context: Context) {
                 writeInProgress = false
                 return
             }
-        }
-
-        synchronized(writeQueue) {
             activeWriteFrame = frame
-            if (frame != null && activeMessageSequence == null) activeMessageSequence = sequenceOf(frame)
+            if (activeMessageSequence == null) activeMessageSequence = sequenceOf(frame)
         }
         val gatt = bluetoothGatt ?: run {
             synchronized(writeQueue) {
+                clearShadowLocked()
                 writeQueue.clear()
                 activeWriteFrame = null
                 activeMessageSequence = null
@@ -390,6 +489,8 @@ class MotoBLEManager(private val context: Context) {
         }
         val characteristic = writeCharacteristic ?: run {
             synchronized(writeQueue) {
+                clearShadowLocked()
+                writeQueue.clear()
                 activeWriteFrame = null
                 activeMessageSequence = null
                 writeInProgress = false
@@ -417,6 +518,7 @@ class MotoBLEManager(private val context: Context) {
             // Discard the entire remaining message rather than sending orphan fragments.
             synchronized(writeQueue) {
                 val failed = activeWriteFrame
+                finishShadowWriteLocked(failed,false)
                 activeWriteFrame = null
                 if (failed != null) {
                     val failedSeq = sequenceOf(failed)
@@ -464,6 +566,7 @@ class MotoBLEManager(private val context: Context) {
                         operationInProgress = false
                     }
                     synchronized(writeQueue) {
+                        clearShadowLocked()
                         writeQueue.clear()
                         activeWriteFrame = null
                         activeMessageSequence = null
@@ -500,6 +603,7 @@ class MotoBLEManager(private val context: Context) {
                         operationInProgress = false
                     }
                     synchronized(writeQueue) {
+                        clearShadowLocked()
                         writeQueue.clear()
                         activeWriteFrame = null
                         activeMessageSequence = null
@@ -556,7 +660,10 @@ class MotoBLEManager(private val context: Context) {
             if (bluetoothGatt !== gatt) return
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 if (codecPtr != 0L) {
-                    bleCodec.nativeSetMaximumFrameSize(codecPtr, (mtu - 3).coerceIn(20, 182))
+                    synchronized(writeQueue) {
+                        shadowFrameSize=(mtu-3).coerceIn(20,182)
+                        bleCodec.nativeSetMaximumFrameSize(codecPtr,shadowFrameSize)
+                    }
                 }
             }
             enqueueOperation {
@@ -586,7 +693,9 @@ class MotoBLEManager(private val context: Context) {
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
             if (bluetoothGatt !== gatt) return
             synchronized(writeQueue) {
+                if(bluetoothGatt !== gatt) return
                 val failed = activeWriteFrame
+                finishShadowWriteLocked(failed,status==BluetoothGatt.GATT_SUCCESS)
                 activeWriteFrame = null
                 if (failed != null && ((failed[3].toInt() and MotoBLEProtocolCodec.FRAME_END) != 0 || status != BluetoothGatt.GATT_SUCCESS)) {
                     activeMessageSequence = null
@@ -613,12 +722,12 @@ class MotoBLEManager(private val context: Context) {
             if (bluetoothGatt !== gatt) return
             @Suppress("DEPRECATION")
             val data = characteristic.value ?: return
-            handleInboundFrame(data)
+            handleInboundFrame(gatt,data)
         }
 
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
             if (bluetoothGatt !== gatt) return
-            handleInboundFrame(value)
+            handleInboundFrame(gatt,value)
         }
     }
 
@@ -641,8 +750,11 @@ class MotoBLEManager(private val context: Context) {
             handshakeState = HandshakeState.STARTING_SENT
             if (codecPtr != 0L) {
                 bleCodec.nativeResetInboundState(codecPtr)
-                val frames = bleCodec.nativeEncodePhoneStarting(codecPtr, currentSessionId)
-                enqueueSendFramesTask(frames)
+                synchronized(writeQueue) {
+                    shadowAdvertised=shadowRequested
+                    val frames = bleCodec.nativeEncodePhoneStarting(codecPtr,currentSessionId,shadowAdvertised)
+                    enqueueSendFramesTask(frames)
+                }
             }
             startHeartbeat()
         }
@@ -696,19 +808,34 @@ class MotoBLEManager(private val context: Context) {
         performCccdWrite(gatt)
     }
 
-    private fun handleInboundFrame(frame: ByteArray) {
-        if (codecPtr == 0L) return
+    private fun handleInboundFrame(gatt:BluetoothGatt,frame: ByteArray) {
+        if (bluetoothGatt !== gatt || codecPtr == 0L) return
         val inboundMessage = bleCodec.nativePushDeviceFrame(codecPtr, frame, System.currentTimeMillis())
+        if (bluetoothGatt !== gatt) return
         if (inboundMessage.complete) {
             val status = inboundMessage.connStatus
             if (status != null && status.role == 2 /* Device */ && status.state == 1 /* Ready */) {
                 if (handshakeState == HandshakeState.STARTING_SENT) {
                     handshakeState = HandshakeState.READY_SENT
-                    val frames = bleCodec.nativeEncodePhoneReady(codecPtr, currentSessionId)
-                    enqueueSendFramesTask(frames)
+                    synchronized(writeQueue) {
+                        val frames = bleCodec.nativeEncodePhoneReady(codecPtr,currentSessionId,shadowAdvertised)
+                        enqueueSendFramesTask(frames)
+                    }
                 } else if (handshakeState == HandshakeState.READY_SENT) {
                     deviceCapabilities = status.capabilities
-                    handshakeState = HandshakeState.COMPLETED
+                    synchronized(writeQueue) {
+                        val mutual=shadowAdvertised && shadowRequested &&
+                            status.sessionId==currentSessionId && status.maxFrameSize>=shadowFrameSize &&
+                            (status.capabilities and MotoBLEProtocolCodec.CAPABILITY_RENDER_SHADOW)!=0L
+                        shadow.connect(++shadowConnection,currentSessionId,mutual,
+                            minOf(shadowFrameSize,status.maxFrameSize))
+                        handshakeState = HandshakeState.COMPLETED
+                        if(shadow.enabled) {
+                            DiagnosticLog.event("RENDER_SHADOW","negotiated=true frame=${minOf(shadowFrameSize,status.maxFrameSize)}")
+                            mainHandler.removeCallbacks(shadowTick)
+                            mainHandler.post(shadowTick)
+                        }
+                    }
                     lastReadyDevice = bluetoothGatt?.device
                     sendCoffeeTimeoutPolicy()
                     reconnectAttempt = 0
@@ -718,6 +845,9 @@ class MotoBLEManager(private val context: Context) {
                     mainHandler.post { onConnectionStateChange?.invoke("Connesso") }
                     startHeartbeat()
                 }
+            }
+            inboundMessage.ack?.let { ack ->
+                synchronized(writeQueue) { if(bluetoothGatt === gatt) shadow.tx.ack(shadowConnection,ack) }
             }
             val cmd = inboundMessage.command
             if (cmd != null) {
@@ -841,8 +971,12 @@ class MotoBLEManager(private val context: Context) {
         heartbeatScheduler?.scheduleAtFixedRate({
             try {
                 if (codecPtr != 0L && currentSessionId != 0L) {
-                    val frames = bleCodec.nativeEncodeHeartbeat(codecPtr, currentSessionId, System.currentTimeMillis() % Int.MAX_VALUE)
-                    enqueueSendFramesTask(frames)
+                    synchronized(writeQueue) {
+                        if(codecPtr!=0L && currentSessionId!=0L) {
+                            val frames = bleCodec.nativeEncodeHeartbeat(codecPtr,currentSessionId,System.currentTimeMillis() % Int.MAX_VALUE)
+                            enqueueSendFramesTask(frames)
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 Log.w("MotoBLEManager", "Heartbeat send failed: ${e.message}")
@@ -864,8 +998,10 @@ class MotoBLEManager(private val context: Context) {
                 gracefulClosing = true
                 cancelReconnect()
                 stopHeartbeat()
-                val frames = bleCodec.nativeEncodePhoneClosing(codecPtr, currentSessionId)
                 synchronized(writeQueue) {
+                    mainHandler.removeCallbacks(shadowTick)
+                    shadow.disconnect()
+                    val frames = bleCodec.nativeEncodePhoneClosing(codecPtr,currentSessionId)
                     // Preserve the active fragmented message; discard unsent obsolete data.
                     writeQueue.removeAll { sequenceOf(it) != activeMessageSequence }
                     for (frame in frames) writeQueue.addLast(frame)
@@ -911,6 +1047,7 @@ class MotoBLEManager(private val context: Context) {
             operationInProgress = false
         }
         synchronized(writeQueue) {
+            clearShadowLocked()
             writeQueue.clear()
             activeWriteFrame = null
             activeMessageSequence = null

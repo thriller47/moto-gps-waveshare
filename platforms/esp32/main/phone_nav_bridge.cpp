@@ -206,6 +206,13 @@ void PhoneNavBridge::on_link_state(bool active) {
       phone_snapshot.network = moto::nav::NetworkState::Connecting;
     } else {
       phone_session_id_ = 0;
+#if defined(MOTO_ESP_RENDER_SHADOW)
+      render_shadow_.disconnect();
+      render_shadow_starting_=render_shadow_ready_=false;
+      render_shadow_log_ms_=0;
+      render_shadow_input_={};
+      ++render_shadow_anchor_generation_;
+#endif
       phone_snapshot.has_speed_alert = false;
       speed_alert_received_ms_ = 0;
       waypoint_seen_index_ = 0;
@@ -265,9 +272,18 @@ void PhoneNavBridge::on_imu_sample(float heading_rate_dps,
     stationary_bench = board_port_display_profile_stationary_bench() &&
         snapshot_.state == moto::nav::NavState::Navigating;
 #endif
-    if (!heading_fusion_.integrate(heading_rate_dps, sample_ms, stationary_bench)) {
-      return;
+    const bool heading_changed=heading_fusion_.integrate(heading_rate_dps,sample_ms,stationary_bench);
+#if defined(MOTO_ESP_RENDER_SHADOW)
+    if (render_shadow_ready_ && heading_fusion_.initialized() && std::isfinite(heading_rate_dps)) {
+      const auto& prev=render_shadow_input_.latest;
+      if (!prev || sample_ms>prev->sample_ms) {
+        if (!prev || sample_ms-prev->sample_ms>160U) ++render_shadow_anchor_generation_;
+        render_shadow_input_.latest=moto::offload::LocalCameraMotion::HeadingSample{
+            heading_fusion_.heading_deg(),sample_ms,render_shadow_anchor_generation_};
+      }
     }
+#endif
+    if (!heading_changed) return;
     snapshot_.heading_deg = heading_fusion_.heading_deg();
     // Keep QMI8658 at 125 Hz; only the presentation request cadence changes.
     // Preserve the nominal phase rather than rounding each interval to an
@@ -685,6 +701,28 @@ moto::ble::AckStatus PhoneNavBridge::on_message(
               snapshot_.has_speed_alert = false;
               speed_alert_received_ms_ = 0;
             }
+#if defined(MOTO_ESP_RENDER_SHADOW)
+            // Require explicit bilateral opt-in and the two-phase Android
+            // handshake. The legacy restore/Ready path stays unchanged.
+            const bool cap=(value.capabilities & moto::ble::CapabilityRenderShadow)!=0 &&
+                value.max_frame_size>=100;
+            if (value.state==moto::ble::ConnectionState::Starting) {
+              render_shadow_.disconnect();
+              render_shadow_starting_=cap;
+              render_shadow_ready_=false;
+            } else if (value.state==moto::ble::ConnectionState::Ready &&
+                       phone_session_id_==value.session_id && render_shadow_starting_ && cap) {
+              if (!render_shadow_ready_) {
+                render_shadow_.connect(value.session_id,true,true);
+                render_shadow_input_={};
+                ++render_shadow_anchor_generation_;
+                render_shadow_ready_=true;
+              }
+            } else {
+              render_shadow_.disconnect();
+              render_shadow_starting_=render_shadow_ready_=false;
+            }
+#endif
             phone_session_id_ = value.session_id;
             switch (value.state) {
               case moto::ble::ConnectionState::Ready:
@@ -700,6 +738,42 @@ moto::ble::AckStatus PhoneNavBridge::on_message(
             }
           }
           present_navigation();
+        } else if constexpr (std::is_same_v<T, moto::ble::RenderReset> ||
+                             std::is_same_v<T, moto::ble::RenderScene> ||
+                             std::is_same_v<T, moto::ble::RenderCamera>) {
+#if defined(MOTO_ESP_RENDER_SHADOW)
+          const std::lock_guard<std::mutex> lock(state_mutex_);
+          if (!link_active_ || !render_shadow_ready_ || !phone_session_id_)
+            return moto::ble::AckStatus::Unsupported;
+          moto::ble::AckStatus result=moto::ble::AckStatus::Unsupported;
+          if constexpr (std::is_same_v<T,moto::ble::RenderReset>) {
+            result=render_shadow_.reset(value);
+          } else if constexpr (std::is_same_v<T,moto::ble::RenderScene>) {
+            result=render_shadow_.scene(value);
+          } else {
+            const auto now=monotonic_ms();
+            result=render_shadow_.camera(value,now);
+            if (result==moto::ble::AckStatus::Ok) {
+              const auto view=render_shadow_.view(now);
+              if (view) {
+                render_shadow_input_.reference_camera_serial=value.camera_serial;
+                render_shadow_input_.reference_connection_generation=view->connection_generation;
+                render_shadow_input_.at_receipt=render_shadow_input_.latest;
+              }
+            }
+            if (now-render_shadow_log_ms_>=2000U) {
+              render_shadow_log_ms_=now;
+              const auto view=render_shadow_.view(now);
+              ESP_LOGI(kTag,"RENDER_SHADOW_RX camera=%u status=%u ready=%u age_ms=%u",
+                  static_cast<unsigned>(value.camera_serial),
+                  static_cast<unsigned>(result),view ? 1U : 0U,
+                  static_cast<unsigned>(value.fix_age_ms));
+            }
+          }
+          return result;
+#else
+          return moto::ble::AckStatus::Unsupported;
+#endif
         } else if constexpr (std::is_same_v<T, moto::ble::PowerPolicy>) {
           // One-shot setting from Android, retained across BLE disconnections.
           // The protocol decoder has already validated the 1..30 minute range.
@@ -784,6 +858,9 @@ void PhoneNavBridge::consume_navigation(
   {
     const std::lock_guard<std::mutex> lock(state_mutex_);
     auto& phone_snapshot = phone_snapshot_locked();
+#if defined(MOTO_ESP_RENDER_SHADOW)
+    if (render_shadow_ready_) render_shadow_.navigation(input);
+#endif
     // Receiving a valid navigation snapshot proves that the two-phase
     // protocol session is usable even if a reordered Ready frame was not
     // observed by this bridge callback.
@@ -813,10 +890,22 @@ void PhoneNavBridge::consume_navigation(
         std::abs(phone_heading_deg - last_anchored_phone_heading_deg_) < 0.01F;
     if (valid_course && (phone_speed_mps < 1.5F || !repeat_course)) {
       heading_fusion_.anchor(phone_heading_deg, phone_speed_mps, true, NAN, anchor_now_ms);
+#if defined(MOTO_ESP_RENDER_SHADOW)
+      if (render_shadow_ready_) {
+        ++render_shadow_anchor_generation_;
+        render_shadow_input_.latest.reset();
+      }
+#endif
       last_phone_anchor_ms_ = anchor_now_ms;
       last_anchored_phone_heading_deg_ = phone_heading_deg;
     }
 
+#if defined(MOTO_ESP_RENDER_SHADOW)
+    if (render_shadow_ready_) {
+      render_shadow_input_.speed_mps=phone_speed_mps;
+      render_shadow_input_.speed_received_ms=anchor_now_ms;
+    }
+#endif
     phone_snapshot.state = map_state(input.state);
     // A waypoint notice reuses the existing bounded instruction string.
     // Keep notification state separate from actual maneuvers and route geometry.
@@ -1239,6 +1328,10 @@ bool PhoneNavBridge::render_pending() {
 
   const bool navigation = (requested & RenderNavigation) != 0U;
   const bool motion = !navigation && (requested & RenderMotion) != 0U;
+#if defined(MOTO_ESP_RENDER_SHADOW)
+  std::optional<moto::offload::RenderSceneCache::View> shadow_view;
+  moto::offload::LocalCameraMotion::MotionInput shadow_input;
+#endif
 #ifdef ESP_PLATFORM
   int bench_phase = -1;
 #endif
@@ -1269,6 +1362,12 @@ bool PhoneNavBridge::render_pending() {
 #endif
   {
     const std::lock_guard<std::mutex> lock(state_mutex_);
+#if defined(MOTO_ESP_RENDER_SHADOW)
+    if (render_shadow_ready_) {
+      shadow_view=render_shadow_.view(monotonic_ms());
+      shadow_input=render_shadow_input_;
+    }
+#endif
     #ifdef ESP_PLATFORM
     if (board_port_display_profile_auto_bench()) bench_phase = auto_bench_phase_;
     #endif
@@ -1372,6 +1471,60 @@ bool PhoneNavBridge::render_pending() {
     }
     presenter_.update(render_snapshot_);
   }
+#if defined(MOTO_ESP_RENDER_SHADOW)
+  // Probe only: run the real local follower and projection on the render
+  // owner, but never publish the result or claim coverage/marker parity.
+  // Legacy presenter and LVGL continue to receive their original data.
+  if (!shadow_view) {
+    render_shadow_motion_.reset();
+#ifdef ESP_PLATFORM
+    render_shadow_probe_start_=render_shadow_probe_total_=0;
+    render_shadow_probe_frames_=0;
+    render_shadow_probe_checksum_=0;
+#endif
+  } else {
+#ifdef ESP_PLATFORM
+    const auto probe_begin=static_cast<std::uint64_t>(esp_timer_get_time());
+#endif
+    const auto camera=render_shadow_motion_.advance(render_shadow_,*shadow_view,
+        shadow_input,monotonic_ms());
+    if (camera) {
+      const moto::offload::LocalTransform2D transform(*camera);
+      std::uint32_t checksum=0;
+      const auto project=[&](moto::ble::RenderPoint p) {
+        const auto q=moto::offload::LocalTransform2D::round(
+            moto::offload::LocalTransform2D::bounded(transform.project(p)));
+        checksum=checksum*31U+static_cast<std::uint16_t>(q.x);
+        checksum=checksum*31U+static_cast<std::uint16_t>(q.y);
+      };
+      for (const auto& p:shadow_view->scene->route) project(p);
+      for (const auto& p:shadow_view->scene->roads) project(p);
+      for (const auto& p:shadow_view->scene->waypoints) project(p.point);
+      for (const auto& p:shadow_view->scene->alerts) project(p);
+#ifdef ESP_PLATFORM
+      const auto done=static_cast<std::uint64_t>(esp_timer_get_time());
+      if (!render_shadow_probe_start_) render_shadow_probe_start_=probe_begin;
+      render_shadow_probe_total_+=done-probe_begin;
+      ++render_shadow_probe_frames_;
+      render_shadow_probe_checksum_^=checksum;
+      if (done-render_shadow_probe_start_>=2000000U) {
+        // Checksum keeps the probe's work observable, but is NOT logged:
+        // diagnostics contain counts/times only, not location fingerprints.
+        volatile auto observed=render_shadow_probe_checksum_;
+        (void)observed;
+        ESP_LOGI(kTag,"RENDER_SHADOW_PROBE frames=%u avg_us=%llu vertices=%u",
+            render_shadow_probe_frames_,
+            static_cast<unsigned long long>(render_shadow_probe_total_/render_shadow_probe_frames_),
+            static_cast<unsigned>(shadow_view->scene->route.size()+shadow_view->scene->roads.size()));
+        render_shadow_probe_start_=done;render_shadow_probe_total_=0;
+        render_shadow_probe_frames_=0;render_shadow_probe_checksum_=0;
+      }
+#else
+      (void)checksum;
+#endif
+    }
+  }
+#endif
 #if defined(ESP_PLATFORM) && (defined(MOTO_ESP_CURVE_ZOOM_EXPERIMENT) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT))
   const std::uint64_t projection_done_us =
       static_cast<std::uint64_t>(esp_timer_get_time());

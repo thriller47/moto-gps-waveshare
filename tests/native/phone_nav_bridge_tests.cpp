@@ -714,9 +714,48 @@ void test_waypoint_notice_deduplicates_and_clears_on_idle() {
   CHECK(moto::test::phone_nav_bridge_waypoint_clear_events() >= 1);
 }
 
+void test_render_shadow_transport_does_not_replace_ui() {
+  using namespace moto::ble;
+  moto::nav::NavPresenter presenter;
+  PhoneNavBridge bridge(presenter);
+  bridge.on_link_state(true);
+  ConnectionStatus phone;
+  phone.role=EndpointRole::Phone;phone.state=ConnectionState::Starting;
+  phone.session_id=7;phone.max_frame_size=182;
+  phone.capabilities=CapabilityRenderShadow;
+  CHECK(bridge.on_message(make_message(phone,1))==AckStatus::Ok);
+  phone.state=ConnectionState::Ready;
+  CHECK(bridge.on_message(make_message(phone,2))==AckStatus::Ok);
+  NavigationSnapshot n;
+  n.state=NavigationState::Navigating;
+  n.flags=NavigationHasDestination|NavigationHasFix|NavigationHasRouteView;
+  n.route_token=4;n.route_generation=5;
+  CHECK(bridge.on_message(make_message(n,3))==AckStatus::Ok);
+  pump(bridge);
+  RenderScene s;s.identity={7,1,1,4,5};
+  s.min_x=s.min_y=-100;s.max_x=s.max_y=100;s.route={{0,0},{0,-80}};
+  RenderCamera c{s.identity,1,0,{0,0},0,4096,3728,4059,0,1};
+#if defined(MOTO_ESP_RENDER_SHADOW)
+  CHECK(bridge.on_message(make_message(RenderReset{7,1,3},4))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(s,5))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(c,6))==AckStatus::Ok);
+  pump(bridge);
+  // No legacy RouteGeometry was supplied: shadow must not create a route.
+  CHECK(presenter.ui_state().route_point_count==0);
+  n.route_generation=6;
+  CHECK(bridge.on_message(make_message(n,7))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(s,8))==AckStatus::InvalidState);
+#else
+  CHECK(bridge.on_message(make_message(RenderReset{7,1,3},4))==AckStatus::Unsupported);
+#endif
+  bridge.on_link_state(false);
+  CHECK(bridge.on_message(make_message(c,9))==AckStatus::Unsupported);
+}
+
 }  // namespace
 
 int main() {
+  test_render_shadow_transport_does_not_replace_ui();
   test_sender_is_called_without_bridge_state_lock();
   test_navigation_and_touch_updates_are_serialized();
   test_waypoint_notice_deduplicates_and_clears_on_idle();

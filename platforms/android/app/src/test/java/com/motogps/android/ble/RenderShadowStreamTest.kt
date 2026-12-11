@@ -1,0 +1,67 @@
+package com.motogps.android.ble
+
+import com.motogps.android.jni.*
+import com.motogps.android.viewmodel.LocalRenderFrame
+import org.junit.Assert.*
+import org.junit.Test
+
+class RenderShadowStreamTest {
+    private val point=GeoPointE6(44000000,7000000)
+    private val points=listOf(point,GeoPointE6(44001000,7000000))
+    private val route=MotoBLERouteGeometry(routeToken=4,routeGeneration=5,totalPointCount=2,
+        viewOrigin=point,points=points)
+    private val map=MotoBLEMapScene(viewOrigin=point,roads=listOf(MotoBLEMapRoadPolyline(3,points)))
+    private val nav=MotoBLENavigationSnapshot("navigating","online","navigation","continue","clear",
+        true,true,false,false,false,false,4,5,0,0,100,10,0,100,360,50,0,10,0,0,"")
+    private val frame=LocalRenderFrame(nav,point,points,emptyList(),positionFixElapsedMs=1000)
+    private val alert=MotoBLESpeedAlert(0,0)
+    private fun complete(s:RenderShadowStream,d:RenderTxPolicy.Dispatch,seq:Int,now:Long) {
+        assertTrue(s.tx.encoded(d,seq))
+        s.tx.written(d,true,now)
+        s.tx.ack(2,MotoBLEAcknowledgement(seq,0,0))
+    }
+    @Test fun negotiatedShadowUsesRealFixAgeAndAckOrder() {
+        val s=RenderShadowStream()
+        s.connect(2,7,true,182)
+        s.route(route);s.map(map)
+        assertNull(s.offer(frame,alert,1100))
+        val reset=s.tx.poll(1100,true)!!
+        assertTrue(reset.payload is RenderTxPolicy.Payload.Reset)
+        assertNull(s.tx.poll(1100,true))
+        complete(s,reset,1,1100)
+        val scene=s.tx.poll(1100,true)!!
+        assertTrue(scene.payload is RenderTxPolicy.Payload.Scene)
+        complete(s,scene,2,1100)
+        assertNull(s.offer(frame,alert,1300))
+        val camera=s.tx.poll(1300,true)!!
+        assertTrue(camera.payload is RenderTxPolicy.Payload.Camera)
+        val codec=MotoBLEProtocolCodec()
+        val ptr=codec.nativeInit(182)
+        try {
+            val encoded=s.frames(codec,ptr,camera,1450)
+            assertEquals(1,encoded.size)
+            val bytes=encoded[0]
+            // Header10 + payload revision1 + identity20 + serial4.
+            val i=35
+            assertEquals(450,(bytes[i].toInt() and 255) or ((bytes[i+1].toInt() and 255) shl 8))
+            assertTrue(s.frames(codec,ptr,camera,2501).isEmpty())
+        } finally {codec.nativeDestroy(ptr)}
+    }
+    @Test fun noCapabilityOrInsufficientMtuNoStream() {
+        val s=RenderShadowStream()
+        for((cap,mtu) in listOf(false to 182,true to 20)) {
+            s.connect(2,7,cap,mtu)
+            s.route(route);s.map(map);s.offer(frame,alert,1100)
+            assertNull(s.tx.poll(1100,true))
+        }
+    }
+    @Test fun outOfEnvelopeDoesNotResetRepeatedly() {
+        val s=RenderShadowStream()
+        s.connect(2,7,true,182);s.route(route);s.map(map)
+        val distant=frame.copy(origin=GeoPointE6(44005000,7000000))
+        assertEquals("coverage_exit",s.offer(distant,alert,1100))
+        assertNull(s.tx.poll(1100,true))
+        assertEquals("coverage_exit",s.offer(distant,alert,1300))
+        assertNull(s.tx.poll(1300,true))
+    }
+}

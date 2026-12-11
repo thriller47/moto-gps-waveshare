@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory=$true,Position=0)][string]$Branch,
     [Parameter(Position=1)][ValidatePattern('^COM[1-9][0-9]*$')][string]$Port = 'COM3',
     [switch]$BuildOnly,
+    [switch]$RenderShadow,
     [ValidateSet('30','40')][string]$QspiMHz = '30',
     [ValidateSet('1','10')][string]$QueueDepth = '10',
     [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
@@ -116,6 +117,11 @@ try {
     $clockOverride = if ($QspiMHz -eq '40') { '40' } else { '0' }
     $buildArgs = @('-DSDKCONFIG_DEFAULTS='+$defaults)
     $cmakeSource = Get-Content main/CMakeLists.txt -Raw
+    if ($cmakeSource.Contains('MOTO_ESP_RENDER_SHADOW')) {
+        if ($RenderShadow -and $BenchScene -eq 'Replay') { throw 'RenderShadow requires live BLE, not embedded replay.' }
+        $shadowFlag = if ($RenderShadow) { 'ON' } else { 'OFF' }
+        $buildArgs += "-DMOTO_ESP_RENDER_SHADOW=$shadowFlag"
+    } elseif ($RenderShadow) { throw 'Branch has no RenderShadow experiment.' }
     # The new branch has a road-tested 320-row default. Older branches
     # retain 120 unless a buffer is explicitly requested.
     $complexSceneSupported = $cmakeSource.Contains('MOTO_ESP_BENCH_SCENE')

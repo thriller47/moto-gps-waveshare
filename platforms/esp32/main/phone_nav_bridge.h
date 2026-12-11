@@ -11,6 +11,11 @@
 #include "motion_heading_fusion.hpp"
 #include "map_origin_predictor.hpp"
 #include "turn_assist_heading_policy.hpp"
+#if defined(MOTO_ESP_RENDER_SHADOW)
+#include "render_scene_cache.hpp"
+#include "render_local_motion.hpp"
+#include "render_local_2d.hpp"
+#endif
 
 #ifdef ESP_PLATFORM
 #include "freertos/FreeRTOS.h"
@@ -121,6 +126,23 @@ class PhoneNavBridge {
   // state, and release this mutex before calling LVGL or the BLE sender.
   mutable std::mutex state_mutex_;
   std::uint32_t phone_session_id_ = 0;
+#if defined(MOTO_ESP_RENDER_SHADOW)
+  // Shadow only: never feeds LVGL. State mutex owns session transitions;
+  // cache mutex is always acquired after it, never in reverse order.
+  moto::offload::RenderSceneCache render_shadow_;
+  bool render_shadow_starting_=false,render_shadow_ready_=false;
+  std::uint64_t render_shadow_log_ms_=0;
+  // References guarded by state_mutex_; motion follower and telemetry are
+  // owned by the renderer only, not the RX or IMU tasks.
+  moto::offload::LocalCameraMotion::MotionInput render_shadow_input_{};
+  std::uint64_t render_shadow_anchor_generation_=0;
+  moto::offload::LocalCameraMotion render_shadow_motion_{};
+#ifdef ESP_PLATFORM
+  std::uint64_t render_shadow_probe_start_=0,render_shadow_probe_total_=0;
+  unsigned render_shadow_probe_frames_=0;
+  std::uint32_t render_shadow_probe_checksum_=0;
+#endif
+#endif
   std::uint64_t speed_alert_received_ms_ = 0;
   std::uint16_t next_command_id_ = 1;
   std::atomic<bool> display_profile_query_pending_{false};

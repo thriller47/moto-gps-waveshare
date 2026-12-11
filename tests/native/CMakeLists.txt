@@ -163,6 +163,8 @@ target_link_libraries(phone_nav_bridge_tests PRIVATE
   Threads::Threads
 )
 target_compile_features(phone_nav_bridge_tests PRIVATE cxx_std_17)
+# Exercise shadow receive/ACK and prove it cannot replace the legacy UI.
+target_compile_definitions(phone_nav_bridge_tests PRIVATE MOTO_ESP_RENDER_SHADOW=1)
 
 add_test(NAME moto_perf_math_tests COMMAND moto_perf_math_tests)
 add_test(NAME nav_core_tests COMMAND nav_core_tests)

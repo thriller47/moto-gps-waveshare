@@ -229,3 +229,31 @@ far-field coverage. The V1 +/-4096 m per-axis range and point caps must be
 checked explicitly, not assumed to represent the Android 6 km query.
 If coverage or parity cannot be demonstrated, stay legacy. No capability
 advertisement, live BLE integration, build or hardware validation yet.
+
+## E-INT1 shadow transport checkpoint
+
+Experimental capability bit19 (`CapabilityRenderShadow`, 0x00080000),
+not bit18: this explicitly means diagnostic-only, never displayed.
+Both peers must opt in and complete Starting/Ready, with frame size >=100.
+The phone offers bounded guided legacy geometry with a diagnostic motion
+envelope (NOT viewport coverage proof), zoom fixed at 1x, camera at most
+5 Hz, no 2.5D. A shadow candidate is NOT a live candidate. `build()` retains
+its strict coverage and ordered route-cut gates; `buildShadow()` is only
+used by the separate shadow stream. Existing HUD and legacy raster remain
+unchanged. Never enable bit18 on the strength of shadow measurements.
+
+Windows launcher: `moto-esp32 android-render-offload COM4 -RenderShadow`.
+Without the flag explicitly restores OFF, even with cached CMake. Android:
+Diagnostica e replay GPS > Offload shadow BLE (sperimentale), then reconnect.
+Toggle off stops new shadow data; active writes drain and receiver expires.
+This mode requires live BLE, not embedded replay. Build/test not yet run.
+Android log RENDER_SHADOW (messages/bytes/queue/reason); ESP serial
+RENDER_SHADOW_RX / RENDER_SHADOW_PROBE (local motion + vertex projection
+counts/time only). Probe executes alongside legacy, not full offload HUD,
+marker snapping, raster or energy benchmark. No private coordinates logged.
+
+Next: verify native/JVM and opt-in firmware compilation, measure actual
+transport, establish coverage and exact live progress/marker identities,
+real zoom policy, atomic publication/fallback and LVGL adapters. The bit18
+live mode and E3a selector are still disabled. Only after parity and full
+integration run the controlled replay A/B at 240 MHz.

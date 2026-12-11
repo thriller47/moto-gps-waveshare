@@ -305,7 +305,8 @@ enum Capability : std::uint32_t {
   CapabilityFineDirtyTiles = 1U << 15U,
   CapabilityCompactDirtyTiles = 1U << 16U,
   CapabilityAutoBenchmark = 1U << 17U,
-  CapabilityRenderOffloadV1 = 1U << 18U, // reserved; not advertised yet
+  CapabilityRenderOffloadV1 = 1U << 18U, // live renderer; reserved
+  CapabilityRenderShadow = 1U << 19U, // diagnostic stream, never displayed
 };
 
 struct ConnectionStatus {

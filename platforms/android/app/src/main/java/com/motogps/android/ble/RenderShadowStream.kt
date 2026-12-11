@@ -1,0 +1,103 @@
+package com.motogps.android.ble
+
+import com.motogps.android.jni.*
+import com.motogps.android.viewmodel.LocalRenderFrame
+import com.motogps.android.viewmodel.RenderOffloadProducer
+
+/** Diagnostic-only stream. All calls are serialized by the manager's write
+ * queue monitor. Legacy messages always win at logical-message boundaries.
+ * No coverage proof, no live renderer authorization, no perspective.
+ */
+internal class RenderShadowStream {
+    val tx=RenderTxPolicy()
+    private var producer=RenderOffloadProducer()
+    private var session=0L
+    private var epoch=0L
+    private var armed=false
+    private var token=0L
+    private var generation=0L
+    private var lastOffer=Long.MIN_VALUE
+    private var route:MotoBLERouteGeometry?=null
+    private var map:MotoBLEMapScene?=null
+    var enabled=false
+        private set
+
+    fun connect(connection:Long,session:Long,capability:Boolean,frameSize:Int) {
+        disconnect()
+        enabled=capability && frameSize>=100 && session in 1L..0xffffffffL
+        this.session=session
+        tx.connect(connection,session,enabled,frameSize)
+    }
+    fun disconnect() {
+        tx.disconnect();producer=RenderOffloadProducer();enabled=false;session=0;epoch=0
+        armed=false;token=0;generation=0;lastOffer=Long.MIN_VALUE;route=null;map=null
+    }
+    fun route(value:MotoBLERouteGeometry) { if(enabled) route=value }
+    fun map(value:MotoBLEMapScene) { if(enabled) map=value }
+
+    private fun reset(reason:Int):Boolean {
+        if(epoch>=0xffffffffL) {enabled=false;return false}
+        epoch++
+        return tx.reset(RenderReset(session,epoch,reason))
+    }
+    private fun invalidate(reason:Int):String? {
+        if(!armed) return null
+        armed=false
+        return if(reset(reason)) "reset_$reason" else "reset_failed"
+    }
+
+    /** Called after the corresponding legacy snapshot and alert were queued.
+     * Fixed 1x for transport qualification; real zoom/parity comes next.
+     * Use only bounded legacy windows; no fake coverage or itinerary.
+     */
+    fun offer(frame:LocalRenderFrame?,alert:MotoBLESpeedAlert,now:Long):String? {
+        if(!enabled || tx.failure!=null) return null
+        val f=frame ?: return invalidate(0)
+        val s=f.snapshot
+        if(s.stateName!="navigating" || !s.hasFix || s.gnssStale ||
+            s.offRoute || s.routeRequestInFlight || !s.hasDestination) return invalidate(0)
+        if(armed && (s.routeToken!=token || s.routeGeneration!=generation)) {
+            invalidate(1)
+            route=route?.takeIf { it.routeToken==s.routeToken && it.routeGeneration==s.routeGeneration }
+        }
+        if(lastOffer!=Long.MIN_VALUE && now-lastOffer<200) return null
+        lastOffer=now
+        val r=route?.takeIf { it.routeToken==s.routeToken && it.routeGeneration==s.routeGeneration }
+            ?: return invalidate(4)
+        val m=map ?: return invalidate(4)
+        // Do not repeatedly reset an empty or out-of-envelope stream.
+        // Build against the next epoch first, then arm only on success.
+        val nextEpoch=if(armed) epoch else epoch+1
+        return when(val result=producer.buildShadow(RenderOffloadProducer.Input(session,nextEpoch,
+            f,r,m,alert,RenderOffloadProducer.Coverage(m.viewOrigin,m.radiusM.toDouble()),1.0,now))) {
+            is RenderOffloadProducer.Output.Legacy -> {
+                // Coverage here is only the diagnostic position envelope.
+                invalidate(4)
+                result.reason
+            }
+            is RenderOffloadProducer.Output.Candidate -> {
+                if(!armed) {
+                    if(!reset(3)) return "reset_failed"
+                    token=s.routeToken;generation=s.routeGeneration;armed=true
+                }
+                result.scene?.let {
+                    if(!tx.scene(it)) {invalidate(4);return "scene_rejected"}
+                }
+                // A fresh offer after the scene ACK will queue the camera.
+                tx.camera(result.camera,result.fixElapsedMs)
+                null
+            }
+        }
+    }
+
+    fun frames(codec:MotoBLEProtocolCodec,ptr:Long,d:RenderTxPolicy.Dispatch,now:Long):Array<ByteArray> =
+        when(val p=d.payload) {
+            is RenderTxPolicy.Payload.Reset -> codec.encodeRenderReset(ptr,p.value)
+            is RenderTxPolicy.Payload.Scene -> codec.encodeRenderScene(ptr,p.value)
+            is RenderTxPolicy.Payload.Camera -> {
+                val age=p.fixElapsedMs?.let { now-it } ?: -1L
+                if(age !in 0L..1500L) emptyArray()
+                else codec.encodeRenderCamera(ptr,p.value.copy(fixAgeMs=age.toInt()))
+            }
+        }
+}

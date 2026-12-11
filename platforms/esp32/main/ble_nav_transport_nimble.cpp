@@ -705,6 +705,9 @@ bool BleNavTransport::send_connection_status(
 #if defined(MOTO_ESP_MAP_DIRTY_TILES_EXPERIMENT)
                         | moto::ble::CapabilityFineDirtyTiles | moto::ble::CapabilityCompactDirtyTiles
 #endif
+#if defined(MOTO_ESP_RENDER_SHADOW)
+                        | moto::ble::CapabilityRenderShadow
+#endif
                         ;
   status.session_id = session_id;
   status.max_frame_size =

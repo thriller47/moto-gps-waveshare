@@ -11,7 +11,7 @@ internal class RenderTxPolicy {
     sealed interface Payload {
         data class Reset(val value:RenderReset):Payload
         data class Scene(val value:RenderScene):Payload
-        data class Camera(val value:RenderCamera):Payload
+        data class Camera(val value:RenderCamera,val fixElapsedMs:Long?=null):Payload
     }
     data class Dispatch(val ticket:Long,val connection:Long,val payload:Payload)
     private data class Active(val dispatch:Dispatch,val attempt:Int,
@@ -63,10 +63,10 @@ internal class RenderTxPolicy {
         camera=null
         return true
     }
-    fun camera(value:RenderCamera):Boolean {
+    fun camera(value:RenderCamera,fixElapsedMs:Long?=null):Boolean {
         if(!ready || value.identity!=committed || value.identity.sceneRevision!=revision ||
             value.serial<=serial || MotoBLEProtocolCodec().renderCameraPayload(value)==null) return false
-        serial=value.serial;camera=Payload.Camera(value);return true
+        serial=value.serial;camera=Payload.Camera(value,fixElapsedMs);return true
     }
     private fun epochOf(p:Payload)=when(p) {
         is Payload.Reset->p.value.streamEpoch
@@ -103,6 +103,10 @@ internal class RenderTxPolicy {
         val dispatch=Dispatch(++nextTicket,connection,p)
         active=Active(dispatch,attempt)
         return dispatch
+    }
+    fun discardUnencodedCamera(dispatch:Dispatch) {
+        val a=active ?: return
+        if(a.dispatch==dispatch && a.sequence==0 && dispatch.payload is Payload.Camera) active=null
     }
     fun encoded(dispatch:Dispatch,sequence:Int):Boolean {
         val a=active ?: return false
