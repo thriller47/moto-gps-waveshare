@@ -503,7 +503,7 @@ double NavPresenter::applied_zoom_factor() const noexcept {
   return applied_zoom_factor_;
 }
 
-void NavPresenter::update(const NavSnapshot& snapshot) {
+void NavPresenter::map_hud(const NavSnapshot& snapshot) {
   road_name_.clear();
   next_road_name_.clear();
   if (snapshot.has_next_maneuver) {
@@ -551,14 +551,38 @@ void NavPresenter::update(const NavSnapshot& snapshot) {
       snapshot.route_request_in_flight ? 1 : 0;
   ui_state_.route_identity = route_identity(snapshot.route_id);
   ui_state_.route_generation = snapshot.route_generation;
-  ui_state_.route_geometry_signature = route_geometry_signature(snapshot);
-  ui_state_.map_scene_revision = snapshot.map_scene_revision;
-  ui_state_.maneuver_map_zoom_active =
-      maneuver_zoom_available(snapshot) ? 1U : 0U;
   ui_state_.speed_kph = rounded_saturated<std::uint16_t>(
       static_cast<double>(snapshot.speed_mps) * 3.6);
   ui_state_.speed_limit_kph = snapshot.speed_limit_kph;
   ui_state_.heading_deg = normalized_heading(snapshot.heading_deg);
+  ui_state_.road_name = road_name_.empty() ? nullptr : road_name_.c_str();
+  ui_state_.next_road_name =
+      next_road_name_.empty() ? nullptr : next_road_name_.c_str();
+}
+
+void NavPresenter::update_hud_only(const NavSnapshot& snapshot) {
+  map_hud(snapshot);
+  // Preserve the authoritative warning text/distance, but never project
+  // its marker without a proven association to the local scene.
+  if (snapshot.has_speed_alert && snapshot.state == NavState::Navigating &&
+      snapshot.has_usable_fix && !snapshot.gnss_stale && !snapshot.off_route &&
+      !snapshot.route_request_in_flight && snapshot.has_route_view &&
+      snapshot.route_view_point_count >= 2) {
+    ui_state_.has_speed_alert = 1;
+    ui_state_.speed_alert_distance_m = snapshot.speed_alert_distance_m;
+  }
+  // Legacy zoom hysteresis cannot span an interval it did not observe.
+  curve_zoom_held_=roundabout_zoom_held_=applied_zoom_factor_=1.0;
+  curve_distance_since_detection_m_=roundabout_distance_since_apex_m_=0.0;
+  curve_prev_fix_=roundabout_prev_fix_=false;
+}
+
+void NavPresenter::update(const NavSnapshot& snapshot) {
+  map_hud(snapshot);
+  ui_state_.route_geometry_signature = route_geometry_signature(snapshot);
+  ui_state_.map_scene_revision = snapshot.map_scene_revision;
+  ui_state_.maneuver_map_zoom_active =
+      maneuver_zoom_available(snapshot) ? 1U : 0U;
   // The route and roads share one rider-centred transform. Besides
   // guaranteeing exact layer alignment, this avoids repeating trigonometry
   // hundreds of times on every high-rate IMU frame.
@@ -719,9 +743,6 @@ void NavPresenter::update(const NavSnapshot& snapshot) {
   project_waypoint_markers(snapshot, transform, ui_state_);
   project_speed_alert(snapshot, transform, ui_state_);
   project_road_context(snapshot, transform, ui_state_);
-  ui_state_.road_name = road_name_.empty() ? nullptr : road_name_.c_str();
-  ui_state_.next_road_name =
-      next_road_name_.empty() ? nullptr : next_road_name_.c_str();
 }
 
 const moto_ui_state_t& NavPresenter::ui_state() const { return ui_state_; }

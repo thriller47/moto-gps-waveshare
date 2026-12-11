@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -14,14 +15,16 @@ class RenderSceneCache {
  public:
   using Ack = ble::AckStatus;
   struct View {
-    ble::RenderScene scene;
+    std::shared_ptr<const ble::RenderScene> scene;
     ble::RenderCamera camera;
     std::uint64_t received_ms;
+    std::uint64_t connection_generation;
   };
 
   void connect(std::uint32_t session, bool negotiated, bool enabled) {
     std::lock_guard<std::mutex> lock(mutex_);
     clear_locked();
+    ++connection_generation_;
     session_=session;
     enabled_=session!=0 && negotiated && enabled;
   }
@@ -84,7 +87,7 @@ class RenderSceneCache {
           ? Ack::Ok : Ack::InvalidState;
     }
     revision_=rev;
-    scene_=std::move(value);
+    scene_=std::make_shared<const ble::RenderScene>(std::move(value));
     camera_.reset();
     return Ack::Ok;
   }
@@ -113,9 +116,8 @@ class RenderSceneCache {
     return Ack::Ok;
   }
 
-  // Return an immutable-by-ownership copy only while usable. This is the
-  // E2a reference API; E2b must avoid copying vectors on every display tick.
-  // Caller must still validate its publication epoch at LVGL handoff.
+  // Retain immutable shared ownership; no per-frame vector copies.
+  // Caller must still validate publication at LVGL handoff.
   std::optional<View> view(std::uint64_t now_ms) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!enabled_ || !scene_ || !camera_ || !matches_locked(scene_->identity))
@@ -125,7 +127,7 @@ class RenderSceneCache {
       camera_.reset();
       return std::nullopt;
     }
-    return View{*scene_,*camera_,received_ms_};
+    return View{scene_,*camera_,received_ms_,connection_generation_};
   }
 
   // Lightweight recheck for an owned render candidate. Integration must
@@ -134,7 +136,8 @@ class RenderSceneCache {
   bool current(const View& v, std::uint64_t now_ms) {
     std::lock_guard<std::mutex> lock(mutex_);
     return enabled_ && scene_ && camera_ && matches_locked(scene_->identity) &&
-        scene_->identity==v.scene.identity && *camera_==v.camera &&
+        scene_==v.scene && connection_generation_==v.connection_generation &&
+        *camera_==v.camera &&
         received_ms_==v.received_ms && now_ms>=received_ms_ &&
         now_ms-received_ms_<=1500U-camera_->fix_age_ms;
   }
@@ -156,7 +159,8 @@ class RenderSceneCache {
   std::uint32_t session_=0,epoch_=0,revision_=0,serial_=0,token_=0,generation_=0;
   std::uint64_t received_ms_=0;
   std::optional<ble::RenderReset> last_reset_;
-  std::optional<ble::RenderScene> scene_;
+  std::shared_ptr<const ble::RenderScene> scene_;
+  std::uint64_t connection_generation_=0;
   std::optional<ble::RenderCamera> camera_;
 };
 } // namespace moto::offload

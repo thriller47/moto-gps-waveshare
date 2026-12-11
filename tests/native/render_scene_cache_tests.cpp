@@ -35,6 +35,8 @@ int main() {
   CHECK(cache.camera(c,1400)==AckStatus::Ok);
   CHECK(cache.scene(s)==AckStatus::Ok); // retry must preserve valid camera
   CHECK(cache.view(1400));
+  const auto same_a=cache.view(1400), same_b=cache.view(1400);
+  CHECK(same_a->scene.get()==same_b->scene.get());
   auto conflict=s;conflict.route[0].x=1;
   CHECK(cache.scene(conflict)==AckStatus::InvalidState);
   CHECK(cache.reset(reset)==AckStatus::InvalidState);
@@ -42,7 +44,7 @@ int main() {
   s.identity.scene_revision=2;
   CHECK(cache.scene(s)==AckStatus::Ok);
   CHECK(!cache.view(1400));
-  CHECK(old_view->scene.identity.scene_revision==1);
+  CHECK(old_view->scene->identity.scene_revision==1);
   CHECK(!cache.current(*old_view,1400));
   CHECK(cache.camera(c,1400)==AckStatus::InvalidState);
   c.identity=s.identity;c.camera_serial=3;

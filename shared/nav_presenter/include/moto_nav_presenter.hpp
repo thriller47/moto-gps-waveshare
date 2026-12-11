@@ -27,6 +27,9 @@ class NavPresenter {
   NavPresenter& operator=(NavPresenter&&) = delete;
 
   void update(const NavSnapshot& snapshot);
+  // Offload: map authoritative HUD only, without geographic fingerprint,
+  // projection or local zoom policy. Caller supplies complete map geometry.
+  void update_hud_only(const NavSnapshot& snapshot);
   // Diagnostic-only fixed scale; zero restores normal contextual zoom.
   void set_benchmark_zoom(double factor) noexcept { benchmark_zoom_ = factor; }
   // Simulator-only A/B experiment; default OFF on every target (including ESP32).
@@ -42,6 +45,7 @@ class NavPresenter {
   void apply_to_lvgl() const;
 
  private:
+  void map_hud(const NavSnapshot& snapshot);
   std::string road_name_;
   std::string next_road_name_;
   moto_ui_state_t ui_state_{};
