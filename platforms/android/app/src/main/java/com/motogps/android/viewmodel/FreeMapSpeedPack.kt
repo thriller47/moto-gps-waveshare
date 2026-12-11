@@ -235,7 +235,7 @@ internal class FreeMapSpeedPack {
         }
         val canActivate=hit!=null && way!=null && consistent>=2
         val forward=hit!=null && heading!=null && angle(hit.bearing,heading)<=90.0
-        val path=if(canActivate && hit!=null) corridor(hit,forward,roads,check)
+        val path=if(canActivate) corridor(hit,forward,roads,check)
             else Corridor(emptyList(),emptyList())
         val ways=path.steps.map { it.way }.toSet()
         var traceBudget=4
@@ -257,7 +257,7 @@ internal class FreeMapSpeedPack {
             val response=trace(input)
             val exact=response?.let { SpeedPackWayVerifier.segmentWays(input,it) }
             if(exact!=null) {
-                val ok=exact.toList()==expected && response?.let { SpeedPackWayVerifier.italianWindow(it) }==true
+                val ok=exact.toList()==expected && SpeedPackWayVerifier.italianWindow(response)
                 if(ok) verified[key]=true else graphRejected++
                 return ok
             }
