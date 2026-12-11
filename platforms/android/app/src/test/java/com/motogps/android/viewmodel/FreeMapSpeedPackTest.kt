@@ -153,6 +153,59 @@ class FreeMapSpeedPackTest {
             }
         }
     }
+    private val curved=second.copy(maxLatE6=1200,maxLonE6=2500,
+        points=listOf(GeoPointE6(0,1500),GeoPointE6(1200,2500)))
+    private val curvedRaw=raw.copy(point=SpeedPackRouteMatcher.Point(.00096,.0023),
+        originalPoint=SpeedPackRouteMatcher.Point(.00096,.0023))
+    private val curvedData=SpeedPackLocalData(listOf(curvedRaw),
+        listOf(curvedRaw.copy(way=43L,sourceOffsetMeters=0.0)),emptySet())
+    @Test fun uniqueSameClassCurveCanCrossWayBoundaryWithGraphProof() {
+        val matcher=FreeMapSpeedPack()
+        var b=FreeMapSpeedPack.Result()
+        repeat(2) { i -> b=matcher.evaluate(curvedData,center,listOf(first,curved),90.0,12.0,3.0,
+            1000L+i*1000,true,{},trace=::connectedGraph) }
+        assertTrue(b.distanceM!! in 304..308)
+        assertTrue(b.corridorDiagnostic.contains("curve_joins=1"))
+        assertTrue(b.corridorDiagnostic.contains("stop=no_connection"))
+    }
+    @Test fun curvedJoinNeedsOrderedGraphProof() {
+        val matcher=FreeMapSpeedPack()
+        repeat(2) { i ->
+            assertNull(matcher.evaluate(curvedData,center,listOf(first,curved),90.0,12.0,3.0,
+                1000L+i*1000,true,{},trace={ p ->
+                    if(p.size==3) graph(p,listOf(42L,44L)) else connectedGraph(p)
+                }).distanceM)
+        }
+    }
+    @Test fun curveWithSideBranchOrDifferentClassOrLayerStaysContext() {
+        val side=second.copy(osmWayId=44L,minLatE6=-1200,maxLonE6=1700,
+            points=listOf(GeoPointE6(0,1500),GeoPointE6(-1200,1700)),
+            nodeIds=listOf(101L,103L))
+        val cases=listOf(
+            listOf(first,curved,side) to "curved_fork",
+            listOf(first,curved.copy(roadClass=1)) to "curve_class",
+            listOf(first,curved.copy(layer=1)) to "layer",
+            listOf(first,curved.copy(junctionKind=1)) to "roundabout",
+            listOf(first,curved.copy(nodeIds=listOf(999L,102L))) to "no_connection")
+        for((roads,reason) in cases) {
+            val matcher=FreeMapSpeedPack()
+            var b=FreeMapSpeedPack.Result()
+            repeat(2) { i -> b=matcher.evaluate(curvedData,center,roads,90.0,12.0,3.0,
+                1000L+i*1000,true,{}) { error("unsafe join must not trace") } }
+            assertNull(b.distanceM)
+            assertTrue(b.corridorDiagnostic,b.corridorDiagnostic.contains("stop=$reason"))
+        }
+    }
+    @Test fun nearRightAngleAtUniqueNodeRemainsContext() {
+        val sharp=curved.copy(maxLatE6=1500,maxLonE6=1600,
+            points=listOf(GeoPointE6(0,1500),GeoPointE6(1500,1600)))
+        val matcher=FreeMapSpeedPack()
+        var b=FreeMapSpeedPack.Result()
+        repeat(2) { i -> b=matcher.evaluate(curvedData,center,listOf(first,sharp),90.0,12.0,3.0,
+            1000L+i*1000,true,{}) { error("sharp turn must not trace") } }
+        assertNull(b.distanceM)
+        assertTrue(b.corridorDiagnostic.contains("stop=curve_angle"))
+    }
     @Test fun joinedTraceRejectsWrongWayAndForeignAdmin() {
         val points=listOf(center,SpeedPackRouteMatcher.Point(0.0,.0015),SpeedPackRouteMatcher.Point(0.0,.003))
         assertTrue(SpeedPackWayVerifier.snappedTransition(points,graph(points,listOf(42L,43L)),42L,43L))

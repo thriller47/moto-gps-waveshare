@@ -13,7 +13,8 @@ internal class FreeMapSpeedPack {
                       val diagnostic: String = "",
                       val legs: List<Leg> = emptyList(),
                       val alerts: List<Active> = emptyList(),
-                      val spotDiagnostics: List<String> = emptyList())
+                      val spotDiagnostics: List<String> = emptyList(),
+                      val corridorDiagnostic: String = "")
     data class Leg(val a: GeoPointE6,val b: GeoPointE6,val start: Double,
                    val length: Double,val bearing: Double)
     data class Active(val index: Int,val label: String,val ahead: Double)
@@ -25,7 +26,8 @@ internal class FreeMapSpeedPack {
         val toNode get()=road.nodeIds.getOrNull(if(forward) edge+1 else edge)
         fun key()=Triple(way,a,b)
     }
-    private data class Corridor(val steps: List<Step>,val legs: List<Leg>)
+    private data class Corridor(val steps: List<Step>,val legs: List<Leg>,
+                                val diagnostic: String = "")
     private data class Projection(val cross: Double,val fraction: Double)
     private data class Hit(val road: MapRoadSegment,val edge: Int,val cross: Double,
                            val fraction: Double,val bearing: Double)
@@ -152,33 +154,77 @@ internal class FreeMapSpeedPack {
         var start= -distance(p(step.a),p(step.b))*(if(forward) hit.fraction else 1-hit.fraction)
         val steps=ArrayList<Step>();val legs=ArrayList<Leg>()
         val visited=hashSetOf(step.a)
+        var stop="edge_cap"
+        var joins=0
+        var curvedJoins=0
+        var options=0
+        var minAngle=-1
+        var nextWayIds=emptyList<Long>()
         while(steps.size<128 && start<550.0) {
             check()
+            options=0
+            minAngle=-1
+            nextWayIds=emptyList()
             val length=distance(p(step.a),p(step.b))
-            if(length<0.5 || !visited.add(step.b)) break
+            if(length<0.5) { stop="short_edge";break }
+            if(!visited.add(step.b)) { stop="loop";break }
             val direction=bearing(step.a,step.b)
             steps.add(step);legs.add(Leg(step.a,step.b,start,length,direction))
             start+=length
-            if(start>=550.0) break
+            if(start>=550.0) { stop="range";break }
             val nextIndex=step.edge+(if(step.forward) 1 else -1)
             val internal=if(nextIndex in 0 until step.road.points.lastIndex)
                 Step(step.road,nextIndex,step.forward) else null
-            val external=step.toNode?.takeIf { it>0 }?.let { incident[it] }.orEmpty()
-                .filter { it.a==step.b && it.b!=step.a && angle(bearing(it.a,it.b),direction)<=35.0 &&
-                    it.key()!=internal?.key() }.distinctBy { it.key() }
+            val node=step.toNode?.takeIf { it>0 }
+            val connected=node?.let { incident[it] }.orEmpty()
+                .filter { it.b!=step.a && it.key()!=internal?.key() }.distinctBy { it.key() }
+            val external=connected.filter { it.a==step.b }
+            val aligned=external.filter { angle(bearing(it.a,it.b),direction)<=35.0 }
+            options=external.size
+            minAngle=external.minOfOrNull { angle(bearing(it.a,it.b),direction) }?.roundToInt() ?: -1
+            nextWayIds=external.map { it.way }.distinct().take(6)
             val next=if(internal!=null) {
-                if(external.isNotEmpty()) break
+                if(aligned.isNotEmpty()) { stop="internal_fork";break }
                 internal
             } else {
-                if(external.size!=1) break
-                external.single().also {
-                    if(step.road.junctionKind!=0 || it.road.junctionKind!=0 || it.way<=0 ||
-                        (step.road.layer ?: 0)!=(it.road.layer ?: 0)) return Corridor(steps,legs)
+                if(node==null) { stop="no_node";break }
+                if(connected.isEmpty()) { stop="no_connection";break }
+                if(connected.size!=external.size) { stop="node_coordinate_mismatch";break }
+                if(aligned.size>1) { stop="forward_fork";break }
+                val continuation=if(aligned.size==1) aligned.single() else {
+                    // A road split in a bend is not necessarily a turn.
+                    // Extend past the former 35-degree cut only at a degree-2
+                    // node, with the same road class and no other outgoing
+                    // edge (even a side branch). The existing ordered
+                    // Valhalla join verification still applies.
+                    if(external.size!=1) { stop="curved_fork";break }
+                    val candidate=external.single()
+                    if(candidate.road.roadClass!=step.road.roadClass) {
+                        stop="curve_class";break
+                    }
+                    if(angle(bearing(candidate.a,candidate.b),direction)>70.0) {
+                        stop="curve_angle";break
+                    }
+                    candidate
                 }
+                if(step.road.junctionKind!=0 || continuation.road.junctionKind!=0) {
+                    stop="roundabout";break
+                }
+                if(continuation.way<=0) { stop="no_way";break }
+                if((step.road.layer ?: 0)!=(continuation.road.layer ?: 0)) {
+                    stop="layer";break
+                }
+                joins++
+                if(aligned.isEmpty()) curvedJoins++
+                continuation
             }
             step=next
         }
-        return Corridor(steps,legs)
+        val endWay=steps.lastOrNull()?.way
+        val nextWays=nextWayIds.joinToString(",") { wayLabel(it) }
+        return Corridor(steps,legs,"stop=$stop end_way=${wayLabel(endWay)} " +
+            "reach_m=${start.coerceIn(0.0,550.0).roundToInt()} legs=${steps.size} joins=$joins " +
+            "curve_joins=$curvedJoins options=$options min_angle=$minAngle next=$nextWays")
     }
 
     /** Reproject a cached positive result on the latest real GPS fix. */
@@ -348,6 +394,6 @@ internal class FreeMapSpeedPack {
             if(it.ahead!=null) LocalMarkerKind.CAMERA_ACTIVE else LocalMarkerKind.CAMERA_CONTEXT) },
             active.minOfOrNull { it.ahead }?.roundToInt()?.coerceAtLeast(1),
             "reason=$riderReason fixes=$consistent roads=${roads.size} spots=${raw.size} evidence=$evidenceCount ahead=$aheadCount verified=$verifiedCount exact=$exactCalls snap=$snapCalls rejected=$graphRejected active=${active.size} way=${wayLabel(way)} corridor=${ways.size}",
-            path.legs,active,spotDiagnostics.take(12))
+            path.legs,active,spotDiagnostics.take(12),path.diagnostic)
     }
 }

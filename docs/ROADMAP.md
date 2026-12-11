@@ -32,8 +32,9 @@ Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](.
 - [ ] D6a: navigazione libera Android senza meta implementata, feed separato, GPS+IMU automatico e fallback, mappa offline, selettore 2D/200/250, zoom per velocità, limite locale, lifecycle. Build/strada da verificare.
 - [ ] D6b: segnalini guidata e libera, matching conservativo OSM/Valhalla (admin IT), contesto azzurro e avvisi ambra, dedup, test e misure. Implementata prima versione, da collaudare. Nessuna rotta fittizia o avviso corridoio senza percorso.
 - [x] D6c: ripristino Salta tappa fullscreen, collaudo utente OK 11/12; tempo residuo OK. Libera: prime attivazioni SpeedPack con fallback graph snap, ma intermittenza e seconda postazione a 180 m.
-- [ ] D6d: estensione locale forward 550 m su nodi OSM condivisi e raccordi Valhalla verificati, stop a fork/gap, continuità seam provata, hold conservativo 1,8 s senza nuove acquisizioni, validità HUD 3 s/50 m e distanza riproiettata sul fix reale. Diagnostica per spot e transizione HUD con ID di sessione; test JVM aggiunti. Build/CI, stesso giro, falsi positivi, passaggio, GPS stale/stop, consumi da verificare. Non attribuire cause certe ai log D6c.
-- [ ] Transizione dopo arrivo e supporto libera ESP32 tramite E; sospesi fino a collaudo Android.
+- [x] D6d: stabilità SpeedPack libera confermata sul giro 11/12: c4 445 m/38 s, c1 180 m/14,5 s, nessuna interruzione HUD. Entrambe corrette in guidata (utente). Resto dei casi di regressione/consumi da verificare; anticipo c1 ancora insufficiente.
+- [ ] D6e: curva fra way con nodo condiviso e unica uscita non di ritorno, stessa classe/layer, 35–70°, niente rotatorie, verifica Valhalla ordinata e guardie D6d conservate. Nuovo FREE_SPEEDPACK_CORRIDOR per motivo arresto, estensione e candidati pseudonimi. Quattro test JVM aggiunti; build/CI e retest c1 pendenti. Ultima correzione SpeedPack prima di E0, nessuna promessa sul risultato a 550 m.
+- [ ] Transizione dopo arrivo e supporto libera ESP32 tramite E; nessuna modifica in D6e. Dopo il retest mirato D6e, priorità a E0 (baseline autonomia).
 
 ### NLU-P — Latenza ricerca dopo BERTino
 

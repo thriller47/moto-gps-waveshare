@@ -1491,6 +1491,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                     freeCameraLogMs=logNow
                                     DiagnosticLog.event("FREE_SPEEDPACK",result.diagnostic+
                                         " age_ms=${logNow-fix}")
+                                    if(result.corridorDiagnostic.isNotEmpty())
+                                        DiagnosticLog.event("FREE_SPEEDPACK_CORRIDOR",result.corridorDiagnostic)
                                     result.spotDiagnostics.forEach { DiagnosticLog.event("FREE_SPEEDPACK_SPOT",it) }
                                 }
                             }
