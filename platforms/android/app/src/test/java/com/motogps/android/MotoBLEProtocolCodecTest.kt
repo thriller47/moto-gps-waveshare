@@ -269,9 +269,10 @@ class MotoBLEProtocolCodecTest {
 
         assertTrue(inbound.complete)
         assertNotNull(inbound.connStatus)
-        assertEquals(2, inbound.connStatus!!.role) // Device
-        assertEquals(1, inbound.connStatus!!.state) // Ready
-        assertEquals(100L, inbound.connStatus!!.sessionId)
+        val status = requireNotNull(inbound.connStatus)
+        assertEquals(2, status.role) // Device
+        assertEquals(1, status.state) // Ready
+        assertEquals(100L, status.sessionId)
     }
 
     @Test
