@@ -16,6 +16,8 @@ struct LocalRenderProof {
   bool progress=false;
   bool waypoints=false;
   bool alert=false;
+  // Separate proof: a 2D envelope does not cover the compressed far field.
+  bool perspective_coverage=false;
 };
 
 // Camera basis uses east/south quantized at 1/8 m, heading clockwise
@@ -66,19 +68,19 @@ inline std::uint32_t local_scene_signature(const ble::RenderIdentity& id) noexce
 // publication. No dynamic allocation, no geographic projection, no LVGL
 // calls, no local zoom policy. On false the caller must use legacy state;
 // output stays unchanged. Production integration is deliberately absent.
-inline bool project_local_2d(const ble::RenderScene& s,
+inline bool valid_local_scene(const ble::RenderScene& s,
                              const ble::RenderCamera& c,
                              std::uint32_t live_token,
                              std::uint32_t live_generation,
                              const LocalRenderProof& proof,
-                             moto_ui_state_t& out) noexcept {
+                             const moto_ui_state_t& out) noexcept {
   if (!proof.coverage || !proof.progress || !(s.identity==c.identity) ||
       s.mode!=1 || !s.identity.session_id || !s.identity.stream_epoch ||
       !s.identity.scene_revision || !live_token ||
       s.identity.route_token!=live_token || s.identity.route_generation!=live_generation ||
       out.mode!=MOTO_UI_NAVIGATING || !out.has_destination ||
       out.route_request_in_flight || out.route_generation!=live_generation ||
-      c.perspective_percent!=0 || !c.camera_serial || c.fix_age_ms>1500 ||
+      !c.camera_serial || c.fix_age_ms>1500 ||
       (c.flags!=1 && c.flags!=3) || c.heading_cdeg>=36000 ||
       c.scale_q12==0 || c.scale_q12>16384 ||
       c.anchor_x_q4>7440 || c.anchor_y_q4>7440 ||
@@ -106,6 +108,17 @@ inline bool project_local_2d(const ble::RenderScene& s,
     seen|=1U<<marker.index;
   }
 
+  return true;
+}
+
+inline bool project_local_2d(const ble::RenderScene& s,
+                             const ble::RenderCamera& c,
+                             std::uint32_t live_token,
+                             std::uint32_t live_generation,
+                             const LocalRenderProof& proof,
+                             moto_ui_state_t& out) noexcept {
+  if (c.perspective_percent!=0 ||
+      !valid_local_scene(s,c,live_token,live_generation,proof,out)) return false;
   const LocalTransform2D transform(c);
   out.route_geometry_signature=local_scene_signature(s.identity);
   out.map_scene_revision=out.route_geometry_signature;

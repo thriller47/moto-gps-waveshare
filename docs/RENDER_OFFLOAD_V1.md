@@ -213,3 +213,19 @@ fallback reason; no GPS/coordinates in persistent diagnostic logs.
   trimming, alert identity, atomic scene publication and legacy fallback.
 - E0 reference is local replay without BLE; E3 must also benchmark live
   BLE traffic and battery runtime. No claimed energy saving yet.
+
+## E2d implementation checkpoint (11 dicembre)
+
+The isolated receiver now optionally accepts 200/250 on a per-connection
+explicit experimental enable (default false). The new local perspective
+projection uses shared `screen_segment` optics on the corrected camera,
+producing bounded independent screen segments with width_factor, not a
+reconstructed continuous polyline. A distinct perspective coverage proof
+is required. LVGL's existing single route polyline and fixed stroke widths
+are not a compatible final adapter; implement segment rendering, widths
+and dirty/cache invalidation before activation. E1c remains 2D-only.
+The 550 m route window and 500 m nominal road radius do not guarantee
+far-field coverage. The V1 +/-4096 m per-axis range and point caps must be
+checked explicitly, not assumed to represent the Android 6 km query.
+If coverage or parity cannot be demonstrated, stay legacy. No capability
+advertisement, live BLE integration, build or hardware validation yet.

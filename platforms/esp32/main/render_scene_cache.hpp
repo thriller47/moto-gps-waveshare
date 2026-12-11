@@ -21,12 +21,14 @@ class RenderSceneCache {
     std::uint64_t connection_generation;
   };
 
-  void connect(std::uint32_t session, bool negotiated, bool enabled) {
+  void connect(std::uint32_t session, bool negotiated, bool enabled,
+               bool perspective_enabled=false) {
     std::lock_guard<std::mutex> lock(mutex_);
     clear_locked();
     ++connection_generation_;
     session_=session;
     enabled_=session!=0 && negotiated && enabled;
+    perspective_enabled_=enabled_ && perspective_enabled;
   }
 
   void disconnect() { connect(0,false,false); }
@@ -105,7 +107,9 @@ class RenderSceneCache {
     // A newer matching but unsupported/outside camera must not leave the
     // old scene visible. Reserve its serial against delayed packets.
     serial_=value.camera_serial;
-    if (!valid || value.perspective_percent!=0 || value.center.x<scene_->min_x ||
+    const bool perspective_ok=value.perspective_percent==0 ||
+        (perspective_enabled_ && (value.perspective_percent==200 || value.perspective_percent==250));
+    if (!valid || !perspective_ok || value.center.x<scene_->min_x ||
         value.center.x>scene_->max_x || value.center.y<scene_->min_y ||
         value.center.y>scene_->max_y) {
       camera_.reset();
@@ -149,13 +153,13 @@ class RenderSceneCache {
         i.route_token==token_ && i.route_generation==generation_;
   }
   void clear_locked() {
-    enabled_=false;nav_valid_=false;epoch_armed_=false;
+    enabled_=false;perspective_enabled_=false;nav_valid_=false;epoch_armed_=false;
     session_=epoch_=revision_=serial_=token_=generation_=0;
     received_ms_=0;
     scene_.reset();camera_.reset();last_reset_.reset();
   }
   std::mutex mutex_;
-  bool enabled_=false,nav_valid_=false,epoch_armed_=false;
+  bool enabled_=false,perspective_enabled_=false,nav_valid_=false,epoch_armed_=false;
   std::uint32_t session_=0,epoch_=0,revision_=0,serial_=0,token_=0,generation_=0;
   std::uint64_t received_ms_=0;
   std::optional<ble::RenderReset> last_reset_;

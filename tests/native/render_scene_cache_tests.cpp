@@ -81,5 +81,24 @@ int main() {
   cache.disconnect();CHECK(!cache.view(1500));
   cache.connect(8,true,true);cache.navigation(nav);
   CHECK(cache.reset(reset)==AckStatus::InvalidState);
+  // Explicit experimental perspective permission is per connection.
+  nav.route_generation=5;
+  cache.connect(7,true,true,true);cache.navigation(nav);
+  CHECK(cache.reset({7,1,3})==AckStatus::Ok);
+  s.identity={7,1,1,4,5};
+  CHECK(cache.scene(s)==AckStatus::Ok);
+  c.identity=s.identity;c.camera_serial=1;c.perspective_percent=200;
+  CHECK(cache.camera(c,2000)==AckStatus::Ok);
+  c.camera_serial=2;c.perspective_percent=250;
+  CHECK(cache.camera(c,2100)==AckStatus::Ok);
+  CHECK(cache.view(2100)->camera.perspective_percent==250);
+  c.camera_serial=3;c.perspective_percent=100;
+  CHECK(cache.camera(c,2200)==AckStatus::InvalidState);
+  CHECK(!cache.view(2200));
+  cache.connect(7,true,true);cache.navigation(nav);
+  CHECK(cache.reset({7,1,3})==AckStatus::Ok);
+  CHECK(cache.scene(s)==AckStatus::Ok);
+  c.camera_serial=1;c.perspective_percent=250;
+  CHECK(cache.camera(c,2300)==AckStatus::InvalidState);
   std::cout << "Render scene cache checks passed\n";
 }

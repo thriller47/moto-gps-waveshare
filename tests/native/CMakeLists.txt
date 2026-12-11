@@ -218,3 +218,9 @@ target_include_directories(render_local_motion_tests PRIVATE "${CMAKE_CURRENT_LI
 target_link_libraries(render_local_motion_tests PRIVATE moto_ble_protocol Threads::Threads)
 target_compile_features(render_local_motion_tests PRIVATE cxx_std_17)
 add_test(NAME render_local_motion_tests COMMAND render_local_motion_tests)
+
+add_executable(render_local_perspective_tests render_local_perspective_tests.cpp)
+target_include_directories(render_local_perspective_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../platforms/esp32/main")
+target_link_libraries(render_local_perspective_tests PRIVATE moto_ble_protocol moto_nav_presenter)
+target_compile_features(render_local_perspective_tests PRIVATE cxx_std_17)
+add_test(NAME render_local_perspective_tests COMMAND render_local_perspective_tests)
