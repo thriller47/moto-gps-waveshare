@@ -156,6 +156,12 @@ Java_com_motogps_android_jni_MotoRenderScene_nativeDestroyZoom(JNIEnv*, jobject,
     delete reinterpret_cast<NavPresenter*>(handle);
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_motogps_android_jni_MotoRenderScene_nativeZoomActive(JNIEnv*, jobject, jlong handle) {
+    const auto* p = reinterpret_cast<const NavPresenter*>(handle);
+    return p && p->ui_state().maneuver_map_zoom_active ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jdouble JNICALL
 Java_com_motogps_android_jni_MotoRenderScene_nativeZoom(
     JNIEnv* env, jobject, jlong handle, jint lat, jint lon, jdouble heading,

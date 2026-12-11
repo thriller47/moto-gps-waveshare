@@ -22,7 +22,8 @@ internal class RenderOffloadProducer {
         val alert:MotoBLESpeedAlert,
         val coverage:Coverage,
         val zoom:Double,
-        val nowMs:Long
+        val nowMs:Long,
+        val maneuverZoomActive:Boolean?=null
     )
     sealed interface Output {
         data class Candidate(val scene:RenderScene?,val camera:RenderCamera,
@@ -189,7 +190,7 @@ internal class RenderOffloadProducer {
         if(center.x !in active.min.x..active.max.x || center.y !in active.min.y..active.max.y)
             return invalidate("coverage_exit")
         if(serial>=0xffffffffL) return invalidate("serial_wrap")
-        val zoomFlag=if(i.zoom>1.001) 2 else 0
+        val zoomFlag=if(i.maneuverZoomActive ?: (i.zoom>1.001)) 2 else 0
         val camera=RenderCamera(active.identity,serial+1,age.toInt(),center,
             s.headingCentiDegrees,(ppm*i.zoom*4096).roundToInt(),233*16,
             (anchorY*16).roundToInt(),0,1 or zoomFlag)

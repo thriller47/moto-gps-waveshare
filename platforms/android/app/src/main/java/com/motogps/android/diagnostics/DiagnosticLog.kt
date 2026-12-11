@@ -26,6 +26,19 @@ object DiagnosticLog {
     private val timeFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.ROOT)
         .apply { timeZone = TimeZone.getDefault() }
 
+    // Keep the numeric log ABI unchanged. Include the event dictionary
+    // in both exported READMEs for offline decoding without serial monitor.
+    private const val RENDER_EVENT_LEGEND =
+        "ESP32 render events (v=a,b,c,d,e):\n" +
+        "13 RENDER_PARITY: accepted,fallback,last_result,applied,camera_serial\n" +
+        "14 RENDER_SHADOW_RX: camera_serial,status,ready,fix_age_ms,scale_q12\n" +
+        "15 RENDER_SHADOW_PROBE: frames,avg_us,vertices,0,0\n" +
+        "16 RENDER_PARITY_ZOOM: legacy_x100,target_scale_q12,local_scale_q12,flags,camera_serial\n" +
+        "Zoom flags: bit0 legacy, bit1 phone, bit2 local; local_scale_q12=0 if no corrected camera.\n" +
+        "Scale Q12 is pixels/metre * 4096; divide by (0.44*466/360)*4096 for zoom.\n" +
+        "Parity result: 0 OK,1 invalid,2 counts,3 route,4 roads,5 spans,6 waypoint,7 alert,8 zoom.\n" +
+        "BASE or DEBUG must be active on ESP32. Counts include guided navigation only.\n"
+
     fun init(context: Context) {
         val dir = File(context.filesDir, "diagnostics")
         if (dir.mkdirs() || dir.isDirectory) {
@@ -131,7 +144,7 @@ object DiagnosticLog {
                     "gps/: tracce JSONL complete con coordinate, percorsi e velocita'.\\n" +
                     "Caricare le parti JSONL nel simulatore in ordine numerico.\\n" +
                     "Le coordinate sono informazioni personali: condividere solo volontariamente.\\n"
-                ).replace("\\\\n", "\\n").toByteArray(Charsets.UTF_8))
+                ).replace("\\\\n", "\\n").plus(RENDER_EVENT_LEGEND).toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
             }
             if (complete.exists() && !complete.delete()) {
@@ -163,7 +176,7 @@ object DiagnosticLog {
                     }
                 }
                 zip.putNextEntry(ZipEntry("README.txt"))
-                zip.write("MotoGPS Android persistent trace. Sensitive timing, route and speed metadata.\n".toByteArray())
+                zip.write(("MotoGPS Android persistent trace. Sensitive timing, route and speed metadata.\n" + RENDER_EVENT_LEGEND).toByteArray())
                 zip.closeEntry()
             }
             zipFile

@@ -776,6 +776,10 @@ moto::ble::AckStatus PhoneNavBridge::on_message(
                   static_cast<unsigned>(value.camera_serial),
                   static_cast<unsigned>(result),view ? 1U : 0U,
                   static_cast<unsigned>(value.fix_age_ms));
+              moto_diag_event(MotoDiagEvent::RenderShadowRx,
+                  static_cast<std::int32_t>(value.camera_serial),
+                  static_cast<std::int32_t>(result),view ? 1 : 0,
+                  value.fix_age_ms,value.scale_q12);
             }
           }
           return result;
@@ -1342,6 +1346,10 @@ bool PhoneNavBridge::render_pending() {
   bool trial_requested=false,trial_candidate=false;
   std::uint32_t trial_token=0,trial_generation=0;
   auto trial_result=moto::offload::ParityResult::Invalid;
+#ifdef ESP_PLATFORM
+  std::uint16_t trial_local_scale=0;
+  bool trial_local_zoom=false;
+#endif
 #endif
 #ifdef ESP_PLATFORM
   int bench_phase = -1;
@@ -1515,6 +1523,10 @@ bool PhoneNavBridge::render_pending() {
     const auto camera=render_shadow_motion_.advance(render_shadow_,*shadow_view,
         shadow_input,monotonic_ms());
     if (camera && trial_requested) {
+#ifdef ESP_PLATFORM
+      trial_local_scale=camera->scale_q12;
+      trial_local_zoom=(camera->flags & 2U)!=0;
+#endif
       trial_result=moto::offload::prepare_parity_trial(*shadow_view->scene,*camera,
           trial_token,trial_generation,presenter_.ui_state(),render_trial_ui_);
       trial_candidate=trial_result==moto::offload::ParityResult::Ok;
@@ -1546,6 +1558,10 @@ bool PhoneNavBridge::render_pending() {
             render_shadow_probe_frames_,
             static_cast<unsigned long long>(render_shadow_probe_total_/render_shadow_probe_frames_),
             static_cast<unsigned>(shadow_view->scene->route.size()+shadow_view->scene->roads.size()));
+        moto_diag_event(MotoDiagEvent::RenderShadowProbe,
+            static_cast<std::int32_t>(render_shadow_probe_frames_),
+            static_cast<std::int32_t>(render_shadow_probe_total_/render_shadow_probe_frames_),
+            static_cast<std::int32_t>(shadow_view->scene->route.size()+shadow_view->scene->roads.size()));
         render_shadow_probe_start_=done;render_shadow_probe_total_=0;
         render_shadow_probe_frames_=0;render_shadow_probe_checksum_=0;
       }
@@ -1653,7 +1669,9 @@ bool PhoneNavBridge::render_pending() {
 #endif
   board_port_unlock();
 #if defined(ESP_PLATFORM) && defined(MOTO_ESP_RENDER_SHADOW)
-  if (trial_requested) {
+  // Idle is not a failed parity frame. Keep the denominator limited to
+  // guided navigation; still record missing/expired cameras while guided.
+  if (trial_requested && render_snapshot_.state==moto::nav::NavState::Navigating) {
     if (render_trial_applied_) ++render_trial_accepted_;
     else ++render_trial_fallback_;
     const auto now=monotonic_ms();
@@ -1662,6 +1680,23 @@ bool PhoneNavBridge::render_pending() {
           render_trial_accepted_,render_trial_fallback_,
           static_cast<unsigned>(trial_result),render_trial_applied_ ? 1U : 0U,
           shadow_view ? shadow_view->camera.camera_serial : 0U);
+      moto_diag_event(MotoDiagEvent::RenderParity,
+          static_cast<std::int32_t>(render_trial_accepted_),
+          static_cast<std::int32_t>(render_trial_fallback_),
+          static_cast<std::int32_t>(trial_result),render_trial_applied_ ? 1 : 0,
+          shadow_view ? static_cast<std::int32_t>(shadow_view->camera.camera_serial) : 0);
+      if (shadow_view) {
+        const auto legacy_zoom=static_cast<int>(std::lround(presenter_.applied_zoom_factor()*100.0));
+        const int flags=(presenter_.ui_state().maneuver_map_zoom_active ? 1 : 0) |
+            ((shadow_view->camera.flags & 2U) ? 2 : 0) | (trial_local_zoom ? 4 : 0);
+        ESP_LOGI(kTag,"RENDER_PARITY_ZOOM legacy_x100=%d target_q12=%u local_q12=%u flags=%d camera=%u",
+            legacy_zoom,static_cast<unsigned>(shadow_view->camera.scale_q12),
+            static_cast<unsigned>(trial_local_scale),flags,
+            static_cast<unsigned>(shadow_view->camera.camera_serial));
+        moto_diag_event(MotoDiagEvent::RenderParityZoom,legacy_zoom,
+            shadow_view->camera.scale_q12,trial_local_scale,flags,
+            static_cast<std::int32_t>(shadow_view->camera.camera_serial));
+      }
       render_trial_log_ms_=now;
       render_trial_accepted_=render_trial_fallback_=0;
     }

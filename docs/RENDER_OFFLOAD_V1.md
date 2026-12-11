@@ -296,3 +296,9 @@ accepted/fallback per window and last comparison result (0 ok, 1 invalid,
 producer, guided 2D only. Both engines still execute. Do not compare these
 FPS/power figures as an autonomous A/B. Verify native/JVM and opt-in
 firmware build before any hardware trial. Bit18 and 2.5D remain gated.
+
+## E-INT2b.1 dynamic zoom and diagnostic export
+
+First hardware test: both builds OK, successful camera RX ~5 Hz, fix age 539–587ms; no accepted frame, last8 (legacy3.58x, phone1x). User confirmed forced reconnects. Phone now owns a native ZoomSession per stream with bounded BLE window, native zoom flag, no screen-specific stabilizer, release on invalidation/disconnect. Missing JNI/unusable zoom => fallback. Offer limit 200ms. Stateful zoom may still differ by pose, cadence, holds and window; strict comparison unchanged.
+
+Existing PSRAM/BLE diagnostic event values: 13 parity (accepted,fallback,last_result,applied,camera_serial), 14 RX (camera_serial,status,ready,fix_age_ms,scale_q12), 15 probe (frames,avg_us,vertices,0,0), 16 zoom (legacy_x100,target_scale_q12,local_scale_q12,flags,camera_serial). Flags bits0/1/2 legacy/phone/local. Q12 = px/m*4096; divide by (0.44*466/360)*4096 for zoom. Local scale0 means no corrected camera. BASE/DEBUG required. Sparse ~2s windows, guided only parity counters, last_result not histogram; partial final windows may not export, bounded ring is not lossless. README legend in ZIP. No wire layout change, no additional coordinates. Rebuild both and test guided navigation at rest >=30s. No bit18/2.5D/clock change.

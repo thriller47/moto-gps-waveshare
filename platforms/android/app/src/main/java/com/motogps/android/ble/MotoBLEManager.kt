@@ -181,7 +181,7 @@ class MotoBLEManager(private val context: Context) {
             val reason=shadow.offer(frame,alert,now)
             if(now-shadowLastLog>=3000L) {
                 shadowLastLog=now
-                DiagnosticLog.event("RENDER_SHADOW","reason=${reason ?: shadow.tx.failure ?: "ok"} messages=$shadowMessages bytes=$shadowBytes queued_frames=${writeQueue.size}")
+                DiagnosticLog.event("RENDER_SHADOW","reason=${reason ?: shadow.tx.failure ?: "ok"} messages=$shadowMessages bytes=$shadowBytes queued_frames=${writeQueue.size} zoom_x100=${shadow.lastZoom?.let { (it*100).toInt() } ?: 0}")
             }
         }
     }

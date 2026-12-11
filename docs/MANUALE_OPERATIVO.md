@@ -1403,3 +1403,7 @@ L'anteprima Road DNA continua ad analizzare l'intero itinerario. In navigazione 
 1. Da PowerShell eseguire `moto-android NewUI` (test, build, installazione). Verificare che MotoPack/SpeedPack siano installati, routing locale e switch diagnostica/avvisi dispositivo attivi.
 2. Con dati mobili disattivati, avviare un percorso noto. Verificare avvisi e distanza, poi deviare per ottenere un ricalcolo; seguire la nuova rotta e ripassare sulla stessa strada in sicurezza, senza interagire col telefono in movimento.
 3. Controllare i log `SPEEDPACK_CONTEXT_RESET`, `SPEEDPACK_CONTEXT` (phase near/full, token/generation, elapsed_ms, native_calls, way_confirmed, way_unverified, device_it), `SPEEDPACK_SEND`, `SPEEDPACK_NEXT`, `REROUTE`. Il contesto deve ricomparire col nuovo token; confrontare tempi prima/dopo. Nessun avviso durante ricalcolo o con GNSS non valido. Se manca un avviso, esportare lo ZIP diagnostico per distinguere verifica, progresso e invio BLE. Limiti trace e prestazioni restano da collaudare.
+
+### E-INT2b.1 — zoom dinamico e ZIP
+
+Ricompilare Android e firmware `moto-esp32 android-render-offload COM4 -RenderShadow`. Selezionare Offload 2D prova di parità, riconnettere, attivare diagnostica BASE (o DEBUG), navigazione da fermo >=30s. Esportare diagnostica completa prima di disattivare la raccolta; eventi 13–16 in `logs/esp32-current.log` con legenda README. `accepted>0` primo obiettivo; non benchmark energetico. Nessun cambio launcher/replay/clock; bit18 e prospettiva disattivi.

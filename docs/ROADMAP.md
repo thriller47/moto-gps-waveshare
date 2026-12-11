@@ -57,9 +57,10 @@ Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare
 | E2b | Base implementata | Proiezione locale 2D a moto_ui_state_t, HUD-only presenter, cache scene immutabili senza copie per frame. Test native scritti; integrazione LVGL/bridge, prove parità e build pendenti. |
 | E2c | Probe shadow | Follower locale e riferimenti IMU/speed collegati al render task solo per probe; handoff reale, validazione build e fluidità pendenti. |
 | E2d | Proiezione base implementata | Ottiche 200/250, clipping, segmenti indipendenti con width factor, marker e gate coverage; test scritti. Far field producer, raster LVGL e parità ancora da integrare. |
-| E-INT1 | Implementato non collaudato | [Shadow BLE](RENDER_OFFLOAD_V1.md#e-int1-shadow-transport-checkpoint): trasporto e probe diagnostici, bit19 distinto, opt-in. Eseguire build/test e qualifica prima di E-INT2 live proof/handoff. |
-| E-INT2a | Prova display implementata, non collaudata | Bit20 separato, confronto integrale frame legacy e selezione geometria locale a LVGL solo entro tolleranza, fallback. Selettore Android con riconnessione, stesso firmware Shadow. Build/test e misure di accettazione pendenti. |
-| E-INT2b | Da fare | Prove semantiche di copertura, progress, alert, zoom reale e handoff atomico indipendente, poi bit18 autonomo. Nessun risparmio dichiarato dal confronto doppio. |
+| E-INT1 | Trasporto verificato | Build Android/ESP32 OK; bit20 negoziato e camera ricevuta ~5 Hz. Probe bit19 durante navigazione da qualificare. |
+| E-INT2a | Fallback verificato | Build OK, selettore e RX bit20 OK; 0 accettati nel primo test (last8 zoom), fallback legacy. |
+| E-INT2b.1 | Implementato, da collaudare | Zoom nativo Android sulle finestre BLE, flag nativo, eventi RAM/BLE 13–16 nel ZIP BASE/DEBUG. Build/test e parità effettiva pendenti. |
+| E-INT2b.2 | Da fare | Prove semantiche di copertura, progress, alert e handoff atomico indipendente, poi bit18 autonomo. Nessun risparmio dichiarato dal confronto doppio. |
 | E3a | Selettore sperimentale | Legacy/Shadow/Parità 2D senza reflash (riconnessione); live autonomo e collaudo pendenti. |
 | E3b | Da fare | Conservare topologia/uscite, pre-clipping e semplificazione conservativa, valutare cap punti e primitive vs pixel equivalence, memoria e qualità. |
 | E3c | Da fare | Benchmark stessa cadenza 25–30 e hardware. Solo dopo vantaggio isolato: prove 160 MHz, poi 80 MHz, DFS/light sleep compatibilità radio/IMU/display, idle/dirty/PSRAM/BLE; una variabile per volta. |

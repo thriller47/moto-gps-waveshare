@@ -29,6 +29,7 @@ object MotoRenderScene {
 
     private external fun nativeCreateZoom(): Long
     private external fun nativeDestroyZoom(handle: Long)
+    private external fun nativeZoomActive(handle: Long): Boolean
     private external fun nativeZoom(handle: Long, lat: Int, lon: Int, heading: Double,
         token: Long, generation: Long, maneuver: Int, distance: Double, speed: Double,
         active: Boolean, route: IntArray): Double
@@ -52,6 +53,8 @@ object MotoRenderScene {
 
     internal class ZoomSession : AutoCloseable {
         private var handle = nativeCreateZoom()
+        val available: Boolean get() = handle != 0L
+        val maneuverZoomActive: Boolean get() = available && nativeZoomActive(handle)
         fun update(snapshot: MotoBLENavigationSnapshot, origin: GeoPointE6,
                    route: List<GeoPointE6>): Double {
             if (handle == 0L) return 1.0

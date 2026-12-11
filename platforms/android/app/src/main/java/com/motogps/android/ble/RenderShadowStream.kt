@@ -10,7 +10,52 @@ import com.motogps.android.viewmodel.RenderOffloadProducer
  * NO geographic proof or autonomous renderer authorization. Bit20 permits
  * display only after an independent receiver-side full-frame comparison.
  */
-internal class RenderShadowStream {
+internal interface RenderStreamZoom : AutoCloseable {
+    fun update(frame:LocalRenderFrame,route:MotoBLERouteGeometry):Double?
+    val maneuverZoomActive:Boolean? get()=null
+}
+
+private class NativeRenderStreamZoom : RenderStreamZoom {
+    private val session=MotoRenderScene.ZoomSession()
+    override fun update(frame:LocalRenderFrame,route:MotoBLERouteGeometry):Double? {
+        if(!session.available || route.points.size !in 2..24) return null
+        // Same bounded route as ESP32. Do not apply the Android screen's
+        // additional RenderZoomStabilizer: it intentionally differs from
+        // the embedded legacy zoom holds. Parity is checked on ESP32.
+        return session.update(frame.snapshot,frame.origin,route.points)
+            .takeIf { it.isFinite() && it in 1.0..4.0 }
+    }
+    override val maneuverZoomActive:Boolean get()=session.maneuverZoomActive
+    override fun close()=session.close()
+}
+
+internal class RenderShadowStream(
+    private val zoomFactory:()->RenderStreamZoom = { NativeRenderStreamZoom() }
+) {
+    private var zoom:RenderStreamZoom?=null
+    private var zoomUnavailable=false
+
+    private fun releaseZoom() {
+        val old=zoom
+        zoom=null
+        try {old?.close()} catch (_:LinkageError) { /* experimental JNI unavailable */ }
+    }
+    private fun zoomFor(frame:LocalRenderFrame,route:MotoBLERouteGeometry):Double? {
+        if(zoomUnavailable) return null
+        return try {
+            val engine=zoom ?: zoomFactory().also { zoom=it }
+            engine.update(frame,route)?.takeIf {it.isFinite() && it in 1.0..4.0}?.also {
+                lastZoomActive=engine.maneuverZoomActive
+            }
+        } catch (_:LinkageError) {
+            releaseZoom()
+            zoomUnavailable=true
+            null
+        }
+    }
+    var lastZoom:Double?=null
+        private set
+    private var lastZoomActive:Boolean?=null
     val tx=RenderTxPolicy()
     private var producer=RenderOffloadProducer()
     private var session=0L
@@ -31,6 +76,7 @@ internal class RenderShadowStream {
         tx.connect(connection,session,enabled,frameSize)
     }
     fun disconnect() {
+        releaseZoom();zoomUnavailable=false;lastZoom=null;lastZoomActive=null
         tx.disconnect();producer=RenderOffloadProducer();enabled=false;session=0;epoch=0
         armed=false;token=0;generation=0;lastOffer=Long.MIN_VALUE;route=null;map=null
     }
@@ -43,13 +89,14 @@ internal class RenderShadowStream {
         return tx.reset(RenderReset(session,epoch,reason))
     }
     private fun invalidate(reason:Int):String? {
+        releaseZoom();lastZoom=null;lastZoomActive=null
         if(!armed) return null
         armed=false
         return if(reset(reason)) "reset_$reason" else "reset_failed"
     }
 
     /** Called after the corresponding legacy snapshot and alert were queued.
-     * Fixed 1x for transport and frame parity qualification; real zoom comes next.
+     * Dynamic native shared zoom, computed at the bounded camera offer rate.
      * Use only bounded legacy windows; no fake coverage or itinerary.
      */
     fun offer(frame:LocalRenderFrame?,alert:MotoBLESpeedAlert,now:Long):String? {
@@ -67,11 +114,17 @@ internal class RenderShadowStream {
         val r=route?.takeIf { it.routeToken==s.routeToken && it.routeGeneration==s.routeGeneration }
             ?: return invalidate(4)
         val m=map ?: return invalidate(4)
+        val factor=zoomFor(f,r)
+        if(factor==null) {
+            invalidate(4)
+            return "zoom_unavailable"
+        }
+        lastZoom=factor
         // Do not repeatedly reset an empty or out-of-envelope stream.
         // Build against the next epoch first, then arm only on success.
         val nextEpoch=if(armed) epoch else epoch+1
         return when(val result=producer.buildShadow(RenderOffloadProducer.Input(session,nextEpoch,
-            f,r,m,alert,RenderOffloadProducer.Coverage(m.viewOrigin,m.radiusM.toDouble()),1.0,now))) {
+            f,r,m,alert,RenderOffloadProducer.Coverage(m.viewOrigin,m.radiusM.toDouble()),factor,now,lastZoomActive))) {
             is RenderOffloadProducer.Output.Legacy -> {
                 // Coverage here is only the diagnostic position envelope.
                 invalidate(4)
