@@ -78,6 +78,10 @@ class MotoBLEProtocolCodec {
         const val MSG_MEDIA_STATE: Byte = 0x13
         const val MSG_MAP_SCENE: Byte = 0x14
         const val MSG_SPEED_ALERT: Byte = 0x15
+        const val MSG_RENDER_SCENE: Byte = 0x16
+        const val MSG_RENDER_CAMERA: Byte = 0x17
+        const val MSG_RENDER_RESET: Byte = 0x18
+        const val CAPABILITY_RENDER_OFFLOAD_V1: Long = 262144L
         const val CAPABILITY_SPEED_ALERT: Long = 512L
         const val CAPABILITY_DISPLAY_PROFILE: Long = 1024L
         const val CAPABILITY_DISPLAY_PACING: Long = 2048L
@@ -238,6 +242,81 @@ class MotoBLEProtocolCodec {
         return fragmentMessage(storage, MSG_ACK, payload, ackRequested = true, urgent = true)
     }
 
+    // Codec-only entry points. Callers must negotiate and serialize logical
+    // messages before using these; no production sender calls them yet.
+    fun encodeRenderScene(ptr:Long,v:RenderScene):Array<ByteArray> {
+        val storage=instances[ptr] ?: return emptyArray()
+        val payload=renderScenePayload(v) ?: return emptyArray()
+        return fragmentMessage(storage,MSG_RENDER_SCENE,payload,true,false)
+    }
+    fun encodeRenderCamera(ptr:Long,v:RenderCamera):Array<ByteArray> {
+        val storage=instances[ptr] ?: return emptyArray()
+        val payload=renderCameraPayload(v) ?: return emptyArray()
+        return fragmentMessage(storage,MSG_RENDER_CAMERA,payload,false,false)
+    }
+    fun encodeRenderReset(ptr:Long,v:RenderReset):Array<ByteArray> {
+        val storage=instances[ptr] ?: return emptyArray()
+        val payload=renderResetPayload(v) ?: return emptyArray()
+        return fragmentMessage(storage,MSG_RENDER_RESET,payload,true,false)
+    }
+    private fun u32(v:Long)=v in 0L..0xffffffffL
+    private fun positiveU32(v:Long)=v in 1L..0xffffffffL
+    private fun validIdentity(i:RenderIdentity)=positiveU32(i.sessionId) &&
+        positiveU32(i.streamEpoch) && positiveU32(i.sceneRevision) &&
+        u32(i.routeToken) && u32(i.routeGeneration) &&
+        (i.routeToken!=0L || i.routeGeneration==0L)
+    private fun validPoint(p:RenderPoint)=p.x in -32768..32767 && p.y in -32768..32767
+    private fun Writer.renderPoint(p:RenderPoint) { writeU16(p.x);writeU16(p.y) }
+    private fun Writer.renderIdentity(i:RenderIdentity) {
+        writeU32(i.sessionId);writeU32(i.streamEpoch);writeU32(i.sceneRevision)
+        writeU32(i.routeToken);writeU32(i.routeGeneration)
+    }
+    internal fun renderScenePayload(v:RenderScene):ByteArray? {
+        if(!validIdentity(v.identity) || v.mode !in 1..2 ||
+            !validPoint(v.min) || !validPoint(v.max) ||
+            v.min.x>=v.max.x || v.min.y>=v.max.y ||
+            v.route.size>24 || v.route.size==1 || v.roads.size>192 ||
+            v.spans.size>24 || v.waypoints.size>9 || v.alerts.size>1 ||
+            (v.mode==1 && v.identity.routeToken==0L) ||
+            (v.mode==2 && (v.identity.routeToken!=0L || v.route.isNotEmpty() || v.waypoints.isNotEmpty()))) return null
+        if(v.route.any { !validPoint(it) } || v.roads.any { !validPoint(it) } ||
+            v.alerts.any { !validPoint(it) }) return null
+        var covered=0
+        for(s in v.spans) {
+            if(s.first!=covered || s.count !in 2..192 || s.roadClass !in 0..5 ||
+                covered+s.count>v.roads.size) return null
+            covered+=s.count
+        }
+        if(covered!=v.roads.size) return null
+        val seen=HashSet<Int>()
+        if(v.waypoints.any { it.index !in 0..8 || !validPoint(it.point) || !seen.add(it.index) }) return null
+        return Writer().apply {
+            writeU8(1);renderIdentity(v.identity);writeU8(v.mode)
+            renderPoint(v.min);renderPoint(v.max)
+            listOf(v.route.size,v.roads.size,v.spans.size,v.waypoints.size,v.alerts.size).forEach { writeU8(it) }
+            v.route.forEach { renderPoint(it) };v.roads.forEach { renderPoint(it) }
+            v.spans.forEach { writeU8(it.first);writeU8(it.count);writeU8(it.roadClass) }
+            v.waypoints.forEach { writeU8(it.index);renderPoint(it.point) }
+            v.alerts.forEach { renderPoint(it) }
+        }.toByteArray()
+    }
+    internal fun renderCameraPayload(v:RenderCamera):ByteArray? {
+        if(!validIdentity(v.identity) || !positiveU32(v.serial) ||
+            v.fixAgeMs !in 0..1500 || !validPoint(v.center) || v.headingCdeg !in 0..35999 ||
+            v.scaleQ12 !in 1..16384 || v.anchorXQ4 !in 0..7440 || v.anchorYQ4 !in 0..7440 ||
+            v.perspective !in listOf(0,200,250) || v.flags !in listOf(1,3)) return null
+        return Writer().apply {
+            writeU8(1);renderIdentity(v.identity);writeU32(v.serial);writeU16(v.fixAgeMs)
+            renderPoint(v.center);writeU16(v.headingCdeg);writeU16(v.scaleQ12)
+            writeU16(v.anchorXQ4);writeU16(v.anchorYQ4);writeU8(v.perspective);writeU8(v.flags)
+        }.toByteArray()
+    }
+    internal fun renderResetPayload(v:RenderReset):ByteArray? {
+        if(!positiveU32(v.sessionId) || !positiveU32(v.streamEpoch) || v.reason !in 0..4) return null
+        return Writer().apply {
+            writeU8(1);writeU32(v.sessionId);writeU32(v.streamEpoch);writeU8(v.reason)
+        }.toByteArray()
+    }
     fun nativeEncodeNavigationSnapshot(ptr: Long, snapshot: MotoBLENavigationSnapshot): Array<ByteArray> {
         val storage = instances[ptr] ?: return emptyArray()
         val payload = buildNavigationSnapshotPayload(snapshot) ?: return emptyArray()
@@ -432,6 +511,19 @@ class MotoBLEProtocolCodec {
                                         connStatus = MotoBLEConnectionStatus(
                                             role, state, minVer, maxVer, capabilities, sessionId, maxFrameSize, hbInterval
                                         )
+                                    }
+                                }
+                                MSG_ACK -> {
+                                    // ACK is exactly six payload bytes, unfragmented at
+                                    // normal ATT MTU. Never infer commit from GATT success.
+                                    if (reader.remaining() == 5 && sequence != 0 &&
+                                        flags and 0xF0 == 0 && flags and ACK_REQUESTED == 0 &&
+                                        starts && ends && fragmentOffset == 0 && messageLength == 6) {
+                                        val acknowledged = reader.readU16()
+                                        val status = reader.readU8()
+                                        val commandId = reader.readU16()
+                                        if (acknowledged != 0 && status in 0..4)
+                                            ack = MotoBLEAcknowledgement(acknowledged,status,commandId)
                                     }
                                 }
                                 MSG_DIAGNOSTIC_BATCH -> {

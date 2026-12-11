@@ -896,6 +896,62 @@ void test_route_geometry_waypoint_extension() {
   CHECK(encode_message(Message{geometry}).error == Error::TooManyItems);
 }
 
+void test_render_offload_codec() {
+  RenderIdentity id{0x12345678,2,3,4,5};
+  RenderScene scene;
+  scene.identity=id;scene.min_x=-800;scene.min_y=-400;scene.max_x=800;scene.max_y=400;
+  scene.route={{-8,0},{8,16}};scene.roads={{-32768,32767},{10,-20}};
+  scene.spans={{0,2,3}};scene.waypoints={{0,{8,16}}};scene.alerts={{20,-30}};
+  RenderCamera camera{id,6,250,{-8,16},35999,4096,3728,4059,0,3};
+  RenderReset reset{0x12345678,2,3};
+  struct Case {Message value;const char* payload;const char* frame182;const char* frame20;};
+  const Case cases[]={
+    {Message{scene},"01785634120200000003000000040000000500000001e0fc70fe200390010202010101f8ff0000080010000080ff7f0a00ecff00020300080010001400e2ff","b7011607010000003f0001785634120200000003000000040000000500000001e0fc70fe200390010202010101f8ff0000080010000080ff7f0a00ecff00020300080010001400e2ffd332","b7011605010000003f0001785634120200003aa3;b7011604010008003f00000300000004000001a2;b7011604010010003f00000500000001e0fc0dfa;b7011604010018003f0070fe2003900102025a50;b7011604010020003f00010101f8ff000008899e;b7011604010028003f000010000080ff7f0aee54;b7011604010030003f0000ecff00020300081ccf;b7011606010038003f000010001400e2ffe58b"},
+    {Message{camera},"01785634120200000003000000040000000500000006000000fa00f8ff10009f8c0010900edb0f0003","b701170301000000290001785634120200000003000000040000000500000006000000fa00f8ff10009f8c0010900edb0f00037c79","b701170101000000290001785634120200008577;b70117000100080029000003000000040000be76;b701170001001000290000050000000600000395;b701170001001800290000fa00f8ff10009f97de;b70117000100200029008c0010900edb0f00cdf0;b7011702010028002900032513"},
+    {Message{reset},"01785634120200000003","b7011807010000000a00017856341202000000034968","b7011805010000000a000178563412020000ef1d;b7011806010008000a000003a631"},
+  };
+  for(const auto& item:cases) {
+    const auto type=message_type(item.value);
+    const auto encoded=encode_message(item.value);
+    CHECK(encoded.ok());
+    if(!encoded.ok()) continue;
+    CHECK(hex(ByteView(encoded.value))==item.payload);
+    const auto decoded=decode_message(type,ByteView(encoded.value));
+    CHECK(decoded.ok());
+    if(decoded.ok()) CHECK(decoded.value==item.value);
+    for(const auto mtu:{20U,182U}) {
+      const auto frames=fragment_message(type,1,ByteView(encoded.value),mtu,
+          type==MessageType::RenderCamera ? 0 : AckRequested);
+      CHECK(frames.ok());if(!frames.ok()) continue;
+      CHECK(frame_hex(frames.value)==(mtu==20 ? item.frame20 : item.frame182));
+      Reassembler assembler;
+      ReassemblyResult result;
+      for(const auto& f:frames.value) result=assembler.push(ByteView(f),10);
+      CHECK(result.complete());
+      if(result.complete()) CHECK(result.message.payload==encoded.value);
+    }
+    for(std::size_t n=0;n<encoded.value.size();++n)
+      CHECK(!decode_message(type,ByteView(encoded.value.data(),n)).ok());
+    auto bad=encoded.value;bad.push_back(0);
+    CHECK(!decode_message(type,ByteView(bad)).ok());
+    bad=encoded.value;bad[0]=2;
+    CHECK(!decode_message(type,ByteView(bad)).ok());
+  }
+  auto full=scene;full.route.resize(24);full.roads.resize(192);full.spans.clear();
+  for(unsigned i=0;i<24;++i) full.spans.push_back({static_cast<std::uint8_t>(i*8),8,3});
+  full.waypoints.clear();for(unsigned i=0;i<9;++i) full.waypoints.push_back({static_cast<std::uint8_t>(i),{}});
+  const auto max=encode_message(Message{full});
+  CHECK(max.ok() && max.value.size()==kMaxRenderScenePayload);
+  full.roads.push_back({});CHECK(!encode_message(Message{full}).ok());
+  auto bad=scene;bad.spans[0].first=1;CHECK(!encode_message(Message{bad}).ok());
+  bad=scene;bad.waypoints.push_back(bad.waypoints[0]);CHECK(!encode_message(Message{bad}).ok());
+  bad=scene;bad.min_x=bad.max_x;CHECK(!encode_message(Message{bad}).ok());
+  bad=scene;bad.mode=2;CHECK(!encode_message(Message{bad}).ok());
+  camera.flags=4;CHECK(!encode_message(Message{camera}).ok());
+  camera.flags=1;camera.fix_age_ms=1501;CHECK(!encode_message(Message{camera}).ok());
+  reset.stream_epoch=0;CHECK(!encode_message(Message{reset}).ok());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -923,6 +979,7 @@ int main(int argc, char** argv) {
   test_link_watchdog();
   test_coffee_power_policy_optional_message();
   test_speed_alert_optional_message();
+  test_render_offload_codec();
 
   if (failures != 0) {
     std::cerr << failures << " BLE protocol checks failed\n";

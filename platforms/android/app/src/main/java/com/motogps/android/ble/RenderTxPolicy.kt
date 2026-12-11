@@ -1,0 +1,134 @@
+package com.motogps.android.ble
+
+import com.motogps.android.jni.*
+
+/** E1b isolated sender policy. Single owner thread; not wired into GATT.
+ * Caller must grant a logical-message boundary, allocate sequence there,
+ * keep all fragments contiguous, and report final write or failure.
+ * Times are monotonic milliseconds; callbacks from other connections ignored.
+ */
+internal class RenderTxPolicy {
+    sealed interface Payload {
+        data class Reset(val value:RenderReset):Payload
+        data class Scene(val value:RenderScene):Payload
+        data class Camera(val value:RenderCamera):Payload
+    }
+    data class Dispatch(val ticket:Long,val connection:Long,val payload:Payload)
+    private data class Active(val dispatch:Dispatch,val attempt:Int,
+        var sequence:Int=0,var writtenAt:Long?=null,var earlyStatus:Int?=null)
+    private var connection=0L
+    private var session=0L
+    private var epoch=0L
+    private var serial=0L
+    private var revision=0L
+    private var committed:RenderIdentity?=null
+    private var reset:Payload.Reset?=null
+    private var scene:Payload.Scene?=null
+    private var camera:Payload.Camera?=null
+    private var active:Active?=null
+    private var retry:Pair<Payload,Int>?=null
+    private var nextTicket=0L
+    private var ready=false
+    var failure:String?=null
+        private set
+
+    fun connect(connection:Long,session:Long,mutualCapability:Boolean,frameSize:Int) {
+        disconnect()
+        this.connection=connection
+        this.session=session
+        ready=connection>0 && session in 1L..0xffffffffL && mutualCapability && frameSize>=100
+    }
+    fun disconnect() {
+        ready=false;connection=0;session=0;epoch=0;serial=0;revision=0
+        committed=null;reset=null;scene=null;camera=null;active=null;retry=null;failure=null
+    }
+    fun reset(value:RenderReset):Boolean {
+        if(!ready || value.sessionId!=session || value.streamEpoch !in 1L..0xffffffffL ||
+            value.streamEpoch<=epoch || value.reason !in 0..4) return false
+        epoch=value.streamEpoch;revision=0;serial=0;committed=null
+        scene=null;camera=null;retry=null;reset=Payload.Reset(value)
+        // Do not truncate an already dispatched message. Its completion
+        // is drained, but cannot commit the now obsolete epoch.
+        return true
+    }
+    fun scene(value:RenderScene):Boolean {
+        val i=value.identity
+        if(!ready || epoch==0L || i.sessionId!=session || i.streamEpoch!=epoch ||
+            i.sceneRevision !in 1L..0xffffffffL || i.sceneRevision<=revision) return false
+        if(MotoBLEProtocolCodec().renderScenePayload(value)==null) return false
+        revision=i.sceneRevision
+        // Copy caller-owned lists to prevent mutation while waiting for ACK.
+        scene=Payload.Scene(value.copy(route=value.route.toList(),roads=value.roads.toList(),
+            spans=value.spans.toList(),waypoints=value.waypoints.toList(),alerts=value.alerts.toList()))
+        camera=null
+        return true
+    }
+    fun camera(value:RenderCamera):Boolean {
+        if(!ready || value.identity!=committed || value.identity.sceneRevision!=revision ||
+            value.serial<=serial || MotoBLEProtocolCodec().renderCameraPayload(value)==null) return false
+        serial=value.serial;camera=Payload.Camera(value);return true
+    }
+    private fun epochOf(p:Payload)=when(p) {
+        is Payload.Reset->p.value.streamEpoch
+        is Payload.Scene->p.value.identity.streamEpoch
+        is Payload.Camera->p.value.identity.streamEpoch
+    }
+    private fun fail(reason:String) {
+        failure=reason;ready=false;committed=null;reset=null;scene=null;camera=null;active=null;retry=null
+    }
+    /** Call only when no legacy message is partially written. Legacy
+     * heartbeat/control priority and fix-age-at-send belong to integration.
+     */
+    fun poll(now:Long,atBoundary:Boolean):Dispatch? {
+        val a=active
+        if(a!=null) {
+            val written=a.writtenAt
+            if(written!=null && now-written>=750) {
+                active=null
+                if(epochOf(a.dispatch.payload)==epoch) {
+                    if(a.attempt>=2) fail("ack_timeout")
+                    else retry=a.dispatch.payload to (a.attempt+1)
+                }
+            }
+        }
+        if(!ready || !atBoundary || active!=null) return null
+        val pendingRetry=retry
+        val p:Payload
+        val attempt:Int
+        if(reset!=null) {p=reset!!;reset=null;attempt=1}
+        else if(pendingRetry!=null) {p=pendingRetry.first;attempt=pendingRetry.second;retry=null}
+        else if(scene!=null) {p=scene!!;scene=null;attempt=1}
+        else if(camera!=null) {p=camera!!;camera=null;attempt=1}
+        else return null
+        val dispatch=Dispatch(++nextTicket,connection,p)
+        active=Active(dispatch,attempt)
+        return dispatch
+    }
+    fun encoded(dispatch:Dispatch,sequence:Int):Boolean {
+        val a=active ?: return false
+        if(a.dispatch!=dispatch || a.sequence!=0 || sequence !in 1..65535) return false
+        a.sequence=sequence;return true
+    }
+    fun written(dispatch:Dispatch,success:Boolean,now:Long) {
+        val a=active ?: return
+        if(a.dispatch!=dispatch) return
+        if(!success || a.sequence==0) {fail("write_failed");return}
+        if(a.dispatch.payload is Payload.Camera || epochOf(a.dispatch.payload)!=epoch) {active=null;return}
+        if(a.writtenAt!=null) return
+        a.writtenAt=now
+        a.earlyStatus?.let { if(it==0) complete(a) else fail("ack_rejected") }
+    }
+    fun ack(connection:Long,ack:MotoBLEAcknowledgement) {
+        val a=active ?: return
+        if(connection!=this.connection || a.sequence==0 || ack.acknowledgedSequence!=a.sequence ||
+            ack.commandId!=0 || a.dispatch.payload is Payload.Camera) return
+        if(epochOf(a.dispatch.payload)!=epoch) return
+        if(a.writtenAt==null) {a.earlyStatus=ack.status;return}
+        if(ack.status!=0) fail("ack_rejected") else complete(a)
+    }
+    private fun complete(a:Active) {
+        val p=a.dispatch.payload
+        if(p is Payload.Scene) committed=p.value.identity
+        active=null
+    }
+}

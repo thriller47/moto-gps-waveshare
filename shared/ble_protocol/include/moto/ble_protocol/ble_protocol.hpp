@@ -125,6 +125,9 @@ enum class MessageType : std::uint8_t {
   // Optional app setting. Older firmware ignores this new message type.
   PowerPolicy = 0x23,
   SpeedAlert = 0x15,
+  RenderScene = 0x16,
+  RenderCamera = 0x17,
+  RenderReset = 0x18,
 };
 
 enum FrameFlag : std::uint8_t {
@@ -302,6 +305,7 @@ enum Capability : std::uint32_t {
   CapabilityFineDirtyTiles = 1U << 15U,
   CapabilityCompactDirtyTiles = 1U << 16U,
   CapabilityAutoBenchmark = 1U << 17U,
+  CapabilityRenderOffloadV1 = 1U << 18U, // reserved; not advertised yet
 };
 
 struct ConnectionStatus {
@@ -647,6 +651,59 @@ struct DiagnosticBatch {
     return records == rhs.records;
   }
 };
+// E1b wire types only. No renderer or transport activation.
+struct RenderPoint {
+  std::int16_t x=0, y=0;
+  bool operator==(const RenderPoint& r) const noexcept { return x==r.x && y==r.y; }
+};
+struct RenderSpan {
+  std::uint8_t first=0, count=0, road_class=0;
+  bool operator==(const RenderSpan& r) const noexcept { return first==r.first && count==r.count && road_class==r.road_class; }
+};
+struct RenderWaypoint {
+  std::uint8_t index=0;
+  RenderPoint point;
+  bool operator==(const RenderWaypoint& r) const noexcept { return index==r.index && point==r.point; }
+};
+struct RenderIdentity {
+  std::uint32_t session_id=0, stream_epoch=0, scene_revision=0;
+  std::uint32_t route_token=0, route_generation=0;
+  bool operator==(const RenderIdentity& r) const noexcept {
+    return session_id==r.session_id && stream_epoch==r.stream_epoch && scene_revision==r.scene_revision && route_token==r.route_token && route_generation==r.route_generation;
+  }
+};
+struct RenderScene {
+  RenderIdentity identity;
+  std::uint8_t mode=1;
+  std::int16_t min_x=0, min_y=0, max_x=0, max_y=0;
+  std::vector<RenderPoint> route, roads;
+  std::vector<RenderSpan> spans;
+  std::vector<RenderWaypoint> waypoints;
+  std::vector<RenderPoint> alerts;
+  bool operator==(const RenderScene& r) const noexcept {
+    return identity==r.identity && mode==r.mode && min_x==r.min_x && min_y==r.min_y && max_x==r.max_x && max_y==r.max_y && route==r.route && roads==r.roads && spans==r.spans && waypoints==r.waypoints && alerts==r.alerts;
+  }
+};
+struct RenderCamera {
+  RenderIdentity identity;
+  std::uint32_t camera_serial=0;
+  std::uint16_t fix_age_ms=0;
+  RenderPoint center;
+  std::uint16_t heading_cdeg=0, scale_q12=0, anchor_x_q4=0, anchor_y_q4=0;
+  std::uint8_t perspective_percent=0, flags=0;
+  bool operator==(const RenderCamera& r) const noexcept {
+    return identity==r.identity && camera_serial==r.camera_serial && fix_age_ms==r.fix_age_ms && center==r.center && heading_cdeg==r.heading_cdeg && scale_q12==r.scale_q12 && anchor_x_q4==r.anchor_x_q4 && anchor_y_q4==r.anchor_y_q4 && perspective_percent==r.perspective_percent && flags==r.flags;
+  }
+};
+struct RenderReset {
+  std::uint32_t session_id=0, stream_epoch=0;
+  std::uint8_t reason=0;
+  bool operator==(const RenderReset& r) const noexcept { return session_id==r.session_id && stream_epoch==r.stream_epoch && reason==r.reason; }
+};
+constexpr std::size_t kMaxRenderScenePayload = 1020;
+constexpr std::size_t kRenderCameraPayload = 41;
+constexpr std::size_t kRenderResetPayload = 10;
+
 using Message = std::variant<ConnectionStatus,
                              Heartbeat,
                              Ack,
@@ -659,7 +716,7 @@ using Message = std::variant<ConnectionStatus,
                              DiagnosticControl,
                              DiagnosticBatch,
                              PowerPolicy,
-                             SpeedAlert>;
+                             SpeedAlert, RenderScene, RenderCamera, RenderReset>;
 
 using MessageResult = Result<Message>;
 

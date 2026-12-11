@@ -1,0 +1,46 @@
+package com.motogps.android.ble
+import com.motogps.android.jni.*
+import org.junit.Assert.*
+import org.junit.Test
+
+class RenderTxPolicyTest {
+    private val id=RenderIdentity(7,1,1,9,1)
+    private val scene=RenderScene(id,1,RenderPoint(-10,-10),RenderPoint(10,10),
+        listOf(RenderPoint(0,0),RenderPoint(1,1)),emptyList(),emptyList())
+    private fun start()=RenderTxPolicy().apply {connect(2,7,true,182);assertTrue(reset(RenderReset(7,1,3)))}
+    private fun finish(p:RenderTxPolicy,d:RenderTxPolicy.Dispatch,seq:Int) {
+        assertTrue(p.encoded(d,seq));p.written(d,true,0);p.ack(2,MotoBLEAcknowledgement(seq,0,0))
+    }
+    @Test fun gateAndOrdering() {
+        val p=start();assertTrue(p.scene(scene));assertNull(p.poll(0,false))
+        val r=p.poll(0,true)!!;assertTrue(r.payload is RenderTxPolicy.Payload.Reset)
+        assertNull(p.poll(0,true));finish(p,r,1)
+        val s=p.poll(0,true)!!;assertTrue(s.payload is RenderTxPolicy.Payload.Scene)
+        finish(p,s,2)
+        val c=RenderCamera(id,1,0,RenderPoint(0,0),0,4096,3728,4059)
+        assertTrue(p.camera(c));assertTrue(p.camera(c.copy(serial=2)))
+        assertEquals(2L,(p.poll(0,true)!!.payload as RenderTxPolicy.Payload.Camera).value.serial)
+    }
+    @Test fun timeoutAndOldAck() {
+        val p=start();val r=p.poll(0,true)!!;assertTrue(p.encoded(r,1));p.written(r,true,0)
+        assertNull(p.poll(749,true));val retry=p.poll(750,true)!!
+        assertEquals(r.payload,retry.payload);assertTrue(p.encoded(retry,2))
+        p.ack(2,MotoBLEAcknowledgement(1,0,0));p.written(retry,true,750)
+        assertNull(p.poll(1500,true));assertEquals("ack_timeout",p.failure)
+    }
+    @Test fun legacyAndDisconnect() {
+        val p=RenderTxPolicy();p.connect(2,7,false,182)
+        assertFalse(p.reset(RenderReset(7,1,3)));assertNull(p.poll(0,true))
+        p.connect(2,7,true,20);assertFalse(p.reset(RenderReset(7,1,3)))
+        p.connect(2,7,true,182);assertTrue(p.reset(RenderReset(7,1,3)))
+        val old=p.poll(0,true)!!;p.disconnect();p.written(old,false,0)
+        assertNull(p.failure);assertNull(p.poll(0,true))
+    }
+    @Test fun resetDrainsActiveAndRejectsDuplicateAck() {
+        val p=start();val r=p.poll(0,true)!!;assertTrue(p.encoded(r,1))
+        assertTrue(p.reset(RenderReset(7,2,3)));assertNull(p.poll(0,true))
+        p.written(r,true,0);val next=p.poll(0,true)!!
+        assertTrue(p.encoded(next,2));p.written(next,true,0)
+        p.ack(2,MotoBLEAcknowledgement(2,4,0));assertEquals("ack_rejected",p.failure)
+    }
+}

@@ -491,6 +491,65 @@ Error validate(const SpeedAlert& value) {
          value.distance_m <= 550 && valid_geo_point(value.point)
       ? Error::None : Error::OutOfRange;
 }
+bool valid_render_identity(const RenderIdentity& id) {
+  return id.session_id != 0 && id.stream_epoch != 0 && id.scene_revision != 0 &&
+      (id.route_token != 0 || id.route_generation == 0);
+}
+Error validate(const RenderScene& v) {
+  if (!valid_render_identity(v.identity) || v.min_x >= v.max_x || v.min_y >= v.max_y)
+    return Error::OutOfRange;
+  if (v.mode != 1 && v.mode != 2) return Error::InvalidEnum;
+  if (v.route.size()>24 || v.roads.size()>192 || v.spans.size()>24 ||
+      v.waypoints.size()>9 || v.alerts.size()>1) return Error::TooManyItems;
+  if (v.route.size()==1 ||
+      (v.mode==1 && v.identity.route_token==0) ||
+      (v.mode==2 && (v.identity.route_token!=0 || !v.route.empty() || !v.waypoints.empty())))
+    return Error::OutOfRange;
+  std::size_t covered=0;
+  for (const auto& s:v.spans) {
+    if (s.first!=covered || s.count<2 || s.road_class>5 ||
+        covered+s.count>v.roads.size()) return Error::OutOfRange;
+    covered+=s.count;
+  }
+  if (covered!=v.roads.size()) return Error::OutOfRange;
+  unsigned seen=0;
+  for (const auto& w:v.waypoints) {
+    if (w.index>8 || (seen & (1U<<w.index))) return Error::OutOfRange;
+    seen |= 1U<<w.index;
+  }
+  return Error::None;
+}
+Error validate(const RenderCamera& v) {
+  if (!valid_render_identity(v.identity) || !v.camera_serial ||
+      v.fix_age_ms>1500 || v.heading_cdeg>=36000 || v.scale_q12==0 ||
+      v.scale_q12>16384 || v.anchor_x_q4>7440 || v.anchor_y_q4>7440)
+    return Error::OutOfRange;
+  if (v.flags & ~3U) return Error::ReservedFlags;
+  if (!(v.flags & 1U)) return Error::OutOfRange;
+  if (v.perspective_percent!=0 && v.perspective_percent!=200 &&
+      v.perspective_percent!=250) return Error::InvalidEnum;
+  return Error::None;
+}
+Error validate(const RenderReset& v) {
+  return v.session_id && v.stream_epoch && v.reason<=4 ? Error::None : Error::OutOfRange;
+}
+void write_render_identity(Writer& w,const RenderIdentity& i) {
+  w.u32(i.session_id);w.u32(i.stream_epoch);w.u32(i.scene_revision);
+  w.u32(i.route_token);w.u32(i.route_generation);
+}
+RenderIdentity read_render_identity(Reader& r) {
+  return {r.u32(),r.u32(),r.u32(),r.u32(),r.u32()};
+}
+void write_render_point(Writer& w,RenderPoint p) {
+  w.u16(static_cast<std::uint16_t>(p.x));w.u16(static_cast<std::uint16_t>(p.y));
+}
+std::int16_t read_render_i16(Reader& r) {
+  const auto n=r.u16();
+  return static_cast<std::int16_t>(n<=32767 ? int(n) : int(n)-65536);
+}
+RenderPoint read_render_point(Reader& r) {
+  return {read_render_i16(r),read_render_i16(r)};
+}
 Error validate(const PowerPolicy& value) {
   return value.coffee_timeout_minutes >= 1 && value.coffee_timeout_minutes <= 30
              ? Error::None : Error::OutOfRange;
@@ -550,6 +609,27 @@ BytesResult encode_payload(const T& value) {
     writer.u16(value.distance_m);
     writer.s32(value.point.latitude_e6);
     writer.s32(value.point.longitude_e6);
+  } else if constexpr (std::is_same_v<T, RenderScene>) {
+    write_render_identity(writer,value.identity);
+    writer.u8(value.mode);
+    write_render_point(writer,{value.min_x,value.min_y});
+    write_render_point(writer,{value.max_x,value.max_y});
+    for (auto n:{value.route.size(),value.roads.size(),value.spans.size(),
+                 value.waypoints.size(),value.alerts.size()}) writer.u8(static_cast<std::uint8_t>(n));
+    for (auto p:value.route) write_render_point(writer,p);
+    for (auto p:value.roads) write_render_point(writer,p);
+    for (auto s:value.spans) {writer.u8(s.first);writer.u8(s.count);writer.u8(s.road_class);}
+    for (auto w:value.waypoints) {writer.u8(w.index);write_render_point(writer,w.point);}
+    for (auto p:value.alerts) write_render_point(writer,p);
+  } else if constexpr (std::is_same_v<T, RenderCamera>) {
+    write_render_identity(writer,value.identity);
+    writer.u32(value.camera_serial);writer.u16(value.fix_age_ms);
+    write_render_point(writer,value.center);
+    writer.u16(value.heading_cdeg);writer.u16(value.scale_q12);
+    writer.u16(value.anchor_x_q4);writer.u16(value.anchor_y_q4);
+    writer.u8(value.perspective_percent);writer.u8(value.flags);
+  } else if constexpr (std::is_same_v<T, RenderReset>) {
+    writer.u32(value.session_id);writer.u32(value.stream_epoch);writer.u8(value.reason);
   } else if constexpr (std::is_same_v<T, PowerPolicy>) {
     writer.u8(value.coffee_timeout_minutes);
   } else if constexpr (std::is_same_v<T, Heartbeat>) {
@@ -986,6 +1066,45 @@ MessageResult decode_speed_alert(ByteView payload) {
   return decoded_result(std::move(value), reader);
 }
 
+MessageResult decode_render_scene(ByteView payload) {
+  Reader r(payload);RenderScene v;
+  if (begin_payload(r)) {
+    v.identity=read_render_identity(r);v.mode=r.u8();
+    auto lo=read_render_point(r);auto hi=read_render_point(r);
+    v.min_x=lo.x;v.min_y=lo.y;v.max_x=hi.x;v.max_y=hi.y;
+    const auto nr=r.u8(), np=r.u8(), ns=r.u8(), nw=r.u8(), na=r.u8();
+    if (nr>24 || np>192 || ns>24 || nw>9 || na>1) r.fail(Error::TooManyItems);
+    const std::size_t expected=4U*(nr+np+na)+3U*ns+5U*nw;
+    if (r.ok() && r.remaining()!=expected)
+      r.fail(r.remaining()<expected ? Error::TruncatedPayload : Error::TrailingPayload);
+    if (r.ok()) {
+      v.route.reserve(nr);v.roads.reserve(np);v.spans.reserve(ns);
+      v.waypoints.reserve(nw);v.alerts.reserve(na);
+      for (unsigned i=0;i<nr;++i) v.route.push_back(read_render_point(r));
+      for (unsigned i=0;i<np;++i) v.roads.push_back(read_render_point(r));
+      for (unsigned i=0;i<ns;++i) v.spans.push_back({r.u8(),r.u8(),r.u8()});
+      for (unsigned i=0;i<nw;++i) v.waypoints.push_back({r.u8(),read_render_point(r)});
+      for (unsigned i=0;i<na;++i) v.alerts.push_back(read_render_point(r));
+      r.require_end();
+    }
+  }
+  return decoded_result(std::move(v),r);
+}
+MessageResult decode_render_camera(ByteView payload) {
+  Reader r(payload);RenderCamera v;
+  if (begin_payload(r)) {
+    v.identity=read_render_identity(r);v.camera_serial=r.u32();v.fix_age_ms=r.u16();
+    v.center=read_render_point(r);v.heading_cdeg=r.u16();v.scale_q12=r.u16();
+    v.anchor_x_q4=r.u16();v.anchor_y_q4=r.u16();v.perspective_percent=r.u8();v.flags=r.u8();
+    r.require_end();
+  }
+  return decoded_result(std::move(v),r);
+}
+MessageResult decode_render_reset(ByteView payload) {
+  Reader r(payload);RenderReset v;
+  if (begin_payload(r)) {v.session_id=r.u32();v.stream_epoch=r.u32();v.reason=r.u8();r.require_end();}
+  return decoded_result(std::move(v),r);
+}
 MessageResult decode_power_policy(ByteView payload) {
   Reader reader(payload);
   PowerPolicy value;
@@ -1626,6 +1745,12 @@ MessageType message_type(const Message& message) noexcept {
           return MessageType::DiagnosticControl;
         } else if constexpr (std::is_same_v<T, SpeedAlert>) {
           return MessageType::SpeedAlert;
+        } else if constexpr (std::is_same_v<T, RenderScene>) {
+          return MessageType::RenderScene;
+        } else if constexpr (std::is_same_v<T, RenderCamera>) {
+          return MessageType::RenderCamera;
+        } else if constexpr (std::is_same_v<T, RenderReset>) {
+          return MessageType::RenderReset;
         } else if constexpr (std::is_same_v<T, PowerPolicy>) {
           return MessageType::PowerPolicy;
         } else if constexpr (std::is_same_v<T, DiagnosticBatch>) {
@@ -1666,6 +1791,9 @@ MessageResult decode_message(MessageType type, ByteView payload) {
       return decode_power_policy(payload);
     case MessageType::SpeedAlert:
       return decode_speed_alert(payload);
+    case MessageType::RenderScene: return decode_render_scene(payload);
+    case MessageType::RenderCamera: return decode_render_camera(payload);
+    case MessageType::RenderReset: return decode_render_reset(payload);
   }
   return {{}, Error::UnknownMessageType, 0};
 }

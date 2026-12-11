@@ -51,7 +51,7 @@ Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare
 | --- | --- | --- |
 | E0 | Baseline acquisita | 11/12: 31,12 FPS, projection2490 us, 656/656, zero timeout, reboot/BLE OK; ripetizioni e autonomia pendenti. Nessun misuratore USB, confronto durata batteria futuro. |
 | E1a | Specificata | [Render Offload V1](RENDER_OFFLOAD_V1.md): wire contract per E1b; bit18, tipi 0x16–18, scene max1020 B, camera41 B, reset10 B, ACK e fallback. Non implementata. |
-| E1b | Da fare | Codec Kotlin/C++ e golden test: validazione, frammenti, duplicati, revisioni, capacità, reset/reconnect, assenza capability; nessun interleaving illegale. |
+| E1b | Base implementata | Codec C++/Kotlin, golden, ACK inbound, policy sender isolata e test; build/test e collegamento effettivo GATT pendenti. Capability non pubblicizzata. |
 | E1c | Da fare | Android genera scena 466×466 pre-prospettica, camera ~5 Hz latest-only, scene al cambio geometria; misurare byte, backlog/latency e coesistenza snapshot. |
 | E2a | Da fare | Cache ESP32 atomica e gestione validità scene; snapshot HUD/avvisi/tappe e comandi esistenti conservati. |
 | E2b | Da fare | Renderer 2D leggero, salta proiezione geografica/zoom policy nel percorso offload; trasformazioni locali e raster LVGL. |
