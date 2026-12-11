@@ -27,7 +27,7 @@ object MotoRenderScene {
                                        radius: Double, packed: IntArray): FloatArray? =
         nativeMetricSegments(lat, lon, heading, radius, packed)
 
-    private external fun nativeCreateZoom(): Long
+    private external fun nativeCreateZoom(geometryAware: Boolean): Long
     private external fun nativeDestroyZoom(handle: Long)
     private external fun nativeZoomActive(handle: Long): Boolean
     private external fun nativeZoom(handle: Long, lat: Int, lon: Int, heading: Double,
@@ -51,8 +51,10 @@ object MotoRenderScene {
         nativeScreenSegments(segments,output,dx,dy,rotation,ppm,anchorX,anchorY,
             width,height,margin,optics[0],optics[1],optics[2],firstOffset,firstFraction)
 
-    internal class ZoomSession : AutoCloseable {
-        private var handle = nativeCreateZoom()
+    // Android map keeps its geometry-aware policy. The embedded stream opts
+    // out to match the currently qualified ESP32 curve-zoom firmware.
+    internal class ZoomSession(geometryAware: Boolean = true) : AutoCloseable {
+        private var handle = nativeCreateZoom(geometryAware)
         val available: Boolean get() = handle != 0L
         val maneuverZoomActive: Boolean get() = available && nativeZoomActive(handle)
         fun update(snapshot: MotoBLENavigationSnapshot, origin: GeoPointE6,

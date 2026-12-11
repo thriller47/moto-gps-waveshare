@@ -771,6 +771,43 @@ void test_nov17_geometry_zoom_is_off_unless_explicitly_enabled() {
   CHECK(p.applied_zoom_factor()>3.0); // legacy roundabout zoom remains
 }
 
+void test_embedded_zoom_profile_excludes_android_only_bend_detector() {
+  // Synthetic 90-degree corner, 24 m ahead, sufficient lookahead for
+  // the Android-only 36 m chord detector. The shared hairpin detector
+  // is enabled in both profiles but its threshold is 95 degrees.
+  NavPresenter embedded;
+  NavPresenter android;
+  embedded.set_experimental_curve_zoom_enabled(true);
+  embedded.set_geometry_aware_zoom_enabled(false);
+  android.set_experimental_curve_zoom_enabled(true);
+  android.set_geometry_aware_zoom_enabled(true);
+  NavSnapshot s;
+  s.state=NavState::Navigating;
+  s.route_id="zoom-profile";
+  s.route_generation=1;
+  s.has_route_view=true;
+  s.has_next_maneuver=true;
+  s.next_maneuver.type=ManeuverType::Right;
+  s.distance_to_next_maneuver_m=18.0;
+  s.route_view_origin={44.0,7.0};
+  s.heading_deg=0.0F;
+  s.speed_mps=0.0F;
+  constexpr double lat_scale=111194.9266;
+  const double lon_scale=lat_scale*std::cos(44.0*3.14159265358979323846/180.0);
+  const std::array<std::array<double,2>,6> xy{{
+      {{0,0}},{{0,12}},{{0,24}},{{20,24}},{{80,24}},{{150,24}}
+  }};
+  s.route_view_point_count=static_cast<std::uint8_t>(xy.size());
+  for(std::size_t i=0;i<xy.size();++i)
+    s.route_view_points[i]={44.0+xy[i][1]/lat_scale,7.0+xy[i][0]/lon_scale};
+  embedded.update(s);
+  android.update(s);
+  CHECK(std::abs(embedded.applied_zoom_factor()-3.46)<0.001);
+  CHECK(android.applied_zoom_factor()>embedded.applied_zoom_factor());
+  CHECK(embedded.ui_state().maneuver_map_zoom_active);
+  CHECK(android.ui_state().maneuver_map_zoom_active);
+}
+
 void test_nov17_replay_zoom_uses_nearby_route_not_stale_maneuver() {
   // Recorded Android->BLE route windows, 17 Nov 2026.
   const auto zoom=[](const auto& pts,double lat,double lon,double turn_m){
@@ -965,6 +1002,7 @@ int main() {
   test_roundabout_dropout_holds_zoom_between_nearby_circuits();
   test_experimental_curve_zoom_does_not_change_default_or_roundabouts();
   test_nov17_geometry_zoom_is_off_unless_explicitly_enabled();
+  test_embedded_zoom_profile_excludes_android_only_bend_detector();
   test_nov17_replay_zoom_uses_nearby_route_not_stale_maneuver();
   test_missing_or_incomplete_geometry_stays_empty();
   test_presenter_owns_road_name_storage();

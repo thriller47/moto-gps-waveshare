@@ -142,10 +142,12 @@ Java_com_motogps_android_jni_MotoRenderScene_nativeMetricSegments(
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_motogps_android_jni_MotoRenderScene_nativeCreateZoom(JNIEnv*, jobject) {
+Java_com_motogps_android_jni_MotoRenderScene_nativeCreateZoom(JNIEnv*, jobject, jboolean geometry_aware) {
     auto* p = new(std::nothrow) NavPresenter();
     if (p) {
-        p->set_geometry_aware_zoom_enabled(true);
+        // Keep curve zoom in both qualified profiles. The Android screen
+        // enables the additional Nov17 local-bend detector; ESP32 does not.
+        p->set_geometry_aware_zoom_enabled(geometry_aware == JNI_TRUE);
         p->set_experimental_curve_zoom_enabled(true);
     }
     return reinterpret_cast<jlong>(p);

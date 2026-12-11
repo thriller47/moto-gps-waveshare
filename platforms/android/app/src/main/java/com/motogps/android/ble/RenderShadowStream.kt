@@ -16,13 +16,15 @@ internal interface RenderStreamZoom : AutoCloseable {
 }
 
 private class NativeRenderStreamZoom : RenderStreamZoom {
-    private val session=MotoRenderScene.ZoomSession()
+    private val session=MotoRenderScene.ZoomSession(geometryAware=false)
     override fun update(frame:LocalRenderFrame,route:MotoBLERouteGeometry):Double? {
         if(!session.available || route.points.size !in 2..24) return null
-        // Same bounded route as ESP32. Do not apply the Android screen's
-        // additional RenderZoomStabilizer: it intentionally differs from
-        // the embedded legacy zoom holds. Parity is checked on ESP32.
-        return session.update(frame.snapshot,frame.origin,route.points)
+        // Use the same measured origin and bounded route window as the
+        // legacy geometry message. Keep the actual camera centre separate.
+        // Neither the Android-only local-bend detector nor the screen's
+        // extra stabilizer belongs to the qualified ESP32 zoom profile.
+        // Local IMU/prediction can still differ: receiver parity stays strict.
+        return session.update(frame.snapshot,route.viewOrigin,route.points)
             .takeIf { it.isFinite() && it in 1.0..4.0 }
     }
     override val maneuverZoomActive:Boolean get()=session.maneuverZoomActive

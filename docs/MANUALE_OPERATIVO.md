@@ -1407,3 +1407,7 @@ L'anteprima Road DNA continua ad analizzare l'intero itinerario. In navigazione 
 ### E-INT2b.1 — zoom dinamico e ZIP
 
 Ricompilare Android e firmware `moto-esp32 android-render-offload COM4 -RenderShadow`. Selezionare Offload 2D prova di parità, riconnettere, attivare diagnostica BASE (o DEBUG), navigazione da fermo >=30s. Esportare diagnostica completa prima di disattivare la raccolta; eventi 13–16 in `logs/esp32-current.log` con legenda README. `accepted>0` primo obiettivo; non benchmark energetico. Nessun cambio launcher/replay/clock; bit18 e prospettiva disattivi.
+
+### E-INT2b.2a — profilo zoom ESP32
+
+Dopo il primo collaudo con 62 frame accettati, lo stream Android usa il profilo zoom del firmware curve=1, senza il rilevatore local-bend extra della mappa Android. Per questa revisione è sufficiente `moto-android android-render-offload`; mantenere il firmware Shadow E-INT2b.1 già collaudato. Riconnettere in modalità parità, attivare BASE, ripetere lo stesso percorso da fermo 45–60s, esportare ZIP completo. Eventi 13–16 ora decodificati da Android. Nessuna modifica all'offload autonomo, clock o launcher.
