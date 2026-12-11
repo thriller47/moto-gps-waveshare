@@ -156,6 +156,44 @@ class MotoBLEProtocolCodecTest {
     }
 
     @Test
+    fun renderDiagnosticEventsSurviveDecode() {
+        // Four new events, one legacy, invalid event IDs, and reserved field.
+        val cases = listOf(7 to 0, 13 to 0, 14 to 0, 15 to 0, 16 to 0,
+            0 to 0, 17 to 0, 13 to 1)
+        for ((i, pair) in cases.withIndex()) {
+            val (event, reserved) = pair
+            val payload = ByteArray(34)
+            payload[0] = 1
+            payload[1] = 1
+            payload[2] = 42
+            payload[6] = 100
+            payload[10] = event.toByte()
+            payload[12] = reserved.toByte()
+            payload[14] = 42
+            val frame = ByteArray(12 + payload.size)
+            frame[0] = 0xB7.toByte()
+            frame[1] = 1
+            frame[2] = MotoBLEProtocolCodec.MSG_DIAGNOSTIC_BATCH
+            frame[3] = 3
+            frame[4] = (5+i).toByte()
+            frame[8] = payload.size.toByte()
+            System.arraycopy(payload, 0, frame, 10, payload.size)
+            val crc = MotoBLEProtocolCodec.crc16CcittFalse(frame, frame.size - 2)
+            frame[frame.size - 2] = crc.toByte()
+            frame[frame.size - 1] = (crc ushr 8).toByte()
+            val result = codec.nativePushDeviceFrame(handle, frame, 1000L+i)
+            assertTrue(result.complete)
+            if (event in 1..16 && reserved == 0) {
+                val record = result.diagnosticRecords.single()
+                assertEquals(event, record.event)
+                assertEquals(42, record.values.first())
+            } else {
+                assertTrue(result.diagnosticRecords.isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun testPhoneStartingFrameEncoding() {
         val sessionId = 12345678L
         val frames = codec.nativeEncodePhoneStarting(handle, sessionId)
