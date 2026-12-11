@@ -65,7 +65,41 @@ internal object SpeedPackWayVerifier {
             for(s in begin until end) ways[s]=expectedWay
         }
         if(ways.any { it!=expectedWay }) return false
-        val a=input[0];val b=input[1]
+        return snappedGeometry(input[0],input[1],shape)
+    }
+
+    /** Confirm a connected, ordered two-leg path including the actual junction.
+     * Each returned span must belong to the correct way and match its leg. */
+    fun snappedTransition(input: List<SpeedPackRouteMatcher.Point>,response: JSONObject,
+                          firstWay: Long,secondWay: Long): Boolean {
+        if(input.size!=3 || firstWay<=0 || secondWay<=0 || !italianWindow(response)) return false
+        val shape=try { ValhallaRouteAdapter.decodePolyline6(response.optString("shape","")) }
+            catch(_:IllegalArgumentException) { return false }
+        if(shape.size !in 3..512) return false
+        val ways=LongArray(shape.size-1)
+        val edges=response.optJSONArray("edges") ?: return false
+        for(i in 0 until edges.length()) {
+            val edge=edges.optJSONObject(i) ?: return false
+            val begin=edge.optInt("begin_shape_index",-1)
+            val end=edge.optInt("end_shape_index",-1)
+            val way=edge.optLong("way_id",0)
+            if((way!=firstWay && way!=secondWay) || begin<0 || end<=begin || end>=shape.size) return false
+            for(s in begin until end) {
+                if(ways[s]!=0L && ways[s]!=way) return false
+                ways[s]=way
+            }
+        }
+        for(split in 1 until shape.lastIndex) {
+            if((0 until split).any { ways[it]!=firstWay } ||
+                (split until ways.size).any { ways[it]!=secondWay }) continue
+            if(snappedGeometry(input[0],input[1],shape.subList(0,split+1)) &&
+                snappedGeometry(input[1],input[2],shape.subList(split,shape.size))) return true
+        }
+        return false
+    }
+
+    private fun snappedGeometry(a: SpeedPackRouteMatcher.Point,b: SpeedPackRouteMatcher.Point,
+                                shape: List<Pair<Double,Double>>): Boolean {
         val sx=111195.0*cos(Math.toRadians(a.lat))
         val dx=(b.lon-a.lon)*sx;val dy=(b.lat-a.lat)*111195.0
         val length=hypot(dx,dy)

@@ -1366,6 +1366,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private var freeCameraAttemptMs = 0L
     private var freeCameraMatcher = FreeMapSpeedPack()
     private var freeCameraLogMs = 0L
+    private var freeCameraDisplaySignature = ""
 
     private fun clearFreeCameras() {
         freeCameraJob?.cancel()
@@ -1377,6 +1378,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         freeCameraAttemptMs=0L
         freeCameraMatcher=FreeMapSpeedPack()
         freeCameraLogMs=0L
+        freeCameraDisplaySignature=""
     }
     private var freeMapForeground = false
     private var freeMapContext: Context? = null
@@ -1489,6 +1491,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                     freeCameraLogMs=logNow
                                     DiagnosticLog.event("FREE_SPEEDPACK",result.diagnostic+
                                         " age_ms=${logNow-fix}")
+                                    result.spotDiagnostics.forEach { DiagnosticLog.event("FREE_SPEEDPACK_SPOT",it) }
                                 }
                             }
                         } catch(e: CancellationException) { throw e }
@@ -1507,22 +1510,39 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 val cameraResult=if(fresh && _speedPackDiagnostic.value &&
                     now-freeCameraResultFix in 0L..10000L && cameraMove<=250.0)
                     freeCameraResult else FreeMapSpeedPack.Result()
-                val cameraActive=_speedPackDeviceEnabled.value && currentSpeedDeciKph>=108 &&
-                    now-freeCameraResultFix in 0L..2000L && cameraMove<=50.0 &&
-                    androidRenderCourse?.let { course ->
-                        now-course.elapsedMs in 0L..2500L &&
-                            freeCameraResultHeading?.let {
-                                kotlin.math.abs(((course.headingDeg-it+540.0)%360.0)-180.0)<=25.0
-                            }==true
-                    }==true
-                val cameraMarkers=if(cameraActive) cameraResult.markers else
-                    cameraResult.markers.map {
+                val displayCourse=androidRenderCourse
+                val cameraGate=when {
+                    !fresh || !_speedPackDiagnostic.value || !_speedPackDeviceEnabled.value -> "disabled_or_stale"
+                    currentSpeedDeciKph<108 -> "slow"
+                    now-freeCameraResultFix !in 0L..3000L -> "result_age"
+                    cameraMove>50.0 -> "move"
+                    displayCourse==null || now-displayCourse.elapsedMs !in 0L..2500L -> "course"
+                    freeCameraResultHeading?.let {
+                        kotlin.math.abs(((displayCourse.headingDeg-it+540.0)%360.0)-180.0)<=25.0
+                    }!=true -> "heading"
+                    else -> "ok"
+                }
+                val displayed=if(cameraGate=="ok" && displayCourse!=null)
+                    freeCameraMatcher.displayAt(cameraResult,SpeedPackRouteMatcher.Point(lat,lon),
+                        displayCourse.headingDeg,lastFixAccuracyM.toDouble())
+                    else cameraResult.copy(markers=cameraResult.markers.map {
                         if(it.kind==LocalMarkerKind.CAMERA_ACTIVE) it.copy(kind=LocalMarkerKind.CAMERA_CONTEXT)
                         else it
-                    }
+                    },distanceM=null,alerts=emptyList())
+                val cameraMarkers=displayed.markers
                 // Do not publish mixed positions/timestamps if a newer fix
                 // arrived while the speed-limit worker was running.
                 if(fix==lastFixElapsedMs && _freeNavigation.value && freeMapForeground) {
+                    val activeIds=displayed.alerts.joinToString(",") { it.label }
+                    val displayReason=if(displayed.alerts.isNotEmpty()) "active"
+                        else if(cameraResult.alerts.isEmpty()) "no_match"
+                        else if(cameraGate!="ok") cameraGate else "projection_or_passed"
+                    val signature="$displayReason:$activeIds"
+                    if(signature!=freeCameraDisplaySignature) {
+                        freeCameraDisplaySignature=signature
+                        DiagnosticLog.event("FREE_SPEEDPACK_HUD","state=$displayReason ids=$activeIds " +
+                            "d_m=${displayed.distanceM ?: -1} age_ms=${now-freeCameraResultFix}")
+                    }
                     val snapshot=MotoBLENavigationSnapshot(
                         stateName="free",networkName="online",displayPageName="navigation",
                         maneuverName="none",trafficName="none",hasDestination=false,
@@ -1538,7 +1558,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         instructionText="")
                     _freeRenderFrame.value=LocalRenderFrame(snapshot,
                         GeoPointE6((lat*1e6).roundToInt(),(lon*1e6).roundToInt()),
-                        emptyList(),roads,speedAlertDistanceM=if(cameraActive) cameraResult.distanceM else null,
+                        emptyList(),roads,speedAlertDistanceM=displayed.distanceM,
                         courseFix=androidRenderCourse,positionFixElapsedMs=fix,markers=cameraMarkers)
                 }
                 delay(200L)
