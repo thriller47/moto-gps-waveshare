@@ -1,5 +1,8 @@
 # Core telemetry defaults enabled in the standard valhalla firmware from
 # 12 November 2026; keep combined with sdkconfig.defaults.
+# Explicit dependencies for existing sdkconfig migration (ESP-IDF 5.5).
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_USE_STATS_FORMATTING_FUNCTIONS=y
 CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
 CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER=y
 CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64=y
