@@ -49,7 +49,7 @@ Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare
 
 | Fase | Stato | Attività / gate |
 | --- | --- | --- |
-| E0 | Da fare | Baseline A/B: replay identico privato, stessa luminosità, clock 240 MHz, buffer, TE, QSPI, qualità; BENCH_NAV/DISPLAY/CORE, memoria, corrente, temperatura, pacing/latency. |
+| E0 | Avviata | [Procedura e analizzatore](ESP32_E0_BASELINE.md) pronti; test sintetici non eseguiti, raccolta log legacy e misure fisiche pendenti. D6e retest separato. |
 | E1a | Da fare | Specifica estensione V1 negoziata: full scene, camera, reset; delta differito. Identità scena/rotta, quantizzazione locale, guard-band, CRC, ACK, limiti, timeout e fallback. |
 | E1b | Da fare | Codec Kotlin/C++ e golden test: validazione, frammenti, duplicati, revisioni, capacità, reset/reconnect, assenza capability; nessun interleaving illegale. |
 | E1c | Da fare | Android genera scena 466×466 pre-prospettica, camera ~5 Hz latest-only, scene al cambio geometria; misurare byte, backlog/latency e coesistenza snapshot. |
