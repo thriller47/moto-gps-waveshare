@@ -21,6 +21,7 @@ function moto-esp32 {
         [Parameter(Mandatory=$true,Position=0)][string]$Branch,
         [Parameter(Position=1)][ValidatePattern('^COM[1-9][0-9]*$')][string]$Port = 'COM3',
         [switch]$BuildOnly,
+        [switch]$RenderShadow,
         [ValidateSet('30','40')][string]$QspiMHz = '30',
         [ValidateSet('1','10')][string]$QueueDepth = '10',
         [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
@@ -70,6 +71,7 @@ function moto-esp32 {
     # Omission lets the installed script choose the target branch default.
     if ($PSBoundParameters.ContainsKey('BufferRows')) { $launcherArgs += @('-BufferRows', $BufferRows) }
     if ($BuildOnly) { $launcherArgs += '-BuildOnly' }
+    if ($RenderShadow) { $launcherArgs += '-RenderShadow' }
     & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-esp32-start.cmd') @launcherArgs
 }
 function moto-motopack {

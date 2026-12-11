@@ -2,6 +2,25 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## Aggiornamento launcher Shadow — `android-render-offload` (11/12/2026)
+
+Il launcher globale è installato fuori dal checkout: per aggiungere `-RenderShadow` occorre aggiornare sia lo script locale sia il blocco del profilo PowerShell. Chiudere eventuali build/monitor in corso; da PowerShell Windows, checkout pulito:
+
+~~~powershell
+& {
+    Set-Location 'C:\MotoGPS\moto-gps-waveshare' -ErrorAction Stop
+    git fetch origin
+    if ($LASTEXITCODE -ne 0) { throw 'Fetch fallito' }
+    git switch android-render-offload
+    if ($LASTEXITCODE -ne 0) { throw 'Cambio branch fallito' }
+    git merge --ff-only origin/android-render-offload
+    if ($LASTEXITCODE -ne 0) { throw 'Aggiornamento fallito' }
+    .\install-moto-commands.ps1
+}
+~~~
+
+Chiudere e riaprire PowerShell. Verificare `(Get-Command moto-esp32).Parameters.ContainsKey('RenderShadow')` (True). L'installazione non compila né flasha. Solo quando autorizzato il collaudo: `moto-esp32 android-render-offload COM4 -RenderShadow` oppure aggiungere `-BuildOnly` per compilare senza flash. Senza `-RenderShadow` il launcher imposta OFF sul ramo che supporta l'esperimento, anche con cache CMake precedente. Per i branch senza supporto il flag deve essere omesso. Shadow e replay embedded sono incompatibili. Firmware shadow e test end-to-end ancora da verificare; display legacy invariato. Non è necessario aggiornare Android per la sola reinstallazione dei comandi.
+
 ## Collaudo ricerca geografica Road DNA — ramo `road-dna-offline-poi`
 
 Aggiornare solo APK Android con `moto-android road-dna-offline-poi`. MotoPack esistente invariato. Disabilitare Internet senza disattivare GPS, attendere fix recente (30s/100m), Road DNA > Intorno a me: selezionare Ristoranti, Hotel, Bar e caffetterie, Distributori, raggi 1/5/20km. Ripetere Scegli zona con centro diverso; pin Photon offline indicativi, verificare selezione come destinazione e tappa/Valhalla. Consigliati restano turistici, più vari anche nella zona online; controllare assenza di servizi e priorità dei luoghi vicini. Geoapify facoltativo per categorie esistenti, saltato senza rete validata e non deve bloccare la consultazione dei risultati offline né duplicare servizi. Divertimenti solo online; Bar/caffetterie e Distributori nuove voci solo zona Photon, corridoio invariato. BERTino: provare «cerca un ristorante», «trova un hotel», «cerco un bar», «trova un caffè», «cerca un distributore», «cerca un ristorante a Cuneo», «andiamo ad Alba e fermiamoci a mangiare» offline; controllare scelta categoria, località/sosta e calcolo, non cambiare modello. Collaudo generale positivo confermato dall'utente 07/12, senza dettagli per singolo scenario; CI finale autorizzata, risultati ancora da verificare; valhalla invariato.
