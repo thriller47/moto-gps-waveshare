@@ -58,7 +58,9 @@ Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare
 | E2c | Probe shadow | Follower locale e riferimenti IMU/speed collegati al render task solo per probe; handoff reale, validazione build e fluidità pendenti. |
 | E2d | Proiezione base implementata | Ottiche 200/250, clipping, segmenti indipendenti con width factor, marker e gate coverage; test scritti. Far field producer, raster LVGL e parità ancora da integrare. |
 | E-INT1 | Implementato non collaudato | [Shadow BLE](RENDER_OFFLOAD_V1.md#e-int1-shadow-transport-checkpoint): trasporto e probe diagnostici, bit19 distinto, opt-in. Eseguire build/test e qualifica prima di E-INT2 live proof/handoff. |
-| E3a | Da fare | Selettore Legacy/Offload senza reflash, legacy default/fallback fino a collaudo. |
+| E-INT2a | Prova display implementata, non collaudata | Bit20 separato, confronto integrale frame legacy e selezione geometria locale a LVGL solo entro tolleranza, fallback. Selettore Android con riconnessione, stesso firmware Shadow. Build/test e misure di accettazione pendenti. |
+| E-INT2b | Da fare | Prove semantiche di copertura, progress, alert, zoom reale e handoff atomico indipendente, poi bit18 autonomo. Nessun risparmio dichiarato dal confronto doppio. |
+| E3a | Selettore sperimentale | Legacy/Shadow/Parità 2D senza reflash (riconnessione); live autonomo e collaudo pendenti. |
 | E3b | Da fare | Conservare topologia/uscite, pre-clipping e semplificazione conservativa, valutare cap punti e primitive vs pixel equivalence, memoria e qualità. |
 | E3c | Da fare | Benchmark stessa cadenza 25–30 e hardware. Solo dopo vantaggio isolato: prove 160 MHz, poi 80 MHz, DFS/light sleep compatibilità radio/IMU/display, idle/dirty/PSRAM/BLE; una variabile per volta. |
 | E4 | Da fare | Consolidamento con autonomia/energia misurate, stabilità e latenza non peggiorate, collaudo e tre verdi + consenso esplicito. |

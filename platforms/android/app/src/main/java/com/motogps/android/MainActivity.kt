@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     private var displayProfileMetrics by mutableStateOf("")
     private var displayProfileKey = -1
     private var diagnosticMode by mutableStateOf(0)
-    private var renderShadowRequested by mutableStateOf(false)
+    private var renderModeRequested by mutableStateOf(0)
     private var replayRecording by mutableStateOf(ReplayTraceRecorder.isRecording())
     private val diagnosticTimeoutHandler = Handler(Looper.getMainLooper())
     private var requestedDiagnosticMode = 0
@@ -352,7 +352,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         stationaryBenchSupported = bleManager.supportsStationaryBench()
         dualCoreSupported = bleManager.supportsDualCore()
         autoBenchmarkSupported = bleManager.supportsAutoBenchmark()
-        renderShadowRequested = bleManager.renderShadowRequested()
+        renderModeRequested = bleManager.renderModeRequested()
         if (displayProfileSupported) bleManager.requestDisplayProfile()
         viewModel.loadSpeedPackDiagnostic(this)
         viewModel.loadSavedCircularTours(this)
@@ -504,10 +504,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     },
                     replayRecording = replayRecording,
                     diagnosticMode = diagnosticMode,
-                    renderShadowRequested = renderShadowRequested,
-                    onRenderShadowRequested = { enabled ->
-                        bleManager.setRenderShadowRequested(enabled)
-                        renderShadowRequested = enabled
+                    renderModeRequested = renderModeRequested,
+                    onRenderModeRequested = { mode ->
+                        bleManager.setRenderModeRequested(mode)
+                        renderModeRequested = mode
                     },
                     onUnifiedDiagnosticModeChange = { mode -> setCompleteDiagnosticMode(mode) },
                     aiTestUiState = aiTestUiState,

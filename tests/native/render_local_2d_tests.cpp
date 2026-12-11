@@ -30,6 +30,33 @@ int main() {
   CHECK(out.waypoint_marker_count==1 && out.waypoint_marker_indices[0]==0);
   CHECK(out.has_speed_alert_marker && out.speed_alert_marker.y==204);
   CHECK(out.remaining_distance_m==1234 && out.speed_alert_distance_m==50);
+  // Parity trial only compares against the authoritative projected frame.
+  // The actual live proof API must still refuse absent semantic proofs.
+  auto legacy=out;
+  legacy.route_geometry_signature=987;
+  legacy.map_scene_revision=654;
+  legacy.heading_deg=12;
+  moto_ui_state_t candidate{};
+  CHECK(prepare_parity_trial(s,c,4,5,legacy,candidate)==ParityResult::Ok);
+  CHECK(candidate.route_geometry_signature==987 && candidate.map_scene_revision==654);
+  CHECK(candidate.heading_deg==12 && candidate.remaining_distance_m==1234);
+  CHECK(!project_local_2d(s,c,4,5,{},candidate));
+  CHECK(prepare_parity_trial(s,c,4,6,legacy,candidate)==ParityResult::Invalid);
+  auto mismatch=legacy;mismatch.route_points[0].x+=2;
+  CHECK(prepare_parity_trial(s,c,4,5,mismatch,candidate)==ParityResult::Route);
+  mismatch=legacy;mismatch.road_points[0].y+=2;
+  CHECK(prepare_parity_trial(s,c,4,5,mismatch,candidate)==ParityResult::Roads);
+  mismatch=legacy;--mismatch.road_point_count;
+  CHECK(prepare_parity_trial(s,c,4,5,mismatch,candidate)==ParityResult::Counts);
+  mismatch=legacy;mismatch.road_polylines[0].road_class=5;
+  CHECK(prepare_parity_trial(s,c,4,5,mismatch,candidate)==ParityResult::Spans);
+  mismatch=legacy;mismatch.waypoint_marker_indices[0]=1;
+  CHECK(prepare_parity_trial(s,c,4,5,mismatch,candidate)==ParityResult::Waypoints);
+  mismatch=legacy;mismatch.has_speed_alert_marker=0;
+  CHECK(prepare_parity_trial(s,c,4,5,mismatch,candidate)==ParityResult::Alert);
+  mismatch=legacy;mismatch.maneuver_map_zoom_active=1;
+  CHECK(prepare_parity_trial(s,c,4,5,mismatch,candidate)==ParityResult::Zoom);
+  CHECK(prepare_parity_trial(s,c,4,5,legacy,legacy)==ParityResult::Invalid);
   const auto signature=out.route_geometry_signature;
   c.heading_cdeg=9000;
   CHECK(project_local_2d(s,c,4,5,proof,out));

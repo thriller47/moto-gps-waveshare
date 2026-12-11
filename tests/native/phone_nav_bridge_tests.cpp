@@ -752,10 +752,98 @@ void test_render_shadow_transport_does_not_replace_ui() {
   CHECK(bridge.on_message(make_message(c,9))==AckStatus::Unsupported);
 }
 
+#if defined(MOTO_ESP_RENDER_SHADOW)
+void test_render_parity_trial_selects_matching_geometry_only() {
+  using namespace moto::ble;
+  moto::test::reset_phone_nav_bridge_probe();
+  moto::nav::NavPresenter presenter;
+  PhoneNavBridge bridge(presenter);
+  bridge.on_link_state(true);
+  ConnectionStatus phone;
+  phone.role=EndpointRole::Phone;phone.state=ConnectionState::Starting;
+  phone.session_id=7;phone.max_frame_size=182;
+  phone.capabilities=CapabilityRenderParityTrial;
+  CHECK(bridge.on_message(make_message(phone,1))==AckStatus::Ok);
+  phone.state=ConnectionState::Ready;
+  CHECK(bridge.on_message(make_message(phone,2))==AckStatus::Ok);
+  NavigationSnapshot n;
+  n.state=NavigationState::Navigating;
+  n.flags=NavigationHasDestination|NavigationHasFix|NavigationHasRouteView;
+  n.route_token=4;n.route_generation=5;
+  CHECK(bridge.on_message(make_message(n,3))==AckStatus::Ok);
+  RouteGeometry geometry;
+  geometry.route_token=4;geometry.route_generation=5;
+  geometry.total_point_count=2;
+  geometry.view_origin={44000000,7000000};
+  geometry.points={geometry.view_origin,{44001000,7000000}};
+  CHECK(bridge.on_message(make_message(geometry,4))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(n,5))==AckStatus::Ok);
+  pump(bridge);
+  CHECK(presenter.ui_state().route_point_count==2);
+  CHECK(!bridge.parity_applied_for_test());
+  RenderScene s;s.identity={7,1,1,4,5};
+  s.min_x=s.min_y=-1000;s.max_x=s.max_y=1000;
+  s.route={{0,0},{0,-890}}; // 111.195 m north, 1/8 m units
+  RenderCamera c{s.identity,1,0,{0,0},0,2333,3728,4059,0,1};
+  CHECK(bridge.on_message(make_message(RenderReset{7,1,3},6))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(s,7))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(c,8))==AckStatus::Ok);
+  const int before=moto::test::phone_nav_bridge_apply_count();
+  CHECK(bridge.on_message(make_message(n,9))==AckStatus::Ok);
+  pump(bridge);
+  CHECK(moto::test::phone_nav_bridge_apply_count()==before+1);
+  CHECK(bridge.parity_applied_for_test());
+
+  s.identity.scene_revision=2;s.route[1].x=800; // same identity, false geometry
+  c.identity=s.identity;c.camera_serial=2;
+  CHECK(bridge.on_message(make_message(s,10))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(c,11))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(n,12))==AckStatus::Ok);
+  pump(bridge);
+  CHECK(!bridge.parity_applied_for_test());
+  CHECK(presenter.ui_state().route_point_count==2);
+  n.route_generation=6;
+  CHECK(bridge.on_message(make_message(n,13))==AckStatus::Ok);
+  pump(bridge);
+  CHECK(!bridge.parity_applied_for_test());
+  bridge.on_link_state(false);
+  pump(bridge);
+  CHECK(!bridge.parity_applied_for_test());
+}
+
+void test_render_parity_requires_matching_two_phase_mode() {
+  using namespace moto::ble;
+  moto::nav::NavPresenter presenter;
+  PhoneNavBridge bridge(presenter);
+  bridge.on_link_state(true);
+  ConnectionStatus phone;
+  phone.role=EndpointRole::Phone;phone.state=ConnectionState::Starting;
+  phone.session_id=7;phone.max_frame_size=182;
+  phone.capabilities=CapabilityRenderShadow;
+  CHECK(bridge.on_message(make_message(phone,1))==AckStatus::Ok);
+  phone.state=ConnectionState::Ready;
+  phone.capabilities=CapabilityRenderParityTrial;
+  CHECK(bridge.on_message(make_message(phone,2))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(RenderReset{7,1,3},3))==AckStatus::Unsupported);
+  bridge.on_link_state(false);
+  bridge.on_link_state(true);
+  phone.state=ConnectionState::Starting;
+  phone.capabilities=CapabilityRenderShadow|CapabilityRenderParityTrial;
+  CHECK(bridge.on_message(make_message(phone,4))==AckStatus::Ok);
+  phone.state=ConnectionState::Ready;
+  CHECK(bridge.on_message(make_message(phone,5))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(RenderReset{7,1,3},6))==AckStatus::Unsupported);
+}
+#endif
+
 }  // namespace
 
 int main() {
   test_render_shadow_transport_does_not_replace_ui();
+#if defined(MOTO_ESP_RENDER_SHADOW)
+  test_render_parity_trial_selects_matching_geometry_only();
+  test_render_parity_requires_matching_two_phase_mode();
+#endif
   test_sender_is_called_without_bridge_state_lock();
   test_navigation_and_touch_updates_are_serialized();
   test_waypoint_notice_deduplicates_and_clears_on_idle();

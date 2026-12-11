@@ -4,9 +4,11 @@ import com.motogps.android.jni.*
 import com.motogps.android.viewmodel.LocalRenderFrame
 import com.motogps.android.viewmodel.RenderOffloadProducer
 
-/** Diagnostic-only stream. All calls are serialized by the manager's write
- * queue monitor. Legacy messages always win at logical-message boundaries.
- * No coverage proof, no live renderer authorization, no perspective.
+/** Experimental transport for bit19 shadow or bit20 frame parity trial.
+ * All calls are serialized by the manager's write queue monitor. Legacy
+ * messages always win at logical-message boundaries. These candidates have
+ * NO geographic proof or autonomous renderer authorization. Bit20 permits
+ * display only after an independent receiver-side full-frame comparison.
  */
 internal class RenderShadowStream {
     val tx=RenderTxPolicy()
@@ -47,7 +49,7 @@ internal class RenderShadowStream {
     }
 
     /** Called after the corresponding legacy snapshot and alert were queued.
-     * Fixed 1x for transport qualification; real zoom/parity comes next.
+     * Fixed 1x for transport and frame parity qualification; real zoom comes next.
      * Use only bounded legacy windows; no fake coverage or itinerary.
      */
     fun offer(frame:LocalRenderFrame?,alert:MotoBLESpeedAlert,now:Long):String? {

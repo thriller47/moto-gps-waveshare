@@ -307,6 +307,7 @@ enum Capability : std::uint32_t {
   CapabilityAutoBenchmark = 1U << 17U,
   CapabilityRenderOffloadV1 = 1U << 18U, // live renderer; reserved
   CapabilityRenderShadow = 1U << 19U, // diagnostic stream, never displayed
+  CapabilityRenderParityTrial = 1U << 20U, // experimental full-frame legacy comparison
 };
 
 struct ConnectionStatus {

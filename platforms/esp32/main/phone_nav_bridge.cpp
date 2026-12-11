@@ -209,6 +209,7 @@ void PhoneNavBridge::on_link_state(bool active) {
 #if defined(MOTO_ESP_RENDER_SHADOW)
       render_shadow_.disconnect();
       render_shadow_starting_=render_shadow_ready_=false;
+      render_trial_starting_=render_trial_ready_=false;
       render_shadow_log_ms_=0;
       render_shadow_input_={};
       ++render_shadow_anchor_generation_;
@@ -704,23 +705,30 @@ moto::ble::AckStatus PhoneNavBridge::on_message(
 #if defined(MOTO_ESP_RENDER_SHADOW)
             // Require explicit bilateral opt-in and the two-phase Android
             // handshake. The legacy restore/Ready path stays unchanged.
-            const bool cap=(value.capabilities & moto::ble::CapabilityRenderShadow)!=0 &&
-                value.max_frame_size>=100;
+            const bool shadow=(value.capabilities & moto::ble::CapabilityRenderShadow)!=0;
+            const bool trial=(value.capabilities & moto::ble::CapabilityRenderParityTrial)!=0;
+            // Mutually exclusive modes; bit18 is still not implemented.
+            const bool cap=(shadow!=trial) && value.max_frame_size>=100 &&
+                (value.capabilities & moto::ble::CapabilityRenderOffloadV1)==0;
             if (value.state==moto::ble::ConnectionState::Starting) {
               render_shadow_.disconnect();
               render_shadow_starting_=cap;
-              render_shadow_ready_=false;
+              render_trial_starting_=cap && trial;
+              render_shadow_ready_=render_trial_ready_=false;
             } else if (value.state==moto::ble::ConnectionState::Ready &&
-                       phone_session_id_==value.session_id && render_shadow_starting_ && cap) {
+                       phone_session_id_==value.session_id && render_shadow_starting_ && cap &&
+                       render_trial_starting_==trial) {
               if (!render_shadow_ready_) {
                 render_shadow_.connect(value.session_id,true,true);
                 render_shadow_input_={};
                 ++render_shadow_anchor_generation_;
                 render_shadow_ready_=true;
+                render_trial_ready_=trial;
               }
             } else {
               render_shadow_.disconnect();
               render_shadow_starting_=render_shadow_ready_=false;
+              render_trial_starting_=render_trial_ready_=false;
             }
 #endif
             phone_session_id_ = value.session_id;
@@ -1331,6 +1339,9 @@ bool PhoneNavBridge::render_pending() {
 #if defined(MOTO_ESP_RENDER_SHADOW)
   std::optional<moto::offload::RenderSceneCache::View> shadow_view;
   moto::offload::LocalCameraMotion::MotionInput shadow_input;
+  bool trial_requested=false,trial_candidate=false;
+  std::uint32_t trial_token=0,trial_generation=0;
+  auto trial_result=moto::offload::ParityResult::Invalid;
 #endif
 #ifdef ESP_PLATFORM
   int bench_phase = -1;
@@ -1366,6 +1377,21 @@ bool PhoneNavBridge::render_pending() {
     if (render_shadow_ready_) {
       shadow_view=render_shadow_.view(monotonic_ms());
       shadow_input=render_shadow_input_;
+      trial_requested=render_trial_ready_;
+      if (geometry_.complete && snapshot_.has_route_view &&
+          snapshot_.state==moto::nav::NavState::Navigating &&
+          snapshot_.has_destination && snapshot_.has_usable_fix &&
+          !snapshot_.gnss_stale && !snapshot_.off_route &&
+          !snapshot_.route_request_in_flight &&
+          geometry_.route_generation==snapshot_.route_generation) {
+        char expected[20]{};
+        std::snprintf(expected,sizeof(expected),"ble-%08lx",
+                      static_cast<unsigned long>(geometry_.route_token));
+        if (snapshot_.route_id==expected) {
+          trial_token=geometry_.route_token;
+          trial_generation=geometry_.route_generation;
+        }
+      }
     }
 #endif
     #ifdef ESP_PLATFORM
@@ -1472,9 +1498,9 @@ bool PhoneNavBridge::render_pending() {
     presenter_.update(render_snapshot_);
   }
 #if defined(MOTO_ESP_RENDER_SHADOW)
-  // Probe only: run the real local follower and projection on the render
-  // owner, but never publish the result or claim coverage/marker parity.
-  // Legacy presenter and LVGL continue to receive their original data.
+  // Bit19 is probe only. Bit20 compares an independently projected
+  // local frame to the complete current legacy frame. Legacy is always
+  // calculated in this trial: it is the oracle AND the fallback.
   if (!shadow_view) {
     render_shadow_motion_.reset();
 #ifdef ESP_PLATFORM
@@ -1488,7 +1514,11 @@ bool PhoneNavBridge::render_pending() {
 #endif
     const auto camera=render_shadow_motion_.advance(render_shadow_,*shadow_view,
         shadow_input,monotonic_ms());
-    if (camera) {
+    if (camera && trial_requested) {
+      trial_result=moto::offload::prepare_parity_trial(*shadow_view->scene,*camera,
+          trial_token,trial_generation,presenter_.ui_state(),render_trial_ui_);
+      trial_candidate=trial_result==moto::offload::ParityResult::Ok;
+    } else if (camera) {
       const moto::offload::LocalTransform2D transform(*camera);
       std::uint32_t checksum=0;
       const auto project=[&](moto::ble::RenderPoint p) {
@@ -1572,20 +1602,47 @@ bool PhoneNavBridge::render_pending() {
   const auto bench_lock_done = bench_measuring ? esp_timer_get_time() : 0;
   if (trace_render) moto_diag_event(MotoDiagEvent::RenderPhase, 4); // LVGL acquired
 #endif
+  // Do not wait for state_mutex_ while holding the LVGL lock. A raced
+  // navigation update or expired scene selects the same legacy state that
+  // this render would have used without the experiment. No BLE/LVGL call
+  // under the navigation mutex; the parity frame has no independent HUD
+  // or geometry semantics and cannot outlive its legacy reference.
+  const moto_ui_state_t* published=&presenter_.ui_state();
+#if defined(MOTO_ESP_RENDER_SHADOW)
+  render_trial_applied_=false;
+  if (trial_candidate && shadow_view) {
+    const std::unique_lock<std::mutex> state_lock(state_mutex_,std::try_to_lock);
+    if (state_lock.owns_lock() && render_trial_ready_ &&
+        snapshot_.state==moto::nav::NavState::Navigating &&
+        snapshot_.has_destination && snapshot_.has_usable_fix &&
+        snapshot_.has_route_view && !snapshot_.gnss_stale && !snapshot_.off_route &&
+        !snapshot_.route_request_in_flight &&
+        snapshot_.route_id==render_snapshot_.route_id &&
+        snapshot_.route_generation==render_snapshot_.route_generation &&
+        geometry_sequence_==render_geometry_sequence_ &&
+        snapshot_.map_scene_revision==render_snapshot_.map_scene_revision &&
+        (pending_render_flags_.load(std::memory_order_acquire)&RenderNavigation)==0U &&
+        render_shadow_.current(*shadow_view,monotonic_ms())) {
+      published=&render_trial_ui_;
+      render_trial_applied_=true;
+    }
+  }
+#endif
   if (navigation) {
     moto_nav_ui_set_phone_connection(render_phone_connection_);
-    presenter_.apply_to_lvgl();
+    if (published==&presenter_.ui_state()) presenter_.apply_to_lvgl();
+    else moto_nav_ui_set_state(published);
     if (render_waypoint_clear_) moto_nav_ui_clear_waypoint_reached();
     if (render_waypoint_index_ > 0)
       moto_nav_ui_show_waypoint_reached(render_waypoint_index_,
                                        render_waypoint_total_);
   } else if (motion) {
-    moto_nav_ui_set_motion_state(&presenter_.ui_state());
+    moto_nav_ui_set_motion_state(published);
   }
 #ifdef ESP_PLATFORM
   if (trace_render) {
     moto_diag_event(MotoDiagEvent::RenderPhase, 5); // UI method returned
-    const auto& state = presenter_.ui_state();
+    const auto& state = *published;
     moto_diag_event(MotoDiagEvent::Render,
                     static_cast<int32_t>(state.maneuver),
                     static_cast<int32_t>(state.distance_to_maneuver_m),
@@ -1595,6 +1652,24 @@ bool PhoneNavBridge::render_pending() {
   }
 #endif
   board_port_unlock();
+#if defined(ESP_PLATFORM) && defined(MOTO_ESP_RENDER_SHADOW)
+  if (trial_requested) {
+    if (render_trial_applied_) ++render_trial_accepted_;
+    else ++render_trial_fallback_;
+    const auto now=monotonic_ms();
+    if (now-render_trial_log_ms_>=2000U) {
+      ESP_LOGI(kTag,"RENDER_PARITY accepted=%u fallback=%u last=%u applied=%u camera=%u",
+          render_trial_accepted_,render_trial_fallback_,
+          static_cast<unsigned>(trial_result),render_trial_applied_ ? 1U : 0U,
+          shadow_view ? shadow_view->camera.camera_serial : 0U);
+      render_trial_log_ms_=now;
+      render_trial_accepted_=render_trial_fallback_=0;
+    }
+  } else {
+    render_trial_log_ms_=0;
+    render_trial_accepted_=render_trial_fallback_=0;
+  }
+#endif
 #ifdef ESP_PLATFORM
   if (bench_measuring) {
     const auto projection = static_cast<std::uint64_t>(bench_projection_done - bench_projection_start);

@@ -1046,8 +1046,8 @@ fun NavigationScreen(
     onDisplayProfileApply: (Boolean, Boolean, Boolean) -> Unit = { _, _, _ -> },
     replayRecording: Boolean = false,
     diagnosticMode: Int = 0,
-    renderShadowRequested: Boolean = false,
-    onRenderShadowRequested: (Boolean) -> Unit = {},
+    renderModeRequested: Int = 0,
+    onRenderModeRequested: (Int) -> Unit = {},
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
     aiTestUiState: MotoAiTestUiState = MotoAiTestUiState(),
     onAiStartVoiceSheet: () -> Unit = {},
@@ -3069,12 +3069,21 @@ fun NavigationScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Test rendering Android (sperimentale)") }
                     if (showAndroidRenderPreview) RenderOffloadPreview()
-                    FilterChip(selected = renderShadowRequested,
-                        onClick = { onRenderShadowRequested(!renderShadowRequested) },
-                        label = { Text("Offload shadow BLE (sperimentale)") })
-                    if (renderShadowRequested) Text(
-                        "Riconnetti il display con firmware shadow. Solo misure: la mappa ESP32 resta legacy.",
-                        style = MaterialTheme.typography.bodySmall)
+                    Text("Renderer ESP32 sperimentale", style = MaterialTheme.typography.labelLarge)
+                    FilterChip(selected = renderModeRequested == 0,
+                        onClick = { onRenderModeRequested(0) },
+                        label = { Text("Legacy") })
+                    FilterChip(selected = renderModeRequested == 1,
+                        onClick = { onRenderModeRequested(1) },
+                        label = { Text("Shadow BLE · solo misure") })
+                    FilterChip(selected = renderModeRequested == 2,
+                        onClick = { onRenderModeRequested(2) },
+                        label = { Text("Offload 2D · prova di parità") })
+                    Text(when(renderModeRequested) {
+                        1 -> "Riconnetti con firmware Shadow. Il display resta legacy."
+                        2 -> "Riconnetti con firmware Shadow. Offload 2D soltanto se coincide con il frame legacy; altrimenti fallback."
+                        else -> "Legacy. Eventuale stream sperimentale interrotto; riconnetti per confermare il cambio."
+                    }, style = MaterialTheme.typography.bodySmall)
 
                     if (showDisplayProfile) {
                         Text(displayProfileStatus, style = MaterialTheme.typography.bodyMedium)

@@ -68,7 +68,8 @@ internal class RenderOffloadProducer {
     fun build(i:Input):Output = buildInternal(i,false)
 
     /** Test transport with nominal legacy geometry. Its envelope is a motion
-     * bound, not a coverage proof. Never use these candidates for live render. */
+     * bound, not a coverage proof. These candidates may only be compared to
+     * the authoritative legacy frame in bit20; never autonomous live render. */
     fun buildShadow(i:Input):Output = buildInternal(i,true)
 
     private fun buildInternal(i:Input,shadow:Boolean):Output {

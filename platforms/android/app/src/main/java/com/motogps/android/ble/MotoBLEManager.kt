@@ -137,8 +137,8 @@ class MotoBLEManager(private val context: Context) {
     private var writeInProgress = false
     // Opt-in per application run, then reconnect for bilateral negotiation.
     // The shadow capability is separate from the future live renderer bit.
-    @Volatile private var shadowRequested=false
-    private var shadowAdvertised=false
+    @Volatile private var requestedRenderMode=0 // 0 legacy, 1 shadow, 2 parity trial
+    private var renderModeAdvertised=0
     private var shadowFrameSize=20
     private var shadowConnection=0L
     private val shadow=RenderShadowStream()
@@ -160,19 +160,20 @@ class MotoBLEManager(private val context: Context) {
             }
         }
     }
-    fun setRenderShadowRequested(enabled:Boolean) {
+    fun setRenderModeRequested(mode:Int) {
+        require(mode in 0..2)
         synchronized(writeQueue) {
-            shadowRequested=enabled
-            if(!enabled) {
-                // In-flight fragments are drained by the ordinary FIFO.
-                // No UI uses the shadow stream; receiver expires its camera.
-                shadow.disconnect()
-                mainHandler.removeCallbacks(shadowTick)
-            }
+            if(requestedRenderMode==mode) return
+            requestedRenderMode=mode
+            // Drain the currently owned GATT message; stop offering data.
+            // Negotiating a different mode requires a new connection.
+            // Receiver freshness/legacy parity protects the old stream.
+            shadow.disconnect()
+            mainHandler.removeCallbacks(shadowTick)
         }
-        DiagnosticLog.event("RENDER_SHADOW","requested=$enabled reconnect_required=true")
+        DiagnosticLog.event("RENDER_SHADOW","requested_mode=$mode reconnect_required=true")
     }
-    fun renderShadowRequested():Boolean=shadowRequested
+    fun renderModeRequested():Int=requestedRenderMode
     internal fun offerRenderShadow(frame:LocalRenderFrame?,alert:MotoBLESpeedAlert) {
         synchronized(writeQueue) {
             if(!shadow.enabled || gracefulClosing || closed) return
@@ -186,7 +187,7 @@ class MotoBLEManager(private val context: Context) {
     }
     private fun clearShadowLocked() {
         shadow.disconnect();shadowDispatch=null;shadowSequence=0
-        shadowAdvertised=false;shadowFrameSize=20;shadowLastLog=0L
+        renderModeAdvertised=0;shadowFrameSize=20;shadowLastLog=0L
         shadowBytes=0L;shadowMessages=0L
         mainHandler.removeCallbacks(shadowTick)
     }
@@ -751,8 +752,8 @@ class MotoBLEManager(private val context: Context) {
             if (codecPtr != 0L) {
                 bleCodec.nativeResetInboundState(codecPtr)
                 synchronized(writeQueue) {
-                    shadowAdvertised=shadowRequested
-                    val frames = bleCodec.nativeEncodePhoneStarting(codecPtr,currentSessionId,shadowAdvertised)
+                    renderModeAdvertised=requestedRenderMode
+                    val frames = bleCodec.nativeEncodePhoneStarting(codecPtr,currentSessionId,renderModeAdvertised==1,renderModeAdvertised==2)
                     enqueueSendFramesTask(frames)
                 }
             }
@@ -818,20 +819,25 @@ class MotoBLEManager(private val context: Context) {
                 if (handshakeState == HandshakeState.STARTING_SENT) {
                     handshakeState = HandshakeState.READY_SENT
                     synchronized(writeQueue) {
-                        val frames = bleCodec.nativeEncodePhoneReady(codecPtr,currentSessionId,shadowAdvertised)
+                        val frames = bleCodec.nativeEncodePhoneReady(codecPtr,currentSessionId,renderModeAdvertised==1,renderModeAdvertised==2)
                         enqueueSendFramesTask(frames)
                     }
                 } else if (handshakeState == HandshakeState.READY_SENT) {
                     deviceCapabilities = status.capabilities
                     synchronized(writeQueue) {
-                        val mutual=shadowAdvertised && shadowRequested &&
+                        val cap=when(renderModeAdvertised) {
+                            1 -> MotoBLEProtocolCodec.CAPABILITY_RENDER_SHADOW
+                            2 -> MotoBLEProtocolCodec.CAPABILITY_RENDER_PARITY_TRIAL
+                            else -> 0L
+                        }
+                        val mutual=cap!=0L && renderModeAdvertised==requestedRenderMode &&
                             status.sessionId==currentSessionId && status.maxFrameSize>=shadowFrameSize &&
-                            (status.capabilities and MotoBLEProtocolCodec.CAPABILITY_RENDER_SHADOW)!=0L
+                            (status.capabilities and cap)!=0L
                         shadow.connect(++shadowConnection,currentSessionId,mutual,
                             minOf(shadowFrameSize,status.maxFrameSize))
                         handshakeState = HandshakeState.COMPLETED
                         if(shadow.enabled) {
-                            DiagnosticLog.event("RENDER_SHADOW","negotiated=true frame=${minOf(shadowFrameSize,status.maxFrameSize)}")
+                            DiagnosticLog.event("RENDER_SHADOW","negotiated=true mode=$renderModeAdvertised frame=${minOf(shadowFrameSize,status.maxFrameSize)}")
                             mainHandler.removeCallbacks(shadowTick)
                             mainHandler.post(shadowTick)
                         }

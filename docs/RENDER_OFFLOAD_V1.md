@@ -257,3 +257,42 @@ transport, establish coverage and exact live progress/marker identities,
 real zoom policy, atomic publication/fallback and LVGL adapters. The bit18
 live mode and E3a selector are still disabled. Only after parity and full
 integration run the controlled replay A/B at 240 MHz.
+
+## E-INT2a guarded 2D display trial
+
+Capability bit20 `CapabilityRenderParityTrial` (0x00100000) is distinct
+from bit19 diagnostics-only and bit18 autonomous renderer. The experimental
+`-RenderShadow` firmware advertises bits19 and20 as available features;
+phone Starting and Ready explicitly select exactly one or neither. Both
+bits at once or bit18 are rejected for the experimental stream. No new
+wire payload type, no production capability advertisement. Existing
+shadow packets remain diagnostic-only when bit19 is selected. Android
+mode selection stops new offers immediately and requires reconnect to
+negotiate the new mode; queued fragments drain and camera freshness
+expires. Legacy is the default at app launch.
+
+Bit20 may publish LOCAL PIXEL GEOMETRY ONLY when independently compared
+against the exact legacy frame being applied: all route/road vertices
+(including offscreen), counts, order, span classes, waypoint indices,
+alert visibility/position, zoom flag; integer tolerance <=1 pixel per
+axis (fractional builds additionally <=0.5px). Preserve authoritative
+HUD, heading and cache identities. The strict live proof API remains
+unchanged: this test is not a geographic coverage/progress/alert proof.
+The render owner uses a retained scratch frame and checks cache freshness,
+connection/mode, current route/geometry/map revisions and pending nav
+changes immediately before LVGL publication. Try-lock state, never wait
+for it while holding display lock; release before LVGL. As the selected
+geometry matches that same legacy frame, the trial cannot introduce a
+new independent route lifecycle. A concurrent change is still handled
+by the ordinary legacy update; true autonomous publication requires a
+separate design. Invalid candidate or handoff selects legacy.
+
+Use the existing Shadow firmware launcher, no reinstall needed. Android
+Diagnostica e replay GPS > Renderer ESP32 sperimentale > Legacy / Shadow
+BLE / Offload 2D prova di parità; reconnect. `RENDER_PARITY` serial logs
+accepted/fallback per window and last comparison result (0 ok, 1 invalid,
+2 counts, 3 route, 4 roads, 5 spans, 6 waypoints, 7 alert, 8 zoom); applied
+0 with result0 means final handoff declined. Fixed 1x nominal diagnostic
+producer, guided 2D only. Both engines still execute. Do not compare these
+FPS/power figures as an autonomous A/B. Verify native/JVM and opt-in
+firmware build before any hardware trial. Bit18 and 2.5D remain gated.

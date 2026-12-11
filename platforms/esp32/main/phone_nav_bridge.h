@@ -39,6 +39,9 @@ class PhoneNavBridge {
   // Deterministic pump for native tests. Production firmware always uses the
   // task created by start_renderer().
   bool render_pending_for_test();
+#if defined(MOTO_ESP_RENDER_SHADOW)
+  bool parity_applied_for_test() const noexcept { return render_trial_applied_; }
+#endif
 #endif
   void on_link_state(bool active);
   bool has_ever_connected() const noexcept {
@@ -127,10 +130,19 @@ class PhoneNavBridge {
   mutable std::mutex state_mutex_;
   std::uint32_t phone_session_id_ = 0;
 #if defined(MOTO_ESP_RENDER_SHADOW)
-  // Shadow only: never feeds LVGL. State mutex owns session transitions;
-  // cache mutex is always acquired after it, never in reverse order.
+  // Shadow bit19 never feeds LVGL. Separately negotiated bit20 allows
+  // a frame-by-frame parity trial, not autonomous offload. State mutex
+  // precedes cache mutex, never the reverse.
   moto::offload::RenderSceneCache render_shadow_;
   bool render_shadow_starting_=false,render_shadow_ready_=false;
+  bool render_trial_starting_=false,render_trial_ready_=false;
+  // Render-task owned scratch. Strings retain presenter's lifetime.
+  moto_ui_state_t render_trial_ui_{};
+  bool render_trial_applied_=false;
+#ifdef ESP_PLATFORM
+  std::uint64_t render_trial_log_ms_=0;
+  unsigned render_trial_accepted_=0,render_trial_fallback_=0;
+#endif
   std::uint64_t render_shadow_log_ms_=0;
   // References guarded by state_mutex_; motion follower and telemetry are
   // owned by the renderer only, not the RX or IMU tasks.

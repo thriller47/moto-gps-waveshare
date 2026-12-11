@@ -25,6 +25,27 @@ class RenderOffloadCodecTest {
         assertEquals("b7011807010000000a00017856341202000000034968",frames(c.encodeRenderReset(c.nativeInit(182),reset)))
         assertEquals("b7011805010000000a000178563412020000ef1d;b7011806010008000a000003a631",frames(c.encodeRenderReset(c.nativeInit(20),reset)))
     }
+    @Test fun modeCapabilitiesAreSeparateAndLegacyUnchanged() {
+        val c=MotoBLEProtocolCodec()
+        val ptr=c.nativeInit(182)
+        try {
+            fun caps(frame:ByteArray):Long {
+                // Header10 + revision, role, state, min/max version.
+                return (0..3).fold(0L) { v,i -> v or
+                    ((frame[15+i].toLong() and 255L) shl (8*i)) }
+            }
+            for(mode in 0..2) {
+                val expected=19L or when(mode) {
+                    1 -> MotoBLEProtocolCodec.CAPABILITY_RENDER_SHADOW
+                    2 -> MotoBLEProtocolCodec.CAPABILITY_RENDER_PARITY_TRIAL
+                    else -> 0L
+                }
+                assertEquals(expected,caps(c.nativeEncodePhoneStarting(ptr,7,mode==1,mode==2).single()))
+                assertEquals(expected,caps(c.nativeEncodePhoneReady(ptr,7,mode==1,mode==2).single()))
+                assertEquals(0L,expected and MotoBLEProtocolCodec.CAPABILITY_RENDER_OFFLOAD_V1)
+            }
+        } finally { c.nativeDestroy(ptr) }
+    }
     @Test fun strictBounds() {
         val c=MotoBLEProtocolCodec()
         val full=scene.copy(route=List(24){RenderPoint(0,0)},roads=List(192){RenderPoint(0,0)},

@@ -68,13 +68,12 @@ inline std::uint32_t local_scene_signature(const ble::RenderIdentity& id) noexce
 // publication. No dynamic allocation, no geographic projection, no LVGL
 // calls, no local zoom policy. On false the caller must use legacy state;
 // output stays unchanged. Production integration is deliberately absent.
-inline bool valid_local_scene(const ble::RenderScene& s,
+inline bool valid_local_structure(const ble::RenderScene& s,
                              const ble::RenderCamera& c,
                              std::uint32_t live_token,
                              std::uint32_t live_generation,
-                             const LocalRenderProof& proof,
                              const moto_ui_state_t& out) noexcept {
-  if (!proof.coverage || !proof.progress || !(s.identity==c.identity) ||
+  if (!(s.identity==c.identity) ||
       s.mode!=1 || !s.identity.session_id || !s.identity.stream_epoch ||
       !s.identity.scene_revision || !live_token ||
       s.identity.route_token!=live_token || s.identity.route_generation!=live_generation ||
@@ -91,9 +90,7 @@ inline bool valid_local_scene(const ble::RenderScene& s,
       s.roads.size()>MOTO_UI_ROAD_POINT_CAPACITY ||
       s.spans.size()>MOTO_UI_ROAD_POLYLINE_CAPACITY ||
       s.waypoints.size()>MOTO_UI_WAYPOINT_MARKER_CAPACITY || s.alerts.size()>1 ||
-      !proof.waypoints ||
-      (bool(out.has_speed_alert)!=!s.alerts.empty()) ||
-      (!s.alerts.empty() && !proof.alert)) return false;
+      (bool(out.has_speed_alert)!=!s.alerts.empty())) return false;
   std::size_t covered=0;
   for(const auto& span:s.spans) {
     if(span.first!=covered || span.count<2 || span.road_class>5 ||
@@ -111,14 +108,27 @@ inline bool valid_local_scene(const ble::RenderScene& s,
   return true;
 }
 
-inline bool project_local_2d(const ble::RenderScene& s,
+inline bool valid_local_scene(const ble::RenderScene& s,
                              const ble::RenderCamera& c,
                              std::uint32_t live_token,
                              std::uint32_t live_generation,
                              const LocalRenderProof& proof,
+                             const moto_ui_state_t& out) noexcept {
+  return proof.coverage && proof.progress && proof.waypoints &&
+      (s.alerts.empty() || proof.alert) &&
+      valid_local_structure(s,c,live_token,live_generation,out);
+}
+
+namespace detail {
+// Internal projection only. Neither this function nor pixel parity alone
+// constitutes an independent geographic coverage proof.
+inline bool project_local_geometry(const ble::RenderScene& s,
+                             const ble::RenderCamera& c,
+                             std::uint32_t live_token,
+                             std::uint32_t live_generation,
                              moto_ui_state_t& out) noexcept {
   if (c.perspective_percent!=0 ||
-      !valid_local_scene(s,c,live_token,live_generation,proof,out)) return false;
+      !valid_local_structure(s,c,live_token,live_generation,out)) return false;
   const LocalTransform2D transform(c);
   out.route_geometry_signature=local_scene_signature(s.identity);
   out.map_scene_revision=out.route_geometry_signature;
@@ -171,5 +181,94 @@ inline bool project_local_2d(const ble::RenderScene& s,
     }
   }
   return true;
+}
+ } // namespace detail
+
+inline bool project_local_2d(const ble::RenderScene& s,
+                             const ble::RenderCamera& c,
+                             std::uint32_t live_token,
+                             std::uint32_t live_generation,
+                             const LocalRenderProof& proof,
+                             moto_ui_state_t& out) noexcept {
+  if (!valid_local_scene(s,c,live_token,live_generation,proof,out)) return false;
+  return detail::project_local_geometry(s,c,live_token,live_generation,out);
+}
+
+// E-INT2 parity trial: compare ALL map primitives to the independently
+// projected, currently authoritative legacy state. This is intentionally
+// stricter than a viewport-only comparison: even offscreen vertex counts,
+// order, span classes, waypoint indices and alert visibility must agree.
+// No trial pose is published on mismatch. The ordinary live proof API
+// above remains mandatory for future autonomous offload.
+enum class ParityResult : std::uint8_t {
+  Ok, Invalid, Counts, Route, Roads, Spans, Waypoints, Alert, Zoom
+};
+inline ParityResult prepare_parity_trial(const ble::RenderScene& scene,
+    const ble::RenderCamera& camera,std::uint32_t token,std::uint32_t generation,
+    const moto_ui_state_t& legacy,moto_ui_state_t& candidate) noexcept {
+  if (&legacy==&candidate || legacy.route_point_count<2 ||
+      legacy.route_point_count>MOTO_UI_ROUTE_POINT_CAPACITY ||
+      legacy.road_point_count>MOTO_UI_ROAD_POINT_CAPACITY ||
+      legacy.road_polyline_count>MOTO_UI_ROAD_POLYLINE_CAPACITY ||
+      legacy.waypoint_marker_count>MOTO_UI_WAYPOINT_MARKER_CAPACITY)
+    return ParityResult::Invalid;
+  candidate=legacy;
+  if (!detail::project_local_geometry(scene,camera,token,generation,candidate))
+    return ParityResult::Invalid;
+  if (legacy.maneuver_map_zoom_active!=candidate.maneuver_map_zoom_active)
+    return ParityResult::Zoom;
+  if (legacy.route_point_count!=candidate.route_point_count ||
+      legacy.road_point_count!=candidate.road_point_count ||
+      legacy.road_polyline_count!=candidate.road_polyline_count ||
+      legacy.waypoint_marker_count!=candidate.waypoint_marker_count)
+    return ParityResult::Counts;
+  // Initial tolerance: at most one integer pixel per axis. In a fractional
+  // raster build require <=0.5 px as well. Never compare only a hash.
+  const auto same=[](moto_ui_point_t a,moto_ui_point_t b) {
+    return std::abs(int(a.x)-b.x)<=1 && std::abs(int(a.y)-b.y)<=1;
+  };
+#if defined(__EMSCRIPTEN__) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT)
+  const auto precise=[](moto_ui_web_precise_point_t a,moto_ui_web_precise_point_t b) {
+    return std::isfinite(a.x) && std::isfinite(a.y) &&
+        std::isfinite(b.x) && std::isfinite(b.y) &&
+        std::abs(a.x-b.x)<=0.5F && std::abs(a.y-b.y)<=0.5F;
+  };
+#endif
+  for(std::size_t i=0;i<legacy.route_point_count;++i) {
+    if(!same(legacy.route_points[i],candidate.route_points[i]))
+      return ParityResult::Route;
+#if defined(__EMSCRIPTEN__) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT)
+    if(!precise(legacy.web_route_points[i],candidate.web_route_points[i]))
+      return ParityResult::Route;
+#endif
+  }
+  for(std::size_t i=0;i<legacy.road_point_count;++i) {
+    if(!same(legacy.road_points[i],candidate.road_points[i]))
+      return ParityResult::Roads;
+#if defined(__EMSCRIPTEN__) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT)
+    if(!precise(legacy.web_road_points[i],candidate.web_road_points[i]))
+      return ParityResult::Roads;
+#endif
+  }
+  for(std::size_t i=0;i<legacy.road_polyline_count;++i) {
+    const auto a=legacy.road_polylines[i],b=candidate.road_polylines[i];
+    if(a.first_point_index!=b.first_point_index || a.point_count!=b.point_count ||
+       a.road_class!=b.road_class) return ParityResult::Spans;
+  }
+  for(std::size_t i=0;i<legacy.waypoint_marker_count;++i)
+    if(legacy.waypoint_marker_indices[i]!=candidate.waypoint_marker_indices[i] ||
+       !same(legacy.waypoint_markers[i],candidate.waypoint_markers[i]))
+      return ParityResult::Waypoints;
+  if(legacy.has_speed_alert!=candidate.has_speed_alert ||
+     legacy.has_speed_alert_marker!=candidate.has_speed_alert_marker ||
+     (legacy.has_speed_alert_marker &&
+      !same(legacy.speed_alert_marker,candidate.speed_alert_marker)))
+    return ParityResult::Alert;
+  // Preserve all authoritative metadata and HUD (including cache signatures
+  // and heading). Only the proven pixel geometry changes.
+  candidate.route_geometry_signature=legacy.route_geometry_signature;
+  candidate.map_scene_revision=legacy.map_scene_revision;
+  candidate.heading_deg=legacy.heading_deg;
+  return ParityResult::Ok;
 }
 } // namespace moto::offload
