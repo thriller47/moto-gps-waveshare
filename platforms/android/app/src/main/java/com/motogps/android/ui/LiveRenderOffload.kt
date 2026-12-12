@@ -242,6 +242,9 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
     val latestTarget = rememberUpdatedState(if (usable) frame else null)
     // One display-clock follower. Geometry refreshes rebase the cached
     // scene without restarting the camera animation or freezing its heading.
+    LaunchedEffect(perspectivePercent) {
+        com.motogps.android.diagnostics.DiagnosticLog.event("RENDER_ANDROID_MODE","perspective_percent=$perspectivePercent")
+    }
     LaunchedEffect(viewport,perspectivePercent,gyroHeading) {
         fun fusedFor(target: ProjectedFrame): Double? = fusedHeading.value?.takeIf {
             gyroHeading &&

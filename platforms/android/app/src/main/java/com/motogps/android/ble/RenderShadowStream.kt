@@ -55,6 +55,8 @@ internal class RenderShadowStream(
             null
         }
     }
+    var lastBuildUs:Long?=null
+        private set
     var lastZoom:Double?=null
         private set
     private var lastZoomActive:Boolean?=null
@@ -122,6 +124,7 @@ internal class RenderShadowStream(
      * Use only bounded legacy windows; no fake coverage or itinerary.
      */
     fun offer(frame:LocalRenderFrame?,alert:MotoBLESpeedAlert,now:Long):String? {
+        lastBuildUs=null
         if(!enabled || tx.failure!=null) return null
         val f=frame ?: return invalidate(0)
         val s=f.snapshot
@@ -145,8 +148,11 @@ internal class RenderShadowStream(
         // Do not repeatedly reset an empty or out-of-envelope stream.
         // Build against the next epoch first, then arm only on success.
         val nextEpoch=if(armed) epoch else epoch+1
-        return when(val result=producer.buildShadow(RenderOffloadProducer.Input(session,nextEpoch,
-            f,r,m,alert,RenderOffloadProducer.Coverage(m.viewOrigin,m.radiusM.toDouble()),factor,now,lastZoomActive))) {
+        val buildStart=System.nanoTime()
+        val result=producer.buildShadow(RenderOffloadProducer.Input(session,nextEpoch,
+            f,r,m,alert,RenderOffloadProducer.Coverage(m.viewOrigin,m.radiusM.toDouble()),factor,now,lastZoomActive))
+        lastBuildUs=(System.nanoTime()-buildStart)/1000L
+        return when(result) {
             is RenderOffloadProducer.Output.Legacy -> {
                 // Coverage here is only the diagnostic position envelope.
                 invalidate(4)
@@ -158,12 +164,12 @@ internal class RenderShadowStream(
                     token=s.routeToken;generation=s.routeGeneration;armed=true
                 }
                 result.scene?.let {
-                    if(!tx.scene(it)) {invalidate(4);return "scene_rejected"}
+                    if(!tx.scene(it,now)) {invalidate(4);return "scene_rejected"}
                 }
                 geometryDirty=false
                 // Bit20 stages the newest camera immediately, but the sender
                 // still waits for the matching scene ACK before dispatch.
-                tx.camera(result.camera,result.fixElapsedMs)
+                tx.camera(result.camera,result.fixElapsedMs,now)
                 null
             }
         }

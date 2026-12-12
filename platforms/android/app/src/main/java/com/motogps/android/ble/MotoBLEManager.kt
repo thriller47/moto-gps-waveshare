@@ -147,6 +147,11 @@ class MotoBLEManager(private val context: Context) {
     private var shadowLastLog=0L
     private var shadowBytes=0L
     private var shadowMessages=0L
+    private var shadowDispatchAt=0L
+    private var shadowAckSequence=0
+    private var shadowAckAt=0L
+    private var shadowAckWrittenAt:Long?=null
+    private var shadowCameraTimingAt=0L
     private val shadowTick=object:Runnable {
         override fun run() {
             synchronized(writeQueue) {
@@ -181,7 +186,7 @@ class MotoBLEManager(private val context: Context) {
             val reason=shadow.offer(frame,alert,now)
             if(now-shadowLastLog>=3000L) {
                 shadowLastLog=now
-                DiagnosticLog.event("RENDER_SHADOW","reason=${reason ?: shadow.tx.failure ?: "ok"} messages=$shadowMessages bytes=$shadowBytes queued_frames=${writeQueue.size} zoom_x100=${shadow.lastZoom?.let { (it*100).toInt() } ?: 0}")
+                DiagnosticLog.event("RENDER_SHADOW","reason=${reason ?: shadow.tx.failure ?: "ok"} messages=$shadowMessages bytes=$shadowBytes queued_frames=${writeQueue.size} zoom_x100=${shadow.lastZoom?.let { (it*100).toInt() } ?: 0} build_us=${shadow.lastBuildUs ?: -1}")
             }
         }
     }
@@ -189,6 +194,7 @@ class MotoBLEManager(private val context: Context) {
         shadow.disconnect();shadowDispatch=null;shadowSequence=0
         renderModeAdvertised=0;shadowFrameSize=20;shadowLastLog=0L
         shadowBytes=0L;shadowMessages=0L
+        shadowDispatchAt=0L;shadowAckSequence=0;shadowAckAt=0L;shadowAckWrittenAt=null;shadowCameraTimingAt=0L
         mainHandler.removeCallbacks(shadowTick)
     }
     // Called only at a completely idle logical-message boundary, under the
@@ -206,7 +212,14 @@ class MotoBLEManager(private val context: Context) {
         }
         val seq=sequenceOf(frames[0])
         if(!shadow.tx.encoded(d,seq)) {shadow.tx.written(d,false,now);return}
-        shadowDispatch=d;shadowSequence=seq
+        shadowDispatch=d;shadowSequence=seq;shadowDispatchAt=now
+        if(d.payload !is RenderTxPolicy.Payload.Camera) {
+            shadowAckSequence=seq;shadowAckAt=now;shadowAckWrittenAt=null
+        }
+        if(d.payload !is RenderTxPolicy.Payload.Camera || now-shadowCameraTimingAt>=3000L) {
+            if(d.payload is RenderTxPolicy.Payload.Camera) shadowCameraTimingAt=now
+            DiagnosticLog.event("RENDER_TX_DISPATCH","seq=$seq kind=${d.payload.javaClass.simpleName} attempt=${d.attempt} offer_wait_ms=${d.queuedAt?.let { now-it } ?: -1} frames=${frames.size}")
+        }
         frames.forEach { writeQueue.addLast(it) }
         shadowBytes+=frames.sumOf { it.size }.toLong()
         shadowMessages++
@@ -216,7 +229,14 @@ class MotoBLEManager(private val context: Context) {
         if(frame==null || sequenceOf(frame)!=shadowSequence) return
         if(success && (frame[3].toInt() and MotoBLEProtocolCodec.FRAME_END)==0) return
         shadowDispatch=null;shadowSequence=0
-        shadow.tx.written(d,success,SystemClock.elapsedRealtime())
+        val done=SystemClock.elapsedRealtime()
+        if(d.payload !is RenderTxPolicy.Payload.Camera) {
+            if(shadowAckSequence==sequenceOf(frame)) shadowAckWrittenAt=done
+            DiagnosticLog.event("RENDER_TX_WRITE","seq=${sequenceOf(frame)} write_ms=${done-shadowDispatchAt} success=$success")
+        } else if(shadowDispatchAt==shadowCameraTimingAt) {
+            DiagnosticLog.event("RENDER_TX_WRITE","seq=${sequenceOf(frame)} write_ms=${done-shadowDispatchAt} success=$success")
+        }
+        shadow.tx.written(d,success,done)
     }
     // Protect the remaining fragments of a message whose START frame was sent.
     private var activeWriteFrame: ByteArray? = null
@@ -853,7 +873,16 @@ class MotoBLEManager(private val context: Context) {
                 }
             }
             inboundMessage.ack?.let { ack ->
-                synchronized(writeQueue) { if(bluetoothGatt === gatt) shadow.tx.ack(shadowConnection,ack) }
+                synchronized(writeQueue) {
+                    if(bluetoothGatt === gatt) {
+                        if(shadowAckSequence!=0 && ack.acknowledgedSequence==shadowAckSequence && ack.commandId==0) {
+                            val now=SystemClock.elapsedRealtime()
+                            DiagnosticLog.event("RENDER_TX_ACK","seq=$shadowAckSequence status=${ack.status} dispatch_to_ack_ms=${now-shadowAckAt} write_to_ack_ms=${shadowAckWrittenAt?.let { now-it } ?: -1}")
+                            shadowAckSequence=0
+                        }
+                        shadow.tx.ack(shadowConnection,ack)
+                    }
+                }
             }
             val cmd = inboundMessage.command
             if (cmd != null) {

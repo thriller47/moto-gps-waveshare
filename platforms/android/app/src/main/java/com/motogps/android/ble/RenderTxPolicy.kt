@@ -13,7 +13,8 @@ internal class RenderTxPolicy {
         data class Scene(val value:RenderScene):Payload
         data class Camera(val value:RenderCamera,val fixElapsedMs:Long?=null):Payload
     }
-    data class Dispatch(val ticket:Long,val connection:Long,val payload:Payload)
+    data class Dispatch(val ticket:Long,val connection:Long,val payload:Payload,
+        val queuedAt:Long?=null,val attempt:Int=1)
     private data class Active(val dispatch:Dispatch,val attempt:Int,
         var sequence:Int=0,var writtenAt:Long?=null,var earlyStatus:Int?=null)
     private var connection=0L
@@ -30,6 +31,8 @@ internal class RenderTxPolicy {
     private var nextTicket=0L
     private var ready=false
     private var stageCamera=false
+    private var sceneQueuedAt:Long?=null
+    private var cameraQueuedAt:Long?=null
     var failure:String?=null
         private set
 
@@ -43,6 +46,7 @@ internal class RenderTxPolicy {
     fun disconnect() {
         ready=false;stageCamera=false;connection=0;session=0;epoch=0;serial=0;revision=0
         committed=null;reset=null;scene=null;camera=null;active=null;retry=null;failure=null
+        sceneQueuedAt=null;cameraQueuedAt=null
     }
     fun reset(value:RenderReset):Boolean {
         if(!ready || value.sessionId!=session || value.streamEpoch !in 1L..0xffffffffL ||
@@ -53,7 +57,7 @@ internal class RenderTxPolicy {
         // is drained, but cannot commit the now obsolete epoch.
         return true
     }
-    fun scene(value:RenderScene):Boolean {
+    fun scene(value:RenderScene,queuedAt:Long?=null):Boolean {
         val i=value.identity
         if(!ready || epoch==0L || i.sessionId!=session || i.streamEpoch!=epoch ||
             i.sceneRevision !in 1L..0xffffffffL || i.sceneRevision<=revision) return false
@@ -62,10 +66,11 @@ internal class RenderTxPolicy {
         // Copy caller-owned lists to prevent mutation while waiting for ACK.
         scene=Payload.Scene(value.copy(route=value.route.toList(),roads=value.roads.toList(),
             spans=value.spans.toList(),waypoints=value.waypoints.toList(),alerts=value.alerts.toList()))
+        sceneQueuedAt=queuedAt
         camera=null
         return true
     }
-    fun camera(value:RenderCamera,fixElapsedMs:Long?=null):Boolean {
+    fun camera(value:RenderCamera,fixElapsedMs:Long?=null,queuedAt:Long?=null):Boolean {
         val pendingIdentity=scene?.value?.identity ?:
             (active?.dispatch?.payload as? Payload.Scene)?.value?.identity ?:
             (retry?.first as? Payload.Scene)?.value?.identity
@@ -73,7 +78,7 @@ internal class RenderTxPolicy {
             (stageCamera && value.identity==pendingIdentity)
         if(!ready || !identityAllowed || value.identity.sceneRevision!=revision ||
             value.serial<=serial || MotoBLEProtocolCodec().renderCameraPayload(value)==null) return false
-        serial=value.serial;camera=Payload.Camera(value,fixElapsedMs);return true
+        serial=value.serial;camera=Payload.Camera(value,fixElapsedMs);cameraQueuedAt=queuedAt;return true
     }
     private fun epochOf(p:Payload)=when(p) {
         is Payload.Reset->p.value.streamEpoch
@@ -107,7 +112,12 @@ internal class RenderTxPolicy {
         else if(scene!=null) {p=scene!!;scene=null;attempt=1}
         else if(camera!=null && camera!!.value.identity==committed) {p=camera!!;camera=null;attempt=1}
         else return null
-        val dispatch=Dispatch(++nextTicket,connection,p)
+        val queuedAt=if(attempt!=1) null else when(p) {
+            is Payload.Scene->sceneQueuedAt
+            is Payload.Camera->cameraQueuedAt
+            is Payload.Reset->null
+        }
+        val dispatch=Dispatch(++nextTicket,connection,p,queuedAt,attempt)
         active=Active(dispatch,attempt)
         return dispatch
     }
