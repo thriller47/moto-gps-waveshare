@@ -1359,6 +1359,8 @@ bool PhoneNavBridge::render_pending() {
   std::optional<moto::offload::RenderSceneCache::View> shadow_view;
   moto::offload::LocalCameraMotion::MotionInput shadow_input;
   bool trial_requested=false,trial_candidate=false;
+  int handoff_reason=0;
+  std::uint64_t trial_view_ms=0, trial_handoff_ms=0;
   std::uint32_t trial_token=0,trial_generation=0;
   auto trial_result=moto::offload::ParityResult::Invalid;
 #ifdef ESP_PLATFORM
@@ -1401,7 +1403,8 @@ bool PhoneNavBridge::render_pending() {
 #if defined(MOTO_ESP_RENDER_SHADOW)
     if (render_shadow_ready_) {
 #ifdef ESP_PLATFORM
-      shadow_view=render_shadow_.view(monotonic_ms(),&view_status);
+      trial_view_ms=monotonic_ms();
+      shadow_view=render_shadow_.view(trial_view_ms,&view_status);
 #else
       shadow_view=render_shadow_.view(monotonic_ms());
 #endif
@@ -1715,18 +1718,26 @@ bool PhoneNavBridge::render_pending() {
 #endif
       ) {
     const std::unique_lock<std::mutex> state_lock(state_mutex_,std::try_to_lock);
-    if (state_lock.owns_lock() && render_trial_ready_ &&
-        snapshot_.state==moto::nav::NavState::Navigating &&
+    if (!state_lock.owns_lock()) handoff_reason=1;
+    else if (!render_trial_ready_) handoff_reason=2;
+    else if (!(snapshot_.state==moto::nav::NavState::Navigating &&
         snapshot_.has_destination && snapshot_.has_usable_fix &&
         snapshot_.has_route_view && !snapshot_.gnss_stale && !snapshot_.off_route &&
-        !snapshot_.route_request_in_flight &&
-        snapshot_.route_id==render_snapshot_.route_id &&
-        snapshot_.route_generation==render_snapshot_.route_generation &&
-        geometry_sequence_==render_geometry_sequence_ &&
-        snapshot_.map_scene_revision==render_snapshot_.map_scene_revision &&
-        map_geometry_serial_==render_map_geometry_serial_ &&
-        (pending_render_flags_.load(std::memory_order_acquire)&RenderNavigation)==0U &&
-        render_shadow_.current(*shadow_view,monotonic_ms())) {
+        !snapshot_.route_request_in_flight)) handoff_reason=3;
+    else if (snapshot_.route_id!=render_snapshot_.route_id ||
+        snapshot_.route_generation!=render_snapshot_.route_generation) handoff_reason=4;
+    else if (geometry_sequence_!=render_geometry_sequence_) handoff_reason=5;
+    else if (snapshot_.map_scene_revision!=render_snapshot_.map_scene_revision)
+      handoff_reason=6;
+    else if (map_geometry_serial_!=render_map_geometry_serial_) handoff_reason=7;
+    else if ((pending_render_flags_.load(std::memory_order_acquire)&RenderNavigation)!=0U)
+      handoff_reason=8;
+    else {
+      trial_handoff_ms=monotonic_ms();
+      handoff_reason=static_cast<int>(render_shadow_.current_status(*shadow_view,trial_handoff_ms));
+    }
+    if (!trial_handoff_ms) trial_handoff_ms=monotonic_ms();
+    if (handoff_reason==0) {
       published=&render_trial_ui_;
       render_trial_applied_=true;
     }
@@ -1759,7 +1770,12 @@ bool PhoneNavBridge::render_pending() {
 #if defined(ESP_PLATFORM) && defined(MOTO_ESP_RENDER_SHADOW)
   // Idle is not a failed parity frame. Keep the denominator limited to
   // guided navigation; still record missing/expired cameras while guided.
+  // Render-task-owned counters, no logging while either mutex is held.
+  static unsigned handoff_counts[16]{};
+  const bool handoff_diag=moto_diag_mode()!=0;
   if (trial_requested && render_snapshot_.state==moto::nav::NavState::Navigating) {
+    if (handoff_diag && trial_candidate && trial_handoff_ms)
+      ++handoff_counts[handoff_reason];
     if (render_trial_applied_) ++render_trial_accepted_;
     else ++render_trial_fallback_;
     const auto now=monotonic_ms();
@@ -1806,10 +1822,31 @@ bool PhoneNavBridge::render_pending() {
             static_cast<std::int32_t>(trial_result),aligned_result,raw_route,
             static_cast<std::int32_t>(serial));
       }
+      if (handoff_diag) {
+        for (int reason=0;reason<16;++reason) {
+          if (!handoff_counts[reason]) continue;
+          moto_diag_event(MotoDiagEvent::RenderHandoff,reason,
+              static_cast<std::int32_t>(handoff_counts[reason]));
+        }
+        if (shadow_view) {
+          const auto age=[&](std::uint64_t t)->std::int32_t {
+            if (t<shadow_view->received_ms) return -1;
+            return static_cast<std::int32_t>(std::min<std::uint64_t>(
+                2147483647ULL,t-shadow_view->received_ms+shadow_view->camera.fix_age_ms));
+          };
+          moto_diag_event(MotoDiagEvent::RenderCameraAge,
+              static_cast<std::int32_t>(shadow_view->camera.camera_serial),
+              shadow_view->camera.fix_age_ms,age(trial_view_ms),
+              trial_handoff_ms ? age(trial_handoff_ms) : -1,
+              trial_handoff_ms ? handoff_reason : -1);
+        }
+      }
+      for (auto& count:handoff_counts) count=0;
       render_trial_log_ms_=now;
       render_trial_accepted_=render_trial_fallback_=0;
     }
   } else {
+    for (auto& count:handoff_counts) count=0;
     render_trial_log_ms_=0;
     render_trial_accepted_=render_trial_fallback_=0;
   }

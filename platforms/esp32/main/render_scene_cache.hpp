@@ -154,13 +154,25 @@ class RenderSceneCache {
   // Lightweight recheck for an owned render candidate. Integration must
   // serialize final publication with lifecycle invalidations; this alone
   // is not a lock spanning LVGL application.
-  bool current(const View& v, std::uint64_t now_ms) {
+  enum class CurrentStatus : std::int32_t {
+    Ready=0, Invalid=11, SceneChanged=12, CameraChanged=13,
+    ClockInvalid=14, Expired=15
+  };
+  CurrentStatus current_status(const View& v, std::uint64_t now_ms) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return enabled_ && scene_ && camera_ && matches_locked(scene_->identity) &&
-        scene_==v.scene && connection_generation_==v.connection_generation &&
-        *camera_==v.camera &&
-        received_ms_==v.received_ms && now_ms>=received_ms_ &&
-        now_ms-received_ms_<=1500U-camera_->fix_age_ms;
+    if (!enabled_ || !scene_ || !camera_ || !matches_locked(scene_->identity))
+      return CurrentStatus::Invalid;
+    if (scene_!=v.scene || connection_generation_!=v.connection_generation)
+      return CurrentStatus::SceneChanged;
+    if (!(*camera_==v.camera) || received_ms_!=v.received_ms)
+      return CurrentStatus::CameraChanged;
+    if (now_ms<received_ms_) return CurrentStatus::ClockInvalid;
+    if (now_ms-received_ms_>1500U-camera_->fix_age_ms)
+      return CurrentStatus::Expired;
+    return CurrentStatus::Ready;
+  }
+  bool current(const View& v, std::uint64_t now_ms) {
+    return current_status(v,now_ms)==CurrentStatus::Ready;
   }
 
  private:
