@@ -9,7 +9,7 @@ enum class MotoDiagEvent : std::uint16_t {
   DisplayPerf = 8, DisplayWait = 9, DisplayCadence = 10,
   DisplayPhase = 11, DisplayTeCycles = 12,
   RenderParity = 13, RenderShadowRx = 14, RenderShadowProbe = 15,
-  RenderParityZoom = 16
+  RenderParityZoom = 16, RenderAligned = 17, RenderPoseDelta = 18
 };
 
 // Runtime OFF is the default: no flash, no queueing, no BLE traffic and

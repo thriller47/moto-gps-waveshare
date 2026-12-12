@@ -14,6 +14,11 @@ namespace moto::offload {
 class RenderSceneCache {
  public:
   using Ack = ble::AckStatus;
+  // Diagnostic distinction only; no relaxation of the freshness gate.
+  enum class ViewStatus : std::int32_t {
+    Ready=0, Disabled=1, NavigationInvalid=2, EpochUnarmed=3,
+    NoScene=4, AwaitingCamera=5, Expired=6, ClockInvalid=7
+  };
   struct View {
     std::shared_ptr<const ble::RenderScene> scene;
     ble::RenderCamera camera;
@@ -91,6 +96,7 @@ class RenderSceneCache {
     revision_=rev;
     scene_=std::make_shared<const ble::RenderScene>(std::move(value));
     camera_.reset();
+    camera_absent_reason_=ViewStatus::AwaitingCamera;
     return Ack::Ok;
   }
 
@@ -113,24 +119,35 @@ class RenderSceneCache {
         value.center.x>scene_->max_x || value.center.y<scene_->min_y ||
         value.center.y>scene_->max_y) {
       camera_.reset();
+      camera_absent_reason_=ViewStatus::AwaitingCamera;
       return Ack::InvalidState;
     }
     camera_=value;
+    camera_absent_reason_=ViewStatus::AwaitingCamera;
     received_ms_=now_ms;
     return Ack::Ok;
   }
 
   // Retain immutable shared ownership; no per-frame vector copies.
   // Caller must still validate publication at LVGL handoff.
-  std::optional<View> view(std::uint64_t now_ms) {
+  std::optional<View> view(std::uint64_t now_ms, ViewStatus* status=nullptr) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!enabled_ || !scene_ || !camera_ || !matches_locked(scene_->identity))
+    const auto unavailable=[&](ViewStatus why) -> std::optional<View> {
+      if (status) *status=why;
       return std::nullopt;
+    };
+    if (!enabled_) return unavailable(ViewStatus::Disabled);
+    if (!nav_valid_) return unavailable(ViewStatus::NavigationInvalid);
+    if (!epoch_armed_) return unavailable(ViewStatus::EpochUnarmed);
+    if (!scene_ || !matches_locked(scene_->identity)) return unavailable(ViewStatus::NoScene);
+    if (!camera_) return unavailable(camera_absent_reason_);
     if (now_ms<received_ms_ ||
         now_ms-received_ms_>1500U-camera_->fix_age_ms) {
+      camera_absent_reason_=now_ms<received_ms_ ? ViewStatus::ClockInvalid : ViewStatus::Expired;
       camera_.reset();
-      return std::nullopt;
+      return unavailable(camera_absent_reason_);
     }
+    if (status) *status=ViewStatus::Ready;
     return View{scene_,*camera_,received_ms_,connection_generation_};
   }
 
@@ -156,6 +173,7 @@ class RenderSceneCache {
     enabled_=false;perspective_enabled_=false;nav_valid_=false;epoch_armed_=false;
     session_=epoch_=revision_=serial_=token_=generation_=0;
     received_ms_=0;
+    camera_absent_reason_=ViewStatus::AwaitingCamera;
     scene_.reset();camera_.reset();last_reset_.reset();
   }
   std::mutex mutex_;
@@ -166,5 +184,6 @@ class RenderSceneCache {
   std::shared_ptr<const ble::RenderScene> scene_;
   std::uint64_t connection_generation_=0;
   std::optional<ble::RenderCamera> camera_;
+  ViewStatus camera_absent_reason_=ViewStatus::AwaitingCamera;
 };
 } // namespace moto::offload

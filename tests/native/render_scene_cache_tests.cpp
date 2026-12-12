@@ -7,6 +7,8 @@ using moto::offload::RenderSceneCache;
 
 int main() {
   RenderSceneCache cache;
+  using VS=RenderSceneCache::ViewStatus;
+  VS view_status=VS::Ready;
   NavigationSnapshot nav;
   nav.state=NavigationState::Navigating;
   nav.flags=NavigationHasDestination|NavigationHasFix|NavigationHasRouteView;
@@ -19,17 +21,22 @@ int main() {
   RenderReset reset{7,1,3};
   cache.connect(7,false,true);
   CHECK(cache.reset(reset)==AckStatus::Unsupported);
+  CHECK(!cache.view(100,&view_status) && view_status==VS::Disabled);
   cache.connect(7,true,true);
+  CHECK(!cache.view(100,&view_status) && view_status==VS::NavigationInvalid);
   cache.navigation(nav);
+  CHECK(!cache.view(100,&view_status) && view_status==VS::EpochUnarmed);
   CHECK(cache.scene(s)==AckStatus::InvalidState);
   CHECK(cache.reset(reset)==AckStatus::Ok);
   CHECK(cache.reset(reset)==AckStatus::Ok);
   CHECK(cache.camera(c,100)==AckStatus::InvalidState);
+  CHECK(!cache.view(100,&view_status) && view_status==VS::NoScene);
   CHECK(cache.scene(s)==AckStatus::Ok);
-  CHECK(!cache.view(100));
+  CHECK(!cache.view(100,&view_status) && view_status==VS::AwaitingCamera);
   CHECK(cache.camera(c,100)==AckStatus::Ok);
-  CHECK(cache.view(1350));
-  CHECK(!cache.view(1351));
+  CHECK(cache.view(1350,&view_status) && view_status==VS::Ready);
+  CHECK(!cache.view(1351,&view_status) && view_status==VS::Expired);
+  CHECK(!cache.view(1352,&view_status) && view_status==VS::Expired);
   CHECK(cache.camera(c,1400)==AckStatus::InvalidState);
   c.camera_serial=2;
   CHECK(cache.camera(c,1400)==AckStatus::Ok);
@@ -43,7 +50,7 @@ int main() {
   auto old_view=cache.view(1400);
   s.identity.scene_revision=2;
   CHECK(cache.scene(s)==AckStatus::Ok);
-  CHECK(!cache.view(1400));
+  CHECK(!cache.view(1400,&view_status) && view_status==VS::AwaitingCamera);
   CHECK(old_view->scene->identity.scene_revision==1);
   CHECK(!cache.current(*old_view,1400));
   CHECK(cache.camera(c,1400)==AckStatus::InvalidState);

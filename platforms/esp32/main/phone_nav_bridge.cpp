@@ -211,6 +211,9 @@ void PhoneNavBridge::on_link_state(bool active) {
       render_shadow_starting_=render_shadow_ready_=false;
       render_trial_starting_=render_trial_ready_=false;
       render_shadow_log_ms_=0;
+#ifdef ESP_PLATFORM
+      legacy_map_basis_={};
+#endif
       render_shadow_input_={};
       ++render_shadow_anchor_generation_;
 #endif
@@ -1270,6 +1273,9 @@ moto::ble::AckStatus PhoneNavBridge::consume_map_scene(
         static_cast<std::uint8_t>(next_road);
     target.has_road_context = next_road > 0;
     target.map_scene_revision = input.scene_revision;
+#if defined(ESP_PLATFORM) && defined(MOTO_ESP_RENDER_SHADOW)
+    legacy_map_basis_={input.scene_revision,input.view_origin};
+#endif
   }
   ESP_LOGI(kTag,
            "map scene committed: revision=%lu roads=%u/%u",
@@ -1349,6 +1355,8 @@ bool PhoneNavBridge::render_pending() {
 #ifdef ESP_PLATFORM
   std::uint16_t trial_local_scale=0;
   bool trial_local_zoom=false;
+  std::optional<moto::ble::RenderCamera> trial_motion_camera;
+  auto view_status=moto::offload::RenderSceneCache::ViewStatus::Disabled;
 #endif
 #endif
 #ifdef ESP_PLATFORM
@@ -1383,7 +1391,11 @@ bool PhoneNavBridge::render_pending() {
     const std::lock_guard<std::mutex> lock(state_mutex_);
 #if defined(MOTO_ESP_RENDER_SHADOW)
     if (render_shadow_ready_) {
+#ifdef ESP_PLATFORM
+      shadow_view=render_shadow_.view(monotonic_ms(),&view_status);
+#else
       shadow_view=render_shadow_.view(monotonic_ms());
+#endif
       shadow_input=render_shadow_input_;
       trial_requested=render_trial_ready_;
       if (geometry_.complete && snapshot_.has_route_view &&
@@ -1411,6 +1423,9 @@ bool PhoneNavBridge::render_pending() {
       // copying the heavy road/building/route arrays on every motion tick.
       render_snapshot_ = snapshot_;
       render_geometry_sequence_ = geometry_sequence_;
+#if defined(ESP_PLATFORM) && defined(MOTO_ESP_RENDER_SHADOW)
+      render_map_basis_=legacy_map_basis_;
+#endif
     } else if (motion) {
       render_snapshot_.heading_deg = snapshot_.heading_deg;
       // Always pass the measured BLE anchor to MapOriginPredictor rather
@@ -1526,6 +1541,7 @@ bool PhoneNavBridge::render_pending() {
 #ifdef ESP_PLATFORM
       trial_local_scale=camera->scale_q12;
       trial_local_zoom=(camera->flags & 2U)!=0;
+      trial_motion_camera=*camera;
 #endif
       trial_result=moto::offload::prepare_parity_trial(*shadow_view->scene,*camera,
           trial_token,trial_generation,presenter_.ui_state(),render_trial_ui_);
@@ -1696,6 +1712,51 @@ bool PhoneNavBridge::render_pending() {
         moto_diag_event(MotoDiagEvent::RenderParityZoom,legacy_zoom,
             shadow_view->camera.scale_q12,trial_local_scale,flags,
             static_cast<std::int32_t>(shadow_view->camera.camera_serial));
+      }
+      // E-INT2c.1: on the sampled fallback only, isolate scene geometry
+      // from camera motion using the same legacy pose. This runs AFTER the
+      // LVGL lock is released; it can never select a published frame.
+      // Scratch is reused only when it was NOT published. BASE/DEBUG only.
+      if (moto_diag_mode()!=0) {
+        using namespace moto::offload;
+        int status=10+static_cast<int>(view_status);
+        int aligned_result=-1,raw_route=0;
+        const auto serial=shadow_view ? shadow_view->camera.camera_serial : 0U;
+        if (render_trial_applied_) {
+          status=static_cast<int>(AlignedProbeStatus::LiveMatched);
+        } else if (trial_candidate) {
+          status=static_cast<int>(AlignedProbeStatus::HandoffRejected);
+        } else if (shadow_view) {
+          const auto probe=align_probe_to_legacy(*shadow_view->scene,shadow_view->camera,
+              render_snapshot_,render_map_basis_,trial_token,trial_generation,
+              presenter_.applied_zoom_factor(),
+              presenter_.ui_state().maneuver_map_zoom_active!=0);
+          status=static_cast<int>(probe.status);
+          raw_route=static_cast<int>(probe.route);
+          if (probe.camera) {
+            aligned_result=static_cast<int>(prepare_parity_trial(
+                *shadow_view->scene,*probe.camera,trial_token,trial_generation,
+                presenter_.ui_state(),render_trial_ui_));
+            if (trial_motion_camera) {
+              const auto& a=*probe.camera;const auto& b=*trial_motion_camera;
+              const int center_cm=static_cast<int>(std::lround(
+                  std::hypot(double(a.center.x)-b.center.x,double(a.center.y)-b.center.y)*12.5));
+              int heading_delta=int(b.heading_cdeg)-a.heading_cdeg;
+              if (heading_delta>18000) heading_delta-=36000;
+              if (heading_delta<-18000) heading_delta+=36000;
+              moto_diag_event(MotoDiagEvent::RenderPoseDelta,center_cm,heading_delta,
+                  int(b.scale_q12)-a.scale_q12,
+                  static_cast<int>(std::lround(render_snapshot_.speed_mps*36.0)),
+                  static_cast<std::int32_t>(serial));
+            }
+          }
+        }
+        ESP_LOGI(kTag,"RENDER_ALIGNED status=%d live=%u aligned=%d raw_route=%d camera=%u",
+            status,static_cast<unsigned>(trial_result),aligned_result,raw_route,
+            static_cast<unsigned>(serial));
+        moto_diag_event(MotoDiagEvent::RenderAligned,status,
+            static_cast<std::int32_t>(trial_result),aligned_result,raw_route,
+            static_cast<std::int32_t>(serial));
       }
       render_trial_log_ms_=now;
       render_trial_accepted_=render_trial_fallback_=0;

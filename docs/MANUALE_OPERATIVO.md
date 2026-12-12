@@ -1411,3 +1411,7 @@ Ricompilare Android e firmware `moto-esp32 android-render-offload COM4 -RenderSh
 ### E-INT2b.2a — profilo zoom ESP32
 
 Dopo il primo collaudo con 62 frame accettati, lo stream Android usa il profilo zoom del firmware curve=1, senza il rilevatore local-bend extra della mappa Android. Per questa revisione è sufficiente `moto-android android-render-offload`; mantenere il firmware Shadow E-INT2b.1 già collaudato. Riconnettere in modalità parità, attivare BASE, ripetere lo stesso percorso da fermo 45–60s, esportare ZIP completo. Eventi 13–16 ora decodificati da Android. Nessuna modifica all'offload autonomo, clock o launcher.
+
+### E-INT2c.1 — diagnosi dinamica
+
+Il test mattutino in movimento ha mostrato parità insufficiente. Eventi 17/18 nello ZIP (BASE/DEBUG) distinguono camera assente/scaduta, confronto geometria a posa legacy e delta posa. Il confronto aggiuntivo è diagnostico, non sostituisce frame. Richiede Android e ESP32 aggiornati al checkpoint coordinato. Non eseguire Replay+RenderShadow embedded: prima serve l'adattatore replay. Non cambiare clock o tolleranze. Legenda README nello ZIP.

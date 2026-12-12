@@ -1,4 +1,5 @@
 #include "render_local_2d.hpp"
+#include "render_parity_diagnostics.hpp"
 #include "moto_render_core.hpp"
 #include "moto_nav_presenter.hpp"
 #include <cstdlib>
@@ -7,7 +8,75 @@ using namespace moto::ble;
 using namespace moto::offload;
 #define CHECK(x) do { if(!(x)) {std::cerr<<__LINE__<<": " #x "\n";std::exit(1);} } while(false)
 
+void test_aligned_diagnostic_separates_pose_from_scene() {
+  using namespace moto::nav;
+  NavSnapshot nav{};
+  nav.state=NavState::Navigating;
+  nav.network=moto::nav::NetworkState::Online;
+  nav.has_destination=nav.has_usable_fix=nav.has_route_view=nav.has_road_context=true;
+  nav.gnss_stale=false;
+  nav.route_id="ble-00000004";nav.route_generation=5;
+  nav.map_scene_revision=11;
+  nav.route_view_origin={44.00005,7.00004};
+  nav.heading_deg=75.0F;
+  nav.route_view_point_count=2;
+  nav.route_view_points[0]={44.0,7.0};
+  nav.route_view_points[1]={44.0004,7.0001};
+  nav.road_context_point_count=2;
+  nav.road_context_polyline_count=1;
+  nav.road_context_points[0]={44.0,7.0};
+  nav.road_context_points[1]={44.0002,7.0003};
+  nav.road_context_polylines[0]={0,2,RoadContextClass::Residential};
+  LegacyMapBasis basis{11,{44000000,7000000}};
+  RenderScene scene;
+  scene.identity={7,1,1,4,5};
+  scene.min_x=scene.min_y=-960;scene.max_x=scene.max_y=960;
+  for(std::size_t i=0;i<2;++i) {
+    scene.route.push_back(*quantize_in_map_basis(basis.origin,nav.route_view_points[i]));
+    scene.roads.push_back(*quantize_in_map_basis(basis.origin,nav.road_context_points[i]));
+  }
+  scene.spans={{0,2,3}};
+  RenderCamera received{scene.identity,1,100,{0,0},0,2333,3728,4059,0,1};
+  NavPresenter presenter;
+  presenter.update(nav);
+  const auto& legacy=presenter.ui_state();
+  moto_ui_state_t scratch{};
+  CHECK(prepare_parity_trial(scene,received,4,5,legacy,scratch)==ParityResult::Route);
+  auto probe=align_probe_to_legacy(scene,received,nav,basis,4,5,1.0,false);
+  CHECK(probe.status==AlignedProbeStatus::Compared && probe.route==RawRouteMatch::Match);
+  CHECK(probe.camera && probe.camera->heading_cdeg==7500);
+  CHECK(prepare_parity_trial(scene,*probe.camera,4,5,legacy,scratch)==ParityResult::Ok);
+  CHECK(received.center.x==0 && received.heading_cdeg==0); // received untouched
+  auto changed=scene;
+  changed.route[1].x+=80;
+  probe=align_probe_to_legacy(changed,received,nav,basis,4,5,1.0,false);
+  CHECK(probe.route==RawRouteMatch::Points && probe.camera);
+  CHECK(prepare_parity_trial(changed,*probe.camera,4,5,legacy,scratch)==ParityResult::Route);
+  changed=scene;changed.route.push_back({2,3});
+  probe=align_probe_to_legacy(changed,received,nav,basis,4,5,1.0,false);
+  CHECK(probe.route==RawRouteMatch::Counts && probe.camera);
+  changed=scene;changed.roads[1].x+=2;
+  probe=align_probe_to_legacy(changed,received,nav,basis,4,5,1.0,false);
+  CHECK(probe.status==AlignedProbeStatus::RoadPointsMismatch && !probe.camera);
+  changed=scene;changed.spans[0].road_class=2;
+  CHECK(align_probe_to_legacy(changed,received,nav,basis,4,5,1.0,false).status==
+      AlignedProbeStatus::RoadLayoutMismatch);
+  auto wrong_basis=basis;wrong_basis.revision++;
+  CHECK(align_probe_to_legacy(scene,received,nav,wrong_basis,4,5,1.0,false).status==
+      AlignedProbeStatus::MissingBasis);
+  wrong_basis=basis;wrong_basis.origin.longitude_e6+=100;
+  CHECK(align_probe_to_legacy(scene,received,nav,wrong_basis,4,5,1.0,false).status==
+      AlignedProbeStatus::RoadPointsMismatch);
+  nav.route_view_origin.latitude_deg=44.002;
+  CHECK(align_probe_to_legacy(scene,received,nav,basis,4,5,1.0,false).status==
+      AlignedProbeStatus::PoseOutOfRange);
+  nav.gnss_stale=true;
+  CHECK(align_probe_to_legacy(scene,received,nav,basis,4,5,1.0,false).status==
+      AlignedProbeStatus::InvalidNavigation);
+}
+
 int main() {
+  test_aligned_diagnostic_separates_pose_from_scene();
   RenderScene s;
   s.identity={7,1,1,4,5};s.min_x=s.min_y=-1000;s.max_x=s.max_y=1000;
   s.route={{0,0},{0,-800},{800,-800}};

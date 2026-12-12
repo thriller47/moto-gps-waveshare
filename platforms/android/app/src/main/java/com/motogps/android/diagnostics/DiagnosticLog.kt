@@ -37,6 +37,12 @@ object DiagnosticLog {
         "Zoom flags: bit0 legacy, bit1 phone, bit2 local; local_scale_q12=0 if no corrected camera.\n" +
         "Scale Q12 is pixels/metre * 4096; divide by (0.44*466/360)*4096 for zoom.\n" +
         "Parity result: 0 OK,1 invalid,2 counts,3 route,4 roads,5 spans,6 waypoint,7 alert,8 zoom.\n" +
+        "17 RENDER_ALIGNED: status,live_result,aligned_result,raw_route,camera_serial\n" +
+        "Aligned status: 1 invalid nav,2 missing basis,3 road layout mismatch,4 road/basis mismatch,5 pose outside,6 compared,7 live matched,8 handoff rejected.\n" +
+        "Status 11 disabled,12 invalid nav,13 epoch unarmed,14 no scene,15 awaiting/rejected camera,16 expired,17 clock invalid.\n" +
+        "Aligned result=-1 not tested; raw_route: 0 unknown,1 counts,2 points,3 quantized match.\n" +
+        "18 RENDER_POSE_DELTA: center_cm,heading_delta_cdeg,scale_delta_q12,speed_deci_kph,camera_serial\n" +
+        "Deltas are local minus aligned legacy (center magnitude); sampled fallback only, never used for display.\n" +
         "BASE or DEBUG must be active on ESP32. Counts include guided navigation only.\n"
 
     fun init(context: Context) {

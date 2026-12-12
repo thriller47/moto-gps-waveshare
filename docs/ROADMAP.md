@@ -61,7 +61,11 @@ Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare
 | E-INT2a | Fallback verificato | Build OK, selettore e RX bit20 OK; 0 accettati nel primo test (last8 zoom), fallback legacy. |
 | E-INT2b.1 | Implementato, da collaudare | Zoom nativo Android sulle finestre BLE, flag nativo, eventi RAM/BLE 13–16 nel ZIP BASE/DEBUG. Build/test e parità effettiva pendenti. |
 | E-INT2b.2a | Profilo zoom allineato, da collaudare | Primo test b.1: 62 frame accettati, 285 fallback; ultime 5 finestre 100%. Stream disattiva local-bend Nov17 (solo UI Android), conserva curve zoom ESP32, usa origine route BLE; decoder eventi 13–16 corretto. Solo rebuild Android. |
-| E-INT2b.2 | Da fare | Parità continua e prove semantiche di copertura, progress, alert e handoff atomico indipendente, poi bit18 autonomo. Nessun risparmio dichiarato dal confronto doppio. |
+| E-INT2c.1 | Implementato, da collaudare | Report mattutino: 11/31649 frame accettati in movimento, fallback normale. Probe stessa posa legacy solo diagnostico, raw route, verifica compatibilità map basis, cache reason e delta posa, ZIP eventi 17–18. |
+| E-INT2c.2 | Da fare, dopo diagnosi | Allineare modello di movimento/predizione, senza allentare confronto. |
+| E-INT2c.3 | Da fare, dopo diagnosi | Ridurre churn scene e finestre senza camera valida. |
+| E-INT2c.4 | Da fare (adattatore prima di nuovi test) | Riprodurre il giro mattutino; modalità Replay+Shadow non ancora integrata, mantenere confronto indipendente. |
+| E-INT2b.2 | Da fare, dopo E-INT2c | Parità continua e prove semantiche di copertura, progress, alert e handoff atomico indipendente, poi bit18 autonomo. Nessun risparmio dichiarato dal confronto doppio. |
 | E3a | Selettore sperimentale | Legacy/Shadow/Parità 2D senza reflash (riconnessione); live autonomo e collaudo pendenti. |
 | E3b | Da fare | Conservare topologia/uscite, pre-clipping e semplificazione conservativa, valutare cap punti e primitive vs pixel equivalence, memoria e qualità. |
 | E3c | Da fare | Benchmark stessa cadenza 25–30 e hardware. Solo dopo vantaggio isolato: prove 160 MHz, poi 80 MHz, DFS/light sleep compatibilità radio/IMU/display, idle/dirty/PSRAM/BLE; una variabile per volta. |
