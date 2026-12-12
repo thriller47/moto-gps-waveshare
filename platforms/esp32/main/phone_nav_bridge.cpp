@@ -1361,6 +1361,7 @@ bool PhoneNavBridge::render_pending() {
   bool trial_requested=false,trial_candidate=false;
   int handoff_reason=0;
   std::uint64_t trial_view_ms=0, trial_handoff_ms=0;
+  std::optional<moto::ble::RenderPoint> trial_measured_center;
   std::uint32_t trial_token=0,trial_generation=0;
   auto trial_result=moto::offload::ParityResult::Invalid;
 #ifdef ESP_PLATFORM
@@ -1522,6 +1523,10 @@ bool PhoneNavBridge::render_pending() {
         render_snapshot_.has_route_view &&
         render_snapshot_.route_view_point_count >= 2) {
       const auto& origin = render_snapshot_.route_view_origin;
+#if defined(MOTO_ESP_RENDER_SHADOW)
+      if (trial_requested && shadow_view && moto_diag_mode()!=0)
+        trial_measured_center=moto::offload::quantize_in_map_basis(render_map_basis_.origin,origin);
+#endif
       const std::uint64_t prediction_ms = monotonic_ms();
       const bool usable = render_snapshot_.has_usable_fix &&
           !render_snapshot_.gnss_stale;
@@ -1839,6 +1844,27 @@ bool PhoneNavBridge::render_pending() {
               shadow_view->camera.fix_age_ms,age(trial_view_ms),
               trial_handoff_ms ? age(trial_handoff_ms) : -1,
               trial_handoff_ms ? handoff_reason : -1);
+          using moto::offload::AlignedProbeStatus;
+          if (trial_measured_center &&
+              (trial_shared_pose.status==AlignedProbeStatus::Compared ||
+               trial_shared_pose.status==AlignedProbeStatus::PoseOutOfRange)) {
+            const auto predicted=moto::offload::quantize_in_map_basis(
+                render_map_basis_.origin,render_snapshot_.route_view_origin);
+            if (predicted) {
+              const auto& scene=*shadow_view->scene;
+              const auto margin=[&](moto::ble::RenderPoint p)->std::int32_t {
+                return std::min({int(p.x)-int(scene.min_x),int(scene.max_x)-int(p.x),
+                    int(p.y)-int(scene.min_y),int(scene.max_y)-int(p.y)});
+              };
+              const auto dx=int(predicted->x)-int(trial_measured_center->x);
+              const auto dy=int(predicted->y)-int(trial_measured_center->y);
+              moto_diag_event(MotoDiagEvent::RenderPrediction,
+                  static_cast<std::int32_t>(shadow_view->camera.camera_serial),
+                  static_cast<std::int32_t>(std::lround(std::hypot(double(dx),double(dy))*12.5)),
+                  margin(*trial_measured_center),margin(*predicted),
+                  static_cast<std::int32_t>(trial_shared_pose.status));
+            }
+          }
         }
       }
       for (auto& count:handoff_counts) count=0;
