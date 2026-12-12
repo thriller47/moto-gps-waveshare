@@ -21,6 +21,29 @@ class RenderTxPolicyTest {
         assertTrue(p.camera(c));assertTrue(p.camera(c.copy(serial=2)))
         assertEquals(2L,(p.poll(0,true)!!.payload as RenderTxPolicy.Payload.Camera).value.serial)
     }
+    @Test fun sharedPoseStagesLatestCameraUntilMatchingAck() {
+        val p=RenderTxPolicy()
+        p.connect(2,7,true,182,stageCamera=true)
+        assertTrue(p.reset(RenderReset(7,1,3)))
+        assertTrue(p.scene(scene))
+        val c=RenderCamera(id,1,0,RenderPoint(0,0),0,4096,3728,4059)
+        assertTrue(p.camera(c,1000))
+        finish(p,p.poll(0,true)!!,1)
+        val old=p.poll(0,true)!!
+        assertTrue(old.payload is RenderTxPolicy.Payload.Scene)
+        val nextId=id.copy(sceneRevision=2)
+        assertTrue(p.scene(scene.copy(identity=nextId)))
+        assertFalse(p.camera(c.copy(serial=2)))
+        assertTrue(p.camera(c.copy(identity=nextId,serial=3),1100))
+        finish(p,old,2)
+        val next=p.poll(0,true)!!
+        assertEquals(nextId,(next.payload as RenderTxPolicy.Payload.Scene).value.identity)
+        assertNull(p.poll(0,true))
+        finish(p,next,3)
+        val camera=p.poll(0,true)!!.payload as RenderTxPolicy.Payload.Camera
+        assertEquals(nextId,camera.value.identity)
+        assertEquals(1100L,camera.fixElapsedMs)
+    }
     @Test fun timeoutAndOldAck() {
         val p=start();val r=p.poll(0,true)!!;assertTrue(p.encoded(r,1));p.written(r,true,0)
         assertNull(p.poll(749,true));val retry=p.poll(750,true)!!

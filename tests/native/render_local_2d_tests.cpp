@@ -119,25 +119,25 @@ void test_replay_parity_adapter() {
   NavPresenter legacy;
   ReplayParityAdapter adapter;
   legacy.update(s);
-  adapter.offer(s,4,50,1000);
+  adapter.offer(s,4,50,1000,1,1);
   auto sample=adapter.compare(s,legacy,1000,true,1,1);
   CHECK(sample.normal==0 && sample.aligned==0);
   CHECK(adapter.matched()==1 && adapter.scenes_built()==1 && adapter.cameras_built()==1);
-  adapter.offer(s,4,50,1100);
+  adapter.offer(s,4,50,1100,1,1);
   CHECK(adapter.cameras_built()==1);
-  adapter.offer(s,4,50,1200);
+  adapter.offer(s,4,50,1200,1,1);
   CHECK(adapter.scenes_built()==1 && adapter.cameras_built()==2);
   s.route_view_point_count=3;s.route_view_points[2]={44.0005,7.0};
   legacy.update(s);
-  adapter.offer(s,4,50,1400);
+  adapter.offer(s,4,50,1250,2,1);
   CHECK(adapter.scenes_built()==2 && adapter.cameras_built()==3);
-  sample=adapter.compare(s,legacy,1400,true,2,1);
+  sample=adapter.compare(s,legacy,1250,true,2,1);
   CHECK(sample.normal==0 && sample.aligned==0);
   sample=adapter.compare(s,legacy,2500,true,2,1);
   CHECK(sample.normal==-1 && sample.view_status==RenderSceneCache::ViewStatus::Expired);
   CHECK(adapter.frames()==3 && adapter.matched()==2 && adapter.missing()==1);
   s.route_generation=6;
-  adapter.offer(s,4,65535,2600); // unknown fix age is not a camera
+  adapter.offer(s,4,65535,2600,2,1); // unknown fix age is not a camera
   legacy.update(s);
   sample=adapter.compare(s,legacy,2600,true,2,1);
   CHECK(sample.normal==-1 && adapter.cameras_built()==3);

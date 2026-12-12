@@ -66,24 +66,44 @@ internal class RenderShadowStream(
     private var token=0L
     private var generation=0L
     private var lastOffer=Long.MIN_VALUE
+    private var sharedPose=false
+    private var geometryDirty=false
     private var route:MotoBLERouteGeometry?=null
     private var map:MotoBLEMapScene?=null
     var enabled=false
         private set
 
-    fun connect(connection:Long,session:Long,capability:Boolean,frameSize:Int) {
+    fun connect(connection:Long,session:Long,capability:Boolean,frameSize:Int,sharedPose:Boolean=false) {
         disconnect()
         enabled=capability && frameSize>=100 && session in 1L..0xffffffffL
         this.session=session
-        tx.connect(connection,session,enabled,frameSize)
+        this.sharedPose=sharedPose
+        tx.connect(connection,session,enabled,frameSize,stageCamera=sharedPose)
     }
     fun disconnect() {
         releaseZoom();zoomUnavailable=false;lastZoom=null;lastZoomActive=null
         tx.disconnect();producer=RenderOffloadProducer();enabled=false;session=0;epoch=0
         armed=false;token=0;generation=0;lastOffer=Long.MIN_VALUE;route=null;map=null
+        sharedPose=false;geometryDirty=false
     }
-    fun route(value:MotoBLERouteGeometry) { if(enabled) route=value }
-    fun map(value:MotoBLEMapScene) { if(enabled) map=value }
+    fun route(value:MotoBLERouteGeometry) {
+        if(enabled) {
+            val old=route
+            if(old==null || old.routeToken!=value.routeToken || old.routeGeneration!=value.routeGeneration ||
+                old.coordinateSystem!=value.coordinateSystem || old.points!=value.points ||
+                old.waypointMarkers!=value.waypointMarkers) geometryDirty=true
+            route=value
+        }
+    }
+    fun map(value:MotoBLEMapScene) {
+        if(enabled) {
+            val old=map
+            if(old==null || old.viewOrigin!=value.viewOrigin || old.radiusM!=value.radiusM ||
+                old.coordinateSystem!=value.coordinateSystem || old.roads!=value.roads ||
+                old.buildings!=value.buildings) geometryDirty=true
+            map=value
+        }
+    }
 
     private fun reset(reason:Int):Boolean {
         if(epoch>=0xffffffffL) {enabled=false;return false}
@@ -111,7 +131,7 @@ internal class RenderShadowStream(
             invalidate(1)
             route=route?.takeIf { it.routeToken==s.routeToken && it.routeGeneration==s.routeGeneration }
         }
-        if(lastOffer!=Long.MIN_VALUE && now-lastOffer<200) return null
+        if(lastOffer!=Long.MIN_VALUE && now-lastOffer<200 && !(sharedPose && geometryDirty)) return null
         lastOffer=now
         val r=route?.takeIf { it.routeToken==s.routeToken && it.routeGeneration==s.routeGeneration }
             ?: return invalidate(4)
@@ -140,7 +160,9 @@ internal class RenderShadowStream(
                 result.scene?.let {
                     if(!tx.scene(it)) {invalidate(4);return "scene_rejected"}
                 }
-                // A fresh offer after the scene ACK will queue the camera.
+                geometryDirty=false
+                // Bit20 stages the newest camera immediately, but the sender
+                // still waits for the matching scene ACK before dispatch.
                 tx.camera(result.camera,result.fixElapsedMs)
                 null
             }

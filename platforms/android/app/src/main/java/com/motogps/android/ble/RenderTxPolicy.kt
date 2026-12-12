@@ -29,17 +29,19 @@ internal class RenderTxPolicy {
     private var retry:Pair<Payload,Int>?=null
     private var nextTicket=0L
     private var ready=false
+    private var stageCamera=false
     var failure:String?=null
         private set
 
-    fun connect(connection:Long,session:Long,mutualCapability:Boolean,frameSize:Int) {
+    fun connect(connection:Long,session:Long,mutualCapability:Boolean,frameSize:Int,stageCamera:Boolean=false) {
         disconnect()
         this.connection=connection
         this.session=session
+        this.stageCamera=stageCamera
         ready=connection>0 && session in 1L..0xffffffffL && mutualCapability && frameSize>=100
     }
     fun disconnect() {
-        ready=false;connection=0;session=0;epoch=0;serial=0;revision=0
+        ready=false;stageCamera=false;connection=0;session=0;epoch=0;serial=0;revision=0
         committed=null;reset=null;scene=null;camera=null;active=null;retry=null;failure=null
     }
     fun reset(value:RenderReset):Boolean {
@@ -64,7 +66,12 @@ internal class RenderTxPolicy {
         return true
     }
     fun camera(value:RenderCamera,fixElapsedMs:Long?=null):Boolean {
-        if(!ready || value.identity!=committed || value.identity.sceneRevision!=revision ||
+        val pendingIdentity=scene?.value?.identity ?:
+            (active?.dispatch?.payload as? Payload.Scene)?.value?.identity ?:
+            (retry?.first as? Payload.Scene)?.value?.identity
+        val identityAllowed=value.identity==committed ||
+            (stageCamera && value.identity==pendingIdentity)
+        if(!ready || !identityAllowed || value.identity.sceneRevision!=revision ||
             value.serial<=serial || MotoBLEProtocolCodec().renderCameraPayload(value)==null) return false
         serial=value.serial;camera=Payload.Camera(value,fixElapsedMs);return true
     }
@@ -98,7 +105,7 @@ internal class RenderTxPolicy {
         if(reset!=null) {p=reset!!;reset=null;attempt=1}
         else if(pendingRetry!=null) {p=pendingRetry.first;attempt=pendingRetry.second;retry=null}
         else if(scene!=null) {p=scene!!;scene=null;attempt=1}
-        else if(camera!=null) {p=camera!!;camera=null;attempt=1}
+        else if(camera!=null && camera!!.value.identity==committed) {p=camera!!;camera=null;attempt=1}
         else return null
         val dispatch=Dispatch(++nextTicket,connection,p)
         active=Active(dispatch,attempt)

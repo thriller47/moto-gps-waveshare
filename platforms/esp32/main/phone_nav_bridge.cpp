@@ -1511,7 +1511,8 @@ bool PhoneNavBridge::render_pending() {
 #endif
 #if defined(MOTO_ESP_REPLAY_PARITY)
   if (bench_measuring)
-    replay_parity_.offer(render_snapshot_,render_replay_token_,render_replay_fix_age_,monotonic_ms());
+    replay_parity_.offer(render_snapshot_,render_replay_token_,render_replay_fix_age_,monotonic_ms(),
+        render_geometry_sequence_,render_map_geometry_serial_);
 #endif
   if (navigation || motion) {
     if (render_snapshot_.state == moto::nav::NavState::Navigating &&

@@ -834,7 +834,7 @@ class MotoBLEManager(private val context: Context) {
                             status.sessionId==currentSessionId && status.maxFrameSize>=shadowFrameSize &&
                             (status.capabilities and cap)!=0L
                         shadow.connect(++shadowConnection,currentSessionId,mutual,
-                            minOf(shadowFrameSize,status.maxFrameSize))
+                            minOf(shadowFrameSize,status.maxFrameSize),sharedPose=renderModeAdvertised==2)
                         handshakeState = HandshakeState.COMPLETED
                         if(shadow.enabled) {
                             DiagnosticLog.event("RENDER_SHADOW","negotiated=true mode=$renderModeAdvertised frame=${minOf(shadowFrameSize,status.maxFrameSize)}")

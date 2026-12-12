@@ -21,7 +21,8 @@ class ReplayParityAdapter {
   };
 
   void offer(const nav::NavSnapshot& s,std::uint32_t token,
-      std::uint16_t recorded_fix_age,std::uint64_t now) {
+      std::uint16_t recorded_fix_age,std::uint64_t now,
+      std::uint64_t route_serial,std::uint64_t map_serial) {
     if (s.state!=nav::NavState::Navigating || !s.has_destination ||
         !s.has_route_view || !s.has_usable_fix || s.gnss_stale || s.off_route ||
         s.route_request_in_flight || !token || !s.route_generation ||
@@ -41,8 +42,9 @@ class ReplayParityAdapter {
       // Force zoom state reset across logical routes/lifecycle.
       zoom_.update_hud_only(nav::NavSnapshot{});
     }
-    if (offered_ && now>=last_offer_ && now-last_offer_<200) return;
-    offered_=true;last_offer_=now;
+    const bool changed=!offered_ || route_serial!=offered_route_serial_ || map_serial!=offered_map_serial_;
+    if (!changed && now>=last_offer_ && now-last_offer_<200) return;
+    offered_=true;last_offer_=now;offered_route_serial_=route_serial;offered_map_serial_=map_serial;
     // Recorded fix-event age is a proxy, not the original BLE fix_age_ms.
     // Unknown age (65535) and stale poses are never fabricated as fresh.
     if (!s.now_ms || now<s.now_ms || recorded_fix_age>1500 ||
@@ -163,7 +165,7 @@ class ReplayParityAdapter {
   LegacyMapBasis basis_{},committed_basis_{};
   std::optional<ble::RenderScene> scene_;
   bool active_=false,offered_=false;
-  std::uint64_t last_offer_=0;
+  std::uint64_t last_offer_=0,offered_route_serial_=0,offered_map_serial_=0;
   std::uint32_t token_=0,generation_=0,revision_=0,serial_=0,scene_basis_revision_=0;
   std::uint32_t frames_=0,matched_=0,mismatched_=0,missing_=0,
       aligned_tested_=0,aligned_matched_=0,scenes_built_=0,cameras_built_=0;

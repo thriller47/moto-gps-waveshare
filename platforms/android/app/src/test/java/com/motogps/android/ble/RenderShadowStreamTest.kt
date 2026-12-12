@@ -53,6 +53,25 @@ class RenderShadowStreamTest {
             assertTrue(s.frames(codec,ptr,camera,2501).isEmpty())
         } finally {codec.nativeDestroy(ptr)}
     }
+    @Test fun sharedPoseGeometryBypassesCameraThrottle() {
+        val s=stream()
+        s.connect(2,7,true,182,sharedPose=true)
+        s.route(route);s.map(map)
+        assertNull(s.offer(frame,alert,1100))
+        complete(s,s.tx.poll(1100,true)!!,1,1100)
+        complete(s,s.tx.poll(1100,true)!!,2,1100)
+        val initial=s.tx.poll(1100,true)!!
+        assertTrue(initial.payload is RenderTxPolicy.Payload.Camera)
+        complete(s,initial,3,1100)
+        val changed=route.copy(points=listOf(point,GeoPointE6(44000900,7000000)))
+        s.route(changed)
+        assertNull(s.offer(frame,alert,1150))
+        val replacement=s.tx.poll(1150,true)!!
+        assertEquals(2L,(replacement.payload as RenderTxPolicy.Payload.Scene).value.identity.sceneRevision)
+        complete(s,replacement,4,1150)
+        val camera=s.tx.poll(1150,true)!!.payload as RenderTxPolicy.Payload.Camera
+        assertEquals(2L,camera.value.identity.sceneRevision)
+    }
     @Test fun dynamicZoomIsEncodedAndClosedOnDisconnect() {
         var closed=0
         val s=RenderShadowStream {
