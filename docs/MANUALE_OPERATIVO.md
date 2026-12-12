@@ -1421,3 +1421,6 @@ Il test mattutino in movimento ha mostrato parità insufficiente. Eventi 17/18 n
 `moto-esp32 android-render-offload COM4 -RenderShadow -BenchScene Replay -ReplayFile "C:\\MotoGPS\\replay\\motogps-diagnostica-completa (1)(3).zip" -ReplayMode Standard`
 
 Usare percorso locale effettivo del primo ZIP mattutino. Attivare benchmark automatico e riavvio come E0 (TE OFF). Raccogliere seriale fino a REPLAY_PARITY_DONE/REPLAY_DONE. Non è replica del BLE reale/IMU: v1 non registra quei dati, origine strade sintetica, età fix da timestamp di registrazione, display legacy. Non usare dati per benchmark energia. Ripristinare firmware `moto-esp32 android-render-offload COM4 -RenderShadow` e aggiornare Android (`moto-android android-render-offload`) prima del successivo collaudo stradale. Nessun launcher nuovo. Non condividere firmware con fixture GPS privata.
+
+### E-INT2c.2a
+Ripetere identico comando Replay Standard + RenderShadow e confrontare REPLAY_PARITY_DONE con 168/4681. La percentuale normal ora misura geometria a posa condivisa, non due motori di movimento. Ripristinare firmware senza replay prima della strada. Nessuna reinstallazione launcher necessaria.

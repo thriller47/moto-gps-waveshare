@@ -15,8 +15,8 @@
 #include "render_scene_cache.hpp"
 #include "render_local_motion.hpp"
 #include "render_local_2d.hpp"
-#ifdef ESP_PLATFORM
 #include "render_parity_diagnostics.hpp"
+#ifdef ESP_PLATFORM
 #if defined(MOTO_ESP_REPLAY_PARITY)
 #include "render_replay_parity.hpp"
 #endif
@@ -148,10 +148,10 @@ class PhoneNavBridge {
 #ifdef ESP_PLATFORM
   std::uint64_t render_trial_log_ms_=0;
   unsigned render_trial_accepted_=0,render_trial_fallback_=0;
+#endif
   // MapScene basis is captured under state_mutex_ with its revision, then
   // copied alongside the render snapshot. Never transmitted or logged.
   moto::offload::LegacyMapBasis legacy_map_basis_{},render_map_basis_{};
-#endif
   std::uint64_t render_shadow_log_ms_=0;
   // References guarded by state_mutex_; motion follower and telemetry are
   // owned by the renderer only, not the RX or IMU tasks.

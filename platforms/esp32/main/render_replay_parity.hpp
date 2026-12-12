@@ -104,8 +104,6 @@ class ReplayParityAdapter {
         static_cast<std::uint16_t>(std::lround(196.0*MOTO_UI_CANVAS_WIDTH/360.0*16)),
         0,static_cast<std::uint8_t>(zoom_.ui_state().maneuver_map_zoom_active ? 3 : 1)};
     if (cache_.camera(camera,now)==ble::AckStatus::Ok) {
-      input_.speed_mps=s.speed_mps;
-      input_.speed_received_ms=s.now_ms;
       ++cameras_built_;
     }
   }
@@ -117,25 +115,27 @@ class ReplayParityAdapter {
     ++frames_;
     sample.compared=true;
     const auto view=cache_.view(now,&sample.view_status);
-    if (!view) {motion_.reset();++missing_;return sample;}
-    const auto camera=motion_.advance(cache_,*view,input_,now);
-    if (camera) {
-      sample.normal=static_cast<int>(prepare_parity_trial(*view->scene,*camera,
+    if (!view) {++missing_;return sample;}
+    const auto probe=align_probe_to_legacy(*view->scene,view->camera,predicted,
+        committed_basis_,token_,generation_,legacy.applied_zoom_factor(),
+        legacy.ui_state().maneuver_map_zoom_active!=0);
+    sample.aligned_status=probe.status;sample.raw_route=probe.route;
+    if (probe.camera && probe.route==RawRouteMatch::Match) {
+      sample.normal=static_cast<int>(prepare_parity_trial(*view->scene,*probe.camera,
           token_,generation_,legacy.ui_state(),scratch_));
-      if (sample.normal==0) ++matched_;
-      else ++mismatched_;
-    } else ++missing_;
-    if (aligned_sample) {
-      const auto probe=align_probe_to_legacy(*view->scene,view->camera,predicted,
-          committed_basis_,token_,generation_,legacy.applied_zoom_factor(),
-          legacy.ui_state().maneuver_map_zoom_active!=0);
-      sample.aligned_status=probe.status;sample.raw_route=probe.route;
-      if (probe.camera) {
-        sample.aligned=static_cast<int>(prepare_parity_trial(*view->scene,*probe.camera,
-            token_,generation_,legacy.ui_state(),scratch_));
-        ++aligned_tested_;
-        if (sample.aligned==0) ++aligned_matched_;
-      }
+    } else if (probe.route==RawRouteMatch::Counts) {
+      sample.normal=static_cast<int>(ParityResult::Counts);
+    } else if (probe.route==RawRouteMatch::Points) {
+      sample.normal=static_cast<int>(ParityResult::Route);
+    } else {
+      sample.normal=static_cast<int>(ParityResult::Invalid);
+    }
+    if (sample.normal==0) ++matched_;
+    else ++mismatched_;
+    if (aligned_sample && probe.camera && probe.route==RawRouteMatch::Match) {
+      sample.aligned=sample.normal;
+      ++aligned_tested_;
+      if (sample.aligned==0) ++aligned_matched_;
     }
     return sample;
   }
@@ -151,12 +151,10 @@ class ReplayParityAdapter {
   void clear() {
     if (!active_) return;
     active_=false;offered_=false;
-    cache_.disconnect();motion_.reset();scene_.reset();basis_={};
-    input_={};revision_=serial_=scene_basis_revision_=0;
+    cache_.disconnect();scene_.reset();basis_={};
+    revision_=serial_=scene_basis_revision_=0;
   }
   RenderSceneCache cache_;
-  LocalCameraMotion motion_;
-  LocalCameraMotion::MotionInput input_{};
   nav::NavPresenter zoom_;
   moto_ui_state_t scratch_{};
   LegacyMapBasis basis_{},committed_basis_{};

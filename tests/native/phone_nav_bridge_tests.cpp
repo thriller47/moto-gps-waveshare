@@ -781,10 +781,15 @@ void test_render_parity_trial_selects_matching_geometry_only() {
   pump(bridge);
   CHECK(presenter.ui_state().route_point_count==2);
   CHECK(!bridge.parity_applied_for_test());
+  MapScene map;
+  map.scene_revision=1;map.view_origin=geometry.view_origin;
+  map.roads.push_back({MapRoadClass::Residential,{geometry.view_origin,{44001000,7000000}}});
+  CHECK(bridge.on_message(make_message(map,14))==AckStatus::Ok);
   RenderScene s;s.identity={7,1,1,4,5};
   s.min_x=s.min_y=-1000;s.max_x=s.max_y=1000;
+  s.roads={{0,0},{0,-890}};s.spans={{0,2,3}};
   s.route={{0,0},{0,-890}}; // 111.195 m north, 1/8 m units
-  RenderCamera c{s.identity,1,0,{0,0},0,2333,3728,4059,0,1};
+  RenderCamera c{s.identity,1,0,{40,40},9000,4096,3728,4059,0,3}; // deliberately different phone pose
   CHECK(bridge.on_message(make_message(RenderReset{7,1,3},6))==AckStatus::Ok);
   CHECK(bridge.on_message(make_message(s,7))==AckStatus::Ok);
   CHECK(bridge.on_message(make_message(c,8))==AckStatus::Ok);

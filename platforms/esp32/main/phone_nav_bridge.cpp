@@ -211,9 +211,7 @@ void PhoneNavBridge::on_link_state(bool active) {
       render_shadow_starting_=render_shadow_ready_=false;
       render_trial_starting_=render_trial_ready_=false;
       render_shadow_log_ms_=0;
-#ifdef ESP_PLATFORM
       legacy_map_basis_={};
-#endif
       render_shadow_input_={};
       ++render_shadow_anchor_generation_;
 #endif
@@ -337,7 +335,7 @@ void PhoneNavBridge::update_replay_benchmark() {
         static_cast<unsigned>(sizeof(points) + sizeof(spans) + sizeof(routes) +
                               sizeof(scenes) + sizeof(snapshots) + sizeof(events)));
 #if defined(MOTO_ESP_REPLAY_PARITY)
-    ESP_LOGI(kTag,"REPLAY_PARITY_BEGIN source=reconstructed pose=recorded_phone imu=absent ble=absent basis=synthetic display=legacy");
+    ESP_LOGI(kTag,"REPLAY_PARITY_BEGIN source=reconstructed pose=shared_esp32 imu=absent ble=absent basis=synthetic display=legacy");
 #endif
     auto_bench_start_ms_ = monotonic_ms();
     {
@@ -1279,7 +1277,7 @@ moto::ble::AckStatus PhoneNavBridge::consume_map_scene(
         static_cast<std::uint8_t>(next_road);
     target.has_road_context = next_road > 0;
     target.map_scene_revision = input.scene_revision;
-#if defined(ESP_PLATFORM) && defined(MOTO_ESP_RENDER_SHADOW)
+#if defined(MOTO_ESP_RENDER_SHADOW)
     legacy_map_basis_={input.scene_revision,input.view_origin};
 #endif
   }
@@ -1361,7 +1359,7 @@ bool PhoneNavBridge::render_pending() {
 #ifdef ESP_PLATFORM
   std::uint16_t trial_local_scale=0;
   bool trial_local_zoom=false;
-  std::optional<moto::ble::RenderCamera> trial_motion_camera;
+  moto::offload::AlignedProbe trial_shared_pose;
   auto view_status=moto::offload::RenderSceneCache::ViewStatus::Disabled;
 #endif
 #endif
@@ -1434,7 +1432,7 @@ bool PhoneNavBridge::render_pending() {
       render_replay_token_=geometry_.complete && render_snapshot_.has_route_view &&
           geometry_.route_generation==render_snapshot_.route_generation ? geometry_.route_token : 0;
 #endif
-#if defined(ESP_PLATFORM) && defined(MOTO_ESP_RENDER_SHADOW)
+#if defined(MOTO_ESP_RENDER_SHADOW)
       render_map_basis_=legacy_map_basis_;
 #endif
     } else if (motion) {
@@ -1577,18 +1575,35 @@ bool PhoneNavBridge::render_pending() {
 #ifdef ESP_PLATFORM
     const auto probe_begin=static_cast<std::uint64_t>(esp_timer_get_time());
 #endif
-    const auto camera=render_shadow_motion_.advance(render_shadow_,*shadow_view,
-        shadow_input,monotonic_ms());
-    if (camera && trial_requested) {
+    // E-INT2c.2: one authoritative motion/zoom engine. Bit20 uses the
+    // existing predicted pose, not a second interpolator. The received
+    // camera remains a freshness/identity gate, not a competing pose.
+    // Bit19 retains independent motion for historical shadow diagnostics.
+    if (trial_requested) {
+      render_shadow_motion_.reset();
+      const auto probe=moto::offload::align_probe_to_legacy(
+          *shadow_view->scene,shadow_view->camera,render_snapshot_,
+          render_map_basis_,trial_token,trial_generation,
+          presenter_.applied_zoom_factor(),
+          presenter_.ui_state().maneuver_map_zoom_active!=0);
 #ifdef ESP_PLATFORM
-      trial_local_scale=camera->scale_q12;
-      trial_local_zoom=(camera->flags & 2U)!=0;
-      trial_motion_camera=*camera;
+      trial_shared_pose=probe;
 #endif
-      trial_result=moto::offload::prepare_parity_trial(*shadow_view->scene,*camera,
-          trial_token,trial_generation,presenter_.ui_state(),render_trial_ui_);
-      trial_candidate=trial_result==moto::offload::ParityResult::Ok;
-    } else if (camera) {
+      if (probe.camera && probe.route==moto::offload::RawRouteMatch::Match) {
+#ifdef ESP_PLATFORM
+        trial_local_scale=probe.camera->scale_q12;
+        trial_local_zoom=(probe.camera->flags & 2U)!=0;
+#endif
+        trial_result=moto::offload::prepare_parity_trial(*shadow_view->scene,*probe.camera,
+            trial_token,trial_generation,presenter_.ui_state(),render_trial_ui_);
+        trial_candidate=trial_result==moto::offload::ParityResult::Ok;
+      } else if (probe.route==moto::offload::RawRouteMatch::Counts) {
+        trial_result=moto::offload::ParityResult::Counts;
+      } else if (probe.route==moto::offload::RawRouteMatch::Points) {
+        trial_result=moto::offload::ParityResult::Route;
+      }
+    } else if (const auto camera=render_shadow_motion_.advance(render_shadow_,*shadow_view,
+        shadow_input,monotonic_ms())) {
       const moto::offload::LocalTransform2D transform(*camera);
       std::uint32_t checksum=0;
       const auto project=[&](moto::ble::RenderPoint p) {
@@ -1759,47 +1774,23 @@ bool PhoneNavBridge::render_pending() {
             shadow_view->camera.scale_q12,trial_local_scale,flags,
             static_cast<std::int32_t>(shadow_view->camera.camera_serial));
       }
-      // E-INT2c.1: on the sampled fallback only, isolate scene geometry
-      // from camera motion using the same legacy pose. This runs AFTER the
-      // LVGL lock is released; it can never select a published frame.
-      // Scratch is reused only when it was NOT published. BASE/DEBUG only.
+      // Same diagnostic event ABI; now the aligned pose is the normal
+      // trial pose. No second diagnostic projection or invented pose delta.
       if (moto_diag_mode()!=0) {
         using namespace moto::offload;
         int status=10+static_cast<int>(view_status);
         int aligned_result=-1,raw_route=0;
         const auto serial=shadow_view ? shadow_view->camera.camera_serial : 0U;
-        if (render_trial_applied_) {
-          status=static_cast<int>(AlignedProbeStatus::LiveMatched);
-        } else if (trial_candidate) {
-          status=static_cast<int>(AlignedProbeStatus::HandoffRejected);
-        } else if (shadow_view) {
-          const auto probe=align_probe_to_legacy(*shadow_view->scene,shadow_view->camera,
-              render_snapshot_,render_map_basis_,trial_token,trial_generation,
-              presenter_.applied_zoom_factor(),
-              presenter_.ui_state().maneuver_map_zoom_active!=0);
-          status=static_cast<int>(probe.status);
-          raw_route=static_cast<int>(probe.route);
-          if (probe.camera) {
-            aligned_result=static_cast<int>(prepare_parity_trial(
-                *shadow_view->scene,*probe.camera,trial_token,trial_generation,
-                presenter_.ui_state(),render_trial_ui_));
-            if (trial_motion_camera) {
-              const auto& a=*probe.camera;const auto& b=*trial_motion_camera;
-              const int center_cm=static_cast<int>(std::lround(
-                  std::hypot(double(a.center.x)-b.center.x,double(a.center.y)-b.center.y)*12.5));
-              int heading_delta=int(b.heading_cdeg)-a.heading_cdeg;
-              if (heading_delta>18000) heading_delta-=36000;
-              if (heading_delta<-18000) heading_delta+=36000;
-              moto_diag_event(MotoDiagEvent::RenderPoseDelta,center_cm,heading_delta,
-                  int(b.scale_q12)-a.scale_q12,
-                  static_cast<int>(std::lround(render_snapshot_.speed_mps*36.0)),
-                  static_cast<std::int32_t>(serial));
-            }
-          }
+        if (shadow_view) {
+          status=static_cast<int>(trial_shared_pose.status);
+          raw_route=static_cast<int>(trial_shared_pose.route);
+          if (trial_shared_pose.camera && trial_shared_pose.route==RawRouteMatch::Match)
+            aligned_result=static_cast<int>(trial_result);
         }
-        ESP_LOGI(kTag,"RENDER_ALIGNED status=%d live=%u aligned=%d raw_route=%d camera=%u",
-            status,static_cast<unsigned>(trial_result),aligned_result,raw_route,
-            static_cast<unsigned>(serial));
+        if (render_trial_applied_) status=static_cast<int>(AlignedProbeStatus::LiveMatched);
+        else if (trial_candidate) status=static_cast<int>(AlignedProbeStatus::HandoffRejected);
+        ESP_LOGI(kTag,"RENDER_SHARED_POSE status=%d result=%u raw_route=%d camera=%u",
+            status,static_cast<unsigned>(trial_result),raw_route,static_cast<unsigned>(serial));
         moto_diag_event(MotoDiagEvent::RenderAligned,status,
             static_cast<std::int32_t>(trial_result),aligned_result,raw_route,
             static_cast<std::int32_t>(serial));

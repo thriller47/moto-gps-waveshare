@@ -62,7 +62,8 @@ Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare
 | E-INT2b.1 | Implementato, da collaudare | Zoom nativo Android sulle finestre BLE, flag nativo, eventi RAM/BLE 13–16 nel ZIP BASE/DEBUG. Build/test e parità effettiva pendenti. |
 | E-INT2b.2a | Profilo zoom allineato, da collaudare | Primo test b.1: 62 frame accettati, 285 fallback; ultime 5 finestre 100%. Stream disattiva local-bend Nov17 (solo UI Android), conserva curve zoom ESP32, usa origine route BLE; decoder eventi 13–16 corretto. Solo rebuild Android. |
 | E-INT2c.1 | Implementato, da collaudare | Report mattutino: 11/31649 frame accettati in movimento, fallback normale. Probe stessa posa legacy solo diagnostico, raw route, verifica compatibilità map basis, cache reason e delta posa, ZIP eventi 17–18. |
-| E-INT2c.2 | Da fare, dopo diagnosi | Allineare modello di movimento/predizione, senza allentare confronto. |
+| E-INT2c.2a | Implementato, da collaudare | Posa unica ESP32 nel trial bit20 e replay, verifica geometria e freschezza invariata. |
+| E-INT2c.2b | Da fare | Separare posa/zoom dalla proiezione e memorizzare verifica scena per percorso autonomo. |
 | E-INT2c.3 | Da fare, dopo diagnosi | Ridurre churn scene e finestre senza camera valida. |
 | E-INT2c.4a | Implementato, da collaudare | Replay embedded + RenderShadow: ricostruzione scena e camera da v1, cache separata, confronto normale e posa allineata, display legacy. Non riproduce pacchetti BLE/IMU reali. |
 | E-INT2c.4b | Da fare | Collaudo replay e confronto con giro reale a dispositivo fissato; eventuale cattura V2 dei dati effettivi. |
