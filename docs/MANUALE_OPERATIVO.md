@@ -1424,3 +1424,6 @@ Usare percorso locale effettivo del primo ZIP mattutino. Attivare benchmark auto
 
 ### E-INT2c.2a
 Ripetere identico comando Replay Standard + RenderShadow e confrontare REPLAY_PARITY_DONE con 168/4681. La percentuale normal ora misura geometria a posa condivisa, non due motori di movimento. Ripristinare firmware senza replay prima della strada. Nessuna reinstallazione launcher necessaria.
+
+
+**E-INT2c.2b — geometry memo:** replay 75c033d: 3795/4120 (92.11%), 325 mismatches, 0 missing, 54/54 eligible aligned samples, 606/606 events, 32.95 FPS, projection+diagnostic 8415us. Separate static ordered geometry validation from dynamic pose validation. Render-task memo retains immutable scene shared ownership, route sequence, map mutation serial, basis/revision/counts; caches positive and negative geometric results only. Invalidates on replacement, no view, replay reset; freshness, navigation validity, pose bounds, full pixel comparator and handoff remain per frame. Replay uses same memo and emits REPLAY_GEOMETRY_MEMO checks/hits. No protocol change, no autonomous permission, no change to motion or scene cadence. Regression tests updated, not executed. Repeat identical Standard replay to quantify overhead reduction; no Android rebuild or launcher reinstall for replay. [skip ci].

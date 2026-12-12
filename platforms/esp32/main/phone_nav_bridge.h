@@ -152,6 +152,8 @@ class PhoneNavBridge {
   // MapScene basis is captured under state_mutex_ with its revision, then
   // copied alongside the render snapshot. Never transmitted or logged.
   moto::offload::LegacyMapBasis legacy_map_basis_{},render_map_basis_{};
+  std::uint64_t map_geometry_serial_=0,render_map_geometry_serial_=0;
+  moto::offload::AlignedGeometryMemo render_geometry_memo_;
   std::uint64_t render_shadow_log_ms_=0;
   // References guarded by state_mutex_; motion follower and telemetry are
   // owned by the renderer only, not the RX or IMU tasks.

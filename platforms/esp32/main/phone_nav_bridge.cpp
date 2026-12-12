@@ -212,6 +212,7 @@ void PhoneNavBridge::on_link_state(bool active) {
       render_trial_starting_=render_trial_ready_=false;
       render_shadow_log_ms_=0;
       legacy_map_basis_={};
+      ++map_geometry_serial_;
       render_shadow_input_={};
       ++render_shadow_anchor_generation_;
 #endif
@@ -391,6 +392,9 @@ void PhoneNavBridge::update_replay_benchmark() {
         target.road_context_polyline_count = static_cast<std::uint8_t>(s.spans);
         target.has_road_context = s.spans != 0;
         target.map_scene_revision = s.revision;
+#if defined(MOTO_ESP_REPLAY_PARITY)
+        ++map_geometry_serial_;
+#endif
         navigation = true;
       } else if (e.kind == 2) {
         const auto& s = snapshots[e.index];
@@ -1279,6 +1283,7 @@ moto::ble::AckStatus PhoneNavBridge::consume_map_scene(
     target.map_scene_revision = input.scene_revision;
 #if defined(MOTO_ESP_RENDER_SHADOW)
     legacy_map_basis_={input.scene_revision,input.view_origin};
+    ++map_geometry_serial_;
 #endif
   }
   ESP_LOGI(kTag,
@@ -1434,6 +1439,7 @@ bool PhoneNavBridge::render_pending() {
 #endif
 #if defined(MOTO_ESP_RENDER_SHADOW)
       render_map_basis_=legacy_map_basis_;
+      render_map_geometry_serial_=map_geometry_serial_;
 #endif
     } else if (motion) {
       render_snapshot_.heading_deg = snapshot_.heading_deg;
@@ -1481,6 +1487,7 @@ bool PhoneNavBridge::render_pending() {
           static_cast<unsigned>(replay_parity_.frames()),static_cast<unsigned>(replay_parity_.matched()),static_cast<unsigned>(replay_parity_.mismatched()),
           static_cast<unsigned>(replay_parity_.missing()),static_cast<unsigned>(replay_parity_.aligned_tested()),static_cast<unsigned>(replay_parity_.aligned_matched()),
           static_cast<unsigned>(replay_parity_.scenes_built()),static_cast<unsigned>(replay_parity_.cameras_built()));
+      ESP_LOGI(kTag,"REPLAY_GEOMETRY_MEMO checks=%u hits=%u",static_cast<unsigned>(replay_parity_.geometry_checks()),static_cast<unsigned>(replay_parity_.geometry_hits()));
       replay_parity_log_ms_=0;
     }
 #endif
@@ -1548,7 +1555,7 @@ bool PhoneNavBridge::render_pending() {
   if (bench_measuring) {
     const auto now=monotonic_ms();
     const bool report=!replay_parity_log_ms_ || now-replay_parity_log_ms_>=2000;
-    const auto sample=replay_parity_.compare(render_snapshot_,presenter_,now,report);
+    const auto sample=replay_parity_.compare(render_snapshot_,presenter_,now,report,render_geometry_sequence_,render_map_geometry_serial_);
     if (report) {
       replay_parity_log_ms_=now;
       ESP_LOGI(kTag,"REPLAY_PARITY frames=%u matched=%u mismatched=%u missing=%u normal=%d aligned=%d status=%d raw_route=%d cache=%d aligned_tested=%u aligned_matched=%u scenes=%u cameras=%u",
@@ -1565,6 +1572,7 @@ bool PhoneNavBridge::render_pending() {
   // local frame to the complete current legacy frame. Legacy is always
   // calculated in this trial: it is the oracle AND the fallback.
   if (!shadow_view) {
+    render_geometry_memo_.clear();
     render_shadow_motion_.reset();
 #ifdef ESP_PLATFORM
     render_shadow_probe_start_=render_shadow_probe_total_=0;
@@ -1581,9 +1589,10 @@ bool PhoneNavBridge::render_pending() {
     // Bit19 retains independent motion for historical shadow diagnostics.
     if (trial_requested) {
       render_shadow_motion_.reset();
-      const auto probe=moto::offload::align_probe_to_legacy(
-          *shadow_view->scene,shadow_view->camera,render_snapshot_,
-          render_map_basis_,trial_token,trial_generation,
+      const auto probe=render_geometry_memo_.align(
+          shadow_view->scene,shadow_view->camera,render_snapshot_,
+          render_map_basis_,render_geometry_sequence_,render_map_geometry_serial_,
+          trial_token,trial_generation,
           presenter_.applied_zoom_factor(),
           presenter_.ui_state().maneuver_map_zoom_active!=0);
 #ifdef ESP_PLATFORM
@@ -1714,6 +1723,7 @@ bool PhoneNavBridge::render_pending() {
         snapshot_.route_generation==render_snapshot_.route_generation &&
         geometry_sequence_==render_geometry_sequence_ &&
         snapshot_.map_scene_revision==render_snapshot_.map_scene_revision &&
+        map_geometry_serial_==render_map_geometry_serial_ &&
         (pending_render_flags_.load(std::memory_order_acquire)&RenderNavigation)==0U &&
         render_shadow_.current(*shadow_view,monotonic_ms())) {
       published=&render_trial_ui_;

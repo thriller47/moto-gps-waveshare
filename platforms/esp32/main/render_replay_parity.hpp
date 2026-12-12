@@ -109,15 +109,15 @@ class ReplayParityAdapter {
   }
 
   Sample compare(const nav::NavSnapshot& predicted,const nav::NavPresenter& legacy,
-      std::uint64_t now,bool aligned_sample) {
+      std::uint64_t now,bool aligned_sample,std::uint64_t route_serial,std::uint64_t map_serial) {
     Sample sample;
     if (predicted.state!=nav::NavState::Navigating || !predicted.has_route_view) return sample;
     ++frames_;
     sample.compared=true;
     const auto view=cache_.view(now,&sample.view_status);
-    if (!view) {++missing_;return sample;}
-    const auto probe=align_probe_to_legacy(*view->scene,view->camera,predicted,
-        committed_basis_,token_,generation_,legacy.applied_zoom_factor(),
+    if (!view) {geometry_memo_.clear();++missing_;return sample;}
+    const auto probe=geometry_memo_.align(view->scene,view->camera,predicted,
+        committed_basis_,route_serial,map_serial,token_,generation_,legacy.applied_zoom_factor(),
         legacy.ui_state().maneuver_map_zoom_active!=0);
     sample.aligned_status=probe.status;sample.raw_route=probe.route;
     if (probe.camera && probe.route==RawRouteMatch::Match) {
@@ -139,6 +139,8 @@ class ReplayParityAdapter {
     }
     return sample;
   }
+  std::uint32_t geometry_checks() const {return geometry_memo_.checks();}
+  std::uint32_t geometry_hits() const {return geometry_memo_.hits();}
   std::uint32_t frames() const {return frames_;}
   std::uint32_t matched() const {return matched_;}
   std::uint32_t mismatched() const {return mismatched_;}
@@ -151,10 +153,11 @@ class ReplayParityAdapter {
   void clear() {
     if (!active_) return;
     active_=false;offered_=false;
-    cache_.disconnect();scene_.reset();basis_={};
+    cache_.disconnect();scene_.reset();basis_={};geometry_memo_.clear();
     revision_=serial_=scene_basis_revision_=0;
   }
   RenderSceneCache cache_;
+  AlignedGeometryMemo geometry_memo_;
   nav::NavPresenter zoom_;
   moto_ui_state_t scratch_{};
   LegacyMapBasis basis_{},committed_basis_{};

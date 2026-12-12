@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <memory>
 #include "render_local_2d.hpp"
 #include "moto_nav_presenter.hpp"
 #include "moto_render_core.hpp"
@@ -63,26 +64,11 @@ inline bool same_quantized(ble::GeoPointE6 basis,const nav::Gcj02Point& p,
   return std::abs(east-q.x)<=0.50000001 && std::abs(south-q.y)<=0.50000001;
 }
 
-// Prepare a separate, never-published camera at the legacy display pose.
-// Snapshot and basis must be from the same render-task copy. No guess if
-// legacy map was replaced, has no roads, or its ordered points disagree.
-// The normal full-frame comparator is then run unchanged.
-inline AlignedProbe align_probe_to_legacy(const ble::RenderScene& scene,
-    const ble::RenderCamera& received, const nav::NavSnapshot& snapshot,
-    const LegacyMapBasis& basis, std::uint32_t token,std::uint32_t generation,
-    double legacy_zoom,bool legacy_zoom_active) noexcept {
+// Geometry-only check. No pose, camera freshness or permission is cached.
+inline AlignedProbe verify_aligned_geometry(const ble::RenderScene& scene,
+    const nav::NavSnapshot& snapshot,const LegacyMapBasis& basis) noexcept {
   AlignedProbe result;
-  if (!(scene.identity==received.identity) || !token ||
-      scene.identity.route_token!=token || scene.identity.route_generation!=generation ||
-      snapshot.route_generation!=generation ||
-      snapshot.state!=nav::NavState::Navigating || !snapshot.has_destination ||
-      !snapshot.has_usable_fix || snapshot.gnss_stale || snapshot.off_route ||
-      snapshot.route_request_in_flight || !snapshot.has_route_view ||
-      snapshot.route_view_point_count<2 ||
-      snapshot.route_view_point_count>nav::kRouteViewPointCapacity ||
-      received.perspective_percent!=0 || !std::isfinite(legacy_zoom) ||
-      legacy_zoom<1.0 || legacy_zoom>4.0 || !std::isfinite(snapshot.heading_deg))
-    return result;
+  if (snapshot.route_view_point_count>nav::kRouteViewPointCapacity) return result;
   result.status=AlignedProbeStatus::MissingBasis;
   if (!basis.revision || basis.revision!=snapshot.map_scene_revision ||
       !snapshot.has_road_context || !snapshot.road_context_point_count ||
@@ -112,6 +98,28 @@ inline AlignedProbe align_probe_to_legacy(const ble::RenderScene& scene,
     if (!same_quantized(basis.origin,snapshot.route_view_points[i],scene.route[i],east_scale)) {
       result.route=RawRouteMatch::Points;break;
     }
+  result.status=AlignedProbeStatus::Compared;
+  return result;
+}
+
+inline AlignedProbe align_verified_pose(const ble::RenderScene& scene,
+    const ble::RenderCamera& received, const nav::NavSnapshot& snapshot,
+    const LegacyMapBasis& basis, std::uint32_t token,std::uint32_t generation,
+    double legacy_zoom,bool legacy_zoom_active,AlignedProbe geometry) noexcept {
+  AlignedProbe result;
+  if (!(scene.identity==received.identity) || !token ||
+      scene.identity.route_token!=token || scene.identity.route_generation!=generation ||
+      snapshot.route_generation!=generation ||
+      snapshot.state!=nav::NavState::Navigating || !snapshot.has_destination ||
+      !snapshot.has_usable_fix || snapshot.gnss_stale || snapshot.off_route ||
+      snapshot.route_request_in_flight || !snapshot.has_route_view ||
+      snapshot.route_view_point_count<2 ||
+      snapshot.route_view_point_count>nav::kRouteViewPointCapacity ||
+      received.perspective_percent!=0 || !std::isfinite(legacy_zoom) ||
+      legacy_zoom<1.0 || legacy_zoom>4.0 || !std::isfinite(snapshot.heading_deg))
+    return result;
+  result=geometry;
+  if (result.status!=AlignedProbeStatus::Compared) return result;
   result.status=AlignedProbeStatus::PoseOutOfRange;
   const auto center=quantize_in_map_basis(basis.origin,snapshot.route_view_origin);
   if (!center || center->x<scene.min_x || center->x>scene.max_x ||
@@ -130,4 +138,53 @@ inline AlignedProbe align_probe_to_legacy(const ble::RenderScene& scene,
   result.status=AlignedProbeStatus::Compared;
   return result;
 }
+
+inline AlignedProbe align_probe_to_legacy(const ble::RenderScene& scene,
+    const ble::RenderCamera& received, const nav::NavSnapshot& snapshot,
+    const LegacyMapBasis& basis, std::uint32_t token,std::uint32_t generation,
+    double legacy_zoom,bool legacy_zoom_active) noexcept {
+  return align_verified_pose(scene,received,snapshot,basis,token,generation,
+      legacy_zoom,legacy_zoom_active,verify_aligned_geometry(scene,snapshot,basis));
+}
+
+// Render-task-owned memo. Caller MUST increment route/map serial on every
+// corresponding geometry replacement, including same revision after reset.
+// Retain shared ownership so allocator address reuse cannot alias a scene.
+// No hash collisions, no camera or HUD/marker proof, no autonomy permission.
+class AlignedGeometryMemo {
+ public:
+  AlignedProbe align(const std::shared_ptr<const ble::RenderScene>& scene,
+      const ble::RenderCamera& received,const nav::NavSnapshot& snapshot,
+      const LegacyMapBasis& basis,std::uint64_t route_serial,std::uint64_t map_serial,
+      std::uint32_t token,std::uint32_t generation,double zoom,bool zoom_active) noexcept {
+    if (!scene) return {};
+    if (scene_!=scene || route_serial_!=route_serial || map_serial_!=map_serial ||
+        basis_.revision!=basis.revision || basis_.origin.latitude_e6!=basis.origin.latitude_e6 ||
+        basis_.origin.longitude_e6!=basis.origin.longitude_e6 ||
+        map_revision_!=snapshot.map_scene_revision ||
+        has_roads_!=snapshot.has_road_context || route_count_!=snapshot.route_view_point_count ||
+        road_count_!=snapshot.road_context_point_count ||
+        span_count_!=snapshot.road_context_polyline_count) {
+      scene_=scene;route_serial_=route_serial;map_serial_=map_serial;basis_=basis;
+      map_revision_=snapshot.map_scene_revision;has_roads_=snapshot.has_road_context;
+      route_count_=snapshot.route_view_point_count;road_count_=snapshot.road_context_point_count;
+      span_count_=snapshot.road_context_polyline_count;
+      geometry_=verify_aligned_geometry(*scene,snapshot,basis);
+      ++checks_;
+    } else ++hits_;
+    return align_verified_pose(*scene,received,snapshot,basis,token,generation,
+        zoom,zoom_active,geometry_);
+  }
+  void clear() noexcept { scene_.reset();geometry_={}; }
+  std::uint32_t checks() const noexcept {return checks_;}
+  std::uint32_t hits() const noexcept {return hits_;}
+ private:
+  std::shared_ptr<const ble::RenderScene> scene_;
+  LegacyMapBasis basis_{};
+  AlignedProbe geometry_{};
+  std::uint64_t route_serial_=0,map_serial_=0;
+  std::uint32_t map_revision_=0,checks_=0,hits_=0;
+  std::size_t route_count_=0,road_count_=0,span_count_=0;
+  bool has_roads_=false;
+};
 } // namespace moto::offload

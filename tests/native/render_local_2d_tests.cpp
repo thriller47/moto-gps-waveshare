@@ -68,7 +68,34 @@ void test_aligned_diagnostic_separates_pose_from_scene() {
   wrong_basis=basis;wrong_basis.origin.longitude_e6+=100;
   CHECK(align_probe_to_legacy(scene,received,nav,wrong_basis,4,5,1.0,false).status==
       AlignedProbeStatus::RoadPointsMismatch);
+  AlignedGeometryMemo memo;
+  const auto immutable=std::make_shared<const RenderScene>(scene);
+  auto cached=[&](std::uint64_t route_serial,std::uint64_t map_serial) {
+    return memo.align(immutable,received,nav,basis,route_serial,map_serial,4,5,1.0,false);
+  };
+  CHECK(cached(1,1).route==RawRouteMatch::Match);
+  nav.heading_deg=80;
+  CHECK(cached(1,1).camera->heading_cdeg==8000);
+  CHECK(memo.checks()==1 && memo.hits()==1);
+  nav.route_view_points[1].latitude_deg+=0.0001;
+  CHECK(cached(2,1).route==RawRouteMatch::Points);
+  nav.route_view_points[1].latitude_deg=44.0004;
+  CHECK(cached(3,1).route==RawRouteMatch::Match);
+  nav.road_context_points[1].latitude_deg+=0.0001;
+  CHECK(cached(3,2).status==AlignedProbeStatus::RoadPointsMismatch);
+  nav.road_context_points[1].latitude_deg=44.0002;
+  CHECK(cached(3,3).route==RawRouteMatch::Match);
+  auto replacement=std::make_shared<const RenderScene>(changed);
+  CHECK(memo.align(replacement,received,nav,basis,3,3,4,5,1.0,false).status==
+      AlignedProbeStatus::RoadLayoutMismatch);
+  CHECK(cached(3,3).route==RawRouteMatch::Match);
+  nav.gnss_stale=true;
+  CHECK(!cached(3,3).camera);
+  nav.gnss_stale=false;
+  memo.clear();
+  CHECK(cached(3,3).camera);
   nav.route_view_origin.latitude_deg=44.002;
+  CHECK(cached(3,3).status==AlignedProbeStatus::PoseOutOfRange);
   CHECK(align_probe_to_legacy(scene,received,nav,basis,4,5,1.0,false).status==
       AlignedProbeStatus::PoseOutOfRange);
   nav.gnss_stale=true;
@@ -93,7 +120,7 @@ void test_replay_parity_adapter() {
   ReplayParityAdapter adapter;
   legacy.update(s);
   adapter.offer(s,4,50,1000);
-  auto sample=adapter.compare(s,legacy,1000,true);
+  auto sample=adapter.compare(s,legacy,1000,true,1,1);
   CHECK(sample.normal==0 && sample.aligned==0);
   CHECK(adapter.matched()==1 && adapter.scenes_built()==1 && adapter.cameras_built()==1);
   adapter.offer(s,4,50,1100);
@@ -104,15 +131,15 @@ void test_replay_parity_adapter() {
   legacy.update(s);
   adapter.offer(s,4,50,1400);
   CHECK(adapter.scenes_built()==2 && adapter.cameras_built()==3);
-  sample=adapter.compare(s,legacy,1400,true);
+  sample=adapter.compare(s,legacy,1400,true,2,1);
   CHECK(sample.normal==0 && sample.aligned==0);
-  sample=adapter.compare(s,legacy,2500,true);
+  sample=adapter.compare(s,legacy,2500,true,2,1);
   CHECK(sample.normal==-1 && sample.view_status==RenderSceneCache::ViewStatus::Expired);
   CHECK(adapter.frames()==3 && adapter.matched()==2 && adapter.missing()==1);
   s.route_generation=6;
   adapter.offer(s,4,65535,2600); // unknown fix age is not a camera
   legacy.update(s);
-  sample=adapter.compare(s,legacy,2600,true);
+  sample=adapter.compare(s,legacy,2600,true,2,1);
   CHECK(sample.normal==-1 && adapter.cameras_built()==3);
 }
 
