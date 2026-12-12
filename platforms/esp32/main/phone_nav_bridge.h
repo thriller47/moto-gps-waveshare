@@ -17,6 +17,9 @@
 #include "render_local_2d.hpp"
 #ifdef ESP_PLATFORM
 #include "render_parity_diagnostics.hpp"
+#if defined(MOTO_ESP_REPLAY_PARITY)
+#include "render_replay_parity.hpp"
+#endif
 #endif
 #endif
 
@@ -198,6 +201,13 @@ class PhoneNavBridge {
   std::uint32_t replay_max_late_ms_ = 0;
   std::uint32_t replay_late_over_100_ = 0;
   std::uint32_t replay_max_batch_ = 0;
+#if defined(MOTO_ESP_REPLAY_PARITY)
+  // Playback task writes recorded age under state_mutex_; renderer owns adapter.
+  std::uint16_t replay_fix_age_=65535,render_replay_fix_age_=65535;
+  std::uint32_t render_replay_token_=0;
+  moto::offload::ReplayParityAdapter replay_parity_{};
+  std::uint64_t replay_parity_log_ms_=0;
+#endif
 #endif
 #endif
   MotionHeadingFusion heading_fusion_;

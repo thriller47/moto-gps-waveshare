@@ -1415,3 +1415,9 @@ Dopo il primo collaudo con 62 frame accettati, lo stream Android usa il profilo 
 ### E-INT2c.1 — diagnosi dinamica
 
 Il test mattutino in movimento ha mostrato parità insufficiente. Eventi 17/18 nello ZIP (BASE/DEBUG) distinguono camera assente/scaduta, confronto geometria a posa legacy e delta posa. Il confronto aggiuntivo è diagnostico, non sostituisce frame. Richiede Android e ESP32 aggiornati al checkpoint coordinato. Non eseguire Replay+RenderShadow embedded: prima serve l'adattatore replay. Non cambiare clock o tolleranze. Legenda README nello ZIP.
+
+### E-INT2c.4a — replay parità ricostruito
+
+`moto-esp32 android-render-offload COM4 -RenderShadow -BenchScene Replay -ReplayFile "C:\\MotoGPS\\replay\\motogps-diagnostica-completa (1)(3).zip" -ReplayMode Standard`
+
+Usare percorso locale effettivo del primo ZIP mattutino. Attivare benchmark automatico e riavvio come E0 (TE OFF). Raccogliere seriale fino a REPLAY_PARITY_DONE/REPLAY_DONE. Non è replica del BLE reale/IMU: v1 non registra quei dati, origine strade sintetica, età fix da timestamp di registrazione, display legacy. Non usare dati per benchmark energia. Ripristinare firmware `moto-esp32 android-render-offload COM4 -RenderShadow` e aggiornare Android (`moto-android android-render-offload`) prima del successivo collaudo stradale. Nessun launcher nuovo. Non condividere firmware con fixture GPS privata.

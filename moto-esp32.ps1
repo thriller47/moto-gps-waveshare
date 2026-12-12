@@ -118,7 +118,7 @@ try {
     $buildArgs = @('-DSDKCONFIG_DEFAULTS='+$defaults)
     $cmakeSource = Get-Content main/CMakeLists.txt -Raw
     if ($cmakeSource.Contains('MOTO_ESP_RENDER_SHADOW')) {
-        if ($RenderShadow -and $BenchScene -eq 'Replay') { throw 'RenderShadow requires live BLE, not embedded replay.' }
+        if ($RenderShadow -and $BenchScene -eq 'Replay' -and -not $cmakeSource.Contains('MOTO_ESP_REPLAY_PARITY')) { throw 'This branch has no embedded replay parity adapter.' }
         $shadowFlag = if ($RenderShadow) { 'ON' } else { 'OFF' }
         $buildArgs += "-DMOTO_ESP_RENDER_SHADOW=$shadowFlag"
     } elseif ($RenderShadow) { throw 'Branch has no RenderShadow experiment.' }

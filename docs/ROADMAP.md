@@ -64,7 +64,8 @@ Nuovo obiettivo concordato 08/12: **25–30 FPS stabili**, frame pacing regolare
 | E-INT2c.1 | Implementato, da collaudare | Report mattutino: 11/31649 frame accettati in movimento, fallback normale. Probe stessa posa legacy solo diagnostico, raw route, verifica compatibilità map basis, cache reason e delta posa, ZIP eventi 17–18. |
 | E-INT2c.2 | Da fare, dopo diagnosi | Allineare modello di movimento/predizione, senza allentare confronto. |
 | E-INT2c.3 | Da fare, dopo diagnosi | Ridurre churn scene e finestre senza camera valida. |
-| E-INT2c.4 | Da fare (adattatore prima di nuovi test) | Riprodurre il giro mattutino; modalità Replay+Shadow non ancora integrata, mantenere confronto indipendente. |
+| E-INT2c.4a | Implementato, da collaudare | Replay embedded + RenderShadow: ricostruzione scena e camera da v1, cache separata, confronto normale e posa allineata, display legacy. Non riproduce pacchetti BLE/IMU reali. |
+| E-INT2c.4b | Da fare | Collaudo replay e confronto con giro reale a dispositivo fissato; eventuale cattura V2 dei dati effettivi. |
 | E-INT2b.2 | Da fare, dopo E-INT2c | Parità continua e prove semantiche di copertura, progress, alert e handoff atomico indipendente, poi bit18 autonomo. Nessun risparmio dichiarato dal confronto doppio. |
 | E3a | Selettore sperimentale | Legacy/Shadow/Parità 2D senza reflash (riconnessione); live autonomo e collaudo pendenti. |
 | E3b | Da fare | Conservare topologia/uscite, pre-clipping e semplificazione conservativa, valutare cap punti e primitive vs pixel equivalence, memoria e qualità. |

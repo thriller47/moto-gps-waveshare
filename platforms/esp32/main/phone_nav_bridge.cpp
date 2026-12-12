@@ -336,6 +336,9 @@ void PhoneNavBridge::update_replay_benchmark() {
         static_cast<unsigned long>(scenes_count),
         static_cast<unsigned>(sizeof(points) + sizeof(spans) + sizeof(routes) +
                               sizeof(scenes) + sizeof(snapshots) + sizeof(events)));
+#if defined(MOTO_ESP_REPLAY_PARITY)
+    ESP_LOGI(kTag,"REPLAY_PARITY_BEGIN source=reconstructed pose=recorded_phone imu=absent ble=absent basis=synthetic display=legacy");
+#endif
     auto_bench_start_ms_ = monotonic_ms();
     {
       const std::lock_guard<std::mutex> lock(state_mutex_);
@@ -417,6 +420,9 @@ void PhoneNavBridge::update_replay_benchmark() {
         target.distance_to_next_maneuver_m = target.has_next_maneuver ? s.turn : 0;
         target.now_ms = monotonic_ms();
         target.last_fix_ms = target.now_ms;
+#if defined(MOTO_ESP_REPLAY_PARITY)
+        replay_fix_age_=s.fix_age_ms;
+#endif
         char id[20]{};
         std::snprintf(id, sizeof(id), "ble-%08lx", static_cast<unsigned long>(s.token));
         target.route_id = id;
@@ -1423,6 +1429,11 @@ bool PhoneNavBridge::render_pending() {
       // copying the heavy road/building/route arrays on every motion tick.
       render_snapshot_ = snapshot_;
       render_geometry_sequence_ = geometry_sequence_;
+#if defined(MOTO_ESP_REPLAY_PARITY)
+      render_replay_fix_age_=replay_fix_age_;
+      render_replay_token_=geometry_.complete && render_snapshot_.has_route_view &&
+          geometry_.route_generation==render_snapshot_.route_generation ? geometry_.route_token : 0;
+#endif
 #if defined(ESP_PLATFORM) && defined(MOTO_ESP_RENDER_SHADOW)
       render_map_basis_=legacy_map_basis_;
 #endif
@@ -1465,7 +1476,18 @@ bool PhoneNavBridge::render_pending() {
     nav_bench_projection = nav_bench_proj_max = nav_bench_lock_max = nav_bench_apply_max = 0;
     nav_bench_count = nav_bench_timeouts = 0;
   }
-  if (bench_phase >= moto_auto_benchmark::kPhaseCount) return false;
+  if (bench_phase >= moto_auto_benchmark::kPhaseCount) {
+#if defined(MOTO_ESP_REPLAY_PARITY)
+    if (replay_parity_log_ms_) {
+      ESP_LOGI(kTag,"REPLAY_PARITY_DONE frames=%u matched=%u mismatched=%u missing=%u aligned_tested=%u aligned_matched=%u scenes=%u cameras=%u",
+          static_cast<unsigned>(replay_parity_.frames()),static_cast<unsigned>(replay_parity_.matched()),static_cast<unsigned>(replay_parity_.mismatched()),
+          static_cast<unsigned>(replay_parity_.missing()),static_cast<unsigned>(replay_parity_.aligned_tested()),static_cast<unsigned>(replay_parity_.aligned_matched()),
+          static_cast<unsigned>(replay_parity_.scenes_built()),static_cast<unsigned>(replay_parity_.cameras_built()));
+      replay_parity_log_ms_=0;
+    }
+#endif
+    return false;
+  }
   const bool bench_measuring = bench_phase >= 0;
   const auto bench_projection_start = bench_measuring ? esp_timer_get_time() : 0;
   if (bench_measuring) {
@@ -1481,6 +1503,10 @@ bool PhoneNavBridge::render_pending() {
   // display mutex so the LVGL worker can finish the previous flush in parallel.
 #ifdef ESP_PLATFORM
   if (trace_render) moto_diag_event(MotoDiagEvent::RenderPhase, 2);
+#endif
+#if defined(MOTO_ESP_REPLAY_PARITY)
+  if (bench_measuring)
+    replay_parity_.offer(render_snapshot_,render_replay_token_,render_replay_fix_age_,monotonic_ms());
 #endif
   if (navigation || motion) {
     if (render_snapshot_.state == moto::nav::NavState::Navigating &&
@@ -1520,6 +1546,22 @@ bool PhoneNavBridge::render_pending() {
     }
     presenter_.update(render_snapshot_);
   }
+#if defined(MOTO_ESP_REPLAY_PARITY)
+  if (bench_measuring) {
+    const auto now=monotonic_ms();
+    const bool report=!replay_parity_log_ms_ || now-replay_parity_log_ms_>=2000;
+    const auto sample=replay_parity_.compare(render_snapshot_,presenter_,now,report);
+    if (report) {
+      replay_parity_log_ms_=now;
+      ESP_LOGI(kTag,"REPLAY_PARITY frames=%u matched=%u mismatched=%u missing=%u normal=%d aligned=%d status=%d raw_route=%d cache=%d aligned_tested=%u aligned_matched=%u scenes=%u cameras=%u",
+          static_cast<unsigned>(replay_parity_.frames()),static_cast<unsigned>(replay_parity_.matched()),static_cast<unsigned>(replay_parity_.mismatched()),
+          static_cast<unsigned>(replay_parity_.missing()),sample.normal,sample.aligned,
+          static_cast<int>(sample.aligned_status),static_cast<int>(sample.raw_route),
+          static_cast<int>(sample.view_status),static_cast<unsigned>(replay_parity_.aligned_tested()),static_cast<unsigned>(replay_parity_.aligned_matched()),
+          static_cast<unsigned>(replay_parity_.scenes_built()),static_cast<unsigned>(replay_parity_.cameras_built()));
+    }
+  }
+#endif
 #if defined(MOTO_ESP_RENDER_SHADOW)
   // Bit19 is probe only. Bit20 compares an independently projected
   // local frame to the complete current legacy frame. Legacy is always
@@ -1642,7 +1684,11 @@ bool PhoneNavBridge::render_pending() {
   const moto_ui_state_t* published=&presenter_.ui_state();
 #if defined(MOTO_ESP_RENDER_SHADOW)
   render_trial_applied_=false;
-  if (trial_candidate && shadow_view) {
+  if (trial_candidate && shadow_view
+#if defined(MOTO_ESP_REPLAY_PARITY)
+      && !bench_measuring
+#endif
+      ) {
     const std::unique_lock<std::mutex> state_lock(state_mutex_,std::try_to_lock);
     if (state_lock.owns_lock() && render_trial_ready_ &&
         snapshot_.state==moto::nav::NavState::Navigating &&

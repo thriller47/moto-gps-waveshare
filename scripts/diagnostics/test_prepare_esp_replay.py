@@ -38,6 +38,15 @@ class ReplayTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             make_header(fixture(), "Standard", 100)
 
+    def test_recorded_fix_age_not_invented(self):
+        rows = [dict(type="meta", schema="moto-replay-v1", t_ms=0)] + fixture()
+        rows.insert(4, dict(type="fix", t_ms=500, accuracy_m=4))
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "trace.jsonl"
+            p.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+            snapshots = [e for e in read_trace(p) if e["type"] == "snapshot"]
+            self.assertEqual([e["_fix_age"] for e in snapshots[:3]], [65535, 500, 1500])
+
     def test_original_zip_and_bad_capacity(self):
         rows = [dict(type="meta", schema="moto-replay-v1", t_ms=0)] + fixture()
         with tempfile.TemporaryDirectory() as d:

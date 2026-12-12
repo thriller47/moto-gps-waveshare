@@ -72,6 +72,7 @@ def read_trace(path):
     events = []
     last_t = -1
     accuracy = -1.0
+    last_fix_t = None
     meta = False
     for line_no, line in enumerate(data.splitlines(), 1):
         if not line.strip():
@@ -89,11 +90,14 @@ def read_trace(path):
                 meta = True
             elif kind == "fix":
                 accuracy = number(e.get("accuracy_m", -1), -1, 100000, "accuracy")
+                last_fix_t = t
             elif kind in KINDS:
                 if kind == "snapshot":
                     coordinate([e["lat"], e["lon"]])
                     route_key(e)
                     e["_accuracy"] = max(0.0, accuracy)
+                    # Recorder event age, NOT the original GNSS or BLE timestamp.
+                    e["_fix_age"] = min(65535, t - last_fix_t) if last_fix_t is not None else 65535
                 elif kind == "route":
                     route_key(e)
                     point(e["origin"])
@@ -233,7 +237,7 @@ def make_header(events, mode, start_sec=-1):
                               integer(e["speed_limit"], 0, 65535, "speed limit"),
                               STATES[e["state"]], NETWORKS[e["network"]], MANEUVERS[e["maneuver"]],
                               integer(e["exit"], 0, 255, "roundabout exit"),
-                              int(e["has_turn"])))
+                              int(e["has_turn"]), integer(e.get("_fix_age", 65535), 0, 65535, "recorded fix age")))
         else:
             idx = (e["reached"] << 8) | e["total"]
         timeline.append((t, KINDS[kind], idx))
@@ -254,7 +258,7 @@ def make_header(events, mode, start_sec=-1):
         "struct Scene { uint32_t revision, first_point, first_span, points, spans; };",
         "struct Snapshot { double lat, lon; float heading, speed, accuracy;",
         "  uint32_t token, generation, turn, remaining, total, progress, duration;",
-        "  uint16_t limit; uint8_t state, network, maneuver, exit, has_turn; };",
+        "  uint16_t limit; uint8_t state, network, maneuver, exit, has_turn; uint16_t fix_age_ms; };",
         "struct Event { uint32_t ms, kind, index; };",
         f'inline constexpr char mode[] = "{mode}";',
         f'inline constexpr char hash[] = "{digest}";',

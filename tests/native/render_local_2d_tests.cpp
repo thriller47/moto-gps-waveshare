@@ -1,5 +1,6 @@
 #include "render_local_2d.hpp"
 #include "render_parity_diagnostics.hpp"
+#include "render_replay_parity.hpp"
 #include "moto_render_core.hpp"
 #include "moto_nav_presenter.hpp"
 #include <cstdlib>
@@ -75,8 +76,49 @@ void test_aligned_diagnostic_separates_pose_from_scene() {
       AlignedProbeStatus::InvalidNavigation);
 }
 
+void test_replay_parity_adapter() {
+  using namespace moto::nav;
+  NavSnapshot s{};
+  s.state=NavState::Navigating;s.network=moto::nav::NetworkState::Online;
+  s.has_destination=s.has_usable_fix=s.has_route_view=s.has_road_context=true;
+  s.gnss_stale=false;s.route_id="ble-00000004";s.route_generation=5;
+  s.map_scene_revision=1;s.route_view_origin={44.0,7.0};s.position={44.0,7.0};
+  s.route_view_point_count=2;s.route_view_points[0]={44.0,7.0};
+  s.route_view_points[1]={44.0004,7.0};
+  s.road_context_point_count=2;s.road_context_polyline_count=1;
+  s.road_context_points[0]={44.0,7.0};s.road_context_points[1]={44.0,7.0004};
+  s.road_context_polylines[0]={0,2,RoadContextClass::Residential};
+  s.now_ms=1000;
+  NavPresenter legacy;
+  ReplayParityAdapter adapter;
+  legacy.update(s);
+  adapter.offer(s,4,50,1000);
+  auto sample=adapter.compare(s,legacy,1000,true);
+  CHECK(sample.normal==0 && sample.aligned==0);
+  CHECK(adapter.matched()==1 && adapter.scenes_built()==1 && adapter.cameras_built()==1);
+  adapter.offer(s,4,50,1100);
+  CHECK(adapter.cameras_built()==1);
+  adapter.offer(s,4,50,1200);
+  CHECK(adapter.scenes_built()==1 && adapter.cameras_built()==2);
+  s.route_view_point_count=3;s.route_view_points[2]={44.0005,7.0};
+  legacy.update(s);
+  adapter.offer(s,4,50,1400);
+  CHECK(adapter.scenes_built()==2 && adapter.cameras_built()==3);
+  sample=adapter.compare(s,legacy,1400,true);
+  CHECK(sample.normal==0 && sample.aligned==0);
+  sample=adapter.compare(s,legacy,2500,true);
+  CHECK(sample.normal==-1 && sample.view_status==RenderSceneCache::ViewStatus::Expired);
+  CHECK(adapter.frames()==3 && adapter.matched()==2 && adapter.missing()==1);
+  s.route_generation=6;
+  adapter.offer(s,4,65535,2600); // unknown fix age is not a camera
+  legacy.update(s);
+  sample=adapter.compare(s,legacy,2600,true);
+  CHECK(sample.normal==-1 && adapter.cameras_built()==3);
+}
+
 int main() {
   test_aligned_diagnostic_separates_pose_from_scene();
+  test_replay_parity_adapter();
   RenderScene s;
   s.identity={7,1,1,4,5};s.min_x=s.min_y=-1000;s.max_x=s.max_y=1000;
   s.route={{0,0},{0,-800},{800,-800}};

@@ -211,7 +211,7 @@ add_test(NAME render_scene_cache_tests COMMAND render_scene_cache_tests)
 
 add_executable(render_local_2d_tests render_local_2d_tests.cpp)
 target_include_directories(render_local_2d_tests PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../platforms/esp32/main")
-target_link_libraries(render_local_2d_tests PRIVATE moto_ble_protocol moto_nav_presenter)
+target_link_libraries(render_local_2d_tests PRIVATE moto_ble_protocol moto_nav_presenter Threads::Threads)
 target_compile_features(render_local_2d_tests PRIVATE cxx_std_17)
 add_test(NAME render_local_2d_tests COMMAND render_local_2d_tests)
 
