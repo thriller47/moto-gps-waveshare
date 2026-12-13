@@ -577,10 +577,8 @@ void NavPresenter::update_hud_only(const NavSnapshot& snapshot) {
   curve_prev_fix_=roundabout_prev_fix_=false;
 }
 
-void NavPresenter::update(const NavSnapshot& snapshot) {
+void NavPresenter::update_zoom_only(const NavSnapshot& snapshot) {
   map_hud(snapshot);
-  ui_state_.route_geometry_signature = route_geometry_signature(snapshot);
-  ui_state_.map_scene_revision = snapshot.map_scene_revision;
   ui_state_.maneuver_map_zoom_active =
       maneuver_zoom_available(snapshot) ? 1U : 0U;
   // The route and roads share one rider-centred transform. Besides
@@ -738,6 +736,12 @@ void NavPresenter::update(const NavSnapshot& snapshot) {
     applied_zoom_factor_ = benchmark_zoom_;
     ui_state_.maneuver_map_zoom_active = benchmark_zoom_ > 1.0 ? 1U : 0U;
   }
+}
+
+void NavPresenter::update(const NavSnapshot& snapshot) {
+  update_zoom_only(snapshot);
+  ui_state_.route_geometry_signature = route_geometry_signature(snapshot);
+  ui_state_.map_scene_revision = snapshot.map_scene_revision;
   const MapTransform transform = map_transform(snapshot, applied_zoom_factor_);
   project_route_view(snapshot, transform, ui_state_);
   project_waypoint_markers(snapshot, transform, ui_state_);

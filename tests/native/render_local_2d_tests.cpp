@@ -123,6 +123,18 @@ void test_replay_parity_adapter() {
   auto sample=adapter.compare(s,legacy,1000,true,1,1);
   CHECK(sample.normal==0 && sample.aligned==0);
   CHECK(adapter.matched()==1 && adapter.scenes_built()==1 && adapter.cameras_built()==1);
+  NavPresenter zoom_only;
+  zoom_only.update_zoom_only(s);
+  CHECK(zoom_only.ui_state().route_point_count==0 && zoom_only.ui_state().road_point_count==0);
+  CHECK(zoom_only.applied_zoom_factor()==legacy.applied_zoom_factor());
+  moto_ui_state_t local{};
+  CHECK(adapter.render_only(s,zoom_only,1000,1,1,local));
+  CHECK(local.route_point_count==2 && local.road_point_count==2 && adapter.only_current(1000));
+  auto changed=s;changed.route_view_points[1].latitude_deg+=0.0001;
+  CHECK(!adapter.render_only(changed,zoom_only,1000,2,1,local));
+  CHECK(local.route_point_count==0 && local.road_point_count==0);
+  CHECK(adapter.render_only(s,zoom_only,1000,1,1,local));
+  CHECK(!adapter.only_current(2501));
   adapter.offer(s,4,50,1100,1,1);
   CHECK(adapter.cameras_built()==1);
   adapter.offer(s,4,50,1200,1,1);

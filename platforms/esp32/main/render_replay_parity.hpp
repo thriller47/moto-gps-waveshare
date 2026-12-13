@@ -93,7 +93,7 @@ class ReplayParityAdapter {
       scene_=std::move(candidate);scene_basis_revision_=basis_.revision;committed_basis_=basis_;
       ++scenes_built_;
     }
-    zoom_.update(s);
+    zoom_.update_zoom_only(s);
     const auto factor=zoom_.applied_zoom_factor();
     if (!std::isfinite(factor) || factor<1 || factor>4) return;
     auto heading=std::fmod(static_cast<double>(s.heading_deg),360.0);
@@ -141,6 +141,28 @@ class ReplayParityAdapter {
     }
     return sample;
   }
+  // Bench-only reconstructed scene: retain raw geometry checks and age,
+  // skip the legacy pixel oracle. This is NOT a live coverage proof.
+  bool render_only(const nav::NavSnapshot& predicted,const nav::NavPresenter& zoom,
+      std::uint64_t now,std::uint64_t route_serial,std::uint64_t map_serial,
+      moto_ui_state_t& out) {
+    out=zoom.ui_state();
+    only_view_.reset();
+    const auto view=cache_.view(now);
+    if (!view) {geometry_memo_.clear();return false;}
+    // Replay v1 does not contain marker/alert payloads; do not fabricate them.
+    if (predicted.has_speed_alert || predicted.waypoint_marker_count) return false;
+    const auto probe=geometry_memo_.align(view->scene,view->camera,predicted,
+        committed_basis_,route_serial,map_serial,token_,generation_,zoom.applied_zoom_factor(),
+        zoom.ui_state().maneuver_map_zoom_active!=0);
+    if (!probe.camera || probe.route!=RawRouteMatch::Match) return false;
+    if (!detail::project_local_geometry(*view->scene,*probe.camera,token_,generation_,out)) return false;
+    only_view_=view;
+    return true;
+  }
+  bool only_current(std::uint64_t now) {
+    return only_view_ && cache_.current(*only_view_,now);
+  }
   std::uint32_t geometry_checks() const {return geometry_memo_.checks();}
   std::uint32_t geometry_hits() const {return geometry_memo_.hits();}
   std::uint32_t frames() const {return frames_;}
@@ -159,6 +181,7 @@ class ReplayParityAdapter {
     revision_=serial_=scene_basis_revision_=0;
   }
   RenderSceneCache cache_;
+  std::optional<RenderSceneCache::View> only_view_;
   AlignedGeometryMemo geometry_memo_;
   nav::NavPresenter zoom_;
   moto_ui_state_t scratch_{};

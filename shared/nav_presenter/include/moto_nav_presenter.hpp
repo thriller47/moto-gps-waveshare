@@ -27,6 +27,8 @@ class NavPresenter {
   NavPresenter& operator=(NavPresenter&&) = delete;
 
   void update(const NavSnapshot& snapshot);
+  // Shared contextual zoom and HUD, without geographic map projection.
+  void update_zoom_only(const NavSnapshot& snapshot);
   // Offload: map authoritative HUD only, without geographic fingerprint,
   // projection or local zoom policy. Caller supplies complete map geometry.
   void update_hud_only(const NavSnapshot& snapshot);
