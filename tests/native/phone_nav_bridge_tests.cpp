@@ -816,6 +816,31 @@ void test_render_parity_trial_selects_matching_geometry_only() {
   CHECK(!bridge.parity_applied_for_test());
 }
 
+void test_route_content_revision_excludes_anchor_refresh() {
+  using namespace moto::ble;
+  moto::nav::NavPresenter presenter;
+  PhoneNavBridge bridge(presenter);
+  bridge.on_link_state(true);
+  RouteGeometry g;
+  g.route_token=4;g.route_generation=5;g.total_point_count=2;
+  g.view_origin={44000000,7000000};
+  g.points={g.view_origin,{44001000,7000000}};
+  CHECK(bridge.on_message(make_message(g,1))==AckStatus::Ok);
+  const auto content=bridge.route_content_serial_for_test();
+  const auto anchor=bridge.geometry_sequence_for_test();
+  g.view_origin.latitude_e6+=100;
+  CHECK(bridge.on_message(make_message(g,2))==AckStatus::Ok);
+  CHECK(bridge.route_content_serial_for_test()==content);
+  CHECK(bridge.geometry_sequence_for_test()==anchor+1);
+  g.points[0].latitude_e6+=1;
+  CHECK(bridge.on_message(make_message(g,3))==AckStatus::Ok);
+  CHECK(bridge.route_content_serial_for_test()==content+1);
+  CHECK(bridge.geometry_sequence_for_test()==anchor+2);
+  g.route_generation++;
+  CHECK(bridge.on_message(make_message(g,4))==AckStatus::Ok);
+  CHECK(bridge.route_content_serial_for_test()==content+2);
+  bridge.on_link_state(false);
+}
 void test_render_parity_requires_matching_two_phase_mode() {
   using namespace moto::ble;
   moto::nav::NavPresenter presenter;
@@ -848,6 +873,7 @@ int main() {
 #if defined(MOTO_ESP_RENDER_SHADOW)
   test_render_parity_trial_selects_matching_geometry_only();
   test_render_parity_requires_matching_two_phase_mode();
+  test_route_content_revision_excludes_anchor_refresh();
 #endif
   test_sender_is_called_without_bridge_state_lock();
   test_navigation_and_touch_updates_are_serialized();

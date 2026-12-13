@@ -947,6 +947,16 @@ void test_render_offload_codec() {
   bad=scene;bad.waypoints.push_back(bad.waypoints[0]);CHECK(!encode_message(Message{bad}).ok());
   bad=scene;bad.min_x=bad.max_x;CHECK(!encode_message(Message{bad}).ok());
   bad=scene;bad.mode=2;CHECK(!encode_message(Message{bad}).ok());
+  bad=scene;bad.mode=3;CHECK(!encode_message(Message{bad}).ok());
+  bad.roads.clear();bad.spans.clear();
+  const auto compact=encode_message(Message{bad});
+  CHECK(compact.ok());
+  if(compact.ok()) {
+    CHECK(compact.value.size()+4*scene.roads.size()+3*scene.spans.size()==encode_message(Message{scene}).value.size());
+    const auto decoded=decode_message(MessageType::RenderScene,ByteView(compact.value));
+    CHECK(decoded.ok());if(decoded.ok()) CHECK(decoded.value==Message{bad});
+  }
+  bad.route.clear();CHECK(!encode_message(Message{bad}).ok());
   camera.flags=4;CHECK(!encode_message(Message{camera}).ok());
   camera.flags=1;camera.fix_age_ms=1501;CHECK(!encode_message(Message{camera}).ok());
   reset.stream_epoch=0;CHECK(!encode_message(Message{reset}).ok());

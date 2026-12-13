@@ -47,6 +47,8 @@ class PhoneNavBridge {
   bool render_pending_for_test();
 #if defined(MOTO_ESP_RENDER_SHADOW)
   bool parity_applied_for_test() const noexcept { return render_trial_applied_; }
+  std::uint64_t route_content_serial_for_test() const noexcept { return route_content_serial_; }
+  std::uint32_t geometry_sequence_for_test() const noexcept { return geometry_sequence_; }
 #endif
 #endif
   void on_link_state(bool active);
