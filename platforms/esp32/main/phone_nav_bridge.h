@@ -148,6 +148,7 @@ class PhoneNavBridge {
   moto::offload::RenderSceneCache render_shadow_;
   bool render_shadow_starting_=false,render_shadow_ready_=false;
   bool render_trial_starting_=false,render_trial_ready_=false;
+  bool render_road_reuse_starting_=false;
   // Render-task owned scratch. Strings retain presenter's lifetime.
   moto_ui_state_t render_trial_ui_{};
   bool render_trial_applied_=false;

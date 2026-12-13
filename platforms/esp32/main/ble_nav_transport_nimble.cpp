@@ -707,6 +707,7 @@ bool BleNavTransport::send_connection_status(
 #endif
 #if defined(MOTO_ESP_RENDER_SHADOW)
                         | moto::ble::CapabilityRenderShadow | moto::ble::CapabilityRenderParityTrial
+                        | moto::ble::CapabilityRenderRoadReuse
 #endif
                         ;
   status.session_id = session_id;

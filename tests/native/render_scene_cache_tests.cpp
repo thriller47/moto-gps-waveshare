@@ -107,5 +107,31 @@ int main() {
   CHECK(cache.scene(s)==AckStatus::Ok);
   c.camera_serial=1;c.perspective_percent=250;
   CHECK(cache.camera(c,2300)==AckStatus::InvalidState);
+  // Route-only update: no road data on wire, full owned view after commit.
+  cache.connect(7,true,true,false,true);cache.navigation(nav);
+  CHECK(cache.reset({7,1,3})==AckStatus::Ok);
+  s.identity={7,1,1,4,5};
+  s.roads={{0,0},{10,20}};s.spans={{0,2,3}};
+  auto delta=s;delta.mode=3;delta.roads.clear();delta.spans.clear();
+  delta.identity.scene_revision=2;delta.route[0].x=2;
+  CHECK(cache.scene(delta)==AckStatus::InvalidState); // no base
+  CHECK(cache.scene(s)==AckStatus::Ok);
+  auto gap=delta;gap.identity.scene_revision=3;
+  CHECK(cache.scene(gap)==AckStatus::InvalidState);
+  auto bounds=delta;bounds.min_x--;
+  CHECK(cache.scene(bounds)==AckStatus::InvalidState);
+  CHECK(cache.scene(delta)==AckStatus::Ok);
+  c.identity=delta.identity;c.camera_serial=1;c.perspective_percent=0;
+  CHECK(cache.camera(c,2400)==AckStatus::Ok);
+  auto merged=cache.view(2400);
+  CHECK(merged && merged->scene->mode==1 && merged->scene->roads==s.roads &&
+        merged->scene->spans==s.spans && merged->scene->route==delta.route);
+  CHECK(cache.scene(delta)==AckStatus::Ok && cache.view(2400)); // ACK retry
+  auto different=delta;different.route[0].x=3;
+  CHECK(cache.scene(different)==AckStatus::InvalidState);
+  cache.connect(7,true,true);cache.navigation(nav);
+  CHECK(cache.reset({7,1,3})==AckStatus::Ok);
+  CHECK(cache.scene(s)==AckStatus::Ok);
+  CHECK(cache.scene(delta)==AckStatus::InvalidState); // not negotiated
   std::cout << "Render scene cache checks passed\n";
 }

@@ -308,6 +308,7 @@ enum Capability : std::uint32_t {
   CapabilityRenderOffloadV1 = 1U << 18U, // live renderer; reserved
   CapabilityRenderShadow = 1U << 19U, // diagnostic stream, never displayed
   CapabilityRenderParityTrial = 1U << 20U, // experimental full-frame legacy comparison
+  CapabilityRenderRoadReuse = 1U << 21U, // negotiated route-only scene update
 };
 
 struct ConnectionStatus {

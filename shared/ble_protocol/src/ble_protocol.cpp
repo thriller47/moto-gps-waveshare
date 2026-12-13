@@ -498,11 +498,12 @@ bool valid_render_identity(const RenderIdentity& id) {
 Error validate(const RenderScene& v) {
   if (!valid_render_identity(v.identity) || v.min_x >= v.max_x || v.min_y >= v.max_y)
     return Error::OutOfRange;
-  if (v.mode != 1 && v.mode != 2) return Error::InvalidEnum;
+  if (v.mode != 1 && v.mode != 2 && v.mode != 3) return Error::InvalidEnum;
   if (v.route.size()>24 || v.roads.size()>192 || v.spans.size()>24 ||
       v.waypoints.size()>9 || v.alerts.size()>1) return Error::TooManyItems;
   if (v.route.size()==1 ||
-      (v.mode==1 && v.identity.route_token==0) ||
+      ((v.mode==1 || v.mode==3) && v.identity.route_token==0) ||
+      (v.mode==3 && (v.route.size()<2 || !v.roads.empty() || !v.spans.empty())) ||
       (v.mode==2 && (v.identity.route_token!=0 || !v.route.empty() || !v.waypoints.empty())))
     return Error::OutOfRange;
   std::size_t covered=0;

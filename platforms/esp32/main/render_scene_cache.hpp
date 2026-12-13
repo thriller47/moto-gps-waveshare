@@ -27,13 +27,14 @@ class RenderSceneCache {
   };
 
   void connect(std::uint32_t session, bool negotiated, bool enabled,
-               bool perspective_enabled=false) {
+               bool perspective_enabled=false, bool road_reuse=false) {
     std::lock_guard<std::mutex> lock(mutex_);
     clear_locked();
     ++connection_generation_;
     session_=session;
     enabled_=session!=0 && negotiated && enabled;
     perspective_enabled_=enabled_ && perspective_enabled;
+    road_reuse_=enabled_ && road_reuse;
   }
 
   void disconnect() { connect(0,false,false); }
@@ -86,9 +87,19 @@ class RenderSceneCache {
     if (!ble::encode_message(ble::Message{value}).ok()) return Ack::Failed;
     std::lock_guard<std::mutex> lock(mutex_);
     if (!enabled_) return Ack::Unsupported;
-    if (!matches_locked(value.identity) || value.mode!=1 ||
-        value.route.size()<2) return Ack::InvalidState;
+    if (!matches_locked(value.identity) || value.route.size()<2) return Ack::InvalidState;
     const auto rev=value.identity.scene_revision;
+    if (value.mode==3) {
+      // Implicit base is exactly revision N-1; a retry of N is allowed
+      // only if its reconstructed full content equals the committed N.
+      if (!road_reuse_ || !scene_ || scene_->roads.empty() ||
+          !(rev==revision_ || (rev>revision_ && rev-revision_==1)) ||
+          value.min_x!=scene_->min_x || value.min_y!=scene_->min_y ||
+          value.max_x!=scene_->max_x || value.max_y!=scene_->max_y)
+        return Ack::InvalidState;
+      value.mode=1;
+      value.roads=scene_->roads; value.spans=scene_->spans;
+    } else if (value.mode!=1) return Ack::InvalidState;
     if (rev<=revision_) {
       return rev==revision_ && scene_ && *scene_==value
           ? Ack::Ok : Ack::InvalidState;
@@ -182,14 +193,14 @@ class RenderSceneCache {
         i.route_token==token_ && i.route_generation==generation_;
   }
   void clear_locked() {
-    enabled_=false;perspective_enabled_=false;nav_valid_=false;epoch_armed_=false;
+    enabled_=false;perspective_enabled_=false;road_reuse_=false;nav_valid_=false;epoch_armed_=false;
     session_=epoch_=revision_=serial_=token_=generation_=0;
     received_ms_=0;
     camera_absent_reason_=ViewStatus::AwaitingCamera;
     scene_.reset();camera_.reset();last_reset_.reset();
   }
   std::mutex mutex_;
-  bool enabled_=false,perspective_enabled_=false,nav_valid_=false,epoch_armed_=false;
+  bool enabled_=false,perspective_enabled_=false,road_reuse_=false,nav_valid_=false,epoch_armed_=false;
   std::uint32_t session_=0,epoch_=0,revision_=0,serial_=0,token_=0,generation_=0;
   std::uint64_t received_ms_=0;
   std::optional<ble::RenderReset> last_reset_;

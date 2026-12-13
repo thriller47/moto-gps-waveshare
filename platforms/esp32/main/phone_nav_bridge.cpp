@@ -724,6 +724,7 @@ moto::ble::AckStatus PhoneNavBridge::on_message(
             // handshake. The legacy restore/Ready path stays unchanged.
             const bool shadow=(value.capabilities & moto::ble::CapabilityRenderShadow)!=0;
             const bool trial=(value.capabilities & moto::ble::CapabilityRenderParityTrial)!=0;
+            const bool road_reuse=trial && (value.capabilities & moto::ble::CapabilityRenderRoadReuse)!=0;
             // Mutually exclusive modes; bit18 is still not implemented.
             const bool cap=(shadow!=trial) && value.max_frame_size>=100 &&
                 (value.capabilities & moto::ble::CapabilityRenderOffloadV1)==0;
@@ -731,12 +732,14 @@ moto::ble::AckStatus PhoneNavBridge::on_message(
               render_shadow_.disconnect();
               render_shadow_starting_=cap;
               render_trial_starting_=cap && trial;
+              render_road_reuse_starting_=cap && road_reuse;
               render_shadow_ready_=render_trial_ready_=false;
             } else if (value.state==moto::ble::ConnectionState::Ready &&
                        phone_session_id_==value.session_id && render_shadow_starting_ && cap &&
                        render_trial_starting_==trial) {
               if (!render_shadow_ready_) {
-                render_shadow_.connect(value.session_id,true,true);
+                render_shadow_.connect(value.session_id,true,true,false,
+                    render_road_reuse_starting_ && road_reuse);
                 render_shadow_input_={};
                 ++render_shadow_anchor_generation_;
                 render_shadow_ready_=true;
