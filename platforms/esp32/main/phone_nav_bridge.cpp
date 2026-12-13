@@ -1520,7 +1520,20 @@ bool PhoneNavBridge::render_pending() {
     nav_bench_projection = nav_bench_proj_max = nav_bench_lock_max = nav_bench_apply_max = 0;
     nav_bench_count = nav_bench_timeouts = 0;
   }
+  // Counters refer to successfully applied navigation/motion frames, not LCD refreshes.
+#if defined(MOTO_ESP_REPLAY_ONLY)
+  static unsigned only_guided=0,only_visible=0,only_blank=0,only_other=0;
+  static std::uint64_t only_log_ms=0;
+#endif
   if (bench_phase >= moto_auto_benchmark::kPhaseCount) {
+#if defined(MOTO_ESP_REPLAY_ONLY)
+    if (only_log_ms) {
+      ESP_LOGI(kTag,"REPLAY_OFFLOAD_ONLY_DONE guided=%u visible=%u blank=%u other=%u scenes=%u cameras=%u checks=%u hits=%u",
+          only_guided,only_visible,only_blank,only_other,replay_parity_.scenes_built(),replay_parity_.cameras_built(),
+          replay_parity_.geometry_checks(),replay_parity_.geometry_hits());
+      only_log_ms=0;
+    }
+#endif
 #if defined(MOTO_ESP_REPLAY_PARITY)
     if (replay_parity_log_ms_) {
       ESP_LOGI(kTag,"REPLAY_PARITY_DONE frames=%u matched=%u mismatched=%u missing=%u aligned_tested=%u aligned_matched=%u scenes=%u cameras=%u",
@@ -1534,6 +1547,10 @@ bool PhoneNavBridge::render_pending() {
     return false;
   }
   const bool bench_measuring = bench_phase >= 0;
+#if defined(MOTO_ESP_REPLAY_ONLY)
+  const bool replay_only=bench_measuring;
+  bool only_ready=false;
+#endif
   const auto bench_projection_start = bench_measuring ? esp_timer_get_time() : 0;
   if (bench_measuring) {
 #if defined(MOTO_ESP_BENCH_REPLAY)
@@ -1594,10 +1611,24 @@ bool PhoneNavBridge::render_pending() {
       turn_assist_route_id_.clear();
       turn_assist_route_generation_ = 0;
     }
-    presenter_.update(render_snapshot_);
+    #if defined(MOTO_ESP_REPLAY_ONLY)
+    if (replay_only) presenter_.update_zoom_only(render_snapshot_);
+    else
+    #endif
+      presenter_.update(render_snapshot_);
   }
+#if defined(MOTO_ESP_REPLAY_ONLY)
+  if (replay_only) {
+    only_ready=replay_parity_.render_only(render_snapshot_,presenter_,monotonic_ms(),
+        render_route_content_serial_,render_map_geometry_serial_,render_trial_ui_);
+  }
+#endif
 #if defined(MOTO_ESP_REPLAY_PARITY)
-  if (bench_measuring) {
+  if (bench_measuring
+#if defined(MOTO_ESP_REPLAY_ONLY)
+      && !replay_only
+#endif
+      ) {
     const auto now=monotonic_ms();
     const bool report=!replay_parity_log_ms_ || now-replay_parity_log_ms_>=2000;
     const auto sample=replay_parity_.compare(render_snapshot_,presenter_,now,report,render_geometry_sequence_,render_map_geometry_serial_);
@@ -1613,6 +1644,9 @@ bool PhoneNavBridge::render_pending() {
   }
 #endif
 #if defined(MOTO_ESP_RENDER_SHADOW)
+  #if defined(MOTO_ESP_REPLAY_ONLY)
+  if (!replay_only) {
+  #endif
   // Bit19 is probe only. Bit20 compares an independently projected
   // local frame to the complete current legacy frame. Legacy is always
   // calculated in this trial: it is the oracle AND the fallback.
@@ -1697,6 +1731,9 @@ bool PhoneNavBridge::render_pending() {
 #endif
     }
   }
+#if defined(MOTO_ESP_REPLAY_ONLY)
+  }
+#endif
 #endif
 #if defined(ESP_PLATFORM) && (defined(MOTO_ESP_CURVE_ZOOM_EXPERIMENT) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT))
   const std::uint64_t projection_done_us =
@@ -1751,6 +1788,14 @@ bool PhoneNavBridge::render_pending() {
   // under the navigation mutex; the parity frame has no independent HUD
   // or geometry semantics and cannot outlive its legacy reference.
   const moto_ui_state_t* published=&presenter_.ui_state();
+#if defined(MOTO_ESP_REPLAY_ONLY)
+  if (replay_only) {
+    // Recheck freshness at publication. On failure publish HUD without any map.
+    if (only_ready && !replay_parity_.only_current(monotonic_ms())) only_ready=false;
+    if (!only_ready) render_trial_ui_=presenter_.ui_state();
+    published=&render_trial_ui_;
+  }
+#endif
 #if defined(MOTO_ESP_RENDER_SHADOW)
   render_trial_applied_=false;
   if (trial_candidate && shadow_view
@@ -1810,6 +1855,20 @@ bool PhoneNavBridge::render_pending() {
   }
 #endif
   board_port_unlock();
+#if defined(MOTO_ESP_REPLAY_ONLY)
+  if (replay_only && (navigation || motion)) {
+    if (render_snapshot_.state==moto::nav::NavState::Navigating) {
+      ++only_guided;
+      if (only_ready) ++only_visible; else ++only_blank;
+    } else ++only_other;
+    const auto now=monotonic_ms();
+    if (!only_log_ms || now-only_log_ms>=2000U) {
+      ESP_LOGI(kTag,"REPLAY_OFFLOAD_ONLY guided=%u visible=%u blank=%u other=%u",
+          only_guided,only_visible,only_blank,only_other);
+      only_log_ms=now;
+    }
+  }
+#endif
 #if defined(ESP_PLATFORM) && defined(MOTO_ESP_RENDER_SHADOW)
   // Idle is not a failed parity frame. Keep the denominator limited to
   // guided navigation; still record missing/expired cameras while guided.
