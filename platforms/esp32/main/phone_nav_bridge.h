@@ -120,6 +120,12 @@ class PhoneNavBridge {
   // road/building projection.
   moto::nav::NavSnapshot render_snapshot_{};
   GeometryAssembly geometry_{};
+#if defined(MOTO_ESP_RENDER_SHADOW)
+  // Last completed ordered route content, independent of GPS anchor refresh.
+  GeometryAssembly geometry_content_{};
+  std::uint64_t route_content_serial_=0,render_route_content_serial_=0;
+  void update_route_content_locked();
+#endif
   // Geometry arrivals are sparse GPS anchors; the renderer interpolates
   // position at IMU/display cadence without sending extra BLE frames.
   std::uint32_t geometry_sequence_ = 0;

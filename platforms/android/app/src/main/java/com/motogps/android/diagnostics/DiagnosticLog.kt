@@ -44,7 +44,7 @@ object DiagnosticLog {
         "18 RENDER_POSE_DELTA: center_cm,heading_delta_cdeg,scale_delta_q12,speed_deci_kph,camera_serial\n" +
         "Deltas are local minus aligned legacy (center magnitude); sampled fallback only, never used for display.\n" +
         "19 RENDER_HANDOFF: first_reason,count,0,0,0 (per reporting window, parity candidates only)\n" +
-        "Reasons: 0 applied,1 state lock busy,2 trial disabled,3 navigation invalid,4 route identity,5 route geometry,6 map revision,7 map geometry,8 pending navigation,11 cache invalid,12 scene changed,13 camera changed,14 clock invalid,15 expired.\n" +
+        "Reasons: 0 applied,1 state lock busy,2 trial disabled,3 navigation invalid,4 route identity,5 route geometry,6 map revision,7 map geometry,8 pending navigation,9 anchor refresh (same route content),11 cache invalid,12 scene changed,13 camera changed,14 clock invalid,15 expired.\n" +
         "20 RENDER_CAMERA_AGE: camera_serial,fix_age_at_rx_ms,age_at_view_ms,age_at_handoff_ms,reason (-1 no handoff).\n" +
         "21 RENDER_PREDICTION: camera_serial,displacement_cm,measured_margin_q3,predicted_margin_q3,aligned_status. Margins in eighths of a metre; negative outside. Only quantizable poses with verified road basis.\n" +
         "BASE or DEBUG must be active on ESP32. Counts include guided navigation only.\n"

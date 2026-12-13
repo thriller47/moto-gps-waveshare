@@ -244,6 +244,9 @@ void PhoneNavBridge::on_link_state(bool active) {
       phone_snapshot.traffic_request_in_flight = false;
       phone_snapshot.speed_mps = 0.0F;
       geometry_ = {};
+#if defined(MOTO_ESP_RENDER_SHADOW)
+      geometry_content_={}; ++route_content_serial_;
+#endif
       phone_snapshot.has_route_view = false;
       phone_snapshot.route_view_point_count = 0;
       phone_snapshot.waypoint_marker_count = 0;
@@ -375,6 +378,9 @@ void PhoneNavBridge::update_replay_benchmark() {
           geometry_.points[i] = {p.lat / 1000000.0, p.lon / 1000000.0};
         }
         ++geometry_sequence_;
+#if defined(MOTO_ESP_RENDER_SHADOW)
+        update_route_content_locked();
+#endif
         apply_geometry_locked(target);
         // Production geometry waits for its matching snapshot to redraw.
       } else if (e.kind == 1) {
@@ -1074,6 +1080,26 @@ void PhoneNavBridge::consume_navigation(
   present_navigation();
 }
 
+#if defined(MOTO_ESP_RENDER_SHADOW)
+void PhoneNavBridge::update_route_content_locked() {
+  const auto& a=geometry_content_;
+  const auto& b=geometry_;
+  const auto equal_point=[](const auto& p,const auto& q) {
+    return p.latitude_deg==q.latitude_deg && p.longitude_deg==q.longitude_deg;
+  };
+  bool same=a.complete && b.complete && a.route_token==b.route_token &&
+      a.route_generation==b.route_generation && a.point_count==b.point_count &&
+      a.waypoint_marker_count==b.waypoint_marker_count;
+  if (same) same=std::equal(a.points.begin(),a.points.begin()+a.point_count,
+      b.points.begin(),equal_point);
+  if (same) same=std::equal(a.waypoint_markers.begin(),
+      a.waypoint_markers.begin()+a.waypoint_marker_count,b.waypoint_markers.begin(),equal_point) &&
+      std::equal(a.waypoint_marker_indices.begin(),
+      a.waypoint_marker_indices.begin()+a.waypoint_marker_count,b.waypoint_marker_indices.begin());
+  if (!same) { geometry_content_=b; ++route_content_serial_; }
+}
+#endif
+
 moto::ble::AckStatus PhoneNavBridge::consume_geometry(
     const moto::ble::RouteGeometry& input) {
   if (input.total_point_count > moto::nav::kRouteViewPointCapacity) {
@@ -1141,6 +1167,9 @@ moto::ble::AckStatus PhoneNavBridge::consume_geometry(
       geometry_.complete = true;
       geometry_.active = false;
       ++geometry_sequence_;
+#if defined(MOTO_ESP_RENDER_SHADOW)
+      update_route_content_locked();
+#endif
       apply_geometry_locked(phone_snapshot_locked());
       complete = true;
       matched_current_snapshot = phone_snapshot_locked().has_route_view;
@@ -1217,6 +1246,9 @@ void PhoneNavBridge::consume_traffic(
     }
     if ((input.flags & moto::ble::RouteInvalidated) != 0U) {
       geometry_ = {};
+#if defined(MOTO_ESP_RENDER_SHADOW)
+      geometry_content_={}; ++route_content_serial_;
+#endif
       phone_snapshot.has_route_view = false;
       phone_snapshot.has_speed_alert = false;
       speed_alert_received_ms_ = 0;
@@ -1442,6 +1474,7 @@ bool PhoneNavBridge::render_pending() {
           geometry_.route_generation==render_snapshot_.route_generation ? geometry_.route_token : 0;
 #endif
 #if defined(MOTO_ESP_RENDER_SHADOW)
+      render_route_content_serial_=route_content_serial_;
       render_map_basis_=legacy_map_basis_;
       render_map_geometry_serial_=map_geometry_serial_;
 #endif
@@ -1600,7 +1633,7 @@ bool PhoneNavBridge::render_pending() {
       render_shadow_motion_.reset();
       const auto probe=render_geometry_memo_.align(
           shadow_view->scene,shadow_view->camera,render_snapshot_,
-          render_map_basis_,render_geometry_sequence_,render_map_geometry_serial_,
+          render_map_basis_,render_route_content_serial_,render_map_geometry_serial_,
           trial_token,trial_generation,
           presenter_.applied_zoom_factor(),
           presenter_.ui_state().maneuver_map_zoom_active!=0);
@@ -1731,7 +1764,9 @@ bool PhoneNavBridge::render_pending() {
         !snapshot_.route_request_in_flight)) handoff_reason=3;
     else if (snapshot_.route_id!=render_snapshot_.route_id ||
         snapshot_.route_generation!=render_snapshot_.route_generation) handoff_reason=4;
-    else if (geometry_sequence_!=render_geometry_sequence_) handoff_reason=5;
+    else if (route_content_serial_!=render_route_content_serial_) handoff_reason=5;
+    // Still reject a raced anchor update: the old frame used the old pose.
+    else if (geometry_sequence_!=render_geometry_sequence_) handoff_reason=9;
     else if (snapshot_.map_scene_revision!=render_snapshot_.map_scene_revision)
       handoff_reason=6;
     else if (map_geometry_serial_!=render_map_geometry_serial_) handoff_reason=7;
