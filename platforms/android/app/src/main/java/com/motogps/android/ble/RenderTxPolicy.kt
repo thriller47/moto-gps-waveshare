@@ -31,27 +31,30 @@ internal class RenderTxPolicy {
     private var nextTicket=0L
     private var ready=false
     private var stageCamera=false
+    private var reuseRoads=false
+    private var committedScene:RenderScene?=null
     private var sceneQueuedAt:Long?=null
     private var cameraQueuedAt:Long?=null
     var failure:String?=null
         private set
 
-    fun connect(connection:Long,session:Long,mutualCapability:Boolean,frameSize:Int,stageCamera:Boolean=false) {
+    fun connect(connection:Long,session:Long,mutualCapability:Boolean,frameSize:Int,stageCamera:Boolean=false,reuseRoads:Boolean=false) {
         disconnect()
         this.connection=connection
         this.session=session
         this.stageCamera=stageCamera
+        this.reuseRoads=stageCamera && reuseRoads
         ready=connection>0 && session in 1L..0xffffffffL && mutualCapability && frameSize>=100
     }
     fun disconnect() {
-        ready=false;stageCamera=false;connection=0;session=0;epoch=0;serial=0;revision=0
+        ready=false;stageCamera=false;reuseRoads=false;committedScene=null;connection=0;session=0;epoch=0;serial=0;revision=0
         committed=null;reset=null;scene=null;camera=null;active=null;retry=null;failure=null
         sceneQueuedAt=null;cameraQueuedAt=null
     }
     fun reset(value:RenderReset):Boolean {
         if(!ready || value.sessionId!=session || value.streamEpoch !in 1L..0xffffffffL ||
             value.streamEpoch<=epoch || value.reason !in 0..4) return false
-        epoch=value.streamEpoch;revision=0;serial=0;committed=null
+        epoch=value.streamEpoch;revision=0;serial=0;committed=null;committedScene=null
         scene=null;camera=null;retry=null;reset=Payload.Reset(value)
         // Do not truncate an already dispatched message. Its completion
         // is drained, but cannot commit the now obsolete epoch.
@@ -61,7 +64,7 @@ internal class RenderTxPolicy {
         val i=value.identity
         if(!ready || epoch==0L || i.sessionId!=session || i.streamEpoch!=epoch ||
             i.sceneRevision !in 1L..0xffffffffL || i.sceneRevision<=revision) return false
-        if(MotoBLEProtocolCodec().renderScenePayload(value)==null) return false
+        if(value.mode!=1 || MotoBLEProtocolCodec().renderScenePayload(value)==null) return false
         revision=i.sceneRevision
         // Copy caller-owned lists to prevent mutation while waiting for ACK.
         scene=Payload.Scene(value.copy(route=value.route.toList(),roads=value.roads.toList(),
@@ -86,7 +89,7 @@ internal class RenderTxPolicy {
         is Payload.Camera->p.value.identity.streamEpoch
     }
     private fun fail(reason:String) {
-        failure=reason;ready=false;committed=null;reset=null;scene=null;camera=null;active=null;retry=null
+        failure=reason;ready=false;committed=null;committedScene=null;reset=null;scene=null;camera=null;active=null;retry=null
     }
     /** Call only when no legacy message is partially written. Legacy
      * heartbeat/control priority and fix-age-at-send belong to integration.
@@ -121,6 +124,18 @@ internal class RenderTxPolicy {
         active=Active(dispatch,attempt)
         return dispatch
     }
+    /** Compact only at dispatch against a fully ACKed immediate predecessor.
+     * Pending/overwritten scenes never become a base. The payload kept by the
+     * policy remains full, so a successful ACK commits the complete scene. */
+    fun wireScene(dispatch:Dispatch):RenderScene? {
+        val next=(dispatch.payload as? Payload.Scene)?.value ?: return null
+        val prev=committedScene ?: return next
+        if(!reuseRoads || prev.roads.isEmpty() || next.identity.sceneRevision<=1L ||
+            prev.identity!=next.identity.copy(sceneRevision=next.identity.sceneRevision-1L) ||
+            prev.min!=next.min || prev.max!=next.max || prev.roads!=next.roads || prev.spans!=next.spans)
+            return next
+        return next.copy(mode=3,roads=emptyList(),spans=emptyList())
+    }
     fun discardUnencodedCamera(dispatch:Dispatch) {
         val a=active ?: return
         if(a.dispatch==dispatch && a.sequence==0 && dispatch.payload is Payload.Camera) active=null
@@ -149,7 +164,7 @@ internal class RenderTxPolicy {
     }
     private fun complete(a:Active) {
         val p=a.dispatch.payload
-        if(p is Payload.Scene) committed=p.value.identity
+        if(p is Payload.Scene) { committed=p.value.identity;committedScene=p.value }
         active=null
     }
 }

@@ -75,12 +75,12 @@ internal class RenderShadowStream(
     var enabled=false
         private set
 
-    fun connect(connection:Long,session:Long,capability:Boolean,frameSize:Int,sharedPose:Boolean=false) {
+    fun connect(connection:Long,session:Long,capability:Boolean,frameSize:Int,sharedPose:Boolean=false,reuseRoads:Boolean=false) {
         disconnect()
         enabled=capability && frameSize>=100 && session in 1L..0xffffffffL
         this.session=session
         this.sharedPose=sharedPose
-        tx.connect(connection,session,enabled,frameSize,stageCamera=sharedPose)
+        tx.connect(connection,session,enabled,frameSize,stageCamera=sharedPose,reuseRoads=reuseRoads)
     }
     fun disconnect() {
         releaseZoom();zoomUnavailable=false;lastZoom=null;lastZoomActive=null
@@ -178,7 +178,7 @@ internal class RenderShadowStream(
     fun frames(codec:MotoBLEProtocolCodec,ptr:Long,d:RenderTxPolicy.Dispatch,now:Long):Array<ByteArray> =
         when(val p=d.payload) {
             is RenderTxPolicy.Payload.Reset -> codec.encodeRenderReset(ptr,p.value)
-            is RenderTxPolicy.Payload.Scene -> codec.encodeRenderScene(ptr,p.value)
+            is RenderTxPolicy.Payload.Scene -> codec.encodeRenderScene(ptr,tx.wireScene(d) ?: p.value)
             is RenderTxPolicy.Payload.Camera -> {
                 val age=p.fixElapsedMs?.let { now-it } ?: -1L
                 if(age !in 0L..1500L) emptyArray()

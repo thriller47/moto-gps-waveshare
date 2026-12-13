@@ -44,6 +44,30 @@ class RenderTxPolicyTest {
         assertEquals(nextId,camera.value.identity)
         assertEquals(1100L,camera.fixElapsedMs)
     }
+    @Test fun routeOnlyRequiresAckedConsecutiveIdenticalRoads() {
+        val p=RenderTxPolicy()
+        p.connect(2,7,true,182,stageCamera=true,reuseRoads=true)
+        assertTrue(p.reset(RenderReset(7,1,3)))
+        val full=scene.copy(roads=scene.route,spans=listOf(RenderSpan(0,2,3)))
+        assertTrue(p.scene(full))
+        finish(p,p.poll(0,true)!!,1)
+        val first=p.poll(0,true)!!
+        assertEquals(1,p.wireScene(first)!!.mode)
+        finish(p,first,2)
+        val second=full.copy(identity=id.copy(sceneRevision=2),route=listOf(RenderPoint(0,0),RenderPoint(2,2)))
+        assertTrue(p.scene(second))
+        val d=p.poll(0,true)!!
+        assertEquals(3,p.wireScene(d)!!.mode)
+        assertTrue(p.wireScene(d)!!.roads.isEmpty())
+        finish(p,d,3)
+        assertTrue(p.scene(second.copy(identity=id.copy(sceneRevision=4))))
+        val gap=p.poll(0,true)!!
+        assertEquals(1,p.wireScene(gap)!!.mode)
+        finish(p,gap,4)
+        assertTrue(p.scene(second.copy(identity=id.copy(sceneRevision=5),
+            roads=listOf(RenderPoint(0,0),RenderPoint(3,3)))))
+        assertEquals(1,p.wireScene(p.poll(0,true)!!)!!.mode)
+    }
     @Test fun timeoutAndOldAck() {
         val p=start();val r=p.poll(0,true)!!;assertTrue(p.encoded(r,1));p.written(r,true,0)
         assertNull(p.poll(749,true));val retry=p.poll(750,true)!!

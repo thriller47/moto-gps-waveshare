@@ -84,6 +84,7 @@ class MotoBLEProtocolCodec {
         const val CAPABILITY_RENDER_OFFLOAD_V1: Long = 262144L
         const val CAPABILITY_RENDER_SHADOW: Long = 524288L
         const val CAPABILITY_RENDER_PARITY_TRIAL: Long = 1048576L
+        const val CAPABILITY_RENDER_ROAD_REUSE: Long = 2097152L
         const val CAPABILITY_SPEED_ALERT: Long = 512L
         const val CAPABILITY_DISPLAY_PROFILE: Long = 1024L
         const val CAPABILITY_DISPLAY_PACING: Long = 2048L
@@ -184,7 +185,7 @@ class MotoBLEProtocolCodec {
             state = 0, // Starting
             minVersion = 1,
             maxVersion = 1,
-            capabilities = 19L or (if (parity) CAPABILITY_RENDER_PARITY_TRIAL else if (shadow) CAPABILITY_RENDER_SHADOW else 0L), // explicit diagnostic opt-in
+            capabilities = 19L or (if (parity) (CAPABILITY_RENDER_PARITY_TRIAL or CAPABILITY_RENDER_ROAD_REUSE) else if (shadow) CAPABILITY_RENDER_SHADOW else 0L), // explicit diagnostic opt-in
             sessionId = sessionID,
             maxFrameSize = storage.maxFrameSize,
             heartbeatIntervalMs = 1000
@@ -199,7 +200,7 @@ class MotoBLEProtocolCodec {
             state = 1, // Ready
             minVersion = 1,
             maxVersion = 1,
-            capabilities = 19L or (if (parity) CAPABILITY_RENDER_PARITY_TRIAL else if (shadow) CAPABILITY_RENDER_SHADOW else 0L),
+            capabilities = 19L or (if (parity) (CAPABILITY_RENDER_PARITY_TRIAL or CAPABILITY_RENDER_ROAD_REUSE) else if (shadow) CAPABILITY_RENDER_SHADOW else 0L),
             sessionId = sessionID,
             maxFrameSize = storage.maxFrameSize,
             heartbeatIntervalMs = 1000
@@ -274,12 +275,13 @@ class MotoBLEProtocolCodec {
         writeU32(i.routeToken);writeU32(i.routeGeneration)
     }
     internal fun renderScenePayload(v:RenderScene):ByteArray? {
-        if(!validIdentity(v.identity) || v.mode !in 1..2 ||
+        if(!validIdentity(v.identity) || v.mode !in 1..3 ||
             !validPoint(v.min) || !validPoint(v.max) ||
             v.min.x>=v.max.x || v.min.y>=v.max.y ||
             v.route.size>24 || v.route.size==1 || v.roads.size>192 ||
             v.spans.size>24 || v.waypoints.size>9 || v.alerts.size>1 ||
-            (v.mode==1 && v.identity.routeToken==0L) ||
+            ((v.mode==1 || v.mode==3) && v.identity.routeToken==0L) ||
+            (v.mode==3 && (v.route.size<2 || v.roads.isNotEmpty() || v.spans.isNotEmpty())) ||
             (v.mode==2 && (v.identity.routeToken!=0L || v.route.isNotEmpty() || v.waypoints.isNotEmpty()))) return null
         if(v.route.any { !validPoint(it) } || v.roads.any { !validPoint(it) } ||
             v.alerts.any { !validPoint(it) }) return null

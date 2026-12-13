@@ -218,7 +218,7 @@ class MotoBLEManager(private val context: Context) {
         }
         if(d.payload !is RenderTxPolicy.Payload.Camera || now-shadowCameraTimingAt>=3000L) {
             if(d.payload is RenderTxPolicy.Payload.Camera) shadowCameraTimingAt=now
-            DiagnosticLog.event("RENDER_TX_DISPATCH","seq=$seq kind=${d.payload.javaClass.simpleName} attempt=${d.attempt} offer_wait_ms=${d.queuedAt?.let { now-it } ?: -1} frames=${frames.size}")
+            DiagnosticLog.event("RENDER_TX_DISPATCH","seq=$seq kind=${d.payload.javaClass.simpleName} attempt=${d.attempt} scene_mode=${shadow.tx.wireScene(d)?.mode ?: 0} offer_wait_ms=${d.queuedAt?.let { now-it } ?: -1} frames=${frames.size}")
         }
         frames.forEach { writeQueue.addLast(it) }
         shadowBytes+=frames.sumOf { it.size }.toLong()
@@ -854,7 +854,9 @@ class MotoBLEManager(private val context: Context) {
                             status.sessionId==currentSessionId && status.maxFrameSize>=shadowFrameSize &&
                             (status.capabilities and cap)!=0L
                         shadow.connect(++shadowConnection,currentSessionId,mutual,
-                            minOf(shadowFrameSize,status.maxFrameSize),sharedPose=renderModeAdvertised==2)
+                            minOf(shadowFrameSize,status.maxFrameSize),sharedPose=renderModeAdvertised==2,
+                            reuseRoads=renderModeAdvertised==2 && (status.capabilities and
+                                MotoBLEProtocolCodec.CAPABILITY_RENDER_ROAD_REUSE)!=0L)
                         handshakeState = HandshakeState.COMPLETED
                         if(shadow.enabled) {
                             DiagnosticLog.event("RENDER_SHADOW","negotiated=true mode=$renderModeAdvertised frame=${minOf(shadowFrameSize,status.maxFrameSize)}")

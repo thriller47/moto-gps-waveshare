@@ -37,7 +37,7 @@ class RenderOffloadCodecTest {
             for(mode in 0..2) {
                 val expected=19L or when(mode) {
                     1 -> MotoBLEProtocolCodec.CAPABILITY_RENDER_SHADOW
-                    2 -> MotoBLEProtocolCodec.CAPABILITY_RENDER_PARITY_TRIAL
+                    2 -> MotoBLEProtocolCodec.CAPABILITY_RENDER_PARITY_TRIAL or MotoBLEProtocolCodec.CAPABILITY_RENDER_ROAD_REUSE
                     else -> 0L
                 }
                 assertEquals(expected,caps(c.nativeEncodePhoneStarting(ptr,7,mode==1,mode==2).single()))
@@ -55,6 +55,12 @@ class RenderOffloadCodecTest {
         assertNull(c.renderScenePayload(scene.copy(spans=listOf(RenderSpan(1,2,3)))))
         assertNull(c.renderScenePayload(scene.copy(min=scene.max)))
         assertNull(c.renderScenePayload(scene.copy(mode=2)))
+        assertNull(c.renderScenePayload(scene.copy(mode=3)))
+        val delta=scene.copy(mode=3,roads=emptyList(),spans=emptyList())
+        assertNotNull(c.renderScenePayload(delta))
+        assertEquals(4*scene.roads.size+3*scene.spans.size,
+            c.renderScenePayload(scene)!!.size-c.renderScenePayload(delta)!!.size)
+        assertNull(c.renderScenePayload(delta.copy(route=emptyList())))
         assertNull(c.renderScenePayload(scene.copy(waypoints=scene.waypoints+scene.waypoints)))
         assertNull(c.renderScenePayload(scene.copy(route=listOf(RenderPoint(32768,0),RenderPoint(0,0)))))
         assertNull(c.renderCameraPayload(camera.copy(flags=4)))
