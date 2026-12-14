@@ -26,6 +26,10 @@ internal class RenderTxPolicy {
     private var reset:Payload.Reset?=null
     private var scene:Payload.Scene?=null
     private var camera:Payload.Camera?=null
+    // Keep the first matching camera for an in-flight scene separate from
+    // the latest pending revision, so a newer offer cannot starve the pair.
+    private var pairedCamera:Payload.Camera?=null
+    private var pairedCameraQueuedAt:Long?=null
     private var active:Active?=null
     private var retry:Pair<Payload,Int>?=null
     private var nextTicket=0L
@@ -49,13 +53,13 @@ internal class RenderTxPolicy {
     fun disconnect() {
         ready=false;stageCamera=false;reuseRoads=false;committedScene=null;connection=0;session=0;epoch=0;serial=0;revision=0
         committed=null;reset=null;scene=null;camera=null;active=null;retry=null;failure=null
-        sceneQueuedAt=null;cameraQueuedAt=null
+        sceneQueuedAt=null;cameraQueuedAt=null;pairedCamera=null;pairedCameraQueuedAt=null
     }
     fun reset(value:RenderReset):Boolean {
         if(!ready || value.sessionId!=session || value.streamEpoch !in 1L..0xffffffffL ||
             value.streamEpoch<=epoch || value.reason !in 0..4) return false
         epoch=value.streamEpoch;revision=0;serial=0;committed=null;committedScene=null
-        scene=null;camera=null;retry=null;reset=Payload.Reset(value)
+        scene=null;camera=null;pairedCamera=null;pairedCameraQueuedAt=null;retry=null;reset=Payload.Reset(value)
         // Do not truncate an already dispatched message. Its completion
         // is drained, but cannot commit the now obsolete epoch.
         return true
@@ -81,7 +85,16 @@ internal class RenderTxPolicy {
             (stageCamera && value.identity==pendingIdentity)
         if(!ready || !identityAllowed || value.identity.sceneRevision!=revision ||
             value.serial<=serial || MotoBLEProtocolCodec().renderCameraPayload(value)==null) return false
-        serial=value.serial;camera=Payload.Camera(value,fixElapsedMs);cameraQueuedAt=queuedAt;return true
+        serial=value.serial
+        val next=Payload.Camera(value,fixElapsedMs)
+        val inFlight=(active?.dispatch?.payload as? Payload.Scene)?.value?.identity ?:
+            (retry?.first as? Payload.Scene)?.value?.identity
+        if(reuseRoads && (value.identity==inFlight || value.identity==pairedCamera?.value?.identity)) {
+            pairedCamera=next;pairedCameraQueuedAt=queuedAt
+        } else {
+            camera=next;cameraQueuedAt=queuedAt
+        }
+        return true
     }
     private fun epochOf(p:Payload)=when(p) {
         is Payload.Reset->p.value.streamEpoch
@@ -89,7 +102,7 @@ internal class RenderTxPolicy {
         is Payload.Camera->p.value.identity.streamEpoch
     }
     private fun fail(reason:String) {
-        failure=reason;ready=false;committed=null;committedScene=null;reset=null;scene=null;camera=null;active=null;retry=null
+        failure=reason;ready=false;committed=null;committedScene=null;reset=null;scene=null;camera=null;pairedCamera=null;pairedCameraQueuedAt=null;active=null;retry=null
     }
     /** Call only when no legacy message is partially written. Legacy
      * heartbeat/control priority and fix-age-at-send belong to integration.
@@ -110,14 +123,25 @@ internal class RenderTxPolicy {
         val pendingRetry=retry
         val p:Payload
         val attempt:Int
+        var pairDispatch=false
         if(reset!=null) {p=reset!!;reset=null;attempt=1}
         else if(pendingRetry!=null) {p=pendingRetry.first;attempt=pendingRetry.second;retry=null}
-        else if(scene!=null) {p=scene!!;scene=null;attempt=1}
+        else if(reuseRoads && pairedCamera!=null && pairedCamera!!.value.identity==committed) {
+            p=pairedCamera!!;pairedCamera=null;pairDispatch=true;attempt=1
+        }
+        else if(scene!=null) {
+            val next=scene!!;p=next;scene=null;attempt=1
+            if(reuseRoads) {
+                pairedCamera=camera?.takeIf { it.value.identity==next.value.identity }
+                pairedCameraQueuedAt=if(pairedCamera!=null) cameraQueuedAt else null
+                if(pairedCamera!=null) camera=null
+            }
+        }
         else if(camera!=null && camera!!.value.identity==committed) {p=camera!!;camera=null;attempt=1}
         else return null
         val queuedAt=if(attempt!=1) null else when(p) {
             is Payload.Scene->sceneQueuedAt
-            is Payload.Camera->cameraQueuedAt
+            is Payload.Camera->if(pairDispatch) pairedCameraQueuedAt else cameraQueuedAt
             is Payload.Reset->null
         }
         val dispatch=Dispatch(++nextTicket,connection,p,queuedAt,attempt)

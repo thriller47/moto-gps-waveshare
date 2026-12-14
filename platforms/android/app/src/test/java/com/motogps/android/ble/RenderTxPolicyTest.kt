@@ -68,6 +68,47 @@ class RenderTxPolicyTest {
             roads=listOf(RenderPoint(0,0),RenderPoint(3,3)))))
         assertEquals(1,p.wireScene(p.poll(0,true)!!)!!.mode)
     }
+    @Test fun pairedCameraWinsOverNewerSceneOnlyAfterAck() {
+        val p=RenderTxPolicy()
+        p.connect(2,7,true,182,stageCamera=true,reuseRoads=true)
+        assertTrue(p.reset(RenderReset(7,1,3)))
+        val c=RenderCamera(id,1,0,RenderPoint(0,0),0,4096,3728,4059)
+        assertTrue(p.scene(scene));assertTrue(p.camera(c,1000,1010))
+        finish(p,p.poll(0,true)!!,1)
+        val first=p.poll(0,true)!!
+        val nextId=id.copy(sceneRevision=2)
+        assertTrue(p.scene(scene.copy(identity=nextId)))
+        assertTrue(p.camera(c.copy(identity=nextId,serial=2),1100))
+        assertNull(p.poll(0,true)) // no camera before scene ACK
+        finish(p,first,2)
+        val paired=p.poll(0,true)!!
+        assertEquals(id,(paired.payload as RenderTxPolicy.Payload.Camera).value.identity)
+        assertEquals(1010L,paired.queuedAt)
+        finish(p,paired,3)
+        val second=p.poll(0,true)!!
+        assertEquals(nextId,(second.payload as RenderTxPolicy.Payload.Scene).value.identity)
+        finish(p,second,4)
+        val next=p.poll(0,true)!!
+        assertEquals(nextId,(next.payload as RenderTxPolicy.Payload.Camera).value.identity)
+    }
+    @Test fun pairedCameraDiscardAndResetDoNotBlockNewScenes() {
+        val p=RenderTxPolicy()
+        p.connect(2,7,true,182,stageCamera=true,reuseRoads=true)
+        assertTrue(p.reset(RenderReset(7,1,3)))
+        val c=RenderCamera(id,1,0,RenderPoint(0,0),0,4096,3728,4059)
+        assertTrue(p.scene(scene));assertTrue(p.camera(c,1000))
+        finish(p,p.poll(0,true)!!,1)
+        finish(p,p.poll(0,true)!!,2)
+        val stale=p.poll(0,true)!!
+        p.discardUnencodedCamera(stale)
+        val nextId=id.copy(sceneRevision=2)
+        assertTrue(p.scene(scene.copy(identity=nextId)))
+        assertTrue(p.camera(c.copy(identity=nextId,serial=2),2000))
+        finish(p,p.poll(0,true)!!,3)
+        assertTrue(p.reset(RenderReset(7,2,3)))
+        finish(p,p.poll(0,true)!!,4)
+        assertNull(p.poll(0,true))
+    }
     @Test fun timeoutAndOldAck() {
         val p=start();val r=p.poll(0,true)!!;assertTrue(p.encoded(r,1));p.written(r,true,0)
         assertNull(p.poll(749,true));val retry=p.poll(750,true)!!

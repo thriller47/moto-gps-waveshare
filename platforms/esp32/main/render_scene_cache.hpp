@@ -53,6 +53,7 @@ class RenderSceneCache {
     if (!usable || !nav_valid_ || token_!=s.route_token ||
         generation_!=s.route_generation) {
       scene_.reset();
+      published_scene_.reset();
       camera_.reset();
       // Require a new epoch after route/lifecycle invalidation, even if
       // the same route identity later becomes valid again.
@@ -76,7 +77,7 @@ class RenderSceneCache {
     epoch_=r.stream_epoch;
     revision_=0; serial_=0; epoch_armed_=nav_valid_ && r.reason!=0;
     last_reset_=r;
-    scene_.reset(); camera_.reset();
+    scene_.reset(); published_scene_.reset(); camera_.reset();
     return Ack::Ok;
   }
 
@@ -106,8 +107,16 @@ class RenderSceneCache {
     }
     revision_=rev;
     scene_=std::make_shared<const ble::RenderScene>(std::move(value));
-    camera_.reset();
-    camera_absent_reason_=ViewStatus::AwaitingCamera;
+    // In the negotiated parity/road-reuse stream, accepting a scene only
+    // stages the new revision. Publish it together with its first valid
+    // camera. The old pair may still be compared against legacy until then;
+    // its original freshness budget is never extended by scene reception.
+    if (!road_reuse_) {
+      published_scene_.reset();camera_.reset();
+      camera_absent_reason_=ViewStatus::AwaitingCamera;
+    } else if (!camera_) {
+      camera_absent_reason_=ViewStatus::AwaitingCamera;
+    }
     return Ack::Ok;
   }
 
@@ -129,10 +138,11 @@ class RenderSceneCache {
     if (!valid || !perspective_ok || value.center.x<scene_->min_x ||
         value.center.x>scene_->max_x || value.center.y<scene_->min_y ||
         value.center.y>scene_->max_y) {
-      camera_.reset();
+      camera_.reset();published_scene_.reset();
       camera_absent_reason_=ViewStatus::AwaitingCamera;
       return Ack::InvalidState;
     }
+    published_scene_=scene_;
     camera_=value;
     camera_absent_reason_=ViewStatus::AwaitingCamera;
     received_ms_=now_ms;
@@ -151,15 +161,16 @@ class RenderSceneCache {
     if (!nav_valid_) return unavailable(ViewStatus::NavigationInvalid);
     if (!epoch_armed_) return unavailable(ViewStatus::EpochUnarmed);
     if (!scene_ || !matches_locked(scene_->identity)) return unavailable(ViewStatus::NoScene);
-    if (!camera_) return unavailable(camera_absent_reason_);
+    if (!camera_ || !published_scene_ || !matches_locked(published_scene_->identity) ||
+        !(published_scene_->identity==camera_->identity)) return unavailable(camera_absent_reason_);
     if (now_ms<received_ms_ ||
         now_ms-received_ms_>1500U-camera_->fix_age_ms) {
       camera_absent_reason_=now_ms<received_ms_ ? ViewStatus::ClockInvalid : ViewStatus::Expired;
-      camera_.reset();
+      camera_.reset();published_scene_.reset();
       return unavailable(camera_absent_reason_);
     }
     if (status) *status=ViewStatus::Ready;
-    return View{scene_,*camera_,received_ms_,connection_generation_};
+    return View{published_scene_,*camera_,received_ms_,connection_generation_};
   }
 
   // Lightweight recheck for an owned render candidate. Integration must
@@ -171,9 +182,10 @@ class RenderSceneCache {
   };
   CurrentStatus current_status(const View& v, std::uint64_t now_ms) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!enabled_ || !scene_ || !camera_ || !matches_locked(scene_->identity))
+    if (!enabled_ || !published_scene_ || !camera_ ||
+        !matches_locked(published_scene_->identity) || !(published_scene_->identity==camera_->identity))
       return CurrentStatus::Invalid;
-    if (scene_!=v.scene || connection_generation_!=v.connection_generation)
+    if (published_scene_!=v.scene || connection_generation_!=v.connection_generation)
       return CurrentStatus::SceneChanged;
     if (!(*camera_==v.camera) || received_ms_!=v.received_ms)
       return CurrentStatus::CameraChanged;
@@ -197,14 +209,16 @@ class RenderSceneCache {
     session_=epoch_=revision_=serial_=token_=generation_=0;
     received_ms_=0;
     camera_absent_reason_=ViewStatus::AwaitingCamera;
-    scene_.reset();camera_.reset();last_reset_.reset();
+    scene_.reset();published_scene_.reset();camera_.reset();last_reset_.reset();
   }
   std::mutex mutex_;
   bool enabled_=false,perspective_enabled_=false,road_reuse_=false,nav_valid_=false,epoch_armed_=false;
   std::uint32_t session_=0,epoch_=0,revision_=0,serial_=0,token_=0,generation_=0;
   std::uint64_t received_ms_=0;
   std::optional<ble::RenderReset> last_reset_;
-  std::shared_ptr<const ble::RenderScene> scene_;
+  // Accepted scene is the ACK/reuse base; published scene is the immutable
+  // geometry paired with the current camera. At most two cache-owned scenes.
+  std::shared_ptr<const ble::RenderScene> scene_,published_scene_;
   std::uint64_t connection_generation_=0;
   std::optional<ble::RenderCamera> camera_;
   ViewStatus camera_absent_reason_=ViewStatus::AwaitingCamera;

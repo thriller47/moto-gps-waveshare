@@ -120,15 +120,36 @@ int main() {
   CHECK(cache.scene(gap)==AckStatus::InvalidState);
   auto bounds=delta;bounds.min_x--;
   CHECK(cache.scene(bounds)==AckStatus::InvalidState);
+  // The old complete pair stays readable while the compact scene is staged.
+  c.identity=s.identity;c.camera_serial=1;c.perspective_percent=0;
+  CHECK(cache.camera(c,2350)==AckStatus::Ok);
+  auto before_stage=cache.view(2350);
+  CHECK(before_stage);
   CHECK(cache.scene(delta)==AckStatus::Ok);
-  c.identity=delta.identity;c.camera_serial=1;c.perspective_percent=0;
+  CHECK(cache.view(2390)->scene->identity.scene_revision==1);
+  CHECK(cache.current(*before_stage,2390));
+  CHECK(cache.camera(c,2390)==AckStatus::InvalidState); // old revision cannot refresh
+  c.identity=delta.identity;c.camera_serial=2;c.perspective_percent=0;
   CHECK(cache.camera(c,2400)==AckStatus::Ok);
   auto merged=cache.view(2400);
   CHECK(merged && merged->scene->mode==1 && merged->scene->roads==s.roads &&
         merged->scene->spans==s.spans && merged->scene->route==delta.route);
+  CHECK(!cache.current(*before_stage,2400));
   CHECK(cache.scene(delta)==AckStatus::Ok && cache.view(2400)); // ACK retry
   auto different=delta;different.route[0].x=3;
   CHECK(cache.scene(different)==AckStatus::InvalidState);
+  // Staging must not refresh old age; invalid camera or reset clears view.
+  auto third=delta;third.identity.scene_revision=3;
+  CHECK(cache.scene(third)==AckStatus::Ok);
+  CHECK(cache.view(3650));
+  CHECK(!cache.view(3651,&view_status) && view_status==VS::Expired);
+  c.identity=third.identity;c.camera_serial=3;c.center.x=101;
+  CHECK(cache.camera(c,3700)==AckStatus::InvalidState);
+  CHECK(!cache.view(3700));
+  c.camera_serial=4;c.center.x=0;
+  CHECK(cache.camera(c,3701)==AckStatus::Ok);
+  CHECK(cache.reset({7,2,3})==AckStatus::Ok);
+  CHECK(!cache.view(3701));
   cache.connect(7,true,true);cache.navigation(nav);
   CHECK(cache.reset({7,1,3})==AckStatus::Ok);
   CHECK(cache.scene(s)==AckStatus::Ok);
