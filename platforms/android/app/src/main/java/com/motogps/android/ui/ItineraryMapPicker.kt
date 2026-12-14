@@ -1,12 +1,16 @@
 package com.motogps.android.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.dp
 import com.motogps.android.viewmodel.PlaceSearchResult
 import com.motogps.android.viewmodel.SmartStopCandidate
@@ -73,83 +77,103 @@ internal fun ItineraryMapPicker(
             if (reference.size < 2) currentLocation?.let { add(GeoPoint(it.first, it.second)) }
         }
     }
+    val mapShape = RoundedCornerShape(16.dp)
     val map: @Composable (Modifier) -> Unit = { modifier ->
-        RouteMapView(
-            geoPoints = reference,
-            comparisonRoute = alternative,
-            routeFitKey = "itinerary-picker:$fit",
-            nightMode = night,
-            currentLocation = currentLocation,
-            destinationLocation = destination?.let { it.latitude to it.longitude },
-            waypoints = waypoints,
-            waypointNumberOffset = waypointNumberOffset,
-            choicePins = pins,
-            onChoicePinClick = { number ->
-                if (smartResult != null && number in 1..candidates.size) {
-                    selected = number - 1
-                }
-            },
-            onWaypointLongPress = if (smartResult == null) { lat, lon ->
-                pickedPoint = lat to lon
-            } else null,
-            accessFocusPoints = fitPoints,
-            modifier = modifier
-        )
+        // osmdroid is an AndroidView: constrain and clip its drawing explicitly,
+        // not just its Compose measurement. Keep map and list as siblings.
+        Surface(
+            modifier = modifier.clipToBounds(),
+            shape = mapShape,
+            color = MotoChatColors.SurfaceRaised,
+            border = BorderStroke(1.dp, MotoChatColors.Outline)
+        ) {
+            Box(Modifier.fillMaxSize().padding(1.dp).clip(mapShape).clipToBounds()) {
+                RouteMapView(
+                    geoPoints = reference,
+                    comparisonRoute = alternative,
+                    routeFitKey = "itinerary-picker:$fit",
+                    nightMode = night,
+                    currentLocation = currentLocation,
+                    destinationLocation = destination?.let { it.latitude to it.longitude },
+                    waypoints = waypoints,
+                    waypointNumberOffset = waypointNumberOffset,
+                    choicePins = pins,
+                    onChoicePinClick = { number ->
+                        if (smartResult != null && number in 1..candidates.size) {
+                            selected = number - 1
+                        }
+                    },
+                    onWaypointLongPress = if (smartResult == null) { lat, lon ->
+                        pickedPoint = lat to lon
+                    } else null,
+                    accessFocusPoints = fitPoints,
+                    modifier = Modifier.fillMaxSize().clipToBounds()
+                )
+            }
+        }
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (smartResult != null) {
-                Text("Verde: riferimento · Ambra: proposta",
-                    style = MaterialTheme.typography.labelSmall)
-                // Only this list scrolls. A pin tap updates the fixed
-                // confirmation below, even when its row is off screen.
-                Column(Modifier.weight(1f, fill = false).fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    candidates.forEachIndexed { index, candidate ->
-                        OutlinedButton(
-                            onClick = { selected = index },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (selected == index) MotoChatColors.GreenSoft
-                                    else MotoChatColors.SurfaceRaised),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Text("${index + 1}. ${candidate.place.name}", style = MaterialTheme.typography.titleSmall)
-                                Text("Fra " + String.format(Locale.ITALY, "%.1f km", candidate.arrivalDistanceM / 1000.0) +
-                                    " · ${(candidate.arrivalSeconds + 30) / 60} min",
-                                    style = MaterialTheme.typography.bodySmall)
-                                val seconds = candidate.extraSeconds
-                                Text("Extra: " + (if (seconds < 0) "-" else "+") +
-                                    "${abs(seconds) / 60} min ${abs(seconds) % 60} s · " +
-                                    String.format(Locale.ITALY, "%+.1f km", candidate.extraDistanceM / 1000.0),
-                                    style = MaterialTheme.typography.bodySmall)
+        Surface(
+            modifier = modifier.clipToBounds(),
+            color = MotoChatColors.Surface,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MotoChatColors.Outline)
+        ) {
+            Column(Modifier.fillMaxWidth().clipToBounds().padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (smartResult != null) {
+                    Text("Verde: riferimento · Ambra: proposta",
+                        style = MaterialTheme.typography.labelSmall)
+                    // Only this list scrolls. A pin tap updates the fixed
+                    // confirmation below, even when its row is off screen.
+                    Column(Modifier.weight(1f, fill = false).fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        candidates.forEachIndexed { index, candidate ->
+                            OutlinedButton(
+                                onClick = { selected = index },
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (selected == index) MotoChatColors.GreenSoft
+                                        else MotoChatColors.SurfaceRaised),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text("${index + 1}. ${candidate.place.name}", style = MaterialTheme.typography.titleSmall)
+                                    Text("Fra " + String.format(Locale.ITALY, "%.1f km", candidate.arrivalDistanceM / 1000.0) +
+                                        " · ${(candidate.arrivalSeconds + 30) / 60} min",
+                                        style = MaterialTheme.typography.bodySmall)
+                                    val seconds = candidate.extraSeconds
+                                    Text("Extra: " + (if (seconds < 0) "-" else "+") +
+                                        "${abs(seconds) / 60} min ${abs(seconds) % 60} s · " +
+                                        String.format(Locale.ITALY, "%+.1f km", candidate.extraDistanceM / 1000.0),
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
                     }
-                }
-                Text(chosen?.let { "${(selected ?: 0) + 1}. ${it.place.name}" }
-                    ?: "Tocca una proposta o un segnalino",
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.labelMedium)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedButton(onClick = { focusProposal = true; fit++ },
-                        enabled = chosen != null, contentPadding = PaddingValues(horizontal = 4.dp),
-                        modifier = Modifier.weight(1f)) { Text("Inquadra") }
-                    Button(onClick = { chosen?.let(onChooseStop) }, enabled = chosen != null,
-                        contentPadding = PaddingValues(horizontal = 4.dp),
-                        modifier = Modifier.weight(1.3f)) { Text("Aggiungi") }
-                }
-            } else {
-                Text("Tieni premuto su un punto stradale.", style = MaterialTheme.typography.bodySmall)
-                Text("Verde: percorso prima delle modifiche.", style = MaterialTheme.typography.bodySmall)
-                pickedPoint?.let { point ->
-                    Text(String.format(Locale.ITALY, "Punto: %.5f, %.5f", point.first, point.second),
-                        style = MaterialTheme.typography.bodyMedium)
-                }
-                Button(onClick = { pickedPoint?.let { onChoosePoint(it.first, it.second) } },
-                    enabled = pickedPoint != null, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (replaceDestination) "Usa come destinazione" else "Aggiungi tappa")
+                    Text(chosen?.let { "${(selected ?: 0) + 1}. ${it.place.name}" }
+                        ?: "Tocca una proposta o un segnalino",
+                        maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelMedium)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(onClick = { focusProposal = true; fit++ },
+                            enabled = chosen != null, contentPadding = PaddingValues(horizontal = 4.dp),
+                            modifier = Modifier.weight(1f)) { Text("Inquadra") }
+                        Button(onClick = { chosen?.let(onChooseStop) }, enabled = chosen != null,
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                            modifier = Modifier.weight(1.3f)) { Text("Aggiungi") }
+                    }
+                } else {
+                    Text("Tieni premuto su un punto stradale.", style = MaterialTheme.typography.bodySmall)
+                    Text("Verde: percorso prima delle modifiche.", style = MaterialTheme.typography.bodySmall)
+                    pickedPoint?.let { point ->
+                        Text(String.format(Locale.ITALY, "Punto: %.5f, %.5f", point.first, point.second),
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Button(onClick = { pickedPoint?.let { onChoosePoint(it.first, it.second) } },
+                        enabled = pickedPoint != null, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (replaceDestination) "Usa come destinazione" else "Aggiungi tappa")
+                    }
                 }
             }
         }
@@ -172,9 +196,16 @@ internal fun ItineraryMapPicker(
                     controls(Modifier.widthIn(min = 220.dp, max = 280.dp).fillMaxHeight())
                 }
             } else {
-                Column(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Independent bounded viewports: no map or scrolling
+                    // controls may paint into the neighboring region.
                     map(Modifier.weight(1f).fillMaxWidth())
-                    controls(Modifier.fillMaxWidth().heightIn(max = controlsMaxHeight))
+                    if (smartResult != null) {
+                        controls(Modifier.fillMaxWidth().height(controlsMaxHeight))
+                    } else {
+                        controls(Modifier.fillMaxWidth().heightIn(max = controlsMaxHeight))
+                    }
                 }
             }
         }
