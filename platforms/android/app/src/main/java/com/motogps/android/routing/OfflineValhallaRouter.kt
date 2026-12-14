@@ -201,6 +201,9 @@ internal object ValhallaRouteAdapter {
         require(legs.length() > 0) { "Valhalla route has no legs" }
         val routePoints = JSONArray()
         val maneuvers = JSONArray()
+        // Ordered raw leg endpoints; unlike nearest-point matching this is
+        // unambiguous on loops and routes which revisit the same road.
+        val legSummaries = JSONArray()
         // Chainage and altitude are deliberately separate from route vertices / BLE.
         val heightProfile = JSONArray()
         var pointOffset = 0
@@ -269,6 +272,12 @@ internal object ValhallaRouteAdapter {
                             .coerceIn(0, routePoints.length() - 1)))
             }
             pointOffset = routePoints.length() - 1
+            legSummaries.put(JSONObject()
+                .put("end_point_index", pointOffset)
+                .put("distance_m", legLengthMeters.roundToLong())
+                .put("duration_s", leg.optJSONObject("summary")
+                    ?.optDouble("time", Double.NaN)?.takeIf { it.isFinite() && it >= 0.0 }
+                    ?.roundToLong() ?: -1L))
             distanceBeforeLegM += (leg.optJSONObject("summary")
                 ?.optDouble("length", 0.0)?.times(1000) ?: 0.0).roundToLong()
         }
@@ -285,6 +294,7 @@ internal object ValhallaRouteAdapter {
             .put("estimated_duration_s", durationSeconds)
             .put("geometry_gcj02", routePoints)
             .put("maneuvers", maneuvers)
+            .put("leg_summaries", legSummaries)
             .put("origin", JSONObject().put("latitude_deg", originLat).put("longitude_deg", originLon))
             .put("destination", JSONObject().put("latitude_deg", destinationLat).put("longitude_deg", destinationLon))
         if (heightProfile.length() > 0) route.put("elevation_profile", heightProfile)
