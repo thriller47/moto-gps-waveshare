@@ -227,4 +227,6 @@ class PhoneNavBridge {
   std::uint64_t last_motion_present_ms_ = 0;
   std::uint64_t last_diagnostic_send_ms_ = 0;
   moto::ble::DiagnosticBatch pending_diagnostic_batch_{};
+  std::uint32_t diagnostic_generation_=0,diagnostic_sent_=0,diagnostic_deferred_=0;
+  std::uint64_t last_diagnostic_report_ms_=0;
 };

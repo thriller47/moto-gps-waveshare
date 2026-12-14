@@ -822,7 +822,11 @@ bool BleNavTransport::send_message(const moto::ble::Message& message,
                      diagnostic ? 0 : pdMS_TO_TICKS(500)) != pdTRUE) {
     return false;
   }
-  if (diagnostic && pending_ack_.active) {
+  // Do not compete with queued incoming navigation or ACK-bearing messages.
+  // The pending diagnostic batch stays owned by the bridge for later retry.
+  if (diagnostic && (pending_ack_.active ||
+      (std::holds_alternative<moto::ble::DiagnosticBatch>(message) &&
+       rx_queue_ != nullptr && uxQueueMessagesWaiting(rx_queue_) != 0))) {
     xSemaphoreGive(tx_mutex_);
     return false;
   }

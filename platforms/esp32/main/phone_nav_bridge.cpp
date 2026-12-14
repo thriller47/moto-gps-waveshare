@@ -643,7 +643,25 @@ void PhoneNavBridge::service_diagnostics(std::uint64_t now_ms) {
     pending_diagnostic_batch_.records.clear();
     return;
   }
-  if (now_ms - last_diagnostic_send_ms_ < 1'000U) return;
+  const auto queue=moto_diag_queue_state();
+  if (queue.generation!=diagnostic_generation_) {
+    diagnostic_generation_=queue.generation;
+    pending_diagnostic_batch_.records.clear();
+    diagnostic_sent_=diagnostic_deferred_=0;
+    last_diagnostic_report_ms_=now_ms;
+    last_diagnostic_send_ms_=now_ms;
+  }
+  // Sparse at steady state; bounded catch-up when producers outrun 4/s.
+  // One logical batch per service call, never a drain loop or blocking retry.
+  const auto backlog=queue.count+pending_diagnostic_batch_.records.size();
+  const auto interval=backlog>=16 ? 250U : backlog>=8 ? 500U : 1000U;
+  if (now_ms-last_diagnostic_report_ms_>=10000U) {
+    last_diagnostic_report_ms_=now_ms;
+    moto_diag_event(MotoDiagEvent::DiagnosticQueue,static_cast<int32_t>(backlog),
+        static_cast<int32_t>(queue.oldest_ms),static_cast<int32_t>(moto_diag_overwritten_records()),
+        static_cast<int32_t>(diagnostic_sent_),static_cast<int32_t>(diagnostic_deferred_));
+  }
+  if (now_ms - last_diagnostic_send_ms_ < interval) return;
   last_diagnostic_send_ms_ = now_ms;
 #ifdef ESP_PLATFORM
   static std::uint32_t last_reported_overwrites = 0;
@@ -667,9 +685,15 @@ void PhoneNavBridge::service_diagnostics(std::uint64_t now_ms) {
     sender_context = sender_context_;
   }
   // The BLE sender may re-enter the bridge; do not hold state_mutex_ while sending.
+  if (moto_diag_mode()==0 || moto_diag_queue_state().generation!=diagnostic_generation_) {
+    pending_diagnostic_batch_.records.clear();return;
+  }
   if (sender(moto::ble::Message{pending_diagnostic_batch_},
              0, sender_context)) {
+    diagnostic_sent_+=static_cast<std::uint32_t>(pending_diagnostic_batch_.records.size());
     pending_diagnostic_batch_.records.clear();
+  } else {
+    ++diagnostic_deferred_;
   }
 }
 

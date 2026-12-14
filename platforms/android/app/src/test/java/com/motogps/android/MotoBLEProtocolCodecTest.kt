@@ -159,8 +159,7 @@ class MotoBLEProtocolCodecTest {
     fun renderDiagnosticEventsSurviveDecode() {
         // Nine render events, one legacy, invalid event IDs, and reserved field.
         val cases = listOf(7 to 0, 13 to 0, 14 to 0, 15 to 0, 16 to 0,
-            17 to 0, 18 to 0, 19 to 0, 20 to 0, 21 to 0,
-            0 to 0, 22 to 0, 13 to 1, 21 to 1)
+            17 to 0, 18 to 0, 19 to 0, 20 to 0, 21 to 0, 22 to 0, 0 to 0, 23 to 0, 13 to 1, 21 to 1)
         for ((i, pair) in cases.withIndex()) {
             val (event, reserved) = pair
             val payload = ByteArray(34)
@@ -184,7 +183,7 @@ class MotoBLEProtocolCodecTest {
             frame[frame.size - 1] = (crc ushr 8).toByte()
             val result = codec.nativePushDeviceFrame(handle, frame, 1000L+i)
             assertTrue(result.complete)
-            if (event in 1..21 && reserved == 0) {
+            if (event in 1..22 && reserved == 0) {
                 val record = result.diagnosticRecords.single()
                 assertEquals(event, record.event)
                 assertEquals(42, record.values.first())

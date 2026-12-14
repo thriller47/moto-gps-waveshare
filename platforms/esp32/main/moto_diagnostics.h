@@ -9,7 +9,7 @@ enum class MotoDiagEvent : std::uint16_t {
   DisplayPerf = 8, DisplayWait = 9, DisplayCadence = 10,
   DisplayPhase = 11, DisplayTeCycles = 12,
   RenderParity = 13, RenderShadowRx = 14, RenderShadowProbe = 15,
-  RenderParityZoom = 16, RenderAligned = 17, RenderPoseDelta = 18, RenderHandoff = 19, RenderCameraAge = 20, RenderPrediction = 21
+  RenderParityZoom = 16, RenderAligned = 17, RenderPoseDelta = 18, RenderHandoff = 19, RenderCameraAge = 20, RenderPrediction = 21, DiagnosticQueue = 22
 };
 
 // Runtime OFF is the default: no flash, no queueing, no BLE traffic and
@@ -22,6 +22,8 @@ void moto_diag_event(MotoDiagEvent event, std::int32_t a = 0,
                      std::int32_t b = 0, std::int32_t c = 0,
                      std::int32_t d = 0, std::int32_t e = 0) noexcept;
 bool moto_diag_take_batch(moto::ble::DiagnosticBatch& batch) noexcept;
+struct MotoDiagQueueState { std::uint32_t count, oldest_ms, generation; };
+MotoDiagQueueState moto_diag_queue_state() noexcept;
 /** Cumulative PSRAM events overwritten since DEBUG/BASE activation. */
 std::uint32_t moto_diag_overwritten_records() noexcept;
 #else
@@ -31,6 +33,8 @@ inline std::uint8_t moto_diag_mode() noexcept { return 0; }
 inline void moto_diag_event(MotoDiagEvent, std::int32_t = 0,
                             std::int32_t = 0, std::int32_t = 0,
                             std::int32_t = 0, std::int32_t = 0) noexcept {}
+struct MotoDiagQueueState { std::uint32_t count, oldest_ms, generation; };
+inline MotoDiagQueueState moto_diag_queue_state() noexcept { return {}; }
 inline bool moto_diag_take_batch(moto::ble::DiagnosticBatch&) noexcept {
   return false;
 }

@@ -19,6 +19,7 @@ std::atomic<std::uint8_t> mode{0};
 std::atomic<std::uint32_t> expires_at_ms{0};
 std::uint32_t next_sequence = 1;
 std::size_t tail = 0, count = 0;
+std::uint32_t capture_generation = 0;
 std::atomic<std::uint32_t> overwritten_records{0};
 
 bool enabled() noexcept {
@@ -38,6 +39,7 @@ void moto_diag_init() noexcept {
 void moto_diag_set_mode(std::uint8_t requested) noexcept {
   mode.store(0, std::memory_order_relaxed);
   portENTER_CRITICAL(&ring_lock);
+  ++capture_generation;
   tail = 0;
   count = 0;
   overwritten_records.store(0, std::memory_order_relaxed);
@@ -68,7 +70,7 @@ void moto_diag_event(MotoDiagEvent event, std::int32_t a,
       event != MotoDiagEvent::RenderShadowProbe && event != MotoDiagEvent::RenderParityZoom &&
       event != MotoDiagEvent::RenderAligned && event != MotoDiagEvent::RenderPoseDelta &&
       event != MotoDiagEvent::RenderHandoff && event != MotoDiagEvent::RenderCameraAge &&
-      event != MotoDiagEvent::RenderPrediction) return;
+      event != MotoDiagEvent::RenderPrediction && event != MotoDiagEvent::DiagnosticQueue) return;
   moto::ble::DiagnosticRecord record;
   record.uptime_ms = static_cast<std::uint32_t>(esp_timer_get_time() / 1000);
   record.event = static_cast<std::uint16_t>(event);
@@ -87,7 +89,7 @@ void moto_diag_event(MotoDiagEvent event, std::int32_t a,
 }
 bool moto_diag_take_batch(moto::ble::DiagnosticBatch& out) noexcept {
   if (!enabled()) return false;
-  // The real time task only ever transmits one <=142-byte BLE frame/second.
+  // At most four records per logical batch. Adaptive pacing belongs to the bridge.
   // Never invoke std::vector or the heap while holding the spinlock.
   moto::ble::DiagnosticRecord local[4]{};
   portENTER_CRITICAL(&ring_lock);
@@ -100,6 +102,15 @@ bool moto_diag_take_batch(moto::ble::DiagnosticBatch& out) noexcept {
   portEXIT_CRITICAL(&ring_lock);
   for (std::size_t i = 0; i < n; ++i) out.records.push_back(local[i]);
   return n != 0;
+}
+
+MotoDiagQueueState moto_diag_queue_state() noexcept {
+  const auto now=static_cast<std::uint32_t>(esp_timer_get_time()/1000);
+  portENTER_CRITICAL(&ring_lock);
+  const MotoDiagQueueState state{static_cast<std::uint32_t>(count),
+      count ? now-kRing[tail].uptime_ms : 0U,capture_generation};
+  portEXIT_CRITICAL(&ring_lock);
+  return state;
 }
 
 std::uint32_t moto_diag_overwritten_records() noexcept {
