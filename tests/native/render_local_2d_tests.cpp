@@ -287,6 +287,7 @@ void test_live_protected() {
     return live.render(view,probe,s,basis,serial,1,4,5,now,presenter,out,parity);
   };
   CHECK(frame(1000)==R::Audit);
+  CHECK(live.audit_current(1499) && !live.audit_current(1500) && !live.audit_current(999));
   CHECK(frame(1016)==R::Fast && !LiveRenderProtection::has_legacy(R::Fast));
   oracle.update(s);
   CHECK(out.route_geometry_signature==oracle.ui_state().route_geometry_signature);
@@ -309,6 +310,7 @@ void test_live_protected() {
   CHECK(!LiveRenderProtection::within_envelope(s,basis,c,4.0,32767));
   view.reset();
   CHECK(frame(1612,3)==R::NoView && presenter.ui_state().route_point_count==2);
+  CHECK(!live.audit_current(1612));
 }
 
 int main() {

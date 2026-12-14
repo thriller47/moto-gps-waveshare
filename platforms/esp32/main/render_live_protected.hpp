@@ -16,6 +16,9 @@ class LiveRenderProtection {
   static bool candidate(Result r) noexcept {return r==Result::Fast || r==Result::Audit;}
   static bool has_legacy(Result r) noexcept {return r!=Result::Fast;}
   void clear() noexcept {scene_.reset();}
+  bool audit_current(std::uint64_t now) const noexcept {
+    return scene_ && now>=last_audit_ && now-last_audit_<500U;
+  }
   static bool supported(const nav::NavSnapshot& s,const ble::RenderScene& scene) noexcept {
     return !s.has_speed_alert && !s.waypoint_marker_count &&
         scene.alerts.empty() && scene.waypoints.empty();
@@ -74,7 +77,7 @@ class LiveRenderProtection {
     }
     if (!within_envelope(s,basis,c,presenter.applied_zoom_factor(),extent_))
       return fallback(Result::Envelope);
-    if (changed || now<last_audit_ || now-last_audit_>=500U) {
+    if (changed || !audit_current(now)) {
       presenter.project_current_geometry(s);
       audit_result=prepare_parity_trial(*view->scene,c,token,generation,presenter.ui_state(),out);
       if (audit_result!=ParityResult::Ok) {clear();return Result::AuditMismatch;}

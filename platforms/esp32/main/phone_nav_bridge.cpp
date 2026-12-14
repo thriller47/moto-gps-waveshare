@@ -1908,8 +1908,14 @@ bool PhoneNavBridge::render_pending() {
       else if (snapshot_.map_scene_revision!=render_snapshot_.map_scene_revision) handoff_reason=6;
       else if (map_geometry_serial_!=render_map_geometry_serial_) handoff_reason=7;
       else if ((pending_render_flags_.load(std::memory_order_acquire)&RenderNavigation)!=0U) handoff_reason=8;
-      else handoff_reason=static_cast<int>(render_shadow_.current_status(*shadow_view,monotonic_ms()));
+      else {
+        trial_handoff_ms=monotonic_ms();
+        handoff_reason=static_cast<int>(render_shadow_.current_status(*shadow_view,trial_handoff_ms));
+        if (!handoff_reason && !live_protection_.audit_current(trial_handoff_ms))
+          handoff_reason=10;
+      }
     }
+    if (!trial_handoff_ms) trial_handoff_ms=monotonic_ms();
     if (!handoff_reason) live_applied=true;
     else {
       const bool ready=Live::has_legacy(live_result);
@@ -2142,8 +2148,22 @@ bool PhoneNavBridge::render_pending() {
           fallback,live_counts[9],live_counts[7]);
       moto_diag_event(MotoDiagEvent::RenderLiveFallback,live_counts[3],live_counts[4],
           live_counts[5],live_counts[6],live_counts[8]);
-      if (handoff_diag) for (int reason=1;reason<16;++reason)
-        if (live_reasons[reason]) moto_diag_event(MotoDiagEvent::RenderHandoff,reason,live_reasons[reason]);
+      if (handoff_diag) {
+        for (int reason=1;reason<16;++reason)
+          if (live_reasons[reason]) moto_diag_event(MotoDiagEvent::RenderHandoff,reason,live_reasons[reason]);
+        if (shadow_view) {
+          const auto age=[&](std::uint64_t t)->std::int32_t {
+            if (t<shadow_view->received_ms) return -1;
+            return static_cast<std::int32_t>(std::min<std::uint64_t>(
+                2147483647ULL,t-shadow_view->received_ms+shadow_view->camera.fix_age_ms));
+          };
+          moto_diag_event(MotoDiagEvent::RenderCameraAge,
+              static_cast<std::int32_t>(shadow_view->camera.camera_serial),
+              shadow_view->camera.fix_age_ms,age(trial_view_ms),
+              trial_handoff_ms ? age(trial_handoff_ms) : -1,
+              trial_handoff_ms ? handoff_reason : -1);
+        }
+      }
       for (auto& n:live_counts) n=0;
       for (auto& n:live_reasons) n=0;
       live_log_ms=now;
