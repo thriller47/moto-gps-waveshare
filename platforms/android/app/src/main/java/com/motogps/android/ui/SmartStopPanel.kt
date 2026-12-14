@@ -85,7 +85,7 @@ internal fun SmartStopPanel(
                 Text("Riferimento offline: " + String.format(Locale.ITALY,"%.1f km",result.baselineDistanceM/1000.0) +
                     " · " + (result.baselineSeconds/60) + " min",
                     style = MaterialTheme.typography.bodySmall)
-                Text("${result.tested} candidati verificati · ${result.candidates.size} compatibili",
+                Text("${result.tested} tentativi Valhalla · ${result.candidates.size} compatibili",
                     style = MaterialTheme.typography.labelMedium)
                 if (result.candidates.isEmpty()) Text("Nessuna sosta trovata entro i limiti nel campione esaminato.",
                     style = MaterialTheme.typography.bodySmall)
@@ -105,7 +105,7 @@ internal fun SmartStopPanel(
                     Button(onClick = { onSelect(candidate) }, enabled = editable,
                         modifier = Modifier.fillMaxWidth()) { Text("Aggiungi alla bozza") }
                 }
-                Text("Tempi stimati; orari e accessi privati non verificati. La scelta non modifica la navigazione finché non premi Applica modifiche.",
+                Text("Tempi e differenze sono stime della ricerca. Il percorso finale viene ricalcolato quando premi Applica modifiche; i valori possono cambiare. Orari e accessi privati non verificati.",
                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)
             }
         }

@@ -1,6 +1,7 @@
 package com.motogps.android.viewmodel
 
 import com.motogps.android.routing.ValhallaTurnGuidance
+import com.motogps.android.routing.ValhallaRouteLocations
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
@@ -173,7 +174,7 @@ internal object SmartStopPlanner {
         lookup: suspend (SmartStopKind, Pair<Double,Double>, Int) -> List<PlaceSearchResult>
     ): SmartStopResult {
         request.validate()
-        require(pending.size < 8) { "Non ci sono posti liberi per nuove tappe" }
+        require(pending.size < ValhallaRouteLocations.MAX_STOPS) { "Non ci sono posti liberi per nuove tappe" }
         val baseline=route(pending)
         require(baseline.legs.size==pending.size+1)
         val desired=when(request.timing) {
@@ -183,7 +184,8 @@ internal object SmartStopPlanner {
             SmartStopWhen.HALF -> baseline.distanceM/2.0
         }
         val measure: (Double)->Double = if(request.timing==SmartStopWhen.TIME) baseline::timeAt else baseline::distanceAt
-        val total=measure(baseline.shapeM)
+        val total=if(request.timing==SmartStopWhen.TIME) baseline.seconds.toDouble()
+            else baseline.distanceM.toDouble()
         require(desired<total || request.timing==SmartStopWhen.SOON) { "La sosta richiesta è oltre l'arrivo" }
         // Time requests use estimated driving time along maneuvers, not
         // uniform km/h. Search window +-25% with a 10min/8km floor.
@@ -207,6 +209,7 @@ internal object SmartStopPlanner {
             }
         }
         val shortlist=places.mapNotNull { p ->
+            currentCoroutineContext().ensureActive()
             val (m,cross)=baseline.project(p.latitude to p.longitude,lo,hi,target) ?: return@mapNotNull null
             if(cross>QUERY_RADIUS_KM*1000) return@mapNotNull null
             val position=abs(measure(m)-desired)/max(tolerance,1.0)
