@@ -1,0 +1,200 @@
+C|Tra [[T:un quarto d'ora]] mi ci vorrebbe proprio un espresso.
+C|Ho voglia di un cappuccino, troviamo un bar [[U:appena possibile]]?
+C|Fra [[D:25 km]] facciamo una pausa caffè.
+C|Quando siamo [[H:a metà strada]] mi fermerei volentieri per un caffè.
+C|Cerca un bar per il caffè, ma non più di [[M:4 minuti]] di deviazione.
+C|Un espresso fra [[T:mezz'ora]] mi rimetterebbe in sesto.
+C|Ci vorrebbe un caffè [[U:alla prima occasione utile]], senza allungare di oltre [[K:2 km]].
+C|Mi trovi un bar tra [[D:30 chilometri]]? Massimo [[M:5 minuti]] fuori strada.
+C|[[H:A metà del tragitto]] prendiamoci un caffè e riposiamoci.
+C|Mi fermo per un caffè tra [[T:dieci minuti]], purché non si allunghi di oltre [[K:3 km]].
+F|Tra [[T:venticinque minuti]] sarebbe meglio fare il pieno.
+F|Sono a corto di carburante, cerca un distributore [[U:appena possibile]].
+F|Fra [[D:45 km]] bisogna rifornirsi.
+F|Aggiungiamo un benzinaio [[H:a metà percorso]].
+F|Per fare benzina non voglio deviare di più di [[K:4 km]].
+F|Pianifica il rifornimento tra [[T:un'ora]], deviazione massima [[M:6 minuti]].
+F|Un distributore [[U:alla prima occasione utile]], al massimo [[K:2 chilometri]] fuori strada.
+F|La prossima pausa per la benzina fra [[D:80 km]], limite deviazione [[K:5 km]].
+F|[[H:A metà strada]] ci fermiamo a fare il pieno.
+F|Mi serve carburante tra [[T:quarantacinque minuti]] senza perdere più di [[M:8 minuti]].
+E|Fra [[T:un'ora e mezza]] vorrei mettermi a tavola.
+E|Mi è venuta fame, troviamo dove mangiare [[U:appena possibile]].
+E|Tra [[D:60 chilometri]] vorrei pranzare.
+E|Per pranzo ci fermiamo [[H:a metà del tragitto]].
+E|Cercami una trattoria senza allungare la strada oltre [[K:6 km]].
+E|Fra [[T:mezz'ora]] facciamo una pausa per mangiare, con massimo [[M:10 minuti]] di deviazione.
+E|Un posto per mettere qualcosa sotto i denti [[U:alla prima occasione utile]], entro [[K:3 km]] di deviazione.
+E|Pranzo tra [[D:50 km]] e non più di [[M:5 minuti]] fuori dal percorso.
+E|[[H:A metà percorso]] vorrei fermarmi a mangiare qualcosa.
+E|Cerchiamo un ristorante fra [[T:due ore]], senza deviare più di [[K:8 chilometri]].
+V|Se c'è un belvedere [[U:appena possibile]] fermiamoci a fare una foto.
+V|Tra [[T:trenta minuti]] organizza una sosta panoramica.
+V|Troviamo un punto panoramico fra [[D:70 km]].
+V|Mi piacerebbe vedere un panorama [[H:a metà strada]].
+V|Una terrazza panoramica senza fare più di [[K:5 km]] di deviazione.
+V|Cerca un belvedere tra [[T:un'ora]], al massimo [[M:7 minuti]] fuori rotta.
+V|Vorrei un punto panoramico [[U:alla prima occasione utile]], deviazione massima [[K:2 km]].
+V|Fra [[D:35 chilometri]] facciamo una pausa in un punto panoramico, massimo [[M:4 minuti]] in più.
+V|[[H:A metà del tragitto]] trova un posto per guardare il panorama.
+V|Fra [[T:venti minuti]] mi fermerei in un belvedere, senza allungare oltre [[K:3 chilometri]].
+A|Non toccare l'arrivo, mi piacerebbe fare una tappa a [[P:Tropea]].
+A|Già che ci siamo passiamo anche da [[P:Pizzo]] prima di arrivare.
+A|Metti [[P:Scilla]] come fermata intermedia, non come destinazione finale.
+A|Vorrei aggiungere una visita a [[P:Gerace]] lungo la strada.
+A|Mantieni la meta e inserisci [[P:Stilo]] fra le tappe.
+A|L'arrivo lascialo com'è, aggiungi [[P:Badolato]] come sosta.
+A|Passiamo da [[P:Via del Mare 15 a Soverato]] durante il viaggio.
+A|Facciamo una deviazione per [[P:San Giovanni in Fiore]] e poi proseguiamo verso l'arrivo previsto.
+A|[[P:Santa Severina]] la vorrei mettere tra le fermate.
+A|Una tappa supplementare a [[P:Le Castella]], prima di finire il viaggio.
+A|Aggiungiamo [[P:Corigliano Calabro]] alla lista delle soste.
+A|Prima della meta ci terrei a passare da [[P:Rossano]].
+A|Senza cambiare destinazione fammi fare una fermata a [[P:Amantea]].
+A|Inserisci una sosta proprio in [[P:Piazza Italia a Reggio Calabria]].
+A|Che ne dici di includere [[P:Diamante]] come tappa del giro?
+A|Aggiungi [[P:Praia a Mare]] come fermata ma tieni la destinazione già scelta.
+A|Tra le località da visitare nel giro metterei anche [[P:Morano Calabro]].
+A|Mi aggiungi un passaggio intermedio da [[P:Civita]]?
+A|Conserva l'arrivo che abbiamo, facciamo una tappa in più a [[P:Castrovillari]].
+A|Per la prossima parte del viaggio vorrei passare anche da [[P:San Donato di Ninea]].
+R|Lascia tutte le tappe, ma cambia la meta in [[P:Scalea]].
+R|Non finiamo più a [[Q:Paola]], meglio arrivare a [[P:Fuscaldo]].
+R|L'arrivo che avevamo a [[Q:Belvedere Marittimo]] sostituiscilo con [[P:Cetraro]].
+R|Da qui in poi il punto finale deve essere [[P:Acquappesa]].
+R|Voglio concludere a [[P:Longobardi]] invece che a [[Q:Fiumefreddo Bruzio]].
+R|L'arrivo da adesso lo vorrei a [[P:Aiello Calabro]].
+R|Il giro non deve terminare a [[Q:Cleto]] bensì a [[P:Serra d'Aiello]].
+R|La destinazione già impostata a [[Q:Nocera Terinese]] cambiala in [[P:Falerna]].
+R|Tieni ferme le tappe intermedie e imposta come nuova meta [[P:Gizzeria]].
+R|Come nuova destinazione voglio il comune di [[P:Ora]].
+R|Ora il viaggio deve finire a [[P:Maida]].
+R|Il nuovo punto di arrivo sarà [[P:Via Roma 18 a Lamezia Terme]].
+R|Al posto di [[Q:Filadelfia]] come meta finale metti [[P:Francavilla Angitola]].
+R|L'arrivo non è più a [[Q:Monterosso Calabro]], portalo a [[P:Polia]].
+R|Deciso: finiamo il percorso a [[P:Capistrano]].
+R|Mantieni il resto dell'itinerario, cambia soltanto la destinazione in [[P:San Nicola da Crissa]].
+R|Spostiamo l'arrivo da [[Q:Vallelonga]] a [[P:Simbario]].
+R|Come meta finale preferisco [[P:Spadola]] rispetto a [[Q:Brognaturo]].
+R|Basta puntare a [[Q:Serra San Bruno]], il punto finale sarà [[P:Mongiana]].
+R|Per l'arrivo scegli [[P:Bivongi]], non cambiare le tappe.
+D|La fermata di [[N:Caulonia]] la toglierei dal giro.
+D|Non passiamo più dalla tappa di [[N:Roccella Ionica]].
+D|La [[I:quinta]] delle tappe non mi serve più.
+D|Togli la fermata numero [[I:9]] senza cancellare le altre.
+D|Cancella la tappa n. [[I:12]] dal percorso.
+D|Vorrei eliminare la [[I:decima]] sosta dall'elenco.
+D|Di [[N:Siderno]] possiamo fare a meno come fermata.
+D|La tappa [[I:4ª]] non la facciamo più.
+D|Non occorre più fermarsi a [[N:Locri]], rimuovi quella tappa.
+D|La fermata n° [[I:sei]] deve essere cancellata.
+D|Mantieni l'arrivo e togli la tappa [[I:tre]].
+D|Non vorrei più avere [[N:Ardore]] tra le fermate.
+D|La [[I:ventunesima]] tappa va eliminata.
+D|Elimina dal giro la fermata in [[N:Via Nazionale 7 a Bovalino]].
+D|Quella di [[N:Bianco]] cancelliamola dalle soste.
+D|La tappa numero [[I:ventidue]] possiamo toglierla.
+D|Rimuovi soltanto la [[I:settima]] fermata.
+D|Dal programma cancella la sosta a [[N:Brancaleone]].
+D|La tappa a [[N:Palizzi]] non deve più esserci.
+D|Non includere più la fermata [[I:diciotto]].
+S|La tappa immediatamente davanti a noi non la facciamo, saltiamola.
+S|Prosegui senza arrivare alla prima sosta ancora da fare.
+S|La fermata che dovremmo raggiungere tra poco non mi interessa più.
+S|Passiamo oltre la prossima tappa, voglio continuare il giro.
+S|Rinunciamo a quella che è la prima delle tappe rimaste.
+S|Mantieni la meta ma salta la fermata che ci aspetta per prima.
+S|La sosta che viene ora la possiamo tralasciare.
+S|Non fermarti al prossimo punto previsto come tappa.
+S|Vai avanti, quella prossima fermata eliminala.
+S|Lasciamo perdere la prima tappa non ancora visitata.
+U|La [[I:quinta]] tappa falla un posto prima.
+U|Porta su di una riga la fermata n. [[I:8]].
+U|La tappa numero [[I:quattordici]] deve precedere quella subito sopra di lei.
+U|Fai risalire di un posto la [[I:ventesima]] fermata.
+U|Scambia la tappa [[I:3ª]] con quella immediatamente precedente.
+U|Metti un posto più in alto la fermata numero [[I:undici]].
+U|La [[I:seconda]] delle tappe anticipala di una posizione.
+U|Prima della sua precedente voglio la tappa [[I:diciassette]].
+U|Sposta verso l'alto di un posto la tappa n° [[I:23]].
+U|L'arrivo non toccarlo, anticipa di un posto la fermata [[I:otto]].
+U|Vorrei che la [[I:quindicesima]] tappa salisse di una posizione.
+U|Fai fare prima la fermata numero [[I:19]] scambiandola con quella sopra.
+U|La tappa [[I:7ª]] spostala al posto subito precedente.
+U|La fermata numero [[I:ventuno]] va anticipata di una sola posizione.
+U|Porta la [[I:ottava]] tappa una riga più in alto.
+W|La [[I:quinta]] tappa falla un posto dopo.
+W|Porta giù di una riga la fermata n. [[I:8]].
+W|La tappa numero [[I:quattordici]] deve seguire quella subito sotto di lei.
+W|Fai scendere di un posto la [[I:ventesima]] fermata.
+W|Scambia la tappa [[I:3ª]] con quella immediatamente successiva.
+W|Metti un posto più in basso la fermata numero [[I:undici]].
+W|La [[I:seconda]] delle tappe posticipala di una posizione.
+W|Dopo la sua successiva voglio la tappa [[I:diciassette]].
+W|Sposta verso il basso di un posto la tappa n° [[I:23]].
+W|L'arrivo non toccarlo, posticipa di un posto la fermata [[I:otto]].
+W|Vorrei che la [[I:quindicesima]] tappa scendesse di una posizione.
+W|Fai fare dopo la fermata numero [[I:19]] scambiandola con quella sotto.
+W|La tappa [[I:7ª]] spostala al posto subito successivo.
+W|La fermata numero [[I:ventuno]] va posticipata di una sola posizione.
+W|Porta la [[I:ottava]] tappa una riga più in basso.
+X|Manteniamo Tropea fra le soste, non aggiungere nulla.
+X|La fermata di Pizzo deve rimanere tra le tappe.
+X|Non voglio togliere la tappa di Scilla.
+X|La quinta fermata lasciamola dov'è.
+X|Non spostare la fermata n. 8 in alto.
+X|Non spostare la fermata n. 8 in basso.
+X|La tappa numero quattordici deve stare nella posizione attuale.
+X|Lascia la ventesima fermata esattamente nella sua posizione.
+X|Non anticipare la tappa 3ª.
+X|Non posticipare la tappa 3ª.
+X|Conserviamo il posto attuale della fermata numero undici.
+X|Non cancellare la seconda delle tappe.
+X|La tappa diciassette non va modificata.
+X|Non saltare quella che ci aspetta per prima.
+X|Voglio ancora passare dalla prossima fermata.
+X|Manteniamo Paola come destinazione, non scegliamo Fuscaldo.
+X|Non sostituire l'arrivo di Belvedere Marittimo con Cetraro.
+X|Lascia l'arrivo ad Acquappesa, va bene così.
+X|Non cambiare la meta a Longobardi.
+X|La destinazione resta Maida, senza alcuna modifica.
+X|Vorrei informazioni su Filadelfia, non una nuova tappa.
+X|Che c'è di interessante da vedere a Francavilla Angitola?
+X|Mi racconti la storia di Monterosso Calabro?
+X|Quanto dista Polia dal punto in cui siamo?
+X|Sai dirmi dove si trova Capistrano?
+X|Vorrei sapere come sarà il tempo a Serra San Bruno.
+X|Apri una nuova navigazione per Mongiana.
+X|Portami direttamente a Bivongi senza tappe.
+X|Partiamo da qui e andiamo a Scilla con un percorso nuovo.
+X|Naviga fino a Gerace, ricominciamo da zero.
+X|Mi piacerebbe visitare Stilo un giorno, ma non decidiamo ora.
+X|Forse inseriremo Badolato, lasciamo tutto com'è per adesso.
+X|No grazie, non fermiamoci per il cappuccino.
+X|Annulla l'idea di fare una pausa per mangiare.
+X|Non cercare un distributore, per ora abbiamo benzina.
+X|Lascia stare il belvedere, non fermiamoci.
+X|Trova una sosta per un caffè fra -15 minuti.
+X|Cerca benzina tra meno nove minuti.
+X|Organizza una pausa pranzo fra −6 minuti.
+X|Un punto panoramico fra 2,5 chilometri.
+X|Trova un bar tra 0 km.
+X|Programma il pieno tra 999 minuti.
+X|Cerca un ristorante fra 700 km.
+X|Cerca un bar con una deviazione di -2 km.
+X|Prima un caffè e poi una fermata per benzina.
+X|Organizza due soste, una panoramica e una per pranzo.
+X|Aggiungi Tropea e cambia l'arrivo in Pizzo.
+X|Elimina la tappa 4 e sposta la 7 in alto.
+X|Cerca un bar e un distributore in due tappe distinte.
+X|Sposta la tappa 5 di tre posizioni in su.
+X|Rimuovi le fermate numero 2 e numero 3.
+X|Togli una tappa a caso, non mi importa quale.
+X|Sposta la fermata numero -7 verso l'alto.
+X|Anticipa la tappa numero 0 di un posto.
+X|Posticipa la tappa numero 100 di una posizione.
+X|Sposta una tappa qualsiasi un po' più avanti.
+X|Vorrei una fermata, non so ancora dove né per cosa.
+X|Non aggiungere Castrovillari come tappa, l'abbiamo già.
+X|Mantieni San Donato di Ninea nell'elenco delle fermate.
+X|Nessuna variazione al percorso, continua così.
