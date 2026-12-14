@@ -2173,9 +2173,12 @@ bool PhoneNavBridge::render_pending() {
     for (auto& n:live_reasons) n=0;
     live_log_ms=0;
   }
-  if (!live_protected)
 #endif
-  if (trial_requested && render_snapshot_.state==moto::nav::NavState::Navigating) {
+  if (trial_requested && render_snapshot_.state==moto::nav::NavState::Navigating
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+      && !live_protected
+#endif
+      ) {
     if (handoff_diag && trial_candidate && trial_handoff_ms)
       ++handoff_counts[handoff_reason];
     if (render_trial_applied_) ++render_trial_accepted_;
