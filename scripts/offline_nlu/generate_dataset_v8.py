@@ -41,7 +41,8 @@ DIST = ["10 km", "20 chilometri", "35 km", "50 km", "80 km", "100 chilometri",
 BMIN = ["2 minuti", "3 minuti", "5 minuti", "7 minuti", "10 minuti", "15 minuti",
         "venti minuti", "cinque minuti", "dieci minuti"]
 BKM = ["1 km", "2 km", "3 km", "5 km", "8 chilometri", "10 km", "venti chilometri"]
-NUM = ["1", "2", "3", "4", "5", "6", "7", "8", "due", "tre", "quattro", "quinta", "sesta"]
+NUM = [str(n) for n in range(1,33)] + ["uno", "due", "tre", "quattro", "cinque",
+        "sei", "sette", "otto", "nove", "dieci", "prima", "seconda", "terza", "quarta", "quinta", "sesta"]
 # Split by wording family, not random rows of identical templates.
 FORMS = {
     "train": {
@@ -121,7 +122,9 @@ def join(*parts):
     return text, spans
 
 def timing(rng, leading=False):
-    mode = rng.randrange(4)
+    mode = rng.randrange(4 if leading else 5)
+    if mode == 4:
+        return fragment("")
     if mode == 0:
         q = join(fragment(rng.choice(["tra ", "fra "])), fragment(rng.choice(TIME), "STOP_TIME"))
     elif mode == 1:
@@ -242,7 +245,9 @@ def validate(rows):
             last=e["end"]; roles.append(e["role"])
         assert r["action"] in ACTIONS
         if r["action"] in SERVICES:
-            assert sum(x.startswith("STOP_") for x in roles)==1
+            assert sum(x.startswith("STOP_") for x in roles)<=1
+            assert set(roles) <= {"STOP_TIME","STOP_DISTANCE","STOP_HALF","STOP_SOON",
+                                  "MAX_EXTRA_TIME","MAX_EXTRA_DISTANCE"}
             assert len(roles)==len(set(roles))
         elif r["action"] in ["ADD_PLACE","REPLACE_DESTINATION"]: assert roles==["PLACE"]
         elif r["action"]=="REMOVE_STOP": assert roles in [["STOP_NAME"],["STOP_NUMBER"]]
