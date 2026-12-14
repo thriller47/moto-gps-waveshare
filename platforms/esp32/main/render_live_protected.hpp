@@ -32,6 +32,9 @@ class LiveRenderProtection {
       const ble::RenderCamera& c,double zoom,int extent) noexcept {
     constexpr double rad=moto::render::kPi/180.0;
     constexpr double ppm=0.44*MOTO_UI_CANVAS_WIDTH/360.0;
+    if (!std::isfinite(s.heading_deg) || std::abs(s.heading_deg)>360.0 ||
+        !std::isfinite(zoom) || zoom<1.0 || zoom>4.0 || extent<0 || extent>32768)
+      return false;
     const double bcos=std::cos(basis.origin.latitude_e6/1e6*rad);
     const double pcos=std::cos(s.route_view_origin.latitude_deg*rad);
     const double scale=ppm*zoom;

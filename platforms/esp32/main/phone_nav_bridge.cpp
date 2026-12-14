@@ -2333,6 +2333,9 @@ bool PhoneNavBridge::render_pending() {
 void PhoneNavBridge::render_task(void* context) {
   // One observation at task entry, no hot-loop instrumentation. For the
   // unpinned alternate profile this is only the initial executing core.
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+  ESP_LOGW(kTag,"LIVE_PROTECTED_BUILD enabled=1 requires_bit20=1 audit_ms=500 experimental=1");
+#endif
   ESP_LOGI(kTag, "NAV_RENDER_STARTED actual_core=%d priority=%u",
            static_cast<int>(xPortGetCoreID()),
            static_cast<unsigned>(uxTaskPriorityGet(nullptr)));
