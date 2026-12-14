@@ -23,15 +23,14 @@ include `moto_diagnostics_ram.cpp`, con 64 KiB di PSRAM.
 - Nessuna partizione, file, NVS, lettura o scrittura flash ESP32.
 - Buffer circolare di massimo 2048 eventi numerici; gli eventi più
   vecchi vengono sovrascritti.
-- Un massimo di 4 eventi per pacchetto BLE e **un pacchetto al secondo**.
-  Nessuna trasmissione dal callback BLE o dal task grafico.
+- Un massimo di 4 eventi per batch BLE. In `android-render-offload` (5e) il ritmo è adattivo: 1 batch/s con meno di 8 eventi arretrati, massimo 2/s da 8 a 15, massimo 4/s da 16. Nessun loop di scarico; invio best effort, mutex TX non bloccante, rinvio se RX ha messaggi in coda o se è atteso ACK di un comando.
+  Nessuna trasmissione dal callback BLE o dal task grafico. Con MTU ridotto un batch può occupare più frammenti.
 - I log Android e ESP32 sono persistenti sull'app, con due file a rotazione
   per sorgente: **1 MiB per file Android, 2 MiB per file ESP32** (massimo
   indicativo 6 MiB più lo ZIP condiviso). I vecchi dati sono sovrascritti
   automaticamente, senza necessità di un pulsante per cancellarli.
 - La sessione dura al massimo 60 minuti, ma il ring PSRAM resta da 2048
-  eventi: se vengono prodotti più di 4 eventi al secondo per periodi
-  prolungati, quelli non trasmessi possono venire sovrascritti.
+  eventi: se la produzione supera la capacità effettiva di scarico (massimo teorico 16 eventi/s nel nuovo branch, meno in caso di congestione), quelli non trasmessi possono venire sovrascritti. L'evento 22 ogni 10 s riporta coda, età del record più vecchio, sovrascritture, record inviati e batch rinviati. L'esportazione non garantisce il recupero dei record ancora sul dispositivo.
 - Nessuna coordinata GPS né nome strada nei pacchetti diagnostici ESP32.
   I dati di navigazione normali restano naturalmente sul canale BLE esistente.
 - I record non ancora ricevuti da Android si perdono in caso di
