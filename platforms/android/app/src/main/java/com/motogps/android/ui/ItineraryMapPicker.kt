@@ -165,6 +165,7 @@ internal fun ItineraryMapPicker(
         OutlinedButton(onClick = { focusProposal = false; fit++ },
             modifier = Modifier.fillMaxWidth()) { Text("Mostra tutto") }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val controlsMaxHeight = maxHeight * 0.48f
             if (maxWidth > maxHeight && maxWidth >= 480.dp) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     map(Modifier.weight(1f).fillMaxHeight())
@@ -173,7 +174,7 @@ internal fun ItineraryMapPicker(
             } else {
                 Column(Modifier.fillMaxSize()) {
                     map(Modifier.weight(1f).fillMaxWidth())
-                    controls(Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.48f))
+                    controls(Modifier.fillMaxWidth().heightIn(max = controlsMaxHeight))
                 }
             }
         }
