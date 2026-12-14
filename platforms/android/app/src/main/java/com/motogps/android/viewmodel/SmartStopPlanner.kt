@@ -48,7 +48,8 @@ data class SmartStopResult(
 data class SmartStopUiState(
     val loading: Boolean = false,
     val result: SmartStopResult? = null,
-    val error: String? = null
+    val error: String? = null,
+    val request: SmartStopRequest? = null
 )
 
 /** Road-only reference from a validated Valhalla response. No guessed

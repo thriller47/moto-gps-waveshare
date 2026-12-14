@@ -868,7 +868,9 @@ fun MotoAiVoiceSheet(
     onCheckWeather: () -> Unit,
     onOpenOfflineMaps: () -> Unit,
     onStartRoute: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?, RouteComparisonOption?) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    contextualMode: Boolean = false,
+    onContextualCommand: (com.motogps.android.ai.ContextualRouteCommand) -> Unit = {}
 ) {
     val latestOnCancel by rememberUpdatedState(onCancelVoiceOrInference)
     val latestHasActiveSession by rememberUpdatedState(
@@ -915,7 +917,7 @@ fun MotoAiVoiceSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "COMANDI VOCALI · BERTINO V7.2",
+                    if (contextualMode) "BERTINO · COMANDI ITINERARIO (SI4)" else "COMANDI VOCALI · BERTINO V7.2",
                     style = MaterialTheme.typography.labelSmall,
                     color = MotoChatColors.Green
                 )
@@ -942,7 +944,8 @@ fun MotoAiVoiceSheet(
                 }
             }
 
-            val parsedIntent = state.parsedIntent
+            val parsedIntent = state.parsedIntent.takeUnless { contextualMode }
+            val contextualCommand = state.contextualCommand.takeIf { contextualMode && state.voicePhase == AiVoicePhase.READY }
             if (parsedIntent != null && state.nluReview.isNotEmpty()) {
                 Text("Verifica preferenze: " + state.nluReview.joinToString(" · "),
                     color = MotoChatColors.Warning, style = MaterialTheme.typography.bodySmall)
@@ -1236,6 +1239,33 @@ fun MotoAiVoiceSheet(
                                 )
                             ) {
                                 Text("Riprova", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+
+                contextualCommand != null -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MotoChatColors.SurfaceRaised,
+                        border = BorderStroke(1.dp, MotoChatColors.Outline)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("TESTO RICONOSCIUTO", style = MaterialTheme.typography.labelSmall,
+                                color = MotoChatColors.Green)
+                            Text(state.recognizedText.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                            Text("COMANDO INTERPRETATO", style = MaterialTheme.typography.labelSmall,
+                                color = MotoChatColors.Green)
+                            Text(contextualCommand.summary(), style = MaterialTheme.typography.titleMedium)
+                            Text("Il comando opera sulle tappe dell'editor. Non avvia un nuovo viaggio.",
+                                style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)
+                            Button(onClick = { onContextualCommand(contextualCommand) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                Text("Conferma comando")
+                            }
+                            OutlinedButton(onClick = onRetryVoice, modifier = Modifier.fillMaxWidth()) {
+                                Text("Riprova")
                             }
                         }
                     }

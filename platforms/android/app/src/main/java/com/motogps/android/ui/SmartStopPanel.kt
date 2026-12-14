@@ -30,6 +30,17 @@ internal fun SmartStopPanel(
     var target by rememberSaveable { mutableStateOf("45") }
     var extraMin by rememberSaveable { mutableStateOf("10") }
     var extraKm by rememberSaveable { mutableStateOf("10") }
+    // A contextual text/voice request opens the same form with its actual parameters.
+    LaunchedEffect(state.request) {
+        state.request?.let { request ->
+            kind = request.kind
+            timing = request.timing
+            target = if (request.value > 0) request.value.toString()
+                else if (request.timing == SmartStopWhen.DISTANCE) "50" else "45"
+            extraMin = request.maxExtraMinutes.toString()
+            extraKm = request.maxExtraKm.toString()
+        }
+    }
     val editable = enabled && !state.loading
     val focus = LocalFocusManager.current
     val validTarget = when(timing) {

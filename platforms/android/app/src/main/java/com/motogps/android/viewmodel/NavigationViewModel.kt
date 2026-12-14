@@ -529,7 +529,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             return
         }
         val serial = smartStopSerial
-        _smartStops.value = SmartStopUiState(loading = true)
+        _smartStops.value = SmartStopUiState(loading = true, request = request)
         smartStopJob = viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
@@ -568,14 +568,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 if (serial != smartStopSerial) return@launch
                 require(smartStopCurrent(capture)) { "Posizione o itinerario cambiati: ripeti la ricerca da fermo" }
                 smartStopCapture = capture
-                _smartStops.value = SmartStopUiState(result = result)
+                _smartStops.value = SmartStopUiState(result = result, request = request)
                 DiagnosticLog.event("SMART_STOP",
                     "phase=ready kind=${request.kind} timing=${request.timing} discovered=${result.discovered} tested=${result.tested} accepted=${result.candidates.size}")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (serial == smartStopSerial) {
-                    _smartStops.value = SmartStopUiState(error = e.message ?: "Ricerca sosta non riuscita")
+                    _smartStops.value = SmartStopUiState(error = e.message ?: "Ricerca sosta non riuscita", request = request)
                     DiagnosticLog.event("SMART_STOP", "phase=failed type=${e.javaClass.simpleName}")
                 }
             }

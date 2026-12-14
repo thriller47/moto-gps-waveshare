@@ -12,6 +12,8 @@ import com.motogps.android.ai.AiPoiSelection
 import com.motogps.android.ai.AiPlaceValidation
 import com.motogps.android.ai.AiRouteComparison
 import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.ai.ContextualNlu
+import com.motogps.android.ai.ContextualRouteCommand
 import com.motogps.android.ai.MotoNluEngine
 import com.motogps.android.ai.MotoAiRouteMapper
 import com.motogps.android.ai.MotoAiRouteParser
@@ -72,6 +74,7 @@ data class MotoAiTestUiState(
     val inferenceDurationMs: Long? = null,
     val jsonValid: Boolean? = null,
     val parsedIntent: AiRouteIntent? = null,
+    val contextualCommand: ContextualRouteCommand? = null,
     val placeValidation: AiPlaceValidation = AiPlaceValidation.Pending,
     val dnaSelection: AiDnaSelection? = null,
     val poiSelection: AiPoiSelection? = null,
@@ -293,8 +296,11 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     /** Start Android speech recognition only when the bundled NLU is available. */
-    fun startVoiceSheetFlow(forceRetryInit: Boolean = false) {
+    fun startVoiceSheetFlow(forceRetryInit: Boolean = false, contextual: Boolean = false) {
         val previousVoiceJobs = cancelActiveWorkForNewRecording()
+        // Clear any previous confirmed interpretation before a new sheet can render it.
+        _uiState.update { it.copy(parsedIntent = null, contextualCommand = null,
+            voicePhase = AiVoicePhase.IDLE, errorMessage = null, parseError = null) }
 
         voiceFlowJob = viewModelScope.launch {
             joinPreviousVoiceJobs(previousVoiceJobs)
@@ -313,6 +319,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     inferenceDurationMs = null,
                     jsonValid = null,
                     parsedIntent = null,
+                    contextualCommand = null,
                     placeValidation = AiPlaceValidation.Pending,
                     dnaSelection = null,
                     poiSelection = null,
@@ -357,7 +364,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 return@launch
             }
 
-            recordAndProcessVoiceInternal()
+            recordAndProcessVoiceInternal(contextual)
         }
     }
 
@@ -392,6 +399,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             }
             it.copy(
                 voicePhase = resetPhase,
+                contextualCommand = null,
                 isRecordingAudio = false,
                 recordingSeconds = 0,
                 livePartialTranscript = "",
@@ -430,6 +438,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     inferenceDurationMs = null,
                     jsonValid = null,
                     parsedIntent = null,
+                    contextualCommand = null,
                     placeValidation = AiPlaceValidation.Pending,
                     dnaSelection = null,
                     poiSelection = null,
@@ -488,7 +497,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             )
         }
 
-    private suspend fun recordAndProcessVoiceInternal() {
+    private suspend fun recordAndProcessVoiceInternal(contextual: Boolean = false) {
         if (!speechRecognizer.isAvailable()) {
             _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isRecordingAudio=false,recordingSeconds=0,
                 errorMessage="Dettatura Android non disponibile. Usa il comando testuale nella schermata diagnostica.",
@@ -533,7 +542,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     sttHypotheses=sttHypotheses,rawSttTranscript=primaryHypothesis,recognizedText=primaryHypothesis)
             }
             if (!currentCoroutineContextActive()) return
-            executeNlu(primaryHypothesis, true)
+            executeNlu(primaryHypothesis, true, contextual)
         } catch (e: CancellationException) {
             activeSpeechStt = false
             _uiState.update {
@@ -881,15 +890,30 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
-    private suspend fun executeNlu(text: String, isAudio: Boolean) {
+    private suspend fun executeNlu(text: String, isAudio: Boolean, contextual: Boolean = false) {
         _uiState.update { it.copy(voicePhase=AiVoicePhase.PLANNING,isGenerating=true,lastInputWasAudio=isAudio,
-            recognizedText=text,rawSttTranscript=if(isAudio)text else null,parsedIntent=null,placeValidation=AiPlaceValidation.Pending,
+            recognizedText=text,rawSttTranscript=if(isAudio)text else null,parsedIntent=null,contextualCommand=null,
+            placeValidation=AiPlaceValidation.Pending,
             dnaSelection=null,poiSelection=null,routeComparison=null,nluReview=emptyList(),streamedOutput="",
             jsonValid=null,parseError=null,errorMessage=null,weatherBriefing=null,weatherCompactSummary=null,weatherError=null,
             statusMessage="BERTino interpreta la richiesta...") }
         val trace=AiPipelineTrace.newRequest(if(isAudio) "voice" else "ai_text")
         val started=System.nanoTime()
         try {
+            if (contextual) {
+                // Explicit editor context: never reinterpret an unsupported
+                // edit as a fresh V7.2 navigation request.
+                val command = ContextualNlu.parse(text)
+                val elapsed = (System.nanoTime() - started) / 1_000_000L
+                _uiState.update { it.copy(
+                    contextualCommand = command, voicePhase = AiVoicePhase.READY,
+                    isGenerating = false, jsonValid = true, inferenceDurationMs = elapsed,
+                    statusMessage = "Comando contestuale · verifica prima di confermare",
+                    streamedOutput = JSONObject().put("engine", "SI4 contextual grammar")
+                        .put("transcript", text).put("command", command.summary()).toString(2)
+                ) }
+                return
+            }
             val mapped=withContext(Dispatchers.IO+AiPipelineTrace.context(trace,"nlu")) {
                 AiPipelineTrace.measure("AI_NLU") { nlu.infer(text) }
             }
