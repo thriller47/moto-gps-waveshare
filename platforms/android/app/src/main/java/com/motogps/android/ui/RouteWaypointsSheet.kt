@@ -22,6 +22,12 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import com.motogps.android.viewmodel.ActiveItineraryDraft
+import com.motogps.android.jni.GeoPointE6
+import org.osmdroid.util.GeoPoint
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,16 +66,32 @@ fun RouteWaypointsSheet(
     onAdd: (PlaceSearchResult) -> Unit,
     onRemove: (Int) -> Unit,
     onMove: (Int, Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    activeDraft: ActiveItineraryDraft? = null,
+    activeBusy: Boolean = false,
+    activeError: String? = null,
+    onApply: () -> Unit = {},
+    onReplaceDestination: (PlaceSearchResult) -> Unit = {},
+    routePoints: List<GeoPointE6> = emptyList(),
+    currentLocation: Pair<Double, Double>? = null
 ) {
     var query by remember { mutableStateOf("") }
+    var replaceDestination by remember { mutableStateOf(false) }
+    var pickMap by remember { mutableStateOf(false) }
+    val canAdd = activeDraft?.canAdd ?: (waypoints.size < ValhallaRouteLocations.MAX_STOPS)
+    val choosePlace: (PlaceSearchResult) -> Unit = { place ->
+        if (replaceDestination) onReplaceDestination(place) else onAdd(place)
+        query = ""
+        replaceDestination = false
+        pickMap = false
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.let {
         it.screenWidthDp > it.screenHeightDp && it.screenWidthDp >= 480
     }
     ModalBottomSheet(
         sheetMaxWidth = if (landscape) 760.dp else 640.dp,
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!activeBusy) onDismiss() },
         sheetState = sheetState,
         containerColor = MotoChatColors.Surface,
         contentColor = MotoChatColors.Text,
@@ -82,7 +104,7 @@ fun RouteWaypointsSheet(
         val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
         val sheetFocus = LocalFocusManager.current
         fun submitSearch() {
-            if (query.isBlank()) return
+            if (query.isBlank() || activeBusy) return
             sheetFocus.clearFocus(force = true)
             keyboard?.hide()
             onSearch(query.trim())
@@ -93,17 +115,23 @@ fun RouteWaypointsSheet(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("TAPPE INTERMEDIE", style = MaterialTheme.typography.labelSmall,
-                color = MotoChatColors.Green)
+            Text(if (activeDraft == null) "TAPPE INTERMEDIE" else "ITINERARIO IN CORSO",
+                style = MaterialTheme.typography.labelSmall, color = MotoChatColors.Green)
             Text(
-                "${waypoints.size}/${ValhallaRouteLocations.MAX_STOPS} tappe",
+                if (activeDraft == null) "${waypoints.size}/${ValhallaRouteLocations.MAX_STOPS} tappe"
+                else "${waypoints.size} tappe residue · ${activeDraft.base.completed.size} raggiunte",
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
-                "Le tappe sono visitate nell'ordine scelto.",
+                if (activeDraft == null) "Le tappe sono visitate nell'ordine scelto."
+                else "Modifica da fermo. Il percorso corrente resta attivo fino alla conferma e al calcolo di Valhalla.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MotoChatColors.TextMuted
             )
+            if (activeDraft != null && activeDraft.base.completed.isNotEmpty()) {
+                Text("Raggiunte: " + activeDraft.base.completed.joinToString(" · ") { it.name },
+                    style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)
+            }
 
             waypoints.forEachIndexed { index, stop ->
                 Surface(
@@ -117,7 +145,7 @@ fun RouteWaypointsSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "${index + 1}",
+                            "${index + 1 + (activeDraft?.base?.completed?.size ?: 0)}",
                             color = MotoChatColors.Green,
                             style = MaterialTheme.typography.labelLarge
                         )
@@ -129,20 +157,21 @@ fun RouteWaypointsSheet(
                         )
                         IconButton(
                             onClick = { onMove(index, -1) },
-                            enabled = index > 0,
+                            enabled = !activeBusy && index > 0,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Sposta su")
                         }
                         IconButton(
                             onClick = { onMove(index, 1) },
-                            enabled = index < waypoints.lastIndex,
+                            enabled = !activeBusy && index < waypoints.lastIndex,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Sposta giù")
                         }
                         IconButton(
                             onClick = { onRemove(index) },
+                            enabled = !activeBusy,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(
@@ -155,12 +184,23 @@ fun RouteWaypointsSheet(
                 }
             }
 
-            if (waypoints.size < ValhallaRouteLocations.MAX_STOPS) {
+            if (activeDraft != null) {
+                Text("Destinazione: ${activeDraft.destination.name}", style = MaterialTheme.typography.titleSmall)
+                if (activeDraft.canReplaceDestination) {
+                    OutlinedButton(onClick = { replaceDestination = !replaceDestination; pickMap = false },
+                        enabled = !activeBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (replaceDestination) "Annulla cambio destinazione" else "Cambia destinazione")
+                    }
+                } else Text("Il ritorno del tour circolare rimane fisso.",
+                    style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)
+            }
+            if (canAdd || replaceDestination) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    label = { Text("Cerca tappa o coordinate") },
+                    label = { Text(if (replaceDestination) "Cerca nuova destinazione" else "Cerca tappa o coordinate") },
+                    enabled = !activeBusy,
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     trailingIcon = {
@@ -168,7 +208,7 @@ fun RouteWaypointsSheet(
                             onClick = {
                                 submitSearch()
                             },
-                            enabled = query.isNotBlank()
+                            enabled = !activeBusy && query.isNotBlank()
                         ) {
                             Icon(Icons.Default.Search, contentDescription = "Cerca")
                         }
@@ -188,11 +228,10 @@ fun RouteWaypointsSheet(
                 }
                 searchResults.take(6).forEach { place ->
                     Surface(
-                        modifier = Modifier.fillMaxWidth().clickable {
+                        modifier = Modifier.fillMaxWidth().clickable(enabled = !activeBusy) {
                             sheetFocus.clearFocus(force = true)
                             keyboard?.hide()
-                            onAdd(place)
-                            query = ""
+                            choosePlace(place)
                         },
                         color = MotoChatColors.SurfaceRaised,
                         shape = RoundedCornerShape(16.dp),
@@ -207,7 +246,7 @@ fun RouteWaypointsSheet(
                         ) {
                             Icon(
                                 Icons.Default.Add,
-                                contentDescription = null,
+                                contentDescription = if (replaceDestination) "Scegli destinazione" else "Aggiungi tappa",
                                 tint = MotoChatColors.Green
                             )
                             Column(modifier = Modifier.weight(1f)) {
@@ -225,11 +264,49 @@ fun RouteWaypointsSheet(
                     }
                 }
             }
-            Text(
-                "Tieni premuto anche sulla mappa per aggiungere una tappa.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MotoChatColors.TextMuted
-            )
+            if (activeDraft != null) {
+                if (canAdd || replaceDestination) {
+                    OutlinedButton(onClick = { pickMap = !pickMap },
+                        enabled = !activeBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (pickMap) "Chiudi mappa" else "Scegli sulla mappa")
+                    }
+                    if (pickMap && !activeBusy) {
+                        val points = remember(routePoints) {
+                            routePoints.map { GeoPoint(it.latitudeE6 / 1e6, it.longitudeE6 / 1e6) }
+                        }
+                        Text("Tieni premuto su un punto stradale. La linea mostra il percorso prima delle modifiche.",
+                            style = MaterialTheme.typography.bodySmall)
+                        RouteMapView(
+                            geoPoints = points,
+                            routeFitKey = "active-edit-${activeDraft.base.session}",
+                            currentLocation = currentLocation,
+                            destinationLocation = activeDraft.destination.latitude to activeDraft.destination.longitude,
+                            waypoints = waypoints,
+                            onWaypointLongPress = { lat, lon ->
+                                choosePlace(PlaceSearchResult("Punto sulla mappa", "", "Mappa", lat, lon))
+                            },
+                            modifier = Modifier.fillMaxWidth().height(220.dp)
+                        )
+                    }
+                }
+                activeError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                if (activeBusy) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text("Calcolo nuovo itinerario…", style = MaterialTheme.typography.bodySmall)
+                }
+                Button(onClick = onApply, enabled = activeDraft.changed && !activeBusy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    Text("Applica modifiche")
+                }
+                TextButton(onClick = onDismiss, enabled = !activeBusy, modifier = Modifier.fillMaxWidth()) {
+                    Text("Annulla")
+                }
+            } else {
+                Text("Tieni premuto anche sulla mappa per aggiungere una tappa.",
+                    style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)
+            }
             Spacer(Modifier.height(8.dp))
         }
     }

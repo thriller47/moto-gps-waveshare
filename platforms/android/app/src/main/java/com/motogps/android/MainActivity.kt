@@ -402,6 +402,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val circularMandatoryStops = viewModel.circularMandatoryStops.collectAsState().value
             val savedCircularTours = viewModel.savedCircularTours.collectAsState().value
             val nextWaypointToSkip = viewModel.nextWaypointToSkip.collectAsState().value
+            val activeItineraryDraft = viewModel.activeItineraryDraft.collectAsState().value
+            val activeItineraryBusy = viewModel.activeItineraryBusy.collectAsState().value
+            val activeItineraryError = viewModel.activeItineraryError.collectAsState().value
             val waypointSearchResults = viewModel.waypointSearchResults.collectAsState().value
             val waypointSearching = viewModel.waypointSearching.collectAsState().value
             val waypointSearchError = viewModel.waypointSearchError.collectAsState().value
@@ -567,6 +570,16 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onMoveCircularMandatoryStop = { idx, dir -> viewModel.moveCircularMandatoryStop(idx, dir) },
                     nextWaypointToSkip = nextWaypointToSkip,
                     onSkipNextWaypoint = { viewModel.skipNextWaypoint() },
+                    activeItineraryDraft = activeItineraryDraft,
+                    activeItineraryBusy = activeItineraryBusy,
+                    activeItineraryError = activeItineraryError,
+                    onOpenActiveItinerary = { viewModel.openActiveItinerary() },
+                    onCloseActiveItinerary = { viewModel.closeActiveItinerary() },
+                    onAddActiveWaypoint = { viewModel.addActiveWaypoint(it) },
+                    onRemoveActiveWaypoint = { viewModel.removeActiveWaypoint(it) },
+                    onMoveActiveWaypoint = { index, direction -> viewModel.moveActiveWaypoint(index, direction) },
+                    onReplaceActiveDestination = { viewModel.replaceActiveDestination(it) },
+                    onApplyActiveItinerary = { viewModel.applyActiveItinerary() },
                     waypointSearchResults = waypointSearchResults,
                     waypointSearching = waypointSearching,
                     waypointSearchError = waypointSearchError,

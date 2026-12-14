@@ -923,6 +923,16 @@ fun NavigationScreen(
     onPauseTour: () -> Unit = {},
     nextWaypointToSkip: PlaceSearchResult? = null,
     onSkipNextWaypoint: () -> Unit = {},
+    activeItineraryDraft: com.motogps.android.viewmodel.ActiveItineraryDraft? = null,
+    activeItineraryBusy: Boolean = false,
+    activeItineraryError: String? = null,
+    onOpenActiveItinerary: () -> Unit = {},
+    onCloseActiveItinerary: () -> Unit = {},
+    onAddActiveWaypoint: (PlaceSearchResult) -> Unit = {},
+    onRemoveActiveWaypoint: (Int) -> Unit = {},
+    onMoveActiveWaypoint: (Int, Int) -> Unit = { _, _ -> },
+    onReplaceActiveDestination: (PlaceSearchResult) -> Unit = {},
+    onApplyActiveItinerary: () -> Unit = {},
     onPreviewResumeTour: () -> Unit = {},
     onDiscardPausedTour: () -> Unit = {},
     circularMandatoryStops: List<PlaceSearchResult> = emptyList(),
@@ -2935,6 +2945,27 @@ fun NavigationScreen(
         )
     }
 
+    if (isNavigating && !hasArrived && activeItineraryDraft != null) {
+        RouteWaypointsSheet(
+            waypoints = activeItineraryDraft.pending,
+            searchResults = waypointSearchResults,
+            searching = waypointSearching,
+            error = waypointSearchError,
+            onSearch = onSearchWaypoint,
+            onAdd = onAddActiveWaypoint,
+            onRemove = onRemoveActiveWaypoint,
+            onMove = onMoveActiveWaypoint,
+            onDismiss = onCloseActiveItinerary,
+            activeDraft = activeItineraryDraft,
+            activeBusy = activeItineraryBusy,
+            activeError = activeItineraryError,
+            onApply = onApplyActiveItinerary,
+            onReplaceDestination = onReplaceActiveDestination,
+            routePoints = localRenderFrame?.value?.fullRoute.orEmpty(),
+            currentLocation = currentLocation
+        )
+    }
+
     val wideRouteOptions = androidx.compose.ui.platform.LocalConfiguration.current.let {
         it.screenWidthDp > it.screenHeightDp && it.screenWidthDp >= 480
     }
@@ -3386,7 +3417,9 @@ fun NavigationScreen(
             onStop = onStopNavigation,
             nextWaypointToSkip = nextWaypointToSkip,
             isLoading = isLoading,
-            onSkipNextWaypoint = onSkipNextWaypoint
+            onSkipNextWaypoint = onSkipNextWaypoint,
+            onEditItinerary = onOpenActiveItinerary,
+            itineraryBusy = activeItineraryBusy
         )
         return
     }
@@ -3617,6 +3650,14 @@ fun NavigationScreen(
                                 Text("Navigazione a schermo intero")
                             }
                         }
+                        if (!hasArrived) {
+                            OutlinedButton(onClick = onOpenActiveItinerary,
+                                enabled = !isLoading && !activeItineraryBusy,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .heightIn(min = 48.dp)) {
+                                Text("Modifica itinerario")
+                            }
+                        }
                         if (!hasArrived && nextWaypointToSkip != null) {
                             var confirmSkip by remember(nextWaypointToSkip) {
                                 mutableStateOf(false)
@@ -3676,7 +3717,7 @@ fun NavigationScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("VARIANTI DI PERCORSO",
+                            Text(if (isNavigating) "ITINERARIO ATTIVO" else "VARIANTI DI PERCORSO",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MotoChatColors.TextMuted)
                             Text(
@@ -3691,7 +3732,14 @@ fun NavigationScreen(
                         }
                     }
 
-                    if (isLoading) {
+                    if (isNavigating) {
+                        Text("Destinazione: ${routePreview.name}",
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            style = MaterialTheme.typography.bodyMedium)
+                        nextWaypointToSkip?.let { next ->
+                            Text("Prossima tappa: ${next.name}", modifier = Modifier.padding(horizontal = 16.dp))
+                        }
+                    } else if (isLoading) {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator()
                         }
