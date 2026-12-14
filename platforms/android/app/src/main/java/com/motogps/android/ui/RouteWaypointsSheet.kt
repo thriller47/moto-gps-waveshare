@@ -73,11 +73,16 @@ fun RouteWaypointsSheet(
     onApply: () -> Unit = {},
     onReplaceDestination: (PlaceSearchResult) -> Unit = {},
     routePoints: List<GeoPointE6> = emptyList(),
-    currentLocation: Pair<Double, Double>? = null
+    currentLocation: Pair<Double, Double>? = null,
+    smartStops: com.motogps.android.viewmodel.SmartStopUiState = com.motogps.android.viewmodel.SmartStopUiState(),
+    onSmartStopSearch: (com.motogps.android.viewmodel.SmartStopRequest) -> Unit = {},
+    onSmartStopSelect: (com.motogps.android.viewmodel.SmartStopCandidate) -> Unit = {},
+    onSmartStopCancel: () -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     var replaceDestination by remember { mutableStateOf(false) }
     var pickMap by remember { mutableStateOf(false) }
+    var showSmartStops by remember { mutableStateOf(false) }
     val canAdd = activeDraft?.canAdd ?: (waypoints.size < ValhallaRouteLocations.MAX_STOPS)
     val choosePlace: (PlaceSearchResult) -> Unit = { place ->
         if (replaceDestination) onReplaceDestination(place) else onAdd(place)
@@ -265,6 +270,23 @@ fun RouteWaypointsSheet(
                 }
             }
             if (activeDraft != null) {
+                if (canAdd) {
+                    OutlinedButton(
+                        onClick = {
+                            showSmartStops = !showSmartStops
+                            if (!showSmartStops) onSmartStopCancel()
+                            pickMap = false
+                        },
+                        enabled = !activeBusy, modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (showSmartStops) "Chiudi soste intelligenti" else "Soste intelligenti")
+                    }
+                    if (showSmartStops) SmartStopPanel(
+                        state = smartStops, enabled = !activeBusy,
+                        onSearch = onSmartStopSearch, onSelect = onSmartStopSelect,
+                        onCancel = onSmartStopCancel
+                    )
+                }
                 if (canAdd || replaceDestination) {
                     OutlinedButton(onClick = { pickMap = !pickMap },
                         enabled = !activeBusy, modifier = Modifier.fillMaxWidth()) {

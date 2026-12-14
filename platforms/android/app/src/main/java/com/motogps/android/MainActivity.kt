@@ -406,6 +406,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val activeItineraryDraft = viewModel.activeItineraryDraft.collectAsState().value
             val activeItineraryBusy = viewModel.activeItineraryBusy.collectAsState().value
             val activeItineraryError = viewModel.activeItineraryError.collectAsState().value
+            val smartStops = viewModel.smartStops.collectAsState().value
             val waypointSearchResults = viewModel.waypointSearchResults.collectAsState().value
             val waypointSearching = viewModel.waypointSearching.collectAsState().value
             val waypointSearchError = viewModel.waypointSearchError.collectAsState().value
@@ -582,6 +583,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onMoveActiveWaypoint = { index, direction -> viewModel.moveActiveWaypoint(index, direction) },
                     onReplaceActiveDestination = { viewModel.replaceActiveDestination(it) },
                     onApplyActiveItinerary = { viewModel.applyActiveItinerary() },
+                    smartStops = smartStops,
+                    onSmartStopSearch = { viewModel.searchSmartStops(it) },
+                    onSmartStopSelect = { viewModel.selectSmartStop(it) },
+                    onSmartStopCancel = { viewModel.cancelSmartStops() },
                     waypointSearchResults = waypointSearchResults,
                     waypointSearching = waypointSearching,
                     waypointSearchError = waypointSearchError,

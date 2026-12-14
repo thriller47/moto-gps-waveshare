@@ -935,6 +935,10 @@ fun NavigationScreen(
     onMoveActiveWaypoint: (Int, Int) -> Unit = { _, _ -> },
     onReplaceActiveDestination: (PlaceSearchResult) -> Unit = {},
     onApplyActiveItinerary: () -> Unit = {},
+    smartStops: com.motogps.android.viewmodel.SmartStopUiState = com.motogps.android.viewmodel.SmartStopUiState(),
+    onSmartStopSearch: (com.motogps.android.viewmodel.SmartStopRequest) -> Unit = {},
+    onSmartStopSelect: (com.motogps.android.viewmodel.SmartStopCandidate) -> Unit = {},
+    onSmartStopCancel: () -> Unit = {},
     onPreviewResumeTour: () -> Unit = {},
     onDiscardPausedTour: () -> Unit = {},
     circularMandatoryStops: List<PlaceSearchResult> = emptyList(),
@@ -2964,7 +2968,11 @@ fun NavigationScreen(
             onApply = onApplyActiveItinerary,
             onReplaceDestination = onReplaceActiveDestination,
             routePoints = activeRouteOverview?.points.orEmpty(),
-            currentLocation = currentLocation
+            currentLocation = currentLocation,
+            smartStops = smartStops,
+            onSmartStopSearch = onSmartStopSearch,
+            onSmartStopSelect = onSmartStopSelect,
+            onSmartStopCancel = onSmartStopCancel
         )
     }
 

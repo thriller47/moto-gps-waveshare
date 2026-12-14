@@ -405,6 +405,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             calculateDistanceMeters(c.origin.first, c.origin.second, here.first, here.second) <= 60.0
     }
 
+    fun cancelSmartStops() = clearSmartStops()
+
     fun searchSmartStops(request: SmartStopRequest) {
         clearSmartStops()
         val draft = _activeItineraryDraft.value ?: return
