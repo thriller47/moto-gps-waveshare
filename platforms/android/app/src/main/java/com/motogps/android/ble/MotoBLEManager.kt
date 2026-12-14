@@ -206,8 +206,11 @@ class MotoBLEManager(private val context: Context) {
         val d=shadow.tx.poll(now,true) ?: return
         val frames=shadow.frames(bleCodec,codecPtr,d,now)
         if(frames.isEmpty()) {
-            if(d.payload is RenderTxPolicy.Payload.Camera) shadow.tx.discardUnencodedCamera(d)
-            else shadow.tx.written(d,false,now)
+            if(d.payload is RenderTxPolicy.Payload.Camera) {
+                val camera=d.payload
+                DiagnosticLog.event("RENDER_TX_CAMERA_DROP","revision=${camera.value.identity.sceneRevision} paired=${d.pairedCamera} age_ms=${camera.fixElapsedMs?.let { now-it } ?: -1}")
+                shadow.tx.discardUnencodedCamera(d)
+            } else shadow.tx.written(d,false,now)
             return
         }
         val seq=sequenceOf(frames[0])
@@ -218,7 +221,7 @@ class MotoBLEManager(private val context: Context) {
         }
         if(d.payload !is RenderTxPolicy.Payload.Camera || now-shadowCameraTimingAt>=3000L) {
             if(d.payload is RenderTxPolicy.Payload.Camera) shadowCameraTimingAt=now
-            DiagnosticLog.event("RENDER_TX_DISPATCH","seq=$seq kind=${d.payload.javaClass.simpleName} attempt=${d.attempt} scene_mode=${shadow.tx.wireScene(d)?.mode ?: 0} offer_wait_ms=${d.queuedAt?.let { now-it } ?: -1} frames=${frames.size}")
+            DiagnosticLog.event("RENDER_TX_DISPATCH","seq=$seq kind=${d.payload.javaClass.simpleName} attempt=${d.attempt} scene_mode=${shadow.tx.wireScene(d)?.mode ?: 0} paired=${d.pairedCamera} offer_wait_ms=${d.queuedAt?.let { now-it } ?: -1} frames=${frames.size}")
         }
         frames.forEach { writeQueue.addLast(it) }
         shadowBytes+=frames.sumOf { it.size }.toLong()

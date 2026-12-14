@@ -84,12 +84,35 @@ class RenderTxPolicyTest {
         val paired=p.poll(0,true)!!
         assertEquals(id,(paired.payload as RenderTxPolicy.Payload.Camera).value.identity)
         assertEquals(1010L,paired.queuedAt)
+        assertTrue(paired.pairedCamera)
         finish(p,paired,3)
         val second=p.poll(0,true)!!
         assertEquals(nextId,(second.payload as RenderTxPolicy.Payload.Scene).value.identity)
         finish(p,second,4)
         val next=p.poll(0,true)!!
         assertEquals(nextId,(next.payload as RenderTxPolicy.Payload.Camera).value.identity)
+    }
+    @Test fun pairedCameraSurvivesSceneAckRetry() {
+        val p=RenderTxPolicy()
+        p.connect(2,7,true,182,stageCamera=true,reuseRoads=true)
+        assertTrue(p.reset(RenderReset(7,1,3)))
+        val c=RenderCamera(id,1,0,RenderPoint(0,0),0,4096,3728,4059)
+        assertTrue(p.scene(scene));assertTrue(p.camera(c,1000))
+        finish(p,p.poll(0,true)!!,1)
+        val first=p.poll(0,true)!!
+        assertTrue(p.encoded(first,2));p.written(first,true,0)
+        val retry=p.poll(750,true)!!
+        assertEquals(first.payload,retry.payload)
+        val nextId=id.copy(sceneRevision=2)
+        assertTrue(p.scene(scene.copy(identity=nextId)))
+        assertTrue(p.camera(c.copy(identity=nextId,serial=2),1100))
+        assertTrue(p.encoded(retry,3));p.written(retry,true,750)
+        p.ack(2,MotoBLEAcknowledgement(2,0,0))
+        assertNull(p.poll(750,true))
+        p.ack(2,MotoBLEAcknowledgement(3,0,0))
+        val pair=p.poll(750,true)!!
+        assertTrue(pair.pairedCamera)
+        assertEquals(id,(pair.payload as RenderTxPolicy.Payload.Camera).value.identity)
     }
     @Test fun pairedCameraDiscardAndResetDoNotBlockNewScenes() {
         val p=RenderTxPolicy()

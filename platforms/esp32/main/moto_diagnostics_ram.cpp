@@ -105,8 +105,8 @@ bool moto_diag_take_batch(moto::ble::DiagnosticBatch& out) noexcept {
 }
 
 MotoDiagQueueState moto_diag_queue_state() noexcept {
-  const auto now=static_cast<std::uint32_t>(esp_timer_get_time()/1000);
   portENTER_CRITICAL(&ring_lock);
+  const auto now=static_cast<std::uint32_t>(esp_timer_get_time()/1000);
   const MotoDiagQueueState state{static_cast<std::uint32_t>(count),
       count ? now-kRing[tail].uptime_ms : 0U,capture_generation};
   portEXIT_CRITICAL(&ring_lock);

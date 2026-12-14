@@ -657,8 +657,10 @@ void PhoneNavBridge::service_diagnostics(std::uint64_t now_ms) {
   const auto interval=backlog>=16 ? 250U : backlog>=8 ? 500U : 1000U;
   if (now_ms-last_diagnostic_report_ms_>=10000U) {
     last_diagnostic_report_ms_=now_ms;
+    const auto pending_age=pending_diagnostic_batch_.records.empty() ? 0U :
+        static_cast<std::uint32_t>(now_ms)-pending_diagnostic_batch_.records.front().uptime_ms;
     moto_diag_event(MotoDiagEvent::DiagnosticQueue,static_cast<int32_t>(backlog),
-        static_cast<int32_t>(queue.oldest_ms),static_cast<int32_t>(moto_diag_overwritten_records()),
+        static_cast<int32_t>(std::max(queue.oldest_ms,pending_age)),static_cast<int32_t>(moto_diag_overwritten_records()),
         static_cast<int32_t>(diagnostic_sent_),static_cast<int32_t>(diagnostic_deferred_));
   }
   if (now_ms - last_diagnostic_send_ms_ < interval) return;

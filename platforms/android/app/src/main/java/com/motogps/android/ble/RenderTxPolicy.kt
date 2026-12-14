@@ -14,7 +14,7 @@ internal class RenderTxPolicy {
         data class Camera(val value:RenderCamera,val fixElapsedMs:Long?=null):Payload
     }
     data class Dispatch(val ticket:Long,val connection:Long,val payload:Payload,
-        val queuedAt:Long?=null,val attempt:Int=1)
+        val queuedAt:Long?=null,val attempt:Int=1,val pairedCamera:Boolean=false)
     private data class Active(val dispatch:Dispatch,val attempt:Int,
         var sequence:Int=0,var writtenAt:Long?=null,var earlyStatus:Int?=null)
     private var connection=0L
@@ -144,7 +144,7 @@ internal class RenderTxPolicy {
             is Payload.Camera->if(pairDispatch) pairedCameraQueuedAt else cameraQueuedAt
             is Payload.Reset->null
         }
-        val dispatch=Dispatch(++nextTicket,connection,p,queuedAt,attempt)
+        val dispatch=Dispatch(++nextTicket,connection,p,queuedAt,attempt,pairDispatch)
         active=Active(dispatch,attempt)
         return dispatch
     }
