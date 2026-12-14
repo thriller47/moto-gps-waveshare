@@ -82,7 +82,9 @@ data class PlaceSearchResult(
     val photonScope: String = "",
     val photonStreetAddress: Boolean = false,
     // Canonical Photon road metadata only; never inferred from the displayed address.
-    val photonStreetHint: String? = null
+    val photonStreetHint: String? = null,
+    // Temporary constraint on a proposed stop; stripped after successful navigation commit.
+    val smartStopRequest: SmartStopRequest? = null
 ) {
     val distanceLabel: String
         get() = distanceMeters?.takeIf { it.isFinite() && it >= 0 }?.let {

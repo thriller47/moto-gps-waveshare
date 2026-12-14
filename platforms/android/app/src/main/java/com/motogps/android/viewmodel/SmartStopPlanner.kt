@@ -227,20 +227,7 @@ internal object SmartStopPlanner {
             val alternative=try { route(stops) } catch(e: CancellationException) { throw e }
                 catch(_: Exception) { continue }
             if(alternative.legs.size!=stops.size+1) continue
-            val snap=alternative.points[alternative.legs[index].endIndex]
-            val maxSnap=if(request.kind==SmartStopKind.VIEWPOINT) 100.0 else 300.0
-            if(SmartStopRoute.metres(snap,candidate.place.latitude to candidate.place.longitude)>maxSnap) continue
-            val extraM=alternative.distanceM-baseline.distanceM
-            val extraS=alternative.seconds-baseline.seconds
-            if(extraM>request.maxExtraKm*1000L || extraS>request.maxExtraMinutes*60L) continue
-            val arrivalM=alternative.legs.take(index+1).sumOf { it.distanceM }
-            val arrivalS=alternative.legs.take(index+1).sumOf { it.seconds }
-            val arrival=if(request.timing==SmartStopWhen.TIME) arrivalS.toDouble() else arrivalM.toDouble()
-            if(request.timing==SmartStopWhen.SOON) {
-                if(arrivalM>30000L+request.maxExtraKm*1000L) continue
-            } else if(abs(arrival-desired)>tolerance) continue
-            found.add(SmartStopCandidate(candidate.place,index,arrivalM,arrivalS,extraM,extraS,
-                alternative.points))
+            SmartStopBudget.evaluate(request, baseline, alternative, index, candidate.place)?.let(found::add)
         }
         fun score(c: SmartStopCandidate): Double {
             val position=when(request.timing) {
