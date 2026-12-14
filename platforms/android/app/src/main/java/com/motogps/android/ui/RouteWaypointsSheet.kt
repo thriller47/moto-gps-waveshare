@@ -110,12 +110,10 @@ fun RouteWaypointsSheet(
     }
     ModalBottomSheet(
         sheetMaxWidth = if (landscape) 760.dp else 640.dp,
-        onDismissRequest = {
-            if (!activeBusy) {
-                if (pickMap || smartMap) { pickMap = false; smartMap = false }
-                else onDismiss()
-            }
-        },
+        // ModalBottomSheet has already handled its hide animation when
+        // dismiss is called. Close the editor normally; its explicit Indietro
+        // button returns from map mode without dismissing the sheet.
+        onDismissRequest = { if (!activeBusy) onDismiss() },
         sheetState = sheetState,
         containerColor = MotoChatColors.Surface,
         contentColor = MotoChatColors.Text,

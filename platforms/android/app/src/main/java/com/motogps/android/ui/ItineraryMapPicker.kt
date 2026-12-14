@@ -54,14 +54,24 @@ internal fun ItineraryMapPicker(
                 it.first, it.second), true))
         }.orEmpty()
     }
-    val fitPoints = remember(reference, alternative, candidates, focusProposal, chosen) {
+    val fitPoints = remember(reference, alternative, candidates, focusProposal, chosen,
+        waypoints, destination, pickedPoint, currentLocation) {
         if (focusProposal && chosen != null) {
             // Focus on the actual POI with a small area around it, not
             // the entire journey when inspecting a local diversion.
             val lat = chosen.place.latitude
             val lon = chosen.place.longitude
-            listOf(GeoPoint(lat - 0.004, lon - 0.006), GeoPoint(lat + 0.004, lon + 0.006))
-        } else reference + alternative + candidates.map { GeoPoint(it.place.latitude, it.place.longitude) }
+            listOf(GeoPoint((lat - 0.004).coerceIn(-85.0, 85.0), (lon - 0.006).coerceIn(-180.0, 180.0)),
+                GeoPoint((lat + 0.004).coerceIn(-85.0, 85.0), (lon + 0.006).coerceIn(-180.0, 180.0)))
+        } else buildList {
+            addAll(reference)
+            addAll(alternative)
+            candidates.forEach { add(GeoPoint(it.place.latitude, it.place.longitude)) }
+            waypoints.forEach { add(GeoPoint(it.latitude, it.longitude)) }
+            destination?.let { add(GeoPoint(it.latitude, it.longitude)) }
+            pickedPoint?.let { add(GeoPoint(it.first, it.second)) }
+            if (reference.size < 2) currentLocation?.let { add(GeoPoint(it.first, it.second)) }
+        }
     }
     val map: @Composable (Modifier) -> Unit = { modifier ->
         RouteMapView(
@@ -75,7 +85,9 @@ internal fun ItineraryMapPicker(
             waypointNumberOffset = waypointNumberOffset,
             choicePins = pins,
             onChoicePinClick = { number ->
-                if (smartResult != null && number in 1..candidates.size) selected = number - 1
+                if (smartResult != null && number in 1..candidates.size) {
+                    selected = number - 1
+                }
             },
             onWaypointLongPress = if (smartResult == null) { lat, lon ->
                 pickedPoint = lat to lon
@@ -85,44 +97,52 @@ internal fun ItineraryMapPicker(
         )
     }
     val controls: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier.verticalScroll(rememberScrollState()).padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (smartResult != null) {
-                Text("Tocca un segnalino o una proposta.", style = MaterialTheme.typography.bodySmall)
-                Text("Verde: riferimento offline · Ambra: itinerario proposto",
-                    style = MaterialTheme.typography.bodySmall)
-                candidates.forEachIndexed { index, candidate ->
-                    OutlinedButton(
-                        onClick = { selected = index },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (selected == index) MotoChatColors.GreenSoft
-                                else MotoChatColors.SurfaceRaised),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Text("${index + 1}. ${candidate.place.name}", style = MaterialTheme.typography.titleSmall)
-                            Text("Fra " + String.format(Locale.ITALY, "%.1f km", candidate.arrivalDistanceM / 1000.0) +
-                                " · ${(candidate.arrivalSeconds + 30) / 60} min",
-                                style = MaterialTheme.typography.bodySmall)
-                            val seconds = candidate.extraSeconds
-                            Text("Extra: " + (if (seconds < 0) "-" else "+") +
-                                "${abs(seconds) / 60} min ${abs(seconds) % 60} s · " +
-                                String.format(Locale.ITALY, "%+.1f km", candidate.extraDistanceM / 1000.0),
-                                style = MaterialTheme.typography.bodySmall)
+                Text("Verde: riferimento · Ambra: proposta",
+                    style = MaterialTheme.typography.labelSmall)
+                // Only this list scrolls. A pin tap updates the fixed
+                // confirmation below, even when its row is off screen.
+                Column(Modifier.weight(1f, fill = false).fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    candidates.forEachIndexed { index, candidate ->
+                        OutlinedButton(
+                            onClick = { selected = index },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selected == index) MotoChatColors.GreenSoft
+                                    else MotoChatColors.SurfaceRaised),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text("${index + 1}. ${candidate.place.name}", style = MaterialTheme.typography.titleSmall)
+                                Text("Fra " + String.format(Locale.ITALY, "%.1f km", candidate.arrivalDistanceM / 1000.0) +
+                                    " · ${(candidate.arrivalSeconds + 30) / 60} min",
+                                    style = MaterialTheme.typography.bodySmall)
+                                val seconds = candidate.extraSeconds
+                                Text("Extra: " + (if (seconds < 0) "-" else "+") +
+                                    "${abs(seconds) / 60} min ${abs(seconds) % 60} s · " +
+                                    String.format(Locale.ITALY, "%+.1f km", candidate.extraDistanceM / 1000.0),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
-                if (chosen != null) {
+                Text(chosen?.let { "${(selected ?: 0) + 1}. ${it.place.name}" }
+                    ?: "Tocca una proposta o un segnalino",
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.labelMedium)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     OutlinedButton(onClick = { focusProposal = true; fit++ },
-                        modifier = Modifier.fillMaxWidth()) { Text("Inquadra sosta scelta") }
+                        enabled = chosen != null, contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.weight(1f)) { Text("Inquadra") }
+                    Button(onClick = { chosen?.let(onChooseStop) }, enabled = chosen != null,
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.weight(1.3f)) { Text("Aggiungi") }
                 }
-                Button(onClick = { chosen?.let(onChooseStop) }, enabled = chosen != null,
-                    modifier = Modifier.fillMaxWidth()) { Text("Aggiungi alla bozza") }
-                Text("La proposta è una stima; Applica modifiche ricalcolerà l'itinerario.",
-                    style = MaterialTheme.typography.bodySmall)
             } else {
-                Text("Tieni premuto su un punto stradale. La linea verde mostra il percorso prima delle modifiche.",
-                    style = MaterialTheme.typography.bodySmall)
+                Text("Tieni premuto su un punto stradale.", style = MaterialTheme.typography.bodySmall)
+                Text("Verde: percorso prima delle modifiche.", style = MaterialTheme.typography.bodySmall)
                 pickedPoint?.let { point ->
                     Text(String.format(Locale.ITALY, "Punto: %.5f, %.5f", point.first, point.second),
                         style = MaterialTheme.typography.bodyMedium)
@@ -148,12 +168,12 @@ internal fun ItineraryMapPicker(
             if (maxWidth > maxHeight && maxWidth >= 480.dp) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     map(Modifier.weight(1f).fillMaxHeight())
-                    controls(Modifier.widthIn(min = 200.dp, max = 280.dp).fillMaxHeight())
+                    controls(Modifier.widthIn(min = 220.dp, max = 280.dp).fillMaxHeight())
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
                     map(Modifier.weight(1f).fillMaxWidth())
-                    controls(Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.43f))
+                    controls(Modifier.fillMaxWidth().heightIn(max = maxHeight * 0.48f))
                 }
             }
         }

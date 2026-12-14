@@ -53,6 +53,10 @@ class SmartStopPlannerTest {
         assertEquals(1200L,result.candidates.single().arrivalSeconds)
         assertEquals(120L,result.candidates.single().extraSeconds)
         assertEquals(500L,result.candidates.single().extraDistanceM)
+        assertEquals(baseline.points, result.baselinePoints)
+        assertEquals(listOf(origin, mandatory.latitude to mandatory.longitude,
+            good.latitude to good.longitude, destination.latitude to destination.longitude),
+            result.candidates.single().routePoints)
         assertTrue(routed.drop(1).all { it.first()==mandatory })
     }
 
