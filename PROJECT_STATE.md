@@ -623,3 +623,24 @@ Utente conferma SI3 compilata/collaudata. Branch smart-stops-bertino; nessun cam
 - Soste carburante, caffè, pranzo, belvedere, ASAP/tempo/km/metà; quantità intere numeriche e parole italiane, limiti distinti min/km (default 10+10 esplicitamente mostrati). Richieste singole, rigetto negazioni e sintassi ambigua/composta; le varianti non contemplate devono essere riformulate. Ricerca SI2 già parametrizzata, mappa SI2b, conferma SI3. Più richieste successive consentite, frase multi-intento non ancora supportata. 
 - Aggiunta tappa e cambio destinazione attiva (non tour circolare) aprono ricerca Photon e selezione esplicita; rimozione per numero assoluto visibile o nome esatto univoco, spostamento di una posizione, salta prossima tappa equivale a rimuoverla dalla bozza (non skip immediato). Tappe raggiunte non modificabili. In navigazione resta necessario Applica modifiche; in pianificazione le modifiche della lista usano la normale preview. Cambio destinazione da comando disponibile solo nell'editor attivo.
 - Test JVM nuovi per durata/budget, unità, default, accenti e nomi, comandi negativi, selettori assoluti e ambiguità. Build/test Android da fare; verifica testo e STT, conferma/rifiuto, apertura mappa, nessun cambio rotta prima di Applica, annulla/riordino e regressione BERTino normale. Nessun CI/merge. SI5: schema multi-intento e dataset V8 con replay V7.2/V7.3, suite negative/STT, split per famiglie/parafrasi e metriche per ruoli target e budget; training/export ONNX e parity Android solo dopo validazione.
+
+
+### SI4 regression and SI5a — V8a contextual neural experiment (14/12/2026)
+
+Utente: tre tentativi «aggiungi una tappa per un caffe tra 15 minuti» non riconosciuti. Nel pilot SI4 la grammatica serviceHead ammetteva sosta ma non tappa; la frase finiva nella gestione geografica e veniva rifiutata. Fix immediato per tappa/sosta/tappa intermedia con servizio esplicito, test JVM sulle quattro formulazioni (incluso controllo tappa geografica). Non è un addestramento e non basta per generalizzare.
+
+V8a: esperimento **separato** di NLU neurale contestuale, destinato all'editor esplicito. Mantiene V7.2 ONNX/manifest/decoder e normale pipeline intatti; nessun export o sostituzione automatica del modello Android. Nuove teste classificazione 11 azioni e BIO 9 ruoli: STOP_TIME/DISTANCE/HALF/SOON, MAX_EXTRA_TIME/DISTANCE, PLACE, STOP_NAME/NUMBER. Una sola azione per comando; multi-intento non supportato e inserito nei casi negativi. Tempo/limiti distinti; senza posizione esplicita la sosta è ASAP. Rimozione/spostamento/nomi/numero richiedono comunque validazione editor e conferma.
+
+Generatore deterministico seed 4801: quote pianificate 2724 train, 483 validation, 483 heldout, 4 regressioni utente escluse dagli altri split (dedup normalizzata). Formulazioni per split disgiunte, stesso dominio e slot, circa 60% trasformazioni stile STT; benchmark sintetico, non blind indipendente e non rappresenta errori reali STT. Include rifiuti, contraddizioni, tempi fuori range, comandi di nuovo viaggio, multi-intento, tappe geografiche vs servizi, quantità in lettere/cifre. Audit quote/offset/ruoli/dedup/sha; nessuna modifica ai corpus V7.2/V7.3 o alle 80 frasi riservate. Non garantisce copertura linguistica esaustiva.
+
+Training separato in ~/motogps-build/MotoNLU/v8a-contextual (MOTONLU_WORK), da encoder V7.2 best.pt (MOTONLU_V72_WORK, metadata/dataset SHA verificati), nuove teste casuali, CPU, embeddings + 3 layer frozen, batch 8 accum 2, encoder 1e-5, heads 1e-4, cosine warmup 10%, 3 epoche. Best solo su validation full exact e span F1; checkpoint per epoca, last/resume con metadati/scheduler identici. Evaluate separato produce report validation/heldout/regression, errori, F1 per ruolo, false action su reject e confidenza sperimentale .85 (non calibrata). Prima dell'export valutare metriche, errori, suite di frasi reali, semantica dei valori e rifiuti; eventuali correzioni corpus/decoder senza sostituzione V7.2. Android non usa ancora il modello V8a.
+
+```bash
+git switch smart-stops-bertino
+git pull --ff-only origin smart-stops-bertino
+bash scripts/offline_nlu/run_motonlu_v8.sh generate
+bash scripts/offline_nlu/run_motonlu_v8.sh train
+bash scripts/offline_nlu/run_motonlu_v8.sh evaluate
+```
+
+Dopo interruzione, stesso piano: train --resume (serve last.pt). Nessuna generazione, compilazione, training o valutazione eseguita dall'assistente; eseguire sul PC. Branch android-render-offload e valhalla intatti, niente CI/merge. SI5b: valutazione e adattamento decoder/ONNX Android dopo esito; multi-intento separato successivo.

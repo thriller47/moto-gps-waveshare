@@ -219,3 +219,24 @@ git commit -m "Bundle tested MotoNLU V7.2 INT8 for Android"
 git push origin test/offline-nlu
 ```
 Lo script verifica le SHA del bundle locale già collaudato, copia i quattro asset in main, elimina soltanto i duplicati debug dopo verifica e li mette in staging. Controllare che siano i soli file staged prima del commit. Non riesportare. Il commit di preparazione contiene solo la licenza, script e controlli, NON ancora i quattro file binari/JSON: il push dal PC è indispensabile. CI verifica hash e manifest prima della build e gli asset nel debug APK dopo; fino a pubblicazione completa fallirà intenzionalmente. Su altri cloni, rimuovere soltanto eventuali copie debug obsolete dopo verifica del bundle main. In futuro export sperimentali in `$MOTONLU_V72_WORK/android-bundle/motonlu` (default `~/motogps-build/MotoNLU/v72/android-bundle/motonlu`), non sovrascrivere gli asset congelati. Nessun checkpoint PyTorch, corpus o altri pesi in Git. Merge solo dopo APK completo verificato e autorizzazione.
+
+
+### SI4 regression and SI5a — V8a contextual neural experiment (14/12/2026)
+
+Utente: tre tentativi «aggiungi una tappa per un caffe tra 15 minuti» non riconosciuti. Nel pilot SI4 la grammatica serviceHead ammetteva sosta ma non tappa; la frase finiva nella gestione geografica e veniva rifiutata. Fix immediato per tappa/sosta/tappa intermedia con servizio esplicito, test JVM sulle quattro formulazioni (incluso controllo tappa geografica). Non è un addestramento e non basta per generalizzare.
+
+V8a: esperimento **separato** di NLU neurale contestuale, destinato all'editor esplicito. Mantiene V7.2 ONNX/manifest/decoder e normale pipeline intatti; nessun export o sostituzione automatica del modello Android. Nuove teste classificazione 11 azioni e BIO 9 ruoli: STOP_TIME/DISTANCE/HALF/SOON, MAX_EXTRA_TIME/DISTANCE, PLACE, STOP_NAME/NUMBER. Una sola azione per comando; multi-intento non supportato e inserito nei casi negativi. Tempo/limiti distinti; senza posizione esplicita la sosta è ASAP. Rimozione/spostamento/nomi/numero richiedono comunque validazione editor e conferma.
+
+Generatore deterministico seed 4801: quote pianificate 2724 train, 483 validation, 483 heldout, 4 regressioni utente escluse dagli altri split (dedup normalizzata). Formulazioni per split disgiunte, stesso dominio e slot, circa 60% trasformazioni stile STT; benchmark sintetico, non blind indipendente e non rappresenta errori reali STT. Include rifiuti, contraddizioni, tempi fuori range, comandi di nuovo viaggio, multi-intento, tappe geografiche vs servizi, quantità in lettere/cifre. Audit quote/offset/ruoli/dedup/sha; nessuna modifica ai corpus V7.2/V7.3 o alle 80 frasi riservate. Non garantisce copertura linguistica esaustiva.
+
+Training separato in ~/motogps-build/MotoNLU/v8a-contextual (MOTONLU_WORK), da encoder V7.2 best.pt (MOTONLU_V72_WORK, metadata/dataset SHA verificati), nuove teste casuali, CPU, embeddings + 3 layer frozen, batch 8 accum 2, encoder 1e-5, heads 1e-4, cosine warmup 10%, 3 epoche. Best solo su validation full exact e span F1; checkpoint per epoca, last/resume con metadati/scheduler identici. Evaluate separato produce report validation/heldout/regression, errori, F1 per ruolo, false action su reject e confidenza sperimentale .85 (non calibrata). Prima dell'export valutare metriche, errori, suite di frasi reali, semantica dei valori e rifiuti; eventuali correzioni corpus/decoder senza sostituzione V7.2. Android non usa ancora il modello V8a.
+
+```bash
+git switch smart-stops-bertino
+git pull --ff-only origin smart-stops-bertino
+bash scripts/offline_nlu/run_motonlu_v8.sh generate
+bash scripts/offline_nlu/run_motonlu_v8.sh train
+bash scripts/offline_nlu/run_motonlu_v8.sh evaluate
+```
+
+Dopo interruzione, stesso piano: train --resume (serve last.pt). Nessuna generazione, compilazione, training o valutazione eseguita dall'assistente; eseguire sul PC. Branch android-render-offload e valhalla intatti, niente CI/merge. SI5b: valutazione e adattamento decoder/ONNX Android dopo esito; multi-intento separato successivo.
