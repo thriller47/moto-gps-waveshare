@@ -1,6 +1,7 @@
 #include "render_local_2d.hpp"
 #include "render_parity_diagnostics.hpp"
 #include "render_replay_parity.hpp"
+#include "render_live_protected.hpp"
 #include "moto_render_core.hpp"
 #include "moto_nav_presenter.hpp"
 #include <cstdlib>
@@ -251,7 +252,67 @@ void test_protected_handoff_reasons() {
   CHECK(reason({11,21,31})==H::NavigationInvalid);
 }
 
+void test_live_protected() {
+  using namespace moto::nav;
+  using R=LiveRenderProtection::Result;
+  NavSnapshot s{};
+  s.state=NavState::Navigating;s.network=NetworkState::Online;
+  s.has_destination=s.has_usable_fix=s.has_route_view=s.has_road_context=true;
+  s.gnss_stale=false;s.route_id="ble-00000004";s.route_generation=5;
+  s.map_scene_revision=1;s.route_view_origin={44.0,7.0};s.position={44.0,7.0};
+  s.route_view_point_count=2;s.route_view_points[0]={44.0,7.0};
+  s.route_view_points[1]={44.0004,7.0};
+  s.road_context_point_count=2;s.road_context_polyline_count=1;
+  s.road_context_points[0]={44.0,7.0};s.road_context_points[1]={44.0,7.0004};
+  s.road_context_polylines[0]={0,2,RoadContextClass::Residential};
+  LegacyMapBasis basis{1,{44000000,7000000}};
+  auto scene=std::make_shared<RenderScene>();
+  scene->identity={7,1,1,4,5};scene->mode=1;
+  scene->min_x=scene->min_y=-1000;scene->max_x=scene->max_y=1000;
+  for (std::size_t i=0;i<2;++i) {
+    scene->route.push_back(*quantize_in_map_basis(basis.origin,s.route_view_points[i]));
+    scene->roads.push_back(*quantize_in_map_basis(basis.origin,s.road_context_points[i]));
+  }
+  scene->spans={{0,2,static_cast<std::uint8_t>(RoadContextClass::Residential)}};
+  RenderCamera c{scene->identity,1,50,{0,0},0,4096,3728,4059,0,1};
+  std::optional<RenderSceneCache::View> view=RenderSceneCache::View{scene,c,1000,1};
+  LiveRenderProtection live;AlignedGeometryMemo memo;
+  NavPresenter presenter,oracle;moto_ui_state_t out{};
+  ParityResult parity=ParityResult::Invalid;
+  auto frame=[&](std::uint64_t now,std::uint64_t serial=1) {
+    presenter.update_zoom_only(s);
+    AlignedProbe probe;
+    if (view) probe=memo.align(view->scene,view->camera,s,basis,serial,1,4,5,
+        presenter.applied_zoom_factor(),presenter.ui_state().maneuver_map_zoom_active!=0);
+    return live.render(view,probe,s,basis,serial,1,4,5,now,presenter,out,parity);
+  };
+  CHECK(frame(1000)==R::Audit);
+  CHECK(frame(1016)==R::Fast && !LiveRenderProtection::has_legacy(R::Fast));
+  oracle.update(s);
+  CHECK(out.route_geometry_signature==oracle.ui_state().route_geometry_signature);
+  CHECK(out.map_scene_revision==oracle.ui_state().map_scene_revision);
+  CHECK(frame(1500)==R::Audit);
+  view->connection_generation++;
+  CHECK(frame(1516)==R::Audit);
+  s.has_speed_alert=true;
+  CHECK(frame(1532)==R::Unsupported && presenter.ui_state().route_point_count==2);
+  s.has_speed_alert=false;s.waypoint_marker_count=1;
+  CHECK(frame(1548)==R::Unsupported);
+  s.waypoint_marker_count=0;
+  CHECK(frame(1564)==R::Audit);
+  s.route_view_points[1].latitude_deg+=0.0001;
+  CHECK(frame(1580,2)==R::Geometry && presenter.ui_state().route_point_count==2);
+  s.route_view_points[1].latitude_deg-=0.0001;
+  CHECK(frame(1596,3)==R::Audit);
+  // A far extent at maximum scale can exceed the numerical safety budget.
+  c.scale_q12=9332;
+  CHECK(!LiveRenderProtection::within_envelope(s,basis,c,4.0,32767));
+  view.reset();
+  CHECK(frame(1612,3)==R::NoView && presenter.ui_state().route_point_count==2);
+}
+
 int main() {
+  test_live_protected();
   test_protected_handoff_reasons();
   test_replay_protected();
   test_aligned_diagnostic_separates_pose_from_scene();

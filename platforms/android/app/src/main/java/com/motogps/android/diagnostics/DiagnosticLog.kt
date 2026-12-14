@@ -48,6 +48,9 @@ object DiagnosticLog {
         "20 RENDER_CAMERA_AGE: camera_serial,fix_age_at_rx_ms,age_at_view_ms,age_at_handoff_ms,reason (-1 no handoff).\n" +
         "21 RENDER_PREDICTION: camera_serial,displacement_cm,measured_margin_q3,predicted_margin_q3,aligned_status. Margins in eighths of a metre; negative outside. Only quantizable poses with verified road basis.\n" +
         "22 DIAGNOSTIC_QUEUE: queued_records,oldest_queued_age_ms,overwritten_records,sent_records,deferred_batches (cumulative since capture start except queue/age).\n" +
+        "23 RENDER_LIVE_PROTECTED: fast_applied,audit_applied,fallback_total,late_fallback,audit_mismatch (per window, guided only; fast NOT audited).\n" +
+        "24 RENDER_LIVE_FALLBACK: no_view,geometry,unsupported_marker_or_alert,envelope,projection (per window; late and mismatch are in 23).\n" +
+        "In LiveProtected, event 19 counts only rejected handoffs; no event 13 parity rate for the autonomous frames.\n" +
         "BASE or DEBUG must be active on ESP32. Counts include guided navigation only.\n"
 
     fun init(context: Context) {

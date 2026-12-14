@@ -541,7 +541,7 @@ class MotoBLEProtocolCodec {
                                                 val reserved = reader.readU16()
                                                 val values = List(5) { reader.readU32().toInt() }
                                                 MotoBLEDiagnosticRecord(eventSequence, uptimeMs, event, values, reserved)
-                                            }.filter { it.event in 1..22 && it.reserved == 0 }
+                                            }.filter { it.event in 1..24 && it.reserved == 0 }
                                         }
                                     }
                                 }
