@@ -20,6 +20,20 @@ class ContextualNluTest {
         assertEquals(25, stop("Fermiamoci a prendere un caffè tra venticinque minuti").value)
     }
 
+    @Test fun userRegressionTappaMeansServiceStop() {
+        for (phrase in listOf(
+            "aggiungi una tappa per un caffe tra 15 minuti",
+            "Aggiungi una tappa per un caffè tra quindici minuti",
+            "Inserisci una tappa intermedia per un caffè fra un quarto d'ora",
+            "Aggiungi una sosta per un caffè tra 15 minuti"
+        )) {
+            assertEquals(phrase, SmartStopRequest(SmartStopKind.COFFEE, SmartStopWhen.TIME, 15, 10, 10),
+                stop(phrase))
+        }
+        assertEquals(ContextualRouteCommand.FindPlace("Limone Piemonte"),
+            ContextualNlu.parse("Aggiungi una tappa per Limone Piemonte"))
+    }
+
     @Test fun midpointAndSoonUseExplicitDefaults() {
         assertEquals(SmartStopRequest(SmartStopKind.VIEWPOINT, SmartStopWhen.HALF, 0, 10, 10),
             stop("Cerca un belvedere a metà percorso"))

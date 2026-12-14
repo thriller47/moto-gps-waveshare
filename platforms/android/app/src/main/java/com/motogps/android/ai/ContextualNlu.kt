@@ -86,7 +86,7 @@ internal object ContextualNlu {
         return (n.toLong() * (if (hours) 60 else 1) + extra).takeIf { it in 1..1440 }?.toInt()
     }
     private val serviceHead = Regex(
-        "^(?:(?:aggiungi|inserisci)(?:mi)? (?:una )?sosta(?: (?:per|a))?|" +
+        "^(?:(?:aggiungi|inserisci)(?:mi)? (?:una )?(?:sosta|tappa(?: intermedia)?)(?: (?:per|a))?|" +
             "(?:cerca|trova|trovami)(?: (?:una|un))?(?: sosta(?: per)?)?|" +
             "fermiamoci(?: (?:a|per))?(?: prendere| fare| mangiare)?|(?:prima )?facciamo|prendiamo|(?:aggiungi|inserisci)) " +
             "(?:(?:un|una|il|la) )?(caffe|caffetteria|bar|benzina|carburante|distributore|rifornimento|pranzo|ristorante|belvedere)(?= |$)"
