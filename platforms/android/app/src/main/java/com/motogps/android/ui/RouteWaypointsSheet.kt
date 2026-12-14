@@ -41,6 +41,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,7 +106,9 @@ fun RouteWaypointsSheet(
         replaceDestination = false
         pickMap = false
     }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val busyNow by rememberUpdatedState(activeBusy)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+        confirmValueChange = { next -> next != SheetValue.Hidden || !busyNow })
     val landscape = androidx.compose.ui.platform.LocalConfiguration.current.let {
         it.screenWidthDp > it.screenHeightDp && it.screenWidthDp >= 480
     }

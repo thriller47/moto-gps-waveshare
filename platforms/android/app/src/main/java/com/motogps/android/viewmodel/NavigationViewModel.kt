@@ -470,7 +470,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         val checked = try {
             SmartStopBudget.verified(stops,
                 calculate = { offlineSmartRoute(context, origin, destination, it, preferences, isReroute, bearing) },
-                read = { response, legs -> SmartStopRoute.fromJson(response.getJSONObject("route"), legs) })
+                read = { response, legs -> SmartStopRoute.fromJson(response.getJSONObject("route"), legs) },
+                onValidated = { candidate, request ->
+                    DiagnosticLog.event("SMART_STOP",
+                        "phase=budget_ok index=${candidate.insertAt} extra_m=${candidate.extraDistanceM} " +
+                            "extra_s=${candidate.extraSeconds} max_m=${request.maxExtraKm * 1000} " +
+                            "max_s=${request.maxExtraMinutes * 60} arrival_m=${candidate.arrivalDistanceM} " +
+                            "arrival_s=${candidate.arrivalSeconds}")
+                })
         } catch (e: ValhallaAccessMismatch) {
             // Do not substitute an unverified roadside point for a constrained stop.
             throw IllegalStateException("Accesso non verificato per l'itinerario con sosta intelligente: ${e.message}", e)

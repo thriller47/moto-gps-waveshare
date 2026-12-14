@@ -46,17 +46,20 @@ internal object SmartStopBudget {
     fun <T> verified(
         pending: List<PlaceSearchResult>,
         calculate: (List<PlaceSearchResult>) -> T,
-        read: (T, Int) -> SmartStopRoute
+        read: (T, Int) -> SmartStopRoute,
+        onValidated: (SmartStopCandidate, SmartStopRequest) -> Unit = { _, _ -> }
     ): T {
+        pending.forEach { it.smartStopRequest?.validate() }
         val proposal = calculate(pending)
         val proposed = read(proposal, pending.size + 1)
         pending.forEachIndexed { index, place ->
             val request = place.smartStopRequest ?: return@forEachIndexed
             val reference = pending.filterIndexed { i, _ -> i != index }
             val baseline = read(calculate(reference), reference.size + 1)
-            require(evaluate(request, baseline, proposed, index, place) != null) {
+            val accepted = requireNotNull(evaluate(request, baseline, proposed, index, place)) {
                 "La sosta ${place.name} non rispetta più tempo, distanza o accesso richiesti. Rimuovila e ripeti la ricerca."
             }
+            onValidated(accepted, request)
         }
         return proposal
     }
