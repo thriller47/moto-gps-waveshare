@@ -1425,6 +1425,12 @@ bool PhoneNavBridge::render_pending() {
   std::optional<moto::ble::RenderPoint> trial_measured_center;
   std::uint32_t trial_token=0,trial_generation=0;
   auto trial_result=moto::offload::ParityResult::Invalid;
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+  using Live=moto::offload::LiveRenderProtection;
+  bool live_protected=false,live_applied=false;
+  auto live_result=Live::Result::Other;
+  std::uint64_t live_late_us=0;
+#endif
 #ifdef ESP_PLATFORM
   std::uint16_t trial_local_scale=0;
   bool trial_local_zoom=false;
@@ -1639,6 +1645,11 @@ bool PhoneNavBridge::render_pending() {
     replay_parity_.offer(render_snapshot_,render_replay_token_,render_replay_fix_age_,monotonic_ms(),
         render_geometry_sequence_,render_map_geometry_serial_);
 #endif
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+  live_protected=trial_requested && (navigation || motion) &&
+      !board_port_display_profile_auto_bench();
+  if (!live_protected) live_protection_.clear();
+#endif
   if (navigation || motion) {
     if (render_snapshot_.state == moto::nav::NavState::Navigating &&
         render_snapshot_.has_route_view &&
@@ -1679,6 +1690,10 @@ bool PhoneNavBridge::render_pending() {
       turn_assist_route_id_.clear();
       turn_assist_route_generation_ = 0;
     }
+    #if defined(MOTO_ESP_LIVE_PROTECTED)
+    if (live_protected) presenter_.update_zoom_only(render_snapshot_);
+    else
+    #endif
     #if defined(MOTO_ESP_REPLAY_PROTECTED)
     if (replay_protected) presenter_.update_zoom_only(render_snapshot_);
     else
@@ -1730,6 +1745,21 @@ bool PhoneNavBridge::render_pending() {
   #if defined(MOTO_ESP_REPLAY_ONLY)
   if (!replay_only) {
   #endif
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+  if (live_protected) {
+    render_shadow_motion_.reset();
+    moto::offload::AlignedProbe probe;
+    if (shadow_view) {
+      probe=render_geometry_memo_.align(shadow_view->scene,shadow_view->camera,
+          render_snapshot_,render_map_basis_,render_route_content_serial_,
+          render_map_geometry_serial_,trial_token,trial_generation,
+          presenter_.applied_zoom_factor(),presenter_.ui_state().maneuver_map_zoom_active!=0);
+    } else render_geometry_memo_.clear();
+    live_result=live_protection_.render(shadow_view,probe,render_snapshot_,render_map_basis_,
+        render_route_content_serial_,render_map_geometry_serial_,trial_token,trial_generation,
+        monotonic_ms(),presenter_,render_trial_ui_,trial_result);
+  } else
+#endif
   // Bit19 is probe only. Bit20 compares an independently projected
   // local frame to the complete current legacy frame. Legacy is always
   // calculated in this trial: it is the oracle AND the fallback.
@@ -1855,9 +1885,54 @@ bool PhoneNavBridge::render_pending() {
     }
     vTaskDelay(pdMS_TO_TICKS(10));
 #endif
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+    live_protection_.clear();
+#endif
     request_render(requested);
     return false;
   }
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+  if (live_protected && Live::candidate(live_result)) {
+    {
+      const std::unique_lock<std::mutex> state_lock(state_mutex_,std::try_to_lock);
+      if (!state_lock.owns_lock()) handoff_reason=1;
+      else if (!render_trial_ready_) handoff_reason=2;
+      else if (!(snapshot_.state==moto::nav::NavState::Navigating &&
+          snapshot_.has_destination && snapshot_.has_usable_fix && snapshot_.has_route_view &&
+          !snapshot_.gnss_stale && !snapshot_.off_route && !snapshot_.route_request_in_flight &&
+          !snapshot_.has_speed_alert && !snapshot_.waypoint_marker_count)) handoff_reason=3;
+      else if (snapshot_.route_id!=render_snapshot_.route_id ||
+          snapshot_.route_generation!=render_snapshot_.route_generation) handoff_reason=4;
+      else if (route_content_serial_!=render_route_content_serial_) handoff_reason=5;
+      else if (geometry_sequence_!=render_geometry_sequence_) handoff_reason=9;
+      else if (snapshot_.map_scene_revision!=render_snapshot_.map_scene_revision) handoff_reason=6;
+      else if (map_geometry_serial_!=render_map_geometry_serial_) handoff_reason=7;
+      else if ((pending_render_flags_.load(std::memory_order_acquire)&RenderNavigation)!=0U) handoff_reason=8;
+      else handoff_reason=static_cast<int>(render_shadow_.current_status(*shadow_view,monotonic_ms()));
+    }
+    if (!handoff_reason) live_applied=true;
+    else {
+      const bool ready=Live::has_legacy(live_result);
+      live_result=Live::Result::Late;
+      live_protection_.clear();
+      if (!ready) {
+        board_port_unlock();
+        const auto start=esp_timer_get_time();
+        presenter_.project_current_geometry(render_snapshot_);
+        live_late_us=static_cast<std::uint64_t>(esp_timer_get_time()-start);
+#if defined(MOTO_ESP_CURVE_ZOOM_EXPERIMENT) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT)
+        projection_total_us+=live_late_us;
+        projection_max_us=std::max(projection_max_us,projection_us+live_late_us);
+#endif
+        if (!board_port_lock(kDisplayLockTimeoutMs)) {
+          moto_diag_event(MotoDiagEvent::RenderLockTimeout,kDisplayLockTimeoutMs);
+          request_render(requested);
+          return false;
+        }
+      }
+    }
+  }
+#endif
 #if defined(MOTO_ESP_REPLAY_PROTECTED)
   if (replay_protected) {
     const auto first_wait=static_cast<std::uint64_t>(esp_timer_get_time()-bench_projection_done);
@@ -1921,6 +1996,9 @@ bool PhoneNavBridge::render_pending() {
 #if defined(MOTO_ESP_REPLAY_PROTECTED)
   lock_wait_us-=std::min(lock_wait_us,protected_late_projection_us);
 #endif
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+  lock_wait_us-=std::min(lock_wait_us,live_late_us);
+#endif
   lock_wait_max_us=std::max(lock_wait_max_us,lock_wait_us);
 #endif
 #ifdef ESP_PLATFORM
@@ -1947,6 +2025,9 @@ bool PhoneNavBridge::render_pending() {
 #endif
 #if defined(MOTO_ESP_RENDER_SHADOW)
   render_trial_applied_=false;
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+  if (live_applied) {published=&render_trial_ui_;render_trial_applied_=true;}
+#endif
   if (trial_candidate && shadow_view
 #if defined(MOTO_ESP_REPLAY_PARITY)
       && !bench_measuring
@@ -2043,6 +2124,37 @@ bool PhoneNavBridge::render_pending() {
   // Render-task-owned counters, no logging while either mutex is held.
   static unsigned handoff_counts[16]{};
   const bool handoff_diag=moto_diag_mode()!=0;
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+  // Live counters are separate from parity: a fast frame was NOT audited.
+  static unsigned live_counts[10]{},live_reasons[16]{};
+  static std::uint64_t live_log_ms=0;
+  if (live_protected && render_snapshot_.state==moto::nav::NavState::Navigating) {
+    ++live_counts[static_cast<unsigned>(live_result)];
+    if (live_result==Live::Result::Late) ++live_reasons[handoff_reason];
+    const auto now=monotonic_ms();
+    if (!live_log_ms || now-live_log_ms>=2000U) {
+      unsigned fallback=0;
+      for (unsigned i=3;i<10;++i) fallback+=live_counts[i];
+      ESP_LOGI(kTag,"RENDER_LIVE_PROTECTED fast=%u audit=%u fallback=%u late=%u no_view=%u geometry=%u unsupported=%u envelope=%u mismatch=%u projection=%u",
+          live_counts[1],live_counts[2],fallback,live_counts[9],live_counts[3],
+          live_counts[4],live_counts[5],live_counts[6],live_counts[7],live_counts[8]);
+      moto_diag_event(MotoDiagEvent::RenderLiveProtected,live_counts[1],live_counts[2],
+          fallback,live_counts[9],live_counts[7]);
+      moto_diag_event(MotoDiagEvent::RenderLiveFallback,live_counts[3],live_counts[4],
+          live_counts[5],live_counts[6],live_counts[8]);
+      if (handoff_diag) for (int reason=1;reason<16;++reason)
+        if (live_reasons[reason]) moto_diag_event(MotoDiagEvent::RenderHandoff,reason,live_reasons[reason]);
+      for (auto& n:live_counts) n=0;
+      for (auto& n:live_reasons) n=0;
+      live_log_ms=now;
+    }
+  } else {
+    for (auto& n:live_counts) n=0;
+    for (auto& n:live_reasons) n=0;
+    live_log_ms=0;
+  }
+  if (!live_protected)
+#endif
   if (trial_requested && render_snapshot_.state==moto::nav::NavState::Navigating) {
     if (handoff_diag && trial_candidate && trial_handoff_ms)
       ++handoff_counts[handoff_reason];

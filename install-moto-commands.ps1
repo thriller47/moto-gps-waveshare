@@ -24,6 +24,7 @@ function moto-esp32 {
         [switch]$RenderShadow,
         [switch]$ReplayOnly,
         [switch]$ReplayProtected,
+        [switch]$LiveProtected,
         [ValidateSet('30','40')][string]$QspiMHz = '30',
         [ValidateSet('1','10')][string]$QueueDepth = '10',
         [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
@@ -76,6 +77,7 @@ function moto-esp32 {
     if ($RenderShadow) { $launcherArgs += '-RenderShadow' }
     if ($ReplayOnly) { $launcherArgs += '-ReplayOnly' }
     if ($ReplayProtected) { $launcherArgs += '-ReplayProtected' }
+    if ($LiveProtected) { $launcherArgs += '-LiveProtected' }
     & (Join-Path $env:LOCALAPPDATA 'MotoGPS\launchers\moto-esp32-start.cmd') @launcherArgs
 }
 function moto-motopack {

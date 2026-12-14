@@ -5,6 +5,7 @@ param(
     [switch]$RenderShadow,
     [switch]$ReplayOnly,
     [switch]$ReplayProtected,
+    [switch]$LiveProtected,
     [ValidateSet('30','40')][string]$QspiMHz = '30',
     [ValidateSet('1','10')][string]$QueueDepth = '10',
     [ValidateSet('120','240','320','466')][string]$BufferRows = '120',
@@ -134,6 +135,11 @@ try {
         $protectedFlag = if ($ReplayProtected) { 'ON' } else { 'OFF' }
         $buildArgs += "-DMOTO_ESP_REPLAY_PROTECTED=$protectedFlag"
     } elseif ($ReplayProtected) { throw 'Branch has no ReplayProtected benchmark.' }
+    if ($LiveProtected -and (-not $RenderShadow -or $BenchScene -eq 'Replay' -or $ReplayOnly -or $ReplayProtected)) { throw 'LiveProtected requires RenderShadow and no replay.' }
+    if ($cmakeSource.Contains('MOTO_ESP_LIVE_PROTECTED')) {
+        $liveFlag = if ($LiveProtected) { 'ON' } else { 'OFF' }
+        $buildArgs += "-DMOTO_ESP_LIVE_PROTECTED=$liveFlag"
+    } elseif ($LiveProtected) { throw 'Branch has no LiveProtected experiment.' }
     # The new branch has a road-tested 320-row default. Older branches
     # retain 120 unless a buffer is explicitly requested.
     $complexSceneSupported = $cmakeSource.Contains('MOTO_ESP_BENCH_SCENE')

@@ -16,6 +16,9 @@
 #include "render_local_motion.hpp"
 #include "render_local_2d.hpp"
 #include "render_parity_diagnostics.hpp"
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+#include "render_live_protected.hpp"
+#endif
 #ifdef ESP_PLATFORM
 #if defined(MOTO_ESP_REPLAY_PARITY)
 #include "render_replay_parity.hpp"
@@ -163,6 +166,9 @@ class PhoneNavBridge {
   moto::offload::LegacyMapBasis legacy_map_basis_{},render_map_basis_{};
   std::uint64_t map_geometry_serial_=0,render_map_geometry_serial_=0;
   moto::offload::AlignedGeometryMemo render_geometry_memo_;
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+  moto::offload::LiveRenderProtection live_protection_;
+#endif
   std::uint64_t render_shadow_log_ms_=0;
   // References guarded by state_mutex_; motion follower and telemetry are
   // owned by the renderer only, not the RX or IMU tasks.
