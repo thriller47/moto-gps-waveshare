@@ -402,6 +402,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val circularMandatoryStops = viewModel.circularMandatoryStops.collectAsState().value
             val savedCircularTours = viewModel.savedCircularTours.collectAsState().value
             val nextWaypointToSkip = viewModel.nextWaypointToSkip.collectAsState().value
+            val activeRouteOverview = viewModel.activeRouteOverview.collectAsState().value
             val activeItineraryDraft = viewModel.activeItineraryDraft.collectAsState().value
             val activeItineraryBusy = viewModel.activeItineraryBusy.collectAsState().value
             val activeItineraryError = viewModel.activeItineraryError.collectAsState().value
@@ -570,6 +571,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onMoveCircularMandatoryStop = { idx, dir -> viewModel.moveCircularMandatoryStop(idx, dir) },
                     nextWaypointToSkip = nextWaypointToSkip,
                     onSkipNextWaypoint = { viewModel.skipNextWaypoint() },
+                    activeRouteOverview = activeRouteOverview,
                     activeItineraryDraft = activeItineraryDraft,
                     activeItineraryBusy = activeItineraryBusy,
                     activeItineraryError = activeItineraryError,

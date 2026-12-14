@@ -231,7 +231,8 @@ fun RouteMapView(
     zoneFocus: RoadDnaZoneFocus? = null,
     modifier: Modifier = Modifier,
     speedPackMarkers: List<SpeedPackPreviewMarker> = emptyList(),
-    accessFocusPoints: List<GeoPoint> = emptyList()
+    accessFocusPoints: List<GeoPoint> = emptyList(),
+    waypointNumberOffset: Int = 0
 ) {
     // Route-fitting is deliberately one-shot per route ID, not per recomposition.\n    // The AndroidView.update callback runs on unrelated Compose changes (GPS,
     // dialog state, theme). Fit the whole route only when its identity changes.
@@ -310,8 +311,8 @@ fun RouteMapView(
                 val via = GeoPoint(stop.latitude, stop.longitude)
                 mapView.overlays.add(Marker(mapView).apply {
                     position = via
-                    title = "Tappa ${index + 1}: ${stop.name}"
-                    icon = waypointMarkerIcon(mapView, index + 1)
+                    title = "Tappa ${index + 1 + waypointNumberOffset}: ${stop.name}"
+                    icon = waypointMarkerIcon(mapView, index + 1 + waypointNumberOffset)
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 })
                 if (geoPoints.size < 2) viewPoints.add(via)
@@ -923,6 +924,7 @@ fun NavigationScreen(
     onPauseTour: () -> Unit = {},
     nextWaypointToSkip: PlaceSearchResult? = null,
     onSkipNextWaypoint: () -> Unit = {},
+    activeRouteOverview: com.motogps.android.viewmodel.ActiveRouteOverview? = null,
     activeItineraryDraft: com.motogps.android.viewmodel.ActiveItineraryDraft? = null,
     activeItineraryBusy: Boolean = false,
     activeItineraryError: String? = null,
@@ -2961,7 +2963,7 @@ fun NavigationScreen(
             activeError = activeItineraryError,
             onApply = onApplyActiveItinerary,
             onReplaceDestination = onReplaceActiveDestination,
-            routePoints = localRenderFrame?.value?.fullRoute.orEmpty(),
+            routePoints = activeRouteOverview?.points.orEmpty(),
             currentLocation = currentLocation
         )
     }
@@ -3551,10 +3553,14 @@ fun NavigationScreen(
             if (routePreview != null) {
                 val selectedRoute = routeOptions.getOrNull(selectedRouteIndex)
                 // Extract route vertices only when the selected route changes, not on every 5 Hz GPS tick.
-                val fallbackOrigin = if (selectedRoute == null) currentLocation else null
-                val geoPoints = remember(selectedRoute, routePreview, fallbackOrigin) {
-                    extractGeoPoints(selectedRoute, fallbackOrigin, routePreview)
+                val fallbackOrigin = if (selectedRoute == null && !isNavigating) currentLocation else null
+                val activePoints = activeRouteOverview?.points
+                val geoPoints = remember(selectedRoute, routePreview, fallbackOrigin, isNavigating, activePoints) {
+                    if (isNavigating) activePoints.orEmpty().map {
+                        GeoPoint(it.latitudeE6 / 1e6, it.longitudeE6 / 1e6)
+                    } else extractGeoPoints(selectedRoute, fallbackOrigin, routePreview)
                 }
+                var overviewFit by remember(isNavigating) { mutableIntStateOf(0) }
 
                 val previewMap: @Composable (Modifier) -> Unit = { layoutModifier ->
                 Card(
@@ -3566,17 +3572,17 @@ fun NavigationScreen(
                         .clipToBounds()
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                    if (isNavigating && localRenderFrame != null) {
-                        LiveRenderOffload(localRenderFrame, Modifier.fillMaxSize())
-                    } else RouteMapView(
+                    RouteMapView(
                         nightMode = nightMapEnabled,
                         geoPoints = geoPoints,
-                        routeFitKey = selectedRoute?.let { it.id + ":" + it.rawRouteJson.optString("route_id") }
+                        routeFitKey = if (isNavigating)
+                            "active:${activeRouteOverview?.routeToken}:${activeRouteOverview?.routeGeneration}:$overviewFit"
+                        else selectedRoute?.let { it.id + ":" + it.rawRouteJson.optString("route_id") }
                             ?: routeAccessIssue?.let { issue ->
                                 "access:${issue.target.latitude}:${issue.target.longitude}:" +
                                     "${issue.roadCandidate}:${roadDnaAreaAccesses.hashCode()}"
                             } ?: "preview-without-route",
-                        accessFocusPoints = routeAccessIssue?.let { issue ->
+                        accessFocusPoints = if (isNavigating) emptyList() else routeAccessIssue?.let { issue ->
                             buildList {
                                 add(GeoPoint(issue.target.latitude, issue.target.longitude))
                                 issue.roadCandidate?.let { add(GeoPoint(it.latitude, it.longitude)) }
@@ -3586,10 +3592,13 @@ fun NavigationScreen(
                             }
                         }.orEmpty(),
                         currentLocation = currentLocation,
-                        destinationLocation = Pair(routePreview.latitude, routePreview.longitude),
-                        waypoints = routeWaypoints,
-                        roadsideProposal = routeAccessIssue?.roadCandidate,
-                        areaAccesses = if (routeAccessIssue != null) roadDnaAreaAccesses else emptyList(),
+                        destinationLocation = if (isNavigating) activeRouteOverview?.destination?.let {
+                            it.latitude to it.longitude
+                        } else Pair(routePreview.latitude, routePreview.longitude),
+                        waypoints = if (isNavigating) activeRouteOverview?.pending.orEmpty() else routeWaypoints,
+                        waypointNumberOffset = if (isNavigating) activeRouteOverview?.completedCount ?: 0 else 0,
+                        roadsideProposal = if (isNavigating) null else routeAccessIssue?.roadCandidate,
+                        areaAccesses = if (!isNavigating && routeAccessIssue != null) roadDnaAreaAccesses else emptyList(),
                         onWaypointLongPress = if (!isNavigating) { lat, lon ->
                             onAddWaypoint(PlaceSearchResult(
                                 "Tappa sulla mappa",
@@ -3598,6 +3607,14 @@ fun NavigationScreen(
                         } else null,
                         modifier = Modifier.fillMaxSize()
                     )
+                    if (isNavigating && !hasArrived) {
+                        OutlinedButton(onClick = { overviewFit++ },
+                            enabled = geoPoints.size >= 2,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = MotoChatColors.Surface)) {
+                            Text("Mostra tutto")
+                        }
+                    }
                     if (hasArrived) {
                         Surface(
                             modifier = Modifier.align(Alignment.TopCenter)
@@ -3733,9 +3750,15 @@ fun NavigationScreen(
                     }
 
                     if (isNavigating) {
-                        Text("Destinazione: ${routePreview.name}",
+                        Text("Destinazione: ${activeRouteOverview?.destination?.name ?: routePreview.name}",
                             modifier = Modifier.padding(horizontal = 16.dp),
                             style = MaterialTheme.typography.bodyMedium)
+                        activeRouteOverview?.let { overview ->
+                            Text("Percorso dall'ultimo calcolo: " +
+                                String.format(java.util.Locale.ITALY, "%.1f km", overview.totalDistanceM / 1000.0),
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                         nextWaypointToSkip?.let { next ->
                             Text("Prossima tappa: ${next.name}", modifier = Modifier.padding(horizontal = 16.dp))
                         }

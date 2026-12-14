@@ -345,6 +345,28 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         _nextWaypointToSkip.value = activeWaypoints.getOrNull(nextWaypointIndex)
     }
 
+    private val _activeRouteOverview = MutableStateFlow<ActiveRouteOverview?>(null)
+    val activeRouteOverview: StateFlow<ActiveRouteOverview?> = _activeRouteOverview
+
+    private fun publishActiveRouteOverview() {
+        val route = currentGeometry
+        val snapshot = currentSnapshot
+        val destination = activeDestination
+        if (!_isNavigating.value || route == null || snapshot == null || destination == null ||
+            route.routeToken != snapshot.routeToken || route.routeGeneration != snapshot.routeGeneration) {
+            _activeRouteOverview.value = null
+            return
+        }
+        val pending = activeWaypoints.drop(nextWaypointIndex).mapIndexed { i, stop ->
+            markerPlace(stop, activeStreetStops[nextWaypointIndex + i])
+        }
+        _activeRouteOverview.value = ActiveRouteOverview(
+            route.routeToken, route.routeGeneration, route.points, pending,
+            nextWaypointIndex, markerPlace(destination, activeStreetDestination),
+            snapshot.totalDistanceM
+        )
+    }
+
     private val _activeItineraryDraft = MutableStateFlow<ActiveItineraryDraft?>(null)
     val activeItineraryDraft: StateFlow<ActiveItineraryDraft?> = _activeItineraryDraft
     private val _activeItineraryBusy = MutableStateFlow(false)
@@ -1855,6 +1877,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private var lastWindowGapDiagnosticMs = 0L
 
     private fun sendNearbyRouteGeometry(route: MotoBLERouteGeometry) {
+        // This is the complete committed geometry, NOT the 24-point BLE window.
+        // StateFlow coalesces equal overview values during routine window refresh.
+        publishActiveRouteOverview()
         val (lat, lon) = currentLocation.value
         val window = RouteGeometryWindow.around(
             route, lat, lon, routeProgressMatcher.matchedProgressMeters())
@@ -3161,6 +3186,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 _hasArrived.value = false
                 arrivalDetector.reset()
                 activeDestination = null
+                _activeRouteOverview.value = null
                 _routePreviewError.value = e.message ?: "Navigazione Valhalla non disponibile"
                 _errorMessage.value = "Errore durante la navigazione: ${e.message}"
             } finally {
@@ -3283,6 +3309,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         _routingSource.value = null
         currentSnapshot = null
         currentGeometry = null
+        _activeRouteOverview.value = null
         resetAndroidRoadContext()
         _localRenderFrame.value = null
         analyseSpeedPackRoute(null)
@@ -3499,6 +3526,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             if (reachedIndex != nextWaypointIndex) {
                 nextWaypointIndex = reachedIndex
                 publishPendingWaypoint()
+                publishActiveRouteOverview()
                 waypointNoticeIndex = nextWaypointIndex
                 waypointNoticeTotal = activeWaypoints.size
                 waypointNoticeStartedMs = SystemClock.elapsedRealtime()
