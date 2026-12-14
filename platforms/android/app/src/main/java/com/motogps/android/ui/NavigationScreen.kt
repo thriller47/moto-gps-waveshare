@@ -3008,11 +3008,16 @@ fun NavigationScreen(
             onAdd = onAddWaypoint,
             onRemove = onRemoveWaypoint,
             onMove = onMoveWaypoint,
-            onDismiss = { showWaypointsSheet = false },
+            onDismiss = { onSmartStopCancel(); showWaypointsSheet = false },
+            activeBusy = isLoading,
             planningPoints = planningPoints,
             planningDestination = routePreview,
             currentLocation = currentLocation,
-            nightMode = nightMapEnabled
+            nightMode = nightMapEnabled,
+            smartStops = smartStops,
+            onSmartStopSearch = onSmartStopSearch,
+            onSmartStopSelect = onSmartStopSelect,
+            onSmartStopCancel = onSmartStopCancel
         )
     }
 

@@ -22,7 +22,8 @@ internal fun SmartStopPanel(
     onSearch: (SmartStopRequest) -> Unit,
     onSelect: (SmartStopCandidate) -> Unit,
     onCancel: () -> Unit,
-    onShowMap: () -> Unit = {}
+    onShowMap: () -> Unit = {},
+    planning: Boolean = false
 ) {
     var kind by rememberSaveable { mutableStateOf(SmartStopKind.COFFEE) }
     var timing by rememberSaveable { mutableStateOf(SmartStopWhen.TIME) }
@@ -41,7 +42,8 @@ internal fun SmartStopPanel(
     Surface(color = MotoChatColors.SurfaceRaised, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Soste intelligenti offline", style = MaterialTheme.typography.titleMedium)
-            Text("Cerca da fermo. Valhalla confronta percorsi completi dalla posizione attuale, conservando l'ordine delle altre tappe.",
+            Text(if (planning) "Valhalla confronta percorsi dalla partenza prevista, conservando l'ordine delle tappe. La sosta verrà verificata anche all'avvio."
+                else "Cerca da fermo. Valhalla confronta percorsi completi dalla posizione attuale, conservando l'ordine delle altre tappe.",
                 style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)
             SmartStopChoice(kind.label, SmartStopKind.entries.map { it.label }, editable) {
                 kind = SmartStopKind.entries[it]; onCancel()
@@ -72,7 +74,8 @@ internal fun SmartStopPanel(
             if (state.loading) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text("Verifica dei candidati con Valhalla offline…", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Annulla ricerca") }
+                OutlinedButton(onClick = onCancel, enabled = enabled,
+                    modifier = Modifier.fillMaxWidth()) { Text("Annulla ricerca") }
             } else {
                 Button(onClick = {
                     focus.clearFocus(force = true)
@@ -109,9 +112,10 @@ internal fun SmartStopPanel(
                         String.format(Locale.ITALY,"%+.1f km",candidate.extraDistanceM/1000.0),
                         style = MaterialTheme.typography.bodySmall)
                     Button(onClick = { onSelect(candidate) }, enabled = editable,
-                        modifier = Modifier.fillMaxWidth()) { Text("Aggiungi alla bozza") }
+                        modifier = Modifier.fillMaxWidth()) { Text(if (planning) "Aggiungi al percorso" else "Aggiungi alla bozza") }
                 }
-                Text("Tempi e differenze sono stime della ricerca. Il percorso finale viene ricalcolato quando premi Applica modifiche; i valori possono cambiare. Orari e accessi privati non verificati.",
+                Text(if (planning) "Il percorso viene verificato prima dell'inserimento e di nuovo all'avvio. Orari e accessi privati non verificati."
+                    else "Applica modifiche verifica nuovamente tutti i limiti prima di sostituire l'itinerario. Orari e accessi privati non verificati.",
                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)
             }
         }

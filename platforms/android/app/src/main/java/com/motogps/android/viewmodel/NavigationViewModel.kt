@@ -467,9 +467,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         val context = appContext ?: navigationMapsContext
             ?: throw IllegalStateException("Contesto Android non disponibile")
         require(OfflineValhallaRouter.hasTiles(context)) { "Serve il grafo Valhalla offline" }
-        val checked = SmartStopBudget.verified(stops,
-            calculate = { offlineSmartRoute(context, origin, destination, it, preferences, isReroute, bearing) },
-            read = { response, legs -> SmartStopRoute.fromJson(response.getJSONObject("route"), legs) })
+        val checked = try {
+            SmartStopBudget.verified(stops,
+                calculate = { offlineSmartRoute(context, origin, destination, it, preferences, isReroute, bearing) },
+                read = { response, legs -> SmartStopRoute.fromJson(response.getJSONObject("route"), legs) })
+        } catch (e: ValhallaAccessMismatch) {
+            // Do not substitute an unverified roadside point for a constrained stop.
+            throw IllegalStateException("Accesso non verificato per l'itinerario con sosta intelligente: ${e.message}", e)
+        }
         DiagnosticLog.event("SMART_STOP", "phase=commit_validated stops=${stops.count { it.smartStopRequest != null }}")
         return checked
     }
@@ -588,6 +593,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             // offline check. The previous preview remains visible on failure.
             val pending = capture.pending.toMutableList().apply { add(candidate.insertAt, place) }.toList()
             clearSmartStops()
+            val commitSerial = smartStopSerial
             routePreviewJob?.cancel()
             _isLoading.value = true
             routePreviewJob = viewModelScope.launch {
@@ -596,7 +602,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         checkedSmartRoute(capture.origin, capture.destination, pending,
                             capture.preferences, false, null)
                     }
-                    require(smartStopCurrent(capture, committingPreview = true)) {
+                    require(commitSerial == smartStopSerial && smartStopCurrent(capture, committingPreview = true)) {
                         "Posizione o itinerario cambiati: ripeti la ricerca"
                     }
                     val option = routeOptionFromResponse(capture.destination, response)
@@ -615,9 +621,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    _smartStops.value = SmartStopUiState(error = e.message ?: "Sosta non applicata")
+                    if (commitSerial == smartStopSerial)
+                        _smartStops.value = SmartStopUiState(error = e.message ?: "Sosta non applicata")
                 } finally {
-                    _isLoading.value = false
+                    // Other preview jobs own their loading state after cancellation.
+                    if (commitSerial == smartStopSerial) _isLoading.value = false
                 }
             }
         }
@@ -3277,16 +3285,17 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         "Posizione o itinerario cambiati: ripeti la verifica da fermo"
                     }
                     lastRoutingProvider = "valhalla-local"
-                    _routeWaypoints.value = requestedStops.map { it.copy(smartStopRequest = null) }
                 }
 
                 activeDestination = place
                 val resumed = resumeOriginSession
+                val committedStops = if (checkedStart) requestedStops.map { it.copy(smartStopRequest = null) }
+                    else _routeWaypoints.value.toList()
                 activeWaypoints = if (resumed != null &&
                     resumed.destination.latitude == place.latitude &&
                     resumed.destination.longitude == place.longitude) {
-                    resumed.stops.take(resumed.completedStops) + _routeWaypoints.value
-                } else _routeWaypoints.value.toList()
+                    resumed.stops.take(resumed.completedStops) + committedStops
+                } else committedStops
                 nextWaypointIndex = if (resumed != null &&
                     resumed.destination.latitude == place.latitude &&
                     resumed.destination.longitude == place.longitude)
@@ -3302,6 +3311,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     // Ordinary navigation must not silently erase a paused tour.
                     DiagnosticLog.event("TOUR_CHECKPOINT", "preserved_during_other_route")
                 }
+                if (checkedStart) _routeWaypoints.value = committedStops
                 waypointNoticeIndex = 0
                 waypointNoticeTotal = 0
                 waypointNoticeStartedMs = 0L

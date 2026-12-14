@@ -195,12 +195,14 @@ fun RouteWaypointsSheet(
                             color = MotoChatColors.Green,
                             style = MaterialTheme.typography.labelLarge
                         )
-                        Text(
-                            stop.name,
-                            maxLines = 2,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f).padding(start = 10.dp)
-                        )
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(stop.name, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                            stop.smartStopRequest?.let { request ->
+                                Text("Sosta intelligente · max +${request.maxExtraMinutes} min / ${request.maxExtraKm} km",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MotoChatColors.TextMuted)
+                            }
+                        }
                         IconButton(
                             onClick = { onMove(index, -1) },
                             enabled = !activeBusy && index > 0,
@@ -310,28 +312,30 @@ fun RouteWaypointsSheet(
                     }
                 }
             }
-            if (activeDraft != null) {
-                if (canAdd) {
-                    OutlinedButton(
-                        onClick = {
-                            showSmartStops = !showSmartStops
-                            if (!showSmartStops) onSmartStopCancel()
-                            pickMap = false
-                            smartMap = false
-                        },
-                        enabled = !activeBusy, modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(if (showSmartStops) "Chiudi soste intelligenti" else "Soste intelligenti")
-                    }
-                    if (showSmartStops) smartStateHolder.SaveableStateProvider("smart-stop-input") {
-                        SmartStopPanel(
-                            state = smartStops, enabled = !activeBusy,
-                            onSearch = onSmartStopSearch, onSelect = onSmartStopSelect,
-                            onCancel = onSmartStopCancel,
-                            onShowMap = { smartMap = true; pickMap = false }
-                        )
-                    }
+            if (canAdd && (activeDraft != null || planningDestination != null)) {
+                OutlinedButton(
+                    onClick = {
+                        showSmartStops = !showSmartStops
+                        if (!showSmartStops) onSmartStopCancel()
+                        replaceDestination = false
+                        pickMap = false
+                        smartMap = false
+                    },
+                    enabled = !activeBusy, modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (showSmartStops) "Chiudi soste intelligenti" else "Soste intelligenti")
                 }
+                if (showSmartStops) smartStateHolder.SaveableStateProvider("smart-stop-input") {
+                    SmartStopPanel(
+                        state = smartStops, enabled = !activeBusy,
+                        onSearch = onSmartStopSearch, onSelect = onSmartStopSelect,
+                        onCancel = onSmartStopCancel,
+                        onShowMap = { smartMap = true; pickMap = false },
+                        planning = activeDraft == null
+                    )
+                }
+            }
+            if (activeDraft != null) {
                 if (canAdd || replaceDestination) {
                     OutlinedButton(onClick = { pickMap = true; smartMap = false },
                         enabled = !activeBusy, modifier = Modifier.fillMaxWidth()) {
@@ -355,7 +359,11 @@ fun RouteWaypointsSheet(
             } else {
                 if (canAdd) {
                     OutlinedButton(onClick = { pickMap = true; smartMap = false },
-                        modifier = Modifier.fillMaxWidth()) { Text("Scegli sulla mappa") }
+                        enabled = !activeBusy, modifier = Modifier.fillMaxWidth()) { Text("Scegli sulla mappa") }
+                }
+                if (activeBusy) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text("Verifica itinerario…", style = MaterialTheme.typography.bodySmall)
                 }
                 Text("Puoi scegliere una tappa direttamente sulla mappa, senza oscuramento.",
                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)
