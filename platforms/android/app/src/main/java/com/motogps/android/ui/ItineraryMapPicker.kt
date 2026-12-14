@@ -1,5 +1,8 @@
 package com.motogps.android.ui
 
+import android.graphics.Outline
+import android.view.View
+import android.view.ViewOutlineProvider
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,6 +81,21 @@ internal fun ItineraryMapPicker(
         }
     }
     val mapShape = RoundedCornerShape(16.dp)
+    // Compose clipping alone is not sufficient for an embedded AndroidView.
+    // Also clip osmdroid's native drawing to its own measured viewport.
+    val mapOutline = remember {
+        object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                if (view.width <= 0 || view.height <= 0) {
+                    outline.setEmpty()
+                } else {
+                    val radius = (15f * view.resources.displayMetrics.density)
+                        .coerceAtMost(minOf(view.width, view.height) / 2f)
+                    outline.setRoundRect(0, 0, view.width, view.height, radius)
+                }
+            }
+        }
+    }
     val map: @Composable (Modifier) -> Unit = { modifier ->
         // osmdroid is an AndroidView: constrain and clip its drawing explicitly,
         // not just its Compose measurement. Keep map and list as siblings.
@@ -107,6 +125,13 @@ internal fun ItineraryMapPicker(
                         pickedPoint = lat to lon
                     } else null,
                     accessFocusPoints = fitPoints,
+                    onMapReady = { view ->
+                        if (view.outlineProvider !== mapOutline) {
+                            view.outlineProvider = mapOutline
+                            view.clipToOutline = true
+                            view.invalidateOutline()
+                        }
+                    },
                     modifier = Modifier.fillMaxSize().clipToBounds()
                 )
             }
