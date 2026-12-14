@@ -29,6 +29,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import com.motogps.android.viewmodel.ActiveItineraryDraft
+import com.motogps.android.ai.ContextualNlu
+import com.motogps.android.ai.ContextualRouteCommand
 import com.motogps.android.jni.GeoPointE6
 import org.osmdroid.util.GeoPoint
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -85,13 +87,22 @@ fun RouteWaypointsSheet(
     smartStops: com.motogps.android.viewmodel.SmartStopUiState = com.motogps.android.viewmodel.SmartStopUiState(),
     onSmartStopSearch: (com.motogps.android.viewmodel.SmartStopRequest) -> Unit = {},
     onSmartStopSelect: (com.motogps.android.viewmodel.SmartStopCandidate) -> Unit = {},
-    onSmartStopCancel: () -> Unit = {}
+    onSmartStopCancel: () -> Unit = {},
+    onOpenContextVoice: () -> Unit = {},
+    voiceCommand: Pair<Long, ContextualRouteCommand>? = null,
+    onVoiceCommandConsumed: () -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     var replaceDestination by remember { mutableStateOf(false) }
     var pickMap by remember { mutableStateOf(false) }
     var smartMap by remember { mutableStateOf(false) }
     var showSmartStops by remember { mutableStateOf(false) }
+    var showContextText by remember { mutableStateOf(false) }
+    var contextText by remember { mutableStateOf("") }
+    var reviewedCommand by remember(waypoints, activeDraft, planningDestination) {
+        mutableStateOf<ContextualRouteCommand?>(null)
+    }
+    var contextError by remember { mutableStateOf<String?>(null) }
     val smartStateHolder = rememberSaveableStateHolder()
     LaunchedEffect(smartStops.result) {
         if (showSmartStops && smartStops.result?.candidates?.isNotEmpty() == true) {
@@ -100,6 +111,61 @@ fun RouteWaypointsSheet(
         } else if (smartStops.result == null) smartMap = false
     }
     val canAdd = activeDraft?.canAdd ?: (waypoints.size < ValhallaRouteLocations.MAX_STOPS)
+    fun executeContextual(command: ContextualRouteCommand) {
+        try {
+            require(!activeBusy) { "Attendi la conclusione del calcolo" }
+            require(activeDraft != null || planningDestination != null) { "Nessun itinerario da modificare" }
+            val offset = activeDraft?.base?.completed?.size ?: 0
+            contextError = null
+            when (command) {
+                is ContextualRouteCommand.FindStop -> {
+                    require(canAdd) { "Non ci sono posti liberi per nuove tappe" }
+                    replaceDestination = false
+                    pickMap = false
+                    smartMap = false
+                    showSmartStops = true
+                    onSmartStopSearch(command.request)
+                }
+                is ContextualRouteCommand.FindPlace -> {
+                    if (command.replaceDestination) require(activeDraft?.canReplaceDestination == true) {
+                        "Cambio destinazione disponibile nell'itinerario attivo, esclusi i tour circolari"
+                    } else require(canAdd) { "Non ci sono posti liberi per nuove tappe" }
+                    onSmartStopCancel()
+                    showSmartStops = false
+                    smartMap = false
+                    pickMap = false
+                    replaceDestination = command.replaceDestination
+                    query = command.query
+                    // Existing Photon search; rider chooses an exact result.
+                    onSearch(command.query)
+                }
+                is ContextualRouteCommand.Remove -> {
+                    val index = ContextualNlu.resolve(command.selector, waypoints, offset)
+                    onSmartStopCancel()
+                    onRemove(index)
+                }
+                is ContextualRouteCommand.Move -> {
+                    val index = ContextualNlu.resolve(
+                        ContextualRouteCommand.StopSelector.Number(command.number), waypoints, offset)
+                    require(index + command.direction in waypoints.indices) { "Spostamento tappa non valido" }
+                    onSmartStopCancel()
+                    onMove(index, command.direction)
+                }
+            }
+            reviewedCommand = null
+            showContextText = false
+            contextText = ""
+        } catch (e: IllegalArgumentException) {
+            contextError = e.message ?: "Comando non applicabile"
+            showContextText = true
+        }
+    }
+    LaunchedEffect(voiceCommand) {
+        voiceCommand?.let { (_, command) ->
+            onVoiceCommandConsumed()
+            executeContextual(command)
+        }
+    }
     val choosePlace: (PlaceSearchResult) -> Unit = { place ->
         if (replaceDestination) onReplaceDestination(place) else onAdd(place)
         query = ""
@@ -178,6 +244,52 @@ fun RouteWaypointsSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MotoChatColors.TextMuted
             )
+            // An explicit editor context prevents a voice command from
+            // replacing the current journey with a fresh V7 route.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onOpenContextVoice, enabled = !activeBusy,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Text("BERTino · Voce")
+                }
+                OutlinedButton(onClick = {
+                    showContextText = !showContextText
+                    reviewedCommand = null
+                    contextError = null
+                }, enabled = !activeBusy, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    Text("Comando testo")
+                }
+            }
+            if (showContextText) {
+                OutlinedTextField(
+                    value = contextText,
+                    onValueChange = { contextText = it.take(300); reviewedCommand = null; contextError = null },
+                    enabled = !activeBusy,
+                    label = { Text("Modifica itinerario con BERTino") },
+                    placeholder = { Text("Caffè: aggiungi una sosta tra 30 minuti") },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 3
+                )
+                OutlinedButton(onClick = {
+                    sheetFocus.clearFocus(force = true)
+                    keyboard?.hide()
+                    try {
+                        reviewedCommand = ContextualNlu.parse(contextText)
+                        contextError = null
+                    } catch (e: IllegalArgumentException) {
+                        reviewedCommand = null
+                        contextError = e.message
+                    }
+                }, enabled = !activeBusy && contextText.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    Text("Interpreta comando")
+                }
+                reviewedCommand?.let { command ->
+                    Text(command.summary(), style = MaterialTheme.typography.bodyMedium)
+                    Button(onClick = { executeContextual(command) }, enabled = !activeBusy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Conferma comando") }
+                }
+            }
+            contextError?.let { Text(it, color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall) }
             if (activeDraft != null && activeDraft.base.completed.isNotEmpty()) {
                 Text("Raggiunte: " + activeDraft.base.completed.joinToString(" · ") { it.name },
                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)

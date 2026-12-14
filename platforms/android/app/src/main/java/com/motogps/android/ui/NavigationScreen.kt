@@ -62,6 +62,7 @@ import com.motogps.android.R
 import androidx.core.content.ContextCompat
 import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.ai.ContextualRouteCommand
 import com.motogps.android.ai.RouteComparisonOption
 import com.motogps.android.map.SavedMapInfo
 import com.motogps.android.routing.RoutePreferences
@@ -1123,10 +1124,10 @@ fun NavigationScreen(
     onRenderModeRequested: (Int) -> Unit = {},
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
     aiTestUiState: MotoAiTestUiState = MotoAiTestUiState(),
-    onAiStartVoiceSheet: () -> Unit = {},
+    onAiStartVoiceSheet: (Boolean) -> Unit = { _ -> },
     onAiStopVoiceRecording: () -> Unit = {},
     onAiDismissVoiceSheet: () -> Unit = {},
-    onAiRetryVoiceModelInit: () -> Unit = {},
+    onAiRetryVoiceModelInit: (Boolean) -> Unit = { _ -> },
     onAiSelectPoiCandidate: (Int) -> Unit = {},
     onAiSelectRouteComparison: (Int) -> Unit = {},
     onAiInitialize: () -> Unit = {},
@@ -2957,6 +2958,19 @@ fun NavigationScreen(
     var showAiTestDialog by remember { mutableStateOf(false) }
     var showAiVoiceSheet by remember { mutableStateOf(false) }
     var voiceSheetNeedsPermission by remember { mutableStateOf(false) }
+    // Pin the editor state at voice entry. A result cannot affect a different
+    // draft or a subsequently selected itinerary.
+    var contextVoiceAnchor by remember {
+        mutableStateOf<Triple<com.motogps.android.viewmodel.ActiveItineraryDraft?, PlaceSearchResult, List<PlaceSearchResult>>?>(null)
+    }
+    val editorAnchor: Triple<com.motogps.android.viewmodel.ActiveItineraryDraft?, PlaceSearchResult, List<PlaceSearchResult>>? =
+        if (isNavigating && !hasArrived && activeItineraryDraft != null)
+            Triple(activeItineraryDraft, activeItineraryDraft.destination, activeItineraryDraft.pending)
+        else if (!isNavigating && routePreview != null && showWaypointsSheet)
+            Triple(null, routePreview, routeWaypoints.toList())
+        else null
+    var voiceCommandSerial by remember { mutableLongStateOf(0L) }
+    var editorVoiceCommand by remember { mutableStateOf<Pair<Long, ContextualRouteCommand>?>(null) }
 
     var centerOnLocationTrigger by remember { mutableStateOf(0) }
     var activeMapView by remember { mutableStateOf<MapView?>(null) }
@@ -2973,7 +2987,7 @@ fun NavigationScreen(
         if (granted) {
             voiceSheetNeedsPermission = false
             showAiVoiceSheet = true
-            onAiStartVoiceSheet()
+            onAiStartVoiceSheet(contextVoiceAnchor != null)
         } else {
             voiceSheetNeedsPermission = true
             showAiVoiceSheet = true
@@ -2981,9 +2995,28 @@ fun NavigationScreen(
         }
     }
 
-    LaunchedEffect(isNavigating) {
-        if (isNavigating && showAiVoiceSheet) {
+    fun openContextVoice() {
+        val anchor = editorAnchor ?: return
+        if (isLoading || activeItineraryBusy) return
+        contextVoiceAnchor = anchor
+        editorVoiceCommand = null
+        onSmartStopCancel()
+        focusManager.clearFocus()
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            voiceSheetNeedsPermission = false
+            showAiVoiceSheet = true
+            onAiStartVoiceSheet(true)
+        } else aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    LaunchedEffect(isNavigating, editorAnchor, showAiVoiceSheet) {
+        if (showAiVoiceSheet && ((contextVoiceAnchor == null && isNavigating) ||
+                (contextVoiceAnchor != null && contextVoiceAnchor != editorAnchor))) {
             showAiVoiceSheet = false
+            contextVoiceAnchor = null
+            editorVoiceCommand = null
             onAiDismissVoiceSheet()
         }
     }
@@ -2994,7 +3027,7 @@ fun NavigationScreen(
         }
     }
 
-    if (routePreview != null && !isNavigating && showWaypointsSheet) {
+    if (routePreview != null && !isNavigating && showWaypointsSheet && !showAiVoiceSheet) {
         val option = routeOptions.getOrNull(selectedRouteIndex)
         val planningPoints = remember(option, routePreview) {
             if (option != null) extractGeoPoints(option, null, routePreview) else emptyList()
@@ -3017,11 +3050,14 @@ fun NavigationScreen(
             smartStops = smartStops,
             onSmartStopSearch = onSmartStopSearch,
             onSmartStopSelect = onSmartStopSelect,
-            onSmartStopCancel = onSmartStopCancel
+            onSmartStopCancel = onSmartStopCancel,
+            onOpenContextVoice = { openContextVoice() },
+            voiceCommand = editorVoiceCommand,
+            onVoiceCommandConsumed = { editorVoiceCommand = null }
         )
     }
 
-    if (isNavigating && !hasArrived && activeItineraryDraft != null) {
+    if (isNavigating && !hasArrived && activeItineraryDraft != null && !showAiVoiceSheet) {
         RouteWaypointsSheet(
             waypoints = activeItineraryDraft.pending,
             searchResults = waypointSearchResults,
@@ -3043,7 +3079,10 @@ fun NavigationScreen(
             smartStops = smartStops,
             onSmartStopSearch = onSmartStopSearch,
             onSmartStopSelect = onSmartStopSelect,
-            onSmartStopCancel = onSmartStopCancel
+            onSmartStopCancel = onSmartStopCancel,
+            onOpenContextVoice = { openContextVoice() },
+            voiceCommand = editorVoiceCommand,
+            onVoiceCommandConsumed = { editorVoiceCommand = null }
         )
     }
 
@@ -3408,7 +3447,7 @@ fun NavigationScreen(
         )
     }
 
-    if (showAiVoiceSheet && !isNavigating) {
+    if (showAiVoiceSheet && (!isNavigating || contextVoiceAnchor != null)) {
         MotoAiVoiceSheet(
             state = aiTestUiState,
             isNavigating = isNavigating,
@@ -3423,7 +3462,7 @@ fun NavigationScreen(
                 ) == PackageManager.PERMISSION_GRANTED
                 if (granted) {
                     voiceSheetNeedsPermission = false
-                    onAiStartVoiceSheet()
+                    onAiStartVoiceSheet(contextVoiceAnchor != null)
                 } else {
                     aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
@@ -3435,7 +3474,7 @@ fun NavigationScreen(
                 ) == PackageManager.PERMISSION_GRANTED
                 if (granted) {
                     voiceSheetNeedsPermission = false
-                    onAiRetryVoiceModelInit()
+                    onAiRetryVoiceModelInit(contextVoiceAnchor != null)
                 } else {
                     aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
@@ -3444,6 +3483,7 @@ fun NavigationScreen(
             onCancelVoiceOrInference = {
                 onAiDismissVoiceSheet()
                 showAiVoiceSheet = false
+                contextVoiceAnchor = null
             },
             onSelectPoiCandidate = onAiSelectPoiCandidate,
             onSelectRouteComparison = onAiSelectRouteComparison,
@@ -3451,16 +3491,29 @@ fun NavigationScreen(
             onOpenOfflineMaps = {
                 onAiDismissVoiceSheet()
                 showAiVoiceSheet = false
+                contextVoiceAnchor = null
                 showOfflineDialog = true
             },
             onStartRoute = { intent, preselectedDna, selectedServicePoi, selectedComparisonOption ->
+                val normal = contextVoiceAnchor == null
                 showAiVoiceSheet = false
+                contextVoiceAnchor = null
                 onAiDismissVoiceSheet()
-                onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi, selectedComparisonOption)
+                if (normal) onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi, selectedComparisonOption)
             },
             onDismiss = {
                 onAiDismissVoiceSheet()
                 showAiVoiceSheet = false
+                contextVoiceAnchor = null
+            },
+            contextualMode = contextVoiceAnchor != null,
+            onContextualCommand = { command ->
+                if (contextVoiceAnchor != null && contextVoiceAnchor == editorAnchor) {
+                    editorVoiceCommand = ++voiceCommandSerial to command
+                }
+                onAiDismissVoiceSheet()
+                showAiVoiceSheet = false
+                contextVoiceAnchor = null
             }
         )
     }
@@ -4211,6 +4264,7 @@ fun NavigationScreen(
                         AiVoiceSearchButton(
                             modelState = aiTestUiState.modelState,
                             onClick = {
+                                contextVoiceAnchor = null
                                 focusManager.clearFocus()
                                 val granted = ContextCompat.checkSelfPermission(
                                     context,
@@ -4219,7 +4273,7 @@ fun NavigationScreen(
                                 if (granted) {
                                     voiceSheetNeedsPermission = false
                                     showAiVoiceSheet = true
-                                    onAiStartVoiceSheet()
+                                    onAiStartVoiceSheet(false)
                                 } else {
                                     aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }

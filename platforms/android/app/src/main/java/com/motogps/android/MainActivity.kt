@@ -516,10 +516,12 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     },
                     onUnifiedDiagnosticModeChange = { mode -> setCompleteDiagnosticMode(mode) },
                     aiTestUiState = aiTestUiState,
-                    onAiStartVoiceSheet = { aiTestViewModel.startVoiceSheetFlow() },
+                    onAiStartVoiceSheet = { contextual -> aiTestViewModel.startVoiceSheetFlow(contextual = contextual) },
                     onAiStopVoiceRecording = { aiTestViewModel.stopVoiceRecordingAndProcess() },
                     onAiDismissVoiceSheet = { aiTestViewModel.dismissVoiceSheet() },
-                    onAiRetryVoiceModelInit = { aiTestViewModel.startVoiceSheetFlow(forceRetryInit = true) },
+                    onAiRetryVoiceModelInit = { contextual ->
+                        aiTestViewModel.startVoiceSheetFlow(forceRetryInit = true, contextual = contextual)
+                    },
                     onAiSelectPoiCandidate = { index -> aiTestViewModel.selectServicePoi(index) },
                     onAiSelectRouteComparison = { index -> aiTestViewModel.selectRouteComparisonOption(index) },
                     onAiInitialize = { aiTestViewModel.initializeModel() },
