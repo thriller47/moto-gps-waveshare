@@ -18,11 +18,12 @@ data class ActiveItineraryDraft(
 ) {
     val changed: Boolean get() = destination != base.destination || pending != base.pending
     val canReplaceDestination: Boolean get() = base.destination.displayArea != "Tour circolare"
-    val canAdd: Boolean get() = base.completed.size + pending.size < ValhallaRouteLocations.MAX_STOPS
+    val canAdd: Boolean get() = pending.size < ValhallaRouteLocations.MAX_STOPS &&
+        revised.size < TourSessionStore.MAX_HISTORY_STOPS
     val revised: List<PlaceSearchResult> get() = base.completed + pending
 
     fun add(place: PlaceSearchResult, index: Int = pending.size): ActiveItineraryDraft {
-        require(canAdd) { "Limite di 8 tappe complessive raggiunto" }
+        require(canAdd) { "Limite di tappe residue o storico raggiunto" }
         require(index in 0..pending.size) { "Posizione tappa non valida" }
         validatePlace(place)
         require(!same(destination, place) && pending.none { same(it, place) }) {
@@ -54,7 +55,8 @@ data class ActiveItineraryDraft(
     fun validateAgainst(current: ActiveItinerary?) {
         require(current == base) { "L'itinerario è cambiato: riapri la modifica" }
         require(changed) { "Nessuna modifica da applicare" }
-        require(revised.size <= ValhallaRouteLocations.MAX_STOPS) { "Troppe tappe" }
+        require(pending.size <= ValhallaRouteLocations.MAX_STOPS &&
+            revised.size <= TourSessionStore.MAX_HISTORY_STOPS) { "Troppe tappe" }
         require(canReplaceDestination || destination == base.destination) { "Ritorno del tour fisso" }
         validatePlace(destination)
         pending.forEachIndexed { index, place ->

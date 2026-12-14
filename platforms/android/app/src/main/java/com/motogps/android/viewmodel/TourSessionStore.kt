@@ -28,7 +28,7 @@ internal object TourSessionStore {
     private const val PREFS = "moto_tour_session"
     // Additional user edits on later legs can grow the lifetime visit history,
     // although each new Valhalla request still sends no more than 8 pending via points.
-    private const val MAX_HISTORY_STOPS = 32
+    internal const val MAX_HISTORY_STOPS = 32
 
     private fun placeToJson(p: PlaceSearchResult) = JSONObject()
         .put("name", p.name).put("address", p.address).put("area", p.displayArea)

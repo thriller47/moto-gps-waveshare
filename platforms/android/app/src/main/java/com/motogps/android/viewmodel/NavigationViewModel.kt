@@ -422,12 +422,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         val oldGeometry = currentGeometry
         val preferences = _routePreferences.value
         val requestOrigin = currentLocation.value
-        rerouteInProgress = true
+        // Keep old route guidance and SpeedPack active while calculating an
+        // optional edit. The editor's own busy gate serializes reroutes.
         _activeItineraryBusy.value = true
         _activeItineraryError.value = null
         DiagnosticLog.event("ACTIVE_ITINERARY", "phase=request pending=${draft.pending.size}")
         rerouteJob?.cancel()
         rerouteJob = viewModelScope.launch {
+            var committed = false
             try {
                 val plan = withContext(Dispatchers.IO) {
                     performRoutingWithGeometry(draft.destination, isReroute = true,
@@ -473,6 +475,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 turnPlan = plan.turnPlan
                 lastRoutingProvider = plan.provider
                 _routingSource.value = plan.provider
+                committed = true
                 routeDistanceGuard.reset()
                 routeProgressMatcher.reset(geometry.points)
                 analyseSpeedPackRoute(geometry)
@@ -489,14 +492,17 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 throw e
             } catch (e: Exception) {
                 if (sessionId == navigationSessionId) {
-                    _activeItineraryError.value = e.message ?: "Modifica non riuscita"
-                    DiagnosticLog.event("ACTIVE_ITINERARY", "phase=failed type=${e.javaClass.simpleName}")
+                    if (committed) {
+                        clearActiveItineraryEditor()
+                        _errorMessage.value = "Itinerario modificato; errore di aggiornamento: ${e.message}"
+                    } else {
+                        _activeItineraryError.value = e.message ?: "Modifica non riuscita"
+                    }
+                    DiagnosticLog.event("ACTIVE_ITINERARY",
+                        "phase=${if (committed) "publish_error" else "failed"} type=${e.javaClass.simpleName}")
                 }
             } finally {
-                if (sessionId == navigationSessionId) {
-                    rerouteInProgress = false
-                    _activeItineraryBusy.value = false
-                }
+                if (sessionId == navigationSessionId) _activeItineraryBusy.value = false
             }
         }
     }
@@ -3170,7 +3176,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
      */
     fun skipNextWaypoint() {
         if (!_isNavigating.value || _hasArrived.value ||
-            _isLoading.value || rerouteInProgress) return
+            _isLoading.value || rerouteInProgress || _activeItineraryBusy.value) return
         val destination = activeDestination ?: return
         val index = nextWaypointIndex
         val skip = WaypointSkipPlan.create(activeWaypoints, index) ?: return
@@ -4203,7 +4209,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private fun checkOffRouteAndRecalculate(latitude: Double, longitude: Double) {
         val dest = activeDestination ?: return
         val points = currentGeometry?.points ?: return
-        if (points.size < 2 || rerouteInProgress) return
+        if (points.size < 2 || rerouteInProgress || _activeItineraryBusy.value) return
 
         // Do not mistake distance to the destination for distance to the route.
         var distanceFromRoute = Double.POSITIVE_INFINITY

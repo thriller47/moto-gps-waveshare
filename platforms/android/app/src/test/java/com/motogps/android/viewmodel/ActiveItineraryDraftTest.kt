@@ -36,8 +36,12 @@ class ActiveItineraryDraftTest {
         assertEquals(place(8), d.destination)
         val circular = base.copy(destination = base.destination.copy(displayArea = "Tour circolare"))
         assertThrows(IllegalArgumentException::class.java) { ActiveItineraryDraft(circular).replaceDestination(place(8)) }
-        val full = base.copy(completed = (1..7).map(::place), pending = listOf(place(8)))
+        val full = base.copy(pending = (10..17).map(::place))
         assertFalse(ActiveItineraryDraft(full).canAdd)
-        assertThrows(IllegalArgumentException::class.java) { ActiveItineraryDraft(full).add(place(10)) }
+        assertThrows(IllegalArgumentException::class.java) { ActiveItineraryDraft(full).add(place(18)) }
+        val resumed = base.copy(completed = (1..10).map(::place), pending = listOf(place(11)))
+        val later = ActiveItineraryDraft(resumed).add(place(12))
+        later.validateAgainst(resumed)
+        assertEquals(12, later.revised.size)
     }
 }
