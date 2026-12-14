@@ -1870,8 +1870,12 @@ bool PhoneNavBridge::render_pending() {
           protected_handoff=moto::offload::ReplayParityAdapter::protected_snapshot_reason(
               snapshot_,render_snapshot_,
               {route_content_serial_,geometry_sequence_,map_geometry_serial_},
-              {render_route_content_serial_,render_geometry_sequence_,render_map_geometry_serial_},
-              (pending_render_flags_.load(std::memory_order_acquire)&RenderNavigation)!=0U);
+              {render_route_content_serial_,render_geometry_sequence_,render_map_geometry_serial_},false);
+          // Keep the pending-navigation load at the final guard boundary,
+          // after geometry checks, just as in live parity.
+          if (protected_handoff==ProtectedHandoff::Ready &&
+              (pending_render_flags_.load(std::memory_order_acquire)&RenderNavigation)!=0U)
+            protected_handoff=ProtectedHandoff::PendingNavigation;
           if (protected_handoff==ProtectedHandoff::Ready)
             protected_handoff=replay_parity_.only_current_reason(monotonic_ms());
         }
@@ -1913,8 +1917,11 @@ bool PhoneNavBridge::render_pending() {
 #if defined(ESP_PLATFORM) && (defined(MOTO_ESP_CURVE_ZOOM_EXPERIMENT) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT))
   const std::uint64_t lock_done_us =
       static_cast<std::uint64_t>(esp_timer_get_time());
-  lock_wait_max_us = std::max(lock_wait_max_us,
-                             lock_done_us - projection_done_us);
+  auto lock_wait_us=lock_done_us-projection_done_us;
+#if defined(MOTO_ESP_REPLAY_PROTECTED)
+  lock_wait_us-=std::min(lock_wait_us,protected_late_projection_us);
+#endif
+  lock_wait_max_us=std::max(lock_wait_max_us,lock_wait_us);
 #endif
 #ifdef ESP_PLATFORM
   const auto bench_lock_done = bench_measuring ? esp_timer_get_time() : 0;
