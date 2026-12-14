@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.KeyboardType
@@ -20,13 +21,14 @@ internal fun SmartStopPanel(
     enabled: Boolean,
     onSearch: (SmartStopRequest) -> Unit,
     onSelect: (SmartStopCandidate) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onShowMap: () -> Unit = {}
 ) {
-    var kind by remember { mutableStateOf(SmartStopKind.COFFEE) }
-    var timing by remember { mutableStateOf(SmartStopWhen.TIME) }
-    var target by remember { mutableStateOf("45") }
-    var extraMin by remember { mutableStateOf("10") }
-    var extraKm by remember { mutableStateOf("10") }
+    var kind by rememberSaveable { mutableStateOf(SmartStopKind.COFFEE) }
+    var timing by rememberSaveable { mutableStateOf(SmartStopWhen.TIME) }
+    var target by rememberSaveable { mutableStateOf("45") }
+    var extraMin by rememberSaveable { mutableStateOf("10") }
+    var extraKm by rememberSaveable { mutableStateOf("10") }
     val editable = enabled && !state.loading
     val focus = LocalFocusManager.current
     val validTarget = when(timing) {
@@ -89,9 +91,13 @@ internal fun SmartStopPanel(
                     style = MaterialTheme.typography.labelMedium)
                 if (result.candidates.isEmpty()) Text("Nessuna sosta trovata entro i limiti nel campione esaminato.",
                     style = MaterialTheme.typography.bodySmall)
-                result.candidates.forEach { candidate ->
+                if (result.candidates.isNotEmpty()) {
+                    OutlinedButton(onClick = onShowMap, enabled = editable,
+                        modifier = Modifier.fillMaxWidth()) { Text("Mostra soste sulla mappa") }
+                }
+                result.candidates.forEachIndexed { index, candidate ->
                     HorizontalDivider()
-                    Text(candidate.place.name, style = MaterialTheme.typography.titleSmall)
+                    Text("${index + 1}. ${candidate.place.name}", style = MaterialTheme.typography.titleSmall)
                     Text("Fra " + String.format(Locale.ITALY,"%.1f km",candidate.arrivalDistanceM/1000.0) +
                         " · circa " + ((candidate.arrivalSeconds+30)/60) + " min di guida",
                         style = MaterialTheme.typography.bodySmall)

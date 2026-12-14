@@ -34,14 +34,16 @@ data class SmartStopCandidate(
     val arrivalDistanceM: Long,
     val arrivalSeconds: Long,
     val extraDistanceM: Long,
-    val extraSeconds: Long
+    val extraSeconds: Long,
+    val routePoints: List<Pair<Double, Double>> = emptyList()
 )
 data class SmartStopResult(
     val candidates: List<SmartStopCandidate>,
     val tested: Int,
     val discovered: Int,
     val baselineDistanceM: Long,
-    val baselineSeconds: Long
+    val baselineSeconds: Long,
+    val baselinePoints: List<Pair<Double, Double>> = emptyList()
 )
 data class SmartStopUiState(
     val loading: Boolean = false,
@@ -237,7 +239,8 @@ internal object SmartStopPlanner {
             if(request.timing==SmartStopWhen.SOON) {
                 if(arrivalM>30000L+request.maxExtraKm*1000L) continue
             } else if(abs(arrival-desired)>tolerance) continue
-            found.add(SmartStopCandidate(candidate.place,index,arrivalM,arrivalS,extraM,extraS))
+            found.add(SmartStopCandidate(candidate.place,index,arrivalM,arrivalS,extraM,extraS,
+                alternative.points))
         }
         fun score(c: SmartStopCandidate): Double {
             val position=when(request.timing) {
@@ -250,6 +253,6 @@ internal object SmartStopPlanner {
         }
         return SmartStopResult(found.sortedWith(compareBy<SmartStopCandidate>{score(it)}
             .thenBy {it.extraSeconds}.thenBy {it.place.name}).take(5),tested,places.size,
-            baseline.distanceM,baseline.seconds)
+            baseline.distanceM,baseline.seconds,baseline.points)
     }
 }

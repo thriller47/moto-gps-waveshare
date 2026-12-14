@@ -104,6 +104,34 @@ import org.osmdroid.views.overlay.Polyline
 // Numbered stop markers are drawn separately from the route geometry.
 // They do not affect Valhalla waypoints or the ESP32 BLE payload.
 private val waypointIconCache = HashMap<Int, Bitmap>()
+private val choiceIconCache = HashMap<Pair<Int, Boolean>, Bitmap>()
+
+data class ItineraryChoicePin(
+    val number: Int, val place: PlaceSearchResult, val selected: Boolean = false
+)
+
+private fun choiceMarkerIcon(map: MapView, number: Int, selected: Boolean): BitmapDrawable {
+    val bitmap = choiceIconCache.getOrPut(number to selected) {
+        val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (selected) Color.rgb(255, 190, 75) else Color.rgb(38, 110, 179)
+        }
+        canvas.drawCircle(32f, 32f, 27f, paint)
+        paint.color = Color.WHITE
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f
+        canvas.drawCircle(32f, 32f, 27f, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = if (selected) Color.rgb(22, 25, 27) else Color.WHITE
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        paint.textSize = 28f
+        canvas.drawText(number.toString(), 32f, 42f, paint)
+        bmp
+    }
+    return BitmapDrawable(map.resources, bitmap)
+}
 private val speedPackIconCache = HashMap<SpeedPackWayStatus, Bitmap>()
 
 private fun speedPackMarkerIcon(map: MapView, status: SpeedPackWayStatus): BitmapDrawable {
@@ -232,7 +260,10 @@ fun RouteMapView(
     modifier: Modifier = Modifier,
     speedPackMarkers: List<SpeedPackPreviewMarker> = emptyList(),
     accessFocusPoints: List<GeoPoint> = emptyList(),
-    waypointNumberOffset: Int = 0
+    waypointNumberOffset: Int = 0,
+    choicePins: List<ItineraryChoicePin> = emptyList(),
+    onChoicePinClick: ((Int) -> Unit)? = null,
+    comparisonRoute: List<GeoPoint> = emptyList()
 ) {
     // Route-fitting is deliberately one-shot per route ID, not per recomposition.\n    // The AndroidView.update callback runs on unrelated Compose changes (GPS,
     // dialog state, theme). Fit the whole route only when its identity changes.
@@ -273,6 +304,14 @@ fun RouteMapView(
                     outlinePaint.strokeWidth = 12f
                 })
                 viewPoints.addAll(geoPoints)
+            }
+            // Optional proposal geometry from Valhalla, not a straight-line connector.
+            if (comparisonRoute.size >= 2) {
+                mapView.overlays.add(Polyline().apply {
+                    setPoints(comparisonRoute)
+                    outlinePaint.color = Color.rgb(255, 184, 66)
+                    outlinePaint.strokeWidth = 8f
+                })
             }
             // Draw the actual executed circle, not the GPS/route center.
             // This visual overlay does not modify map fit or routing.
@@ -403,6 +442,24 @@ fun RouteMapView(
                             (if (record.candidateDetails.isNotBlank()) "\n" + record.candidateDetails else "")
                         icon = speedPackMarkerIcon(mapView,record.status)
                         setAnchor(Marker.ANCHOR_CENTER,Marker.ANCHOR_CENTER)
+                    })
+                }
+            }
+            // Draw selectable proposals last, above existing route/stop markers.
+            choicePins.sortedBy { it.selected }.forEach { pin ->
+                val place = pin.place
+                if (place.latitude in -90.0..90.0 && place.longitude in -180.0..180.0) {
+                    val point = GeoPoint(place.latitude, place.longitude)
+                    viewPoints.add(point)
+                    mapView.overlays.add(Marker(mapView).apply {
+                        position = point
+                        title = "${pin.number}. ${place.name}"
+                        icon = choiceMarkerIcon(mapView, pin.number, pin.selected)
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        setOnMarkerClickListener { _, _ ->
+                            onChoicePinClick?.invoke(pin.number)
+                            true
+                        }
                     })
                 }
             }
@@ -2938,6 +2995,10 @@ fun NavigationScreen(
     }
 
     if (routePreview != null && !isNavigating && showWaypointsSheet) {
+        val option = routeOptions.getOrNull(selectedRouteIndex)
+        val planningPoints = remember(option, routePreview) {
+            if (option != null) extractGeoPoints(option, null, routePreview) else emptyList()
+        }
         RouteWaypointsSheet(
             waypoints = routeWaypoints,
             searchResults = waypointSearchResults,
@@ -2947,7 +3008,11 @@ fun NavigationScreen(
             onAdd = onAddWaypoint,
             onRemove = onRemoveWaypoint,
             onMove = onMoveWaypoint,
-            onDismiss = { showWaypointsSheet = false }
+            onDismiss = { showWaypointsSheet = false },
+            planningPoints = planningPoints,
+            planningDestination = routePreview,
+            currentLocation = currentLocation,
+            nightMode = nightMapEnabled
         )
     }
 
@@ -2969,6 +3034,7 @@ fun NavigationScreen(
             onReplaceDestination = onReplaceActiveDestination,
             routePoints = activeRouteOverview?.points.orEmpty(),
             currentLocation = currentLocation,
+            nightMode = nightMapEnabled,
             smartStops = smartStops,
             onSmartStopSearch = onSmartStopSearch,
             onSmartStopSelect = onSmartStopSelect,

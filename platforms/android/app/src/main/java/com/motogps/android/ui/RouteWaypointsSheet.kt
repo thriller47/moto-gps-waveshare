@@ -3,6 +3,9 @@ package com.motogps.android.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -74,6 +77,9 @@ fun RouteWaypointsSheet(
     onReplaceDestination: (PlaceSearchResult) -> Unit = {},
     routePoints: List<GeoPointE6> = emptyList(),
     currentLocation: Pair<Double, Double>? = null,
+    nightMode: Boolean = true,
+    planningPoints: List<GeoPoint> = emptyList(),
+    planningDestination: PlaceSearchResult? = null,
     smartStops: com.motogps.android.viewmodel.SmartStopUiState = com.motogps.android.viewmodel.SmartStopUiState(),
     onSmartStopSearch: (com.motogps.android.viewmodel.SmartStopRequest) -> Unit = {},
     onSmartStopSelect: (com.motogps.android.viewmodel.SmartStopCandidate) -> Unit = {},
@@ -82,7 +88,15 @@ fun RouteWaypointsSheet(
     var query by remember { mutableStateOf("") }
     var replaceDestination by remember { mutableStateOf(false) }
     var pickMap by remember { mutableStateOf(false) }
+    var smartMap by remember { mutableStateOf(false) }
     var showSmartStops by remember { mutableStateOf(false) }
+    val smartStateHolder = rememberSaveableStateHolder()
+    LaunchedEffect(smartStops.result) {
+        if (showSmartStops && smartStops.result?.candidates?.isNotEmpty() == true) {
+            smartMap = true
+            pickMap = false
+        } else if (smartStops.result == null) smartMap = false
+    }
     val canAdd = activeDraft?.canAdd ?: (waypoints.size < ValhallaRouteLocations.MAX_STOPS)
     val choosePlace: (PlaceSearchResult) -> Unit = { place ->
         if (replaceDestination) onReplaceDestination(place) else onAdd(place)
@@ -96,11 +110,16 @@ fun RouteWaypointsSheet(
     }
     ModalBottomSheet(
         sheetMaxWidth = if (landscape) 760.dp else 640.dp,
-        onDismissRequest = { if (!activeBusy) onDismiss() },
+        onDismissRequest = {
+            if (!activeBusy) {
+                if (pickMap || smartMap) { pickMap = false; smartMap = false }
+                else onDismiss()
+            }
+        },
         sheetState = sheetState,
         containerColor = MotoChatColors.Surface,
         contentColor = MotoChatColors.Text,
-        scrimColor = MotoChatColors.Scrim.copy(alpha = 0.85f),
+        scrimColor = Color.Transparent,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
             BottomSheetDefaults.DragHandle(color = MotoChatColors.Outline)
@@ -114,7 +133,31 @@ fun RouteWaypointsSheet(
             keyboard?.hide()
             onSearch(query.trim())
         }
-        Column(
+        val result = smartStops.result
+        if (!activeBusy && (pickMap || (smartMap && result != null))) {
+            val points = remember(routePoints, planningPoints) {
+                if (activeDraft != null) routePoints.map { GeoPoint(it.latitudeE6 / 1e6, it.longitudeE6 / 1e6) }
+                else planningPoints
+            }
+            ItineraryMapPicker(
+                routePoints = points,
+                destination = activeDraft?.destination ?: planningDestination,
+                waypoints = waypoints,
+                waypointNumberOffset = activeDraft?.base?.completed?.size ?: 0,
+                currentLocation = currentLocation,
+                initialNightMode = nightMode,
+                replaceDestination = replaceDestination,
+                smartResult = if (smartMap) result else null,
+                onChoosePoint = { lat, lon ->
+                    choosePlace(PlaceSearchResult("Punto sulla mappa", "", "Mappa", lat, lon))
+                },
+                onChooseStop = { candidate ->
+                    onSmartStopSelect(candidate)
+                    smartMap = false
+                },
+                onBack = { pickMap = false; smartMap = false }
+            )
+        } else Column(
             modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
@@ -276,39 +319,25 @@ fun RouteWaypointsSheet(
                             showSmartStops = !showSmartStops
                             if (!showSmartStops) onSmartStopCancel()
                             pickMap = false
+                            smartMap = false
                         },
                         enabled = !activeBusy, modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(if (showSmartStops) "Chiudi soste intelligenti" else "Soste intelligenti")
                     }
-                    if (showSmartStops) SmartStopPanel(
-                        state = smartStops, enabled = !activeBusy,
-                        onSearch = onSmartStopSearch, onSelect = onSmartStopSelect,
-                        onCancel = onSmartStopCancel
-                    )
+                    if (showSmartStops) smartStateHolder.SaveableStateProvider("smart-stop-input") {
+                        SmartStopPanel(
+                            state = smartStops, enabled = !activeBusy,
+                            onSearch = onSmartStopSearch, onSelect = onSmartStopSelect,
+                            onCancel = onSmartStopCancel,
+                            onShowMap = { smartMap = true; pickMap = false }
+                        )
+                    }
                 }
                 if (canAdd || replaceDestination) {
-                    OutlinedButton(onClick = { pickMap = !pickMap },
+                    OutlinedButton(onClick = { pickMap = true; smartMap = false },
                         enabled = !activeBusy, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (pickMap) "Chiudi mappa" else "Scegli sulla mappa")
-                    }
-                    if (pickMap && !activeBusy) {
-                        val points = remember(routePoints) {
-                            routePoints.map { GeoPoint(it.latitudeE6 / 1e6, it.longitudeE6 / 1e6) }
-                        }
-                        Text("Tieni premuto su un punto stradale. La linea mostra il percorso prima delle modifiche.",
-                            style = MaterialTheme.typography.bodySmall)
-                        RouteMapView(
-                            geoPoints = points,
-                            routeFitKey = "active-edit-${activeDraft.base.session}",
-                            currentLocation = currentLocation,
-                            destinationLocation = activeDraft.destination.latitude to activeDraft.destination.longitude,
-                            waypoints = waypoints,
-                            onWaypointLongPress = { lat, lon ->
-                                choosePlace(PlaceSearchResult("Punto sulla mappa", "", "Mappa", lat, lon))
-                            },
-                            modifier = Modifier.fillMaxWidth().height(220.dp)
-                        )
+                        Text("Scegli sulla mappa")
                     }
                 }
                 activeError?.let {
@@ -326,7 +355,11 @@ fun RouteWaypointsSheet(
                     Text("Annulla")
                 }
             } else {
-                Text("Tieni premuto anche sulla mappa per aggiungere una tappa.",
+                if (canAdd) {
+                    OutlinedButton(onClick = { pickMap = true; smartMap = false },
+                        modifier = Modifier.fillMaxWidth()) { Text("Scegli sulla mappa") }
+                }
+                Text("Puoi scegliere una tappa direttamente sulla mappa, senza oscuramento.",
                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)
             }
             Spacer(Modifier.height(8.dp))
