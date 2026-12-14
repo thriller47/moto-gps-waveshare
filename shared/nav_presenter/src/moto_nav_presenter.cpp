@@ -740,8 +740,16 @@ void NavPresenter::update_zoom_only(const NavSnapshot& snapshot) {
 
 void NavPresenter::update(const NavSnapshot& snapshot) {
   update_zoom_only(snapshot);
+  project_current_geometry(snapshot);
+}
+
+void NavPresenter::prepare_geometry_metadata(const NavSnapshot& snapshot) {
   ui_state_.route_geometry_signature = route_geometry_signature(snapshot);
   ui_state_.map_scene_revision = snapshot.map_scene_revision;
+}
+
+void NavPresenter::project_current_geometry(const NavSnapshot& snapshot) {
+  prepare_geometry_metadata(snapshot);
   const MapTransform transform = map_transform(snapshot, applied_zoom_factor_);
   project_route_view(snapshot, transform, ui_state_);
   project_waypoint_markers(snapshot, transform, ui_state_);

@@ -29,6 +29,10 @@ class NavPresenter {
   void update(const NavSnapshot& snapshot);
   // Shared contextual zoom and HUD, without geographic map projection.
   void update_zoom_only(const NavSnapshot& snapshot);
+  // Complete metadata/projection for the SAME snapshot after update_zoom_only.
+  // Do not advance the spatial zoom hysteresis a second time on fallback.
+  void prepare_geometry_metadata(const NavSnapshot& snapshot);
+  void project_current_geometry(const NavSnapshot& snapshot);
   // Offload: map authoritative HUD only, without geographic fingerprint,
   // projection or local zoom policy. Caller supplies complete map geometry.
   void update_hud_only(const NavSnapshot& snapshot);

@@ -155,7 +155,64 @@ void test_replay_parity_adapter() {
   CHECK(sample.normal==-1 && adapter.cameras_built()==3);
 }
 
+void test_replay_protected() {
+  using namespace moto::nav;
+  using R=ReplayParityAdapter::ProtectedResult;
+  NavSnapshot s{};
+  s.state=NavState::Navigating;s.network=NetworkState::Online;
+  s.has_destination=s.has_usable_fix=s.has_route_view=s.has_road_context=true;
+  s.gnss_stale=false;s.route_id="ble-00000004";s.route_generation=5;
+  s.map_scene_revision=1;s.route_view_origin={44.0,7.0};s.position={44.0,7.0};
+  s.route_view_point_count=2;s.route_view_points[0]={44.0,7.0};
+  s.route_view_points[1]={44.0004,7.0};
+  s.road_context_point_count=2;s.road_context_polyline_count=1;
+  s.road_context_points[0]={44.0,7.0};s.road_context_points[1]={44.0,7.0004};
+  s.road_context_polylines[0]={0,2,RoadContextClass::Residential};
+  s.now_ms=1000;
+  NavPresenter presenter,legacy;
+  ReplayParityAdapter adapter;
+  moto_ui_state_t out{};
+  auto render=[&](std::uint64_t now,std::uint64_t route_serial,std::uint64_t map_serial) {
+    presenter.update_zoom_only(s);
+    return adapter.render_protected(s,presenter,now,route_serial,map_serial,out);
+  };
+  CHECK(render(1000,1,1)==R::NoView && out.route_point_count==2);
+  adapter.offer(s,4,50,1000,1,1);
+  CHECK(render(1000,1,1)==R::AuditMatch && adapter.only_current(1000));
+  legacy.update(s);
+  CHECK(out.route_geometry_signature==legacy.ui_state().route_geometry_signature);
+  CHECK(out.map_scene_revision==legacy.ui_state().map_scene_revision);
+  s.heading_deg=30;
+  CHECK(render(1016,1,1)==R::Fast && adapter.only_current(1016));
+  CHECK(presenter.ui_state().route_point_count==0 && out.route_point_count==2);
+  legacy.update(s);
+  CHECK(out.heading_deg==legacy.ui_state().heading_deg);
+  CHECK(out.route_geometry_signature==legacy.ui_state().route_geometry_signature);
+  CHECK(render(1500,1,1)==R::AuditMatch);
+  s.route_view_points[1].latitude_deg+=0.0001;
+  CHECK(render(1516,2,1)==R::Geometry && out.route_point_count==2);
+  CHECK(!adapter.only_current(1516));
+  adapter.offer(s,4,50,1516,2,1);
+  CHECK(render(1516,2,1)==R::AuditMatch);
+  s.has_speed_alert=true;
+  CHECK(render(1532,2,1)==R::Unsupported && out.route_point_count==2);
+  CHECK(!adapter.only_current(1532));
+  s.has_speed_alert=false;
+  CHECK(render(1548,2,1)==R::AuditMatch);
+  s.route_view_origin.latitude_deg=44.002;
+  CHECK(render(1564,2,1)==R::Geometry && out.route_point_count==2);
+  s.route_view_origin.latitude_deg=44.0;
+  CHECK(render(1580,2,1)==R::AuditMatch);
+  CHECK(!adapter.only_current(2501));
+  CHECK(render(2501,2,1)==R::NoView && out.route_point_count==2);
+  s.route_generation=6;
+  adapter.offer(s,4,65535,2600,3,1);
+  CHECK(render(2600,3,1)==R::NoView);
+  CHECK(!ReplayParityAdapter::protected_local(R::Late));
+}
+
 int main() {
+  test_replay_protected();
   test_aligned_diagnostic_separates_pose_from_scene();
   test_replay_parity_adapter();
   RenderScene s;

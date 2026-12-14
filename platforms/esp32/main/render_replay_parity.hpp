@@ -7,7 +7,8 @@ namespace moto::offload {
 // Replay V1 contains outgoing legacy windows, phone snapshots and fix events,
 // NOT actual offload messages, MapScene origin, marker/alert payloads or gyro.
 // This isolated producer reconstructs a bounded local scene at a synthetic
-// stable basis per map revision. No GATT, no simulated ACK, no display use.
+// stable basis per map revision. No GATT or simulated ACK; display use is
+// restricted to explicitly selected private bench modes.
 // Keep its cache separate from the live negotiated cache.
 class ReplayParityAdapter {
  public:
@@ -160,6 +161,75 @@ class ReplayParityAdapter {
     only_view_=view;
     return true;
   }
+  // 5g: private replay experiment only. A successful audit qualifies this
+  // immutable scene + authoritative geometry serials, not arbitrary future
+  // poses. Recheck raw geometry and bounded pose on EVERY candidate; compare
+  // all projected primitives on new geometry/zoom-mode or every 500 ms.
+  // Never claim a geographic provenance proof for the live BLE stream.
+  enum class ProtectedResult : unsigned {
+    Other=0, Fast=1, AuditMatch=2, NoView=3, Geometry=4,
+    Unsupported=5, Projection=6, AuditMismatch=7, Late=8
+  };
+  static bool protected_local(ProtectedResult r) noexcept {
+    return r==ProtectedResult::Fast || r==ProtectedResult::AuditMatch;
+  }
+  void invalidate_protection() noexcept {
+    qualified_scene_.reset();only_view_.reset();
+  }
+  ProtectedResult render_protected(const nav::NavSnapshot& predicted,
+      nav::NavPresenter& presenter,std::uint64_t now,std::uint64_t route_serial,
+      std::uint64_t map_serial,moto_ui_state_t& out) {
+    using R=ProtectedResult;
+    only_view_.reset();
+    // Caller has advanced the single zoom/HUD state exactly once.
+    const auto fallback=[&](R reason) {
+      invalidate_protection();
+      presenter.project_current_geometry(predicted);
+      out=presenter.ui_state();
+      return reason;
+    };
+    if (predicted.state!=nav::NavState::Navigating) return fallback(R::Other);
+    if (predicted.has_speed_alert || predicted.waypoint_marker_count)
+      return fallback(R::Unsupported);
+    const auto view=cache_.view(now);
+    if (!view) {geometry_memo_.clear();return fallback(R::NoView);}
+    const auto probe=geometry_memo_.align(view->scene,view->camera,predicted,
+        committed_basis_,route_serial,map_serial,token_,generation_,
+        presenter.applied_zoom_factor(),presenter.ui_state().maneuver_map_zoom_active!=0);
+    if (!probe.camera || probe.route!=RawRouteMatch::Match) return fallback(R::Geometry);
+    const bool zoom_active=presenter.ui_state().maneuver_map_zoom_active!=0;
+    const bool audit=qualified_scene_!=view->scene ||
+        qualified_connection_!=view->connection_generation ||
+        qualified_route_serial_!=route_serial || qualified_map_serial_!=map_serial ||
+        qualified_zoom_active_!=zoom_active ||
+        now<last_audit_ms_ || now-last_audit_ms_>=500U;
+    if (audit) {
+      presenter.project_current_geometry(predicted);
+      const auto result=prepare_parity_trial(*view->scene,*probe.camera,
+          token_,generation_,presenter.ui_state(),out);
+      if (result!=ParityResult::Ok) {
+        invalidate_protection();
+        out=presenter.ui_state();
+        return R::AuditMismatch;
+      }
+      qualified_scene_=view->scene;
+      qualified_connection_=view->connection_generation;
+      qualified_route_serial_=route_serial;qualified_map_serial_=map_serial;
+      qualified_zoom_active_=zoom_active;last_audit_ms_=now;
+      only_view_=view;
+      return R::AuditMatch;
+    }
+    // Preserve legacy metadata/cache identity and authoritative heading.
+    presenter.prepare_geometry_metadata(predicted);
+    out=presenter.ui_state();
+    if (!detail::project_local_geometry(*view->scene,*probe.camera,token_,generation_,out))
+      return fallback(R::Projection);
+    out.route_geometry_signature=presenter.ui_state().route_geometry_signature;
+    out.map_scene_revision=presenter.ui_state().map_scene_revision;
+    out.heading_deg=presenter.ui_state().heading_deg;
+    only_view_=view;
+    return R::Fast;
+  }
   bool only_current(std::uint64_t now) {
     return only_view_ && cache_.current(*only_view_,now);
   }
@@ -177,12 +247,16 @@ class ReplayParityAdapter {
   void clear() {
     if (!active_) return;
     active_=false;offered_=false;
+    invalidate_protection();
     cache_.disconnect();scene_.reset();basis_={};geometry_memo_.clear();
     revision_=serial_=scene_basis_revision_=0;
   }
   RenderSceneCache cache_;
   std::optional<RenderSceneCache::View> only_view_;
   AlignedGeometryMemo geometry_memo_;
+  std::shared_ptr<const ble::RenderScene> qualified_scene_;
+  std::uint64_t qualified_connection_=0,qualified_route_serial_=0,qualified_map_serial_=0,last_audit_ms_=0;
+  bool qualified_zoom_active_=false;
   nav::NavPresenter zoom_;
   moto_ui_state_t scratch_{};
   LegacyMapBasis basis_{},committed_basis_{};
