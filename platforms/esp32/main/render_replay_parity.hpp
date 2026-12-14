@@ -173,6 +173,38 @@ class ReplayParityAdapter {
   static bool protected_local(ProtectedResult r) noexcept {
     return r==ProtectedResult::Fast || r==ProtectedResult::AuditMatch;
   }
+  // AuditMatch already contains the authoritative legacy projection for
+  // this very snapshot in presenter_. Fast contains HUD/metadata only.
+  static bool protected_has_legacy(ProtectedResult r) noexcept {
+    return r==ProtectedResult::AuditMatch;
+  }
+  // Match the live parity diagnostic reason numbering. First failed guard
+  // wins; the caller checks state mutex ownership before reading live state.
+  enum class HandoffReason : unsigned {
+    Ready=0, LockBusy=1, NavigationInvalid=3, RouteIdentity=4,
+    RouteContent=5, MapRevision=6, MapGeometry=7, PendingNavigation=8,
+    AnchorRefresh=9, CacheInvalid=11, SceneChanged=12, CameraChanged=13,
+    ClockInvalid=14, Expired=15
+  };
+  struct HandoffVersions {
+    std::uint64_t route_content,anchor,map_geometry;
+  };
+  static HandoffReason protected_snapshot_reason(const nav::NavSnapshot& live,
+      const nav::NavSnapshot& rendered,HandoffVersions current,
+      HandoffVersions captured,bool navigation_pending) noexcept {
+    using H=HandoffReason;
+    if (!(live.state==nav::NavState::Navigating && live.has_destination &&
+        live.has_usable_fix && live.has_route_view && !live.gnss_stale &&
+        !live.off_route && !live.route_request_in_flight)) return H::NavigationInvalid;
+    if (live.route_id!=rendered.route_id || live.route_generation!=rendered.route_generation)
+      return H::RouteIdentity;
+    if (current.route_content!=captured.route_content) return H::RouteContent;
+    if (current.anchor!=captured.anchor) return H::AnchorRefresh;
+    if (live.map_scene_revision!=rendered.map_scene_revision) return H::MapRevision;
+    if (current.map_geometry!=captured.map_geometry) return H::MapGeometry;
+    if (navigation_pending) return H::PendingNavigation;
+    return H::Ready;
+  }
   void invalidate_protection() noexcept {
     qualified_scene_.reset();only_view_.reset();
   }
@@ -230,8 +262,22 @@ class ReplayParityAdapter {
     only_view_=view;
     return R::Fast;
   }
+  HandoffReason only_current_reason(std::uint64_t now) {
+    using H=HandoffReason;
+    using C=RenderSceneCache::CurrentStatus;
+    if (!only_view_) return H::CacheInvalid;
+    switch (cache_.current_status(*only_view_,now)) {
+      case C::Ready:return H::Ready;
+      case C::Invalid:return H::CacheInvalid;
+      case C::SceneChanged:return H::SceneChanged;
+      case C::CameraChanged:return H::CameraChanged;
+      case C::ClockInvalid:return H::ClockInvalid;
+      case C::Expired:return H::Expired;
+    }
+    return H::CacheInvalid;
+  }
   bool only_current(std::uint64_t now) {
-    return only_view_ && cache_.current(*only_view_,now);
+    return only_current_reason(now)==HandoffReason::Ready;
   }
   std::uint32_t geometry_checks() const {return geometry_memo_.checks();}
   std::uint32_t geometry_hits() const {return geometry_memo_.hits();}

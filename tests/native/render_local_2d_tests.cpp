@@ -179,16 +179,29 @@ void test_replay_protected() {
   CHECK(render(1000,1,1)==R::NoView && out.route_point_count==2);
   adapter.offer(s,4,50,1000,1,1);
   CHECK(render(1000,1,1)==R::AuditMatch && adapter.only_current(1000));
+  CHECK(ReplayParityAdapter::protected_has_legacy(R::AuditMatch));
+  CHECK(presenter.ui_state().route_point_count==2);
+  CHECK(adapter.only_current_reason(999)==ReplayParityAdapter::HandoffReason::ClockInvalid);
+  CHECK(adapter.only_current_reason(2451)==ReplayParityAdapter::HandoffReason::Expired);
   legacy.update(s);
   CHECK(out.route_geometry_signature==legacy.ui_state().route_geometry_signature);
   CHECK(out.map_scene_revision==legacy.ui_state().map_scene_revision);
   s.heading_deg=30;
   CHECK(render(1016,1,1)==R::Fast && adapter.only_current(1016));
+  CHECK(!ReplayParityAdapter::protected_has_legacy(R::Fast));
   CHECK(presenter.ui_state().route_point_count==0 && out.route_point_count==2);
   legacy.update(s);
   CHECK(out.heading_deg==legacy.ui_state().heading_deg);
   CHECK(out.route_geometry_signature==legacy.ui_state().route_geometry_signature);
   CHECK(render(1500,1,1)==R::AuditMatch);
+  // A late rejected audit can publish the already-projected legacy state.
+  // Revoking qualification does not erase it or advance zoom again.
+  const auto signature=presenter.ui_state().route_geometry_signature;
+  adapter.invalidate_protection();
+  CHECK(presenter.ui_state().route_point_count==2 &&
+        presenter.ui_state().route_geometry_signature==signature);
+  CHECK(adapter.only_current_reason(1500)==ReplayParityAdapter::HandoffReason::CacheInvalid);
+  CHECK(render(1501,1,1)==R::AuditMatch);
   s.route_view_points[1].latitude_deg+=0.0001;
   CHECK(render(1516,2,1)==R::Geometry && out.route_point_count==2);
   CHECK(!adapter.only_current(1516));
@@ -211,7 +224,35 @@ void test_replay_protected() {
   CHECK(!ReplayParityAdapter::protected_local(R::Late));
 }
 
+void test_protected_handoff_reasons() {
+  using namespace moto::nav;
+  using A=ReplayParityAdapter;
+  using H=A::HandoffReason;
+  NavSnapshot captured{};
+  captured.state=NavState::Navigating;
+  captured.has_destination=captured.has_usable_fix=captured.has_route_view=true;
+  captured.gnss_stale=false;
+  captured.route_id="ble-00000004";captured.route_generation=5;captured.map_scene_revision=9;
+  auto live=captured;
+  const A::HandoffVersions original{10,20,30};
+  auto reason=[&](A::HandoffVersions versions,bool pending=false) {
+    return A::protected_snapshot_reason(live,captured,versions,original,pending);
+  };
+  CHECK(reason(original)==H::Ready);
+  CHECK(reason(original,true)==H::PendingNavigation);
+  CHECK(reason({11,21,31},true)==H::RouteContent);
+  CHECK(reason({10,21,31},true)==H::AnchorRefresh);
+  CHECK(reason({10,20,31},true)==H::MapGeometry);
+  live.map_scene_revision++;
+  CHECK(reason({10,20,31})==H::MapRevision);
+  live.route_generation++;
+  CHECK(reason({11,21,31})==H::RouteIdentity);
+  live.gnss_stale=true;
+  CHECK(reason({11,21,31})==H::NavigationInvalid);
+}
+
 int main() {
+  test_protected_handoff_reasons();
   test_replay_protected();
   test_aligned_diagnostic_separates_pose_from_scene();
   test_replay_parity_adapter();
