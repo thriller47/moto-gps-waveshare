@@ -1551,7 +1551,23 @@ bool PhoneNavBridge::render_pending() {
   static unsigned only_guided=0,only_visible=0,only_blank=0,only_other=0;
   static std::uint64_t only_log_ms=0;
 #endif
+#if defined(MOTO_ESP_REPLAY_PROTECTED)
+  using ProtectedResult=moto::offload::ReplayParityAdapter::ProtectedResult;
+  static unsigned protected_counts[9]{};
+  static std::uint64_t protected_log_ms=0;
+  const auto log_protected=[&](const char* label) {
+    ESP_LOGI(kTag,"%s guided=%u fast=%u audit_ok=%u no_view=%u geometry=%u unsupported=%u projection=%u audit_mismatch=%u late=%u other=%u checks=%u hits=%u",
+        label,protected_counts[1]+protected_counts[2]+protected_counts[3]+protected_counts[4]+
+        protected_counts[5]+protected_counts[6]+protected_counts[7]+protected_counts[8],
+        protected_counts[1],protected_counts[2],protected_counts[3],protected_counts[4],
+        protected_counts[5],protected_counts[6],protected_counts[7],protected_counts[8],protected_counts[0],
+        replay_parity_.geometry_checks(),replay_parity_.geometry_hits());
+  };
+#endif
   if (bench_phase >= moto_auto_benchmark::kPhaseCount) {
+#if defined(MOTO_ESP_REPLAY_PROTECTED)
+    if (protected_log_ms) {log_protected("REPLAY_PROTECTED_DONE");protected_log_ms=0;}
+#endif
 #if defined(MOTO_ESP_REPLAY_ONLY)
     if (only_log_ms) {
       ESP_LOGI(kTag,"REPLAY_OFFLOAD_ONLY_DONE guided=%u visible=%u blank=%u other=%u scenes=%u cameras=%u checks=%u hits=%u",
@@ -1573,6 +1589,11 @@ bool PhoneNavBridge::render_pending() {
     return false;
   }
   const bool bench_measuring = bench_phase >= 0;
+#if defined(MOTO_ESP_REPLAY_PROTECTED)
+  const bool replay_protected=bench_measuring;
+  auto protected_result=ProtectedResult::Other;
+  std::uint64_t protected_late_projection_us=0;
+#endif
 #if defined(MOTO_ESP_REPLAY_ONLY)
   const bool replay_only=bench_measuring;
   bool only_ready=false;
@@ -1637,12 +1658,21 @@ bool PhoneNavBridge::render_pending() {
       turn_assist_route_id_.clear();
       turn_assist_route_generation_ = 0;
     }
+    #if defined(MOTO_ESP_REPLAY_PROTECTED)
+    if (replay_protected) presenter_.update_zoom_only(render_snapshot_);
+    else
+    #endif
     #if defined(MOTO_ESP_REPLAY_ONLY)
     if (replay_only) presenter_.update_zoom_only(render_snapshot_);
     else
     #endif
       presenter_.update(render_snapshot_);
   }
+#if defined(MOTO_ESP_REPLAY_PROTECTED)
+  if (replay_protected)
+    protected_result=replay_parity_.render_protected(render_snapshot_,presenter_,monotonic_ms(),
+        render_route_content_serial_,render_map_geometry_serial_,render_trial_ui_);
+#endif
 #if defined(MOTO_ESP_REPLAY_ONLY)
   if (replay_only) {
     only_ready=replay_parity_.render_only(render_snapshot_,presenter_,monotonic_ms(),
@@ -1651,6 +1681,9 @@ bool PhoneNavBridge::render_pending() {
 #endif
 #if defined(MOTO_ESP_REPLAY_PARITY)
   if (bench_measuring
+#if defined(MOTO_ESP_REPLAY_PROTECTED)
+      && !replay_protected
+#endif
 #if defined(MOTO_ESP_REPLAY_ONLY)
       && !replay_only
 #endif
@@ -1670,6 +1703,9 @@ bool PhoneNavBridge::render_pending() {
   }
 #endif
 #if defined(MOTO_ESP_RENDER_SHADOW)
+  #if defined(MOTO_ESP_REPLAY_PROTECTED)
+  if (!replay_protected) {
+  #endif
   #if defined(MOTO_ESP_REPLAY_ONLY)
   if (!replay_only) {
   #endif
@@ -1760,6 +1796,9 @@ bool PhoneNavBridge::render_pending() {
 #if defined(MOTO_ESP_REPLAY_ONLY)
   }
 #endif
+#if defined(MOTO_ESP_REPLAY_PROTECTED)
+  }
+#endif
 #endif
 #if defined(ESP_PLATFORM) && (defined(MOTO_ESP_CURVE_ZOOM_EXPERIMENT) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT))
   const std::uint64_t projection_done_us =
@@ -1798,6 +1837,46 @@ bool PhoneNavBridge::render_pending() {
     request_render(requested);
     return false;
   }
+#if defined(MOTO_ESP_REPLAY_PROTECTED)
+  if (replay_protected && moto::offload::ReplayParityAdapter::protected_local(protected_result)) {
+    bool current=false;
+    {
+      const std::unique_lock<std::mutex> state_lock(state_mutex_,std::try_to_lock);
+      current=state_lock.owns_lock() &&
+          snapshot_.state==moto::nav::NavState::Navigating &&
+          snapshot_.has_destination && snapshot_.has_usable_fix && snapshot_.has_route_view &&
+          !snapshot_.gnss_stale && !snapshot_.off_route && !snapshot_.route_request_in_flight &&
+          snapshot_.route_id==render_snapshot_.route_id &&
+          snapshot_.route_generation==render_snapshot_.route_generation &&
+          route_content_serial_==render_route_content_serial_ &&
+          geometry_sequence_==render_geometry_sequence_ &&
+          snapshot_.map_scene_revision==render_snapshot_.map_scene_revision &&
+          map_geometry_serial_==render_map_geometry_serial_ &&
+          (pending_render_flags_.load(std::memory_order_acquire)&RenderNavigation)==0U &&
+          replay_parity_.only_current(monotonic_ms());
+    }
+    if (!current) {
+      // The late guard failed. Do not project under the display lock, and
+      // do not publish the unqualified candidate. Same legacy snapshot as
+      // the normal renderer; pending navigation remains queued for next frame.
+      board_port_unlock();
+      const auto start=esp_timer_get_time();
+      replay_parity_.invalidate_protection();
+      presenter_.project_current_geometry(render_snapshot_);
+      protected_late_projection_us=static_cast<std::uint64_t>(esp_timer_get_time()-start);
+      protected_result=ProtectedResult::Late;
+#if defined(MOTO_ESP_CURVE_ZOOM_EXPERIMENT) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT)
+      projection_total_us+=protected_late_projection_us;
+      projection_max_us=std::max(projection_max_us,projection_us+protected_late_projection_us);
+#endif
+      if (!board_port_lock(kDisplayLockTimeoutMs)) {
+        ++nav_bench_timeouts;
+        request_render(requested);
+        return false;
+      }
+    }
+  }
+#endif
 #if defined(ESP_PLATFORM) && (defined(MOTO_ESP_CURVE_ZOOM_EXPERIMENT) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT))
   const std::uint64_t lock_done_us =
       static_cast<std::uint64_t>(esp_timer_get_time());
@@ -1814,6 +1893,10 @@ bool PhoneNavBridge::render_pending() {
   // under the navigation mutex; the parity frame has no independent HUD
   // or geometry semantics and cannot outlive its legacy reference.
   const moto_ui_state_t* published=&presenter_.ui_state();
+#if defined(MOTO_ESP_REPLAY_PROTECTED)
+  if (replay_protected && moto::offload::ReplayParityAdapter::protected_local(protected_result))
+    published=&render_trial_ui_;
+#endif
 #if defined(MOTO_ESP_REPLAY_ONLY)
   if (replay_only) {
     // Recheck freshness at publication. On failure publish HUD without any map.
@@ -1881,6 +1964,15 @@ bool PhoneNavBridge::render_pending() {
   }
 #endif
   board_port_unlock();
+#if defined(MOTO_ESP_REPLAY_PROTECTED)
+  if (replay_protected && (navigation || motion)) {
+    ++protected_counts[static_cast<unsigned>(protected_result)];
+    const auto now=monotonic_ms();
+    if (!protected_log_ms || now-protected_log_ms>=2000U) {
+      log_protected("REPLAY_PROTECTED");protected_log_ms=now;
+    }
+  }
+#endif
 #if defined(MOTO_ESP_REPLAY_ONLY)
   if (replay_only && (navigation || motion)) {
     if (render_snapshot_.state==moto::nav::NavState::Navigating) {
@@ -2002,8 +2094,12 @@ bool PhoneNavBridge::render_pending() {
 #endif
 #ifdef ESP_PLATFORM
   if (bench_measuring) {
-    const auto projection = static_cast<std::uint64_t>(bench_projection_done - bench_projection_start);
-    const auto lock = static_cast<std::uint64_t>(bench_lock_done - bench_projection_done);
+    auto projection = static_cast<std::uint64_t>(bench_projection_done - bench_projection_start);
+    auto lock = static_cast<std::uint64_t>(bench_lock_done - bench_projection_done);
+#if defined(MOTO_ESP_REPLAY_PROTECTED)
+    projection+=protected_late_projection_us;
+    lock-=std::min(lock,protected_late_projection_us);
+#endif
     const auto apply = static_cast<std::uint64_t>(esp_timer_get_time() - bench_lock_done);
     nav_bench_projection += projection;
     nav_bench_proj_max = std::max(nav_bench_proj_max, projection);
