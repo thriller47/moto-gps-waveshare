@@ -2971,6 +2971,15 @@ fun NavigationScreen(
         else null
     var voiceCommandSerial by remember { mutableLongStateOf(0L) }
     var editorVoiceCommand by remember { mutableStateOf<Pair<Long, ContextualRouteCommand>?>(null) }
+    var editorVoiceCommandAnchor by remember {
+        mutableStateOf<Triple<com.motogps.android.viewmodel.ActiveItineraryDraft?, PlaceSearchResult, List<PlaceSearchResult>>?>(null)
+    }
+    LaunchedEffect(editorAnchor) {
+        if (editorVoiceCommandAnchor != editorAnchor) {
+            editorVoiceCommand = null
+            editorVoiceCommandAnchor = null
+        }
+    }
 
     var centerOnLocationTrigger by remember { mutableStateOf(0) }
     var activeMapView by remember { mutableStateOf<MapView?>(null) }
@@ -3052,8 +3061,8 @@ fun NavigationScreen(
             onSmartStopSelect = onSmartStopSelect,
             onSmartStopCancel = onSmartStopCancel,
             onOpenContextVoice = { openContextVoice() },
-            voiceCommand = editorVoiceCommand,
-            onVoiceCommandConsumed = { editorVoiceCommand = null }
+            voiceCommand = editorVoiceCommand.takeIf { editorVoiceCommandAnchor == editorAnchor },
+            onVoiceCommandConsumed = { editorVoiceCommand = null; editorVoiceCommandAnchor = null }
         )
     }
 
@@ -3081,8 +3090,8 @@ fun NavigationScreen(
             onSmartStopSelect = onSmartStopSelect,
             onSmartStopCancel = onSmartStopCancel,
             onOpenContextVoice = { openContextVoice() },
-            voiceCommand = editorVoiceCommand,
-            onVoiceCommandConsumed = { editorVoiceCommand = null }
+            voiceCommand = editorVoiceCommand.takeIf { editorVoiceCommandAnchor == editorAnchor },
+            onVoiceCommandConsumed = { editorVoiceCommand = null; editorVoiceCommandAnchor = null }
         )
     }
 
@@ -3509,6 +3518,7 @@ fun NavigationScreen(
             contextualMode = contextVoiceAnchor != null,
             onContextualCommand = { command ->
                 if (contextVoiceAnchor != null && contextVoiceAnchor == editorAnchor) {
+                    editorVoiceCommandAnchor = editorAnchor
                     editorVoiceCommand = ++voiceCommandSerial to command
                 }
                 onAiDismissVoiceSheet()

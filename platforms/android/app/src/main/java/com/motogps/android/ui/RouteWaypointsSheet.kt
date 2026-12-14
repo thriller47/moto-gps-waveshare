@@ -265,7 +265,7 @@ fun RouteWaypointsSheet(
                     onValueChange = { contextText = it.take(300); reviewedCommand = null; contextError = null },
                     enabled = !activeBusy,
                     label = { Text("Modifica itinerario con BERTino") },
-                    placeholder = { Text("Caffè: aggiungi una sosta tra 30 minuti") },
+                    placeholder = { Text("Prendiamo un caffè tra 30 minuti") },
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 3
                 )

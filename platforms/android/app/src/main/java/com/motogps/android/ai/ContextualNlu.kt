@@ -83,18 +83,18 @@ internal object ContextualNlu {
     private val serviceHead = Regex(
         "^(?:(?:aggiungi|inserisci)(?:mi)? (?:una )?sosta(?: (?:per|a))?|" +
             "(?:cerca|trova|trovami)(?: (?:una|un))?(?: sosta(?: per)?)?|" +
-            "fermiamoci(?: (?:a|per))?|(?:prima )?facciamo|prendiamo|(?:aggiungi|inserisci)) " +
+            "fermiamoci(?: (?:a|per))?(?: prendere| fare| mangiare)?|(?:prima )?facciamo|prendiamo|(?:aggiungi|inserisci)) " +
             "(?:(?:un|una|il|la) )?(caffe|caffetteria|bar|benzina|carburante|distributore|rifornimento|pranzo|ristorante|belvedere)(?= |$)"
     )
     private val budgetPrefix = Regex(
         "(?:^| )(?:senza (?:allungare|aumentare)(?: (?:il )?(?:percorso|viaggio|tragitto))?(?: di)? (?:piu di|oltre)|" +
-            "senza (?:deviare|perdere) (?:piu di|oltre)|non (?:deviare|perdere|allungare(?: il percorso)?) (?:piu di|oltre)|" +
+            "senza (?:deviare|perdere) (?:piu di|oltre)|non (?:deviare|perdere|allungare(?: il percorso)?)(?: di)? (?:piu di|oltre)|" +
             "(?:con )?(?:una )?deviazione massima(?: di)?|(?:con )?massimo) "
     )
     private val compound = Regex("\\b(?:poi|oppure|anzi|anziche|invece|tranne|non|niente|senza|evita|escludi|prima di|dopo aver)\\b")
     private val addPlace = Regex("^(?:(?:aggiungi|inserisci)(?:mi)? (?:una |la )?tappa(?: (?:a|ad|in|per))?|passiamo(?: anche)? da|facciamo tappa a) (.+)$")
     private val replacePlace = Regex("^(?:cambia (?:la )?destinazione (?:a|ad|in|con)|sostituisci (?:la )?destinazione con|come destinazione metti) (.+)$")
-    private val removePlace = Regex("^(?:togli|rimuovi|elimina|salta) (?:la )?tappa (.+)$")
+    private val removePlace = Regex("^(?:togli|rimuovi|elimina|salta) (?:la )?(?:tappa|sosta)(?: (?:a|ad|in))? (.+)$")
     private val move = Regex("^sposta (?:la )?tappa (\\d+|[\\p{L}]+) (su|giu)$")
 
     fun parse(original: String): ContextualRouteCommand {
@@ -119,14 +119,18 @@ internal object ContextualNlu {
             return originalGroup(m, 1)
         }
 
-        serviceHead.find(s)?.let { head ->
+        // A small explicit synonym, preserving the full timing/budget tail.
+        // Never infer a service from an unrelated destination name.
+        val serviceText = if (s == "pranziamo" || s.startsWith("pranziamo "))
+            "facciamo pranzo" + s.removePrefix("pranziamo") else s
+        serviceHead.find(serviceText)?.let { head ->
             val kind = when (head.groupValues[1]) {
                 "benzina", "carburante", "distributore", "rifornimento" -> SmartStopKind.FUEL
                 "pranzo", "ristorante" -> SmartStopKind.FOOD
                 "belvedere" -> SmartStopKind.VIEWPOINT
                 else -> SmartStopKind.COFFEE
             }
-            val tail = s.substring(head.range.last + 1).trim()
+            val tail = serviceText.substring(head.range.last + 1).trim()
             val budget = budgetPrefix.find(tail)
             val timingText = if (budget == null) tail else tail.substring(0, budget.range.first).trim()
             var timing = SmartStopWhen.SOON
