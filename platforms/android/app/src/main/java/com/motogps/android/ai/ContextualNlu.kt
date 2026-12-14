@@ -71,13 +71,18 @@ internal object ContextualNlu {
     private val distance = Regex("^(\\d+|[\\p{L}]+) (?:km|chilometr[oi]|kilometr[oi])$")
     private fun km(s: String): Int? = distance.matchEntire(s)?.groupValues?.get(1)?.let(::number)
     private fun minutes(s: String): Int? {
-        NluIntentMapper.duration(s)?.let { return it }
+        if (s in listOf("mezz ora", "mezza ora")) return 30
+        if (s in listOf("un quarto d ora", "un quarto di ora")) return 15
         val m = Regex("^(\\d+|[\\p{L}]+) (minut[oi]|or[ae])(?: e (mezza|\\d+|[\\p{L}]+)(?: minuti?)?)?$").matchEntire(s)
             ?: return null
         val n = number(m.groupValues[1]) ?: return null
         val hours = m.groupValues[2] in listOf("ora", "ore")
         val rest = m.groupValues[3]
-        val extra = if (rest.isEmpty()) 0 else if (rest == "mezza" && hours) 30 else number(rest) ?: return null
+        // A composite duration is hours + minutes, not two conflicting
+        // minute limits joined by "e".
+        if (!hours && rest.isNotEmpty()) return null
+        val extra = if (rest.isEmpty()) 0 else if (rest == "mezza") 30 else number(rest) ?: return null
+        if (extra !in 0..59) return null
         return (n.toLong() * (if (hours) 60 else 1) + extra).takeIf { it in 1..1440 }?.toInt()
     }
     private val serviceHead = Regex(
