@@ -2,6 +2,22 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9c — preflight modello (15/12/2026)
+
+Dal worktree `/mnt/c/MotoGPS/moto-gps-v9`, con V9b.1 già generato:
+
+```bash
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_motonlu_v9.py && \
+"$PY" -B scripts/offline_nlu/preflight_motonlu_v9.py --pilot "$HOME/motogps-build/MotoNLU/v9-unified/pilot-v9b1" --v72 "$HOME/motogps-build/MotoNLU/v72" --threads 4
+```
+
+Condividere output. Sei test locali con encoder fittizio superati; preflight
+reale ancora da verificare. Se manca originale BERTino in cache, aggiungere
+`--allow-download` per scaricare revisione pin. Nessun training né scrittura
+checkpoint. Vedi [README V9](../scripts/offline_nlu/README_v9.md).
+
 ## BERTino V9b.1 — pilot contrasti (15/12/2026)
 
 Dal worktree `/mnt/c/MotoGPS/moto-gps-v9` (non checkout Android), con V9b già generato:

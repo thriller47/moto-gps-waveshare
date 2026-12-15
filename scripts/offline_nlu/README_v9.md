@@ -171,6 +171,65 @@ Next: larger balanced validation/independent natural utterance suite,
 semantic/family audit and V9c multitask model/loss tests before A/B.
 Do not declare paraphrase leakage absent from exact/skeleton checks alone.
 
+## V9c — Shared encoder and masked multitask loss (15/12/2026)
+
+User WSL confirms the full V9b.1 CLI: 17,729 train, 45 validation, 45
+challenge, 773 legacy positives; SHA256 train
+aa82cd4b324599f278593317f39aaf1f6514c5fcfd22f832993b950117bcb8d3.
+Original corpora, challenge and legacy diagnostics unchanged.
+
+motonlu_v9.py implements one encoder with Intent 15, Entity 29 direct
+role BIO labels, Preference 30 multilabel outputs. Heads use an isolated
+seed (4901) so encoder loading cannot alter their initial weights. All
+encoder parameters remain trainable, including embeddings. Dynamic padding
+to the longest sequence in each batch, no truncation (128 maximum).
+Validate Unicode offsets and fail on unrepresentable entity boundaries,
+rather than expanding gold spans silently. Intent cross-entropy, entity
+cross-entropy over supervised tokens only, preference BCE over known
+labels only. Empty masks yield differentiable zero. Baseline sums the
+three per-head means equally; loss weighting/accumulation and scheduler
+must be explicitly specified for the later trainer, not tuned using the
+challenge. Masked logit gradients are zero; this does not imply that
+shared encoder updates or optimizer weight decay cannot affect the head.
+
+Six PyTorch unit tests passed locally with fake encoder/tokenizer:
+BIO/padding, partial preference mask, invalid labels/length/boundaries,
+masked gradients, empty masks without NaN, identical head initialization
+and finite shared-encoder gradients. Published two blobs match tested
+local sources. No Transformers installation or model checkpoint in this
+runtime, so the real-model preflight is written but not executed here.
+
+Run from the V9 worktree in WSL:
+
+```bash
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_motonlu_v9.py && \
+"$PY" -B scripts/offline_nlu/preflight_motonlu_v9.py \
+  --pilot "$HOME/motogps-build/MotoNLU/v9-unified/pilot-v9b1" \
+  --v72 "$HOME/motogps-build/MotoNLU/v72" --threads 4
+```
+
+Preflight pins pilot train/validation hashes, V7.2 metadata/checkpoint,
+original revision 90742427dedadb84c393de607c0d66785b59ef51. Compares fast
+tokenizer vocab/special IDs and IDs/offsets/masks on all 17,774 train +
+validation rows (not challenge). Reports up to 25 errors and fails
+before model loading if tokenization differs or labels cannot be
+represented. Sequentially load original pretrained encoder A and frozen
+V7.2 encoder weights B (strict encoder state load); check 6/768/12/3072,
+identical head fingerprints, forward/backward mixed batch and finite
+gradients through embeddings and last layer. No optimizer step, no saved
+checkpoint, no changes to legacy artifacts. Cached original model is
+required by default; add --allow-download only if cache is missing and
+network access is intended. Share preflight output. Actual WSL execution
+still pending.
+
+Next: resolve any preflight failures, enlarge validation and independently
+authored natural utterance suite, then add trainer/evaluator and run
+matched A/B. 45 validation cases remain insufficient for final selection;
+legacy positives alone cannot measure false actions. No runtime policy,
+Android/ESP32 change, model export, training, or CI in this stage.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and

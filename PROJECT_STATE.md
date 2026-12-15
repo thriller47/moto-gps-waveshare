@@ -2,6 +2,42 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**15/12/2026 — BERTino V9c, modello e loss.** Valhalla unica integrazione
+(`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
+correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
+Utente conferma fluidità 15/12, 240 MHz; obiettivo più strade/2.5D.
+`bertino-v9-unified` da `smart-stops-bertino` `be552fb`; V7.2/V8e.1 congelati.
+V9b.1 confermata dall'utente WSL, 17.729 train, 45 validation, 45 challenge,
+773 diagnostici legacy; SHA train aa82cd4b324599f278593317f39aaf1f6514c5fcfd22f832993b950117bcb8d3.
+V9c: UnifiedNLU encoder condiviso, Intent15/Entity29/Preference30, loss
+mascherate, padding dinamico, seed isolato per teste A/B, nessun layer
+congelato. Sei test PyTorch con encoder/tokenizer fittizi passati localmente;
+blob verificati. Preflight su encoder reali originale e V7.2 e tokenizzazione
+17.774 righe scritto, non eseguito qui (mancano Transformers e pesi reali).
+Non avviato training, optimizer, build/CI, export o prova hardware V9.
+**Prossimo passo:** eseguire test e preflight WSL nel worktree, condividere
+output; ampliare validation/gold naturale e implementare trainer/evaluator
+prima di selezionare A/B. Vedi scripts/offline_nlu/README_v9.md.
+
+## V9c — Decisioni (15/12/2026)
+
+Loss di baseline: somma non pesata di CE intento, CE sui token BIO
+supervisionati e BCE sulle sole preferenze note; maschere vuote zero
+differenziabile, non NaN. Non si penalizzano direttamente logit mascherati,
+ma encoder condiviso/weight decay possono comunque modificare parametri.
+Seed teste 4901 separato dal caricamento encoder, identiche inizializzazioni
+A/B; embedding e sei layer adattabili. No troncamento oltre128, rifiuto
+offset non rappresentabili (eventuali errori reali da risolvere, non
+riallineare silenziosamente). Preflight verifica hash/revisione, vocab e
+token/offset per train+validation, shape, forward/backward su batch misto,
+gradienti embedding/ultimo layer, nessun optimizer step. Non valuta challenge.
+Non ancora implementati trainer, scheduler, calibrazione, decoder,
+arbitraggio e policy runtime. Validation45 resta pilota insufficiente
+per promozione, 301 casi sospesi. Documentazione/manuale aggiornati;
+nessun merge o build.
+
+## V9b.1 — Stato precedente (15/12/2026)
+
 **15/12/2026 — BERTino V9b.1, pilot contrasti.** Valhalla unica integrazione
 (`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
 correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
