@@ -2,6 +2,21 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9 Unified — audit iniziale (15/12/2026)
+
+Esperimento separato, non sostituisce il modello Android. Da WSL, checkout pulito:
+```bash
+git fetch origin
+git switch --track origin/bertino-v9-unified
+# Se il branch locale esiste già: git switch bertino-v9-unified
+git pull --ff-only origin bertino-v9-unified
+PY="${MOTONLU_VENV:-$HOME/motonlu-bertino-env}/bin/python"
+"$PY" scripts/offline_nlu/test_audit_unified_v9.py
+"$PY" scripts/offline_nlu/audit_unified_v9.py --v72 "${MOTONLU_V72_WORK:-$HOME/motogps-build/MotoNLU/v72}" --v8e "${MOTONLU_V8E_WORK:-$HOME/motogps-build/MotoNLU/v8e-contextual}" --out "$HOME/motogps-build/MotoNLU/v9-unified/audit"
+```
+Condividere corpus_audit.json per revisione; nessun training in questa fase.
+Vedi [contratto V9a](../scripts/offline_nlu/README_v9.md).
+
 ## Aggiornamento launcher Shadow — `android-render-offload` (11/12/2026)
 
 Il launcher globale è installato fuori dal checkout: per aggiungere `-RenderShadow` occorre aggiornare sia lo script locale sia il blocco del profilo PowerShell. Chiudere eventuali build/monitor in corso; da PowerShell Windows, checkout pulito:

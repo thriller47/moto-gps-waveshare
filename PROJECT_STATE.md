@@ -1,4 +1,27 @@
-# Moto Chat GPS — stato operativo del progetto
+# Moto GPS — Project State
+
+## STATO ATTUALE — RIPARTIRE DA QUI
+
+**15/12/2026 — V9a Unified, audit iniziale.** Valhalla unica integrazione
+(`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
+correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
+Utente conferma fluidità su strada 15/12 e clock ESP32 fisso 240 MHz; priorità
+più strade/2.5D, non riduzione clock. Ramo `bertino-v9-unified` da
+`smart-stops-bertino` `be552fb` per conservare i tool NLU non ancora integrati:
+eccezione motivata alla normale partenza da valhalla; nessun merge o
+cancellazione. V7.2 e V8e.1 congelati; INT8 V2 non ha superato tutti i gate.
+V9a: contratto tre teste (Intent, Entity BIO, Preference multilabel), sei
+layer/768/12/3072 e tokenizer originale; audit read-only collisioni cross-domain
+e leakage. Cinque test sintetici Python eseguiti con successo; full audit sui
+corpus WSL non eseguito, nessuna build/CI, training, export o prova hardware V9.
+Dimensione INT8 60–70 MiB obiettivo, non misura. Niente riduzione obbligatoria
+dei layer. AGENTS aggiornato con confronto tecnico critico; manuale con comandi.
+**Prossimo passo:** eseguire audit WSL e condividere corpus_audit.json; rivedere
+negativi e conflitti, aggiungere controllo suite V5/V2 e famiglie prima di
+produrre corpus armonizzato. Vedi scripts/offline_nlu/README_v9.md.
+
+## Cronologia precedente (conservata)
+
 
 **Aggiornato: 11 dicembre 2026.** [Repository](https://github.com/thriller47/moto-gps-waveshare) · [Manuale operativo](docs/MANUALE_OPERATIVO.md) · [Roadmap](docs/ROADMAP.md).
 Questo documento contiene lo stato attuale; le diagnosi e istruzioni superate rimangono nello [snapshot integrale del 03/12](docs/archive/PROJECT_STATE_SNAPSHOT_2026-12-03.md).
