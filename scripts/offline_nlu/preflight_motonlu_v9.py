@@ -11,6 +11,7 @@ import torch
 import transformers
 from transformers import AutoConfig, AutoModel, AutoTokenizer
 from build_unified_v9 import load, require
+from v9_vocab import check_vocab
 from motonlu_v9 import UnifiedNLU, encode, collate, losses, INTENTS, BIO, PREFERENCES
 
 BASE = 'indigo-ai/BERTino'
@@ -32,14 +33,15 @@ def file_hash(path):
     return h.hexdigest()
 
 
-def architecture(config, tokenizer):
+def architecture(encoder, tokenizer, observed_ids):
+    config = encoder.config
     shape = dict(model_type=config.model_type, layers=config.n_layers,
                  hidden=config.dim, attention_heads=config.n_heads,
                  ffn=config.hidden_dim, vocab=config.vocab_size,
                  max_positions=config.max_position_embeddings)
     require((shape['model_type'],shape['layers'],shape['hidden'],shape['attention_heads'],shape['ffn'])
             == ('distilbert',6,768,12,3072), 'Unexpected encoder architecture')
-    require(shape['vocab']==len(tokenizer) and shape['max_positions']>=128, 'Tokenizer/config mismatch')
+    shape.update(check_vocab(encoder, tokenizer, observed_ids=observed_ids))
     return shape
 
 
@@ -52,8 +54,8 @@ def head_hash(model):
     return h.hexdigest()
 
 
-def smoke(encoder, batch, tokenizer):
-    shape = architecture(encoder.config, tokenizer)
+def smoke(encoder, batch, tokenizer, observed_ids):
+    shape = architecture(encoder, tokenizer, observed_ids)
     model = UnifiedNLU(encoder, head_seed=HEAD_SEED)
     require(all(p.requires_grad for p in model.parameters()), 'Unexpected frozen parameters')
     model.train()
@@ -103,6 +105,7 @@ def main():
             and original.all_special_ids==legacy.all_special_ids and original.pad_token_id==legacy.pad_token_id,
             'Tokenizer vocabulary/special ID mismatch')
     lengths=Counter()
+    observed_ids=set()
     problems=[]
     errors=0
     examples={}
@@ -115,6 +118,7 @@ def main():
             if len(problems)<25: problems.append(dict(id=row['id'],error=str(exc),text=row['text']))
             continue
         lengths[len(enc['input_ids'])]+=1
+        observed_ids.update(enc['input_ids'])
         if row.get('source')=='v72' and row['preference_known']: examples.setdefault('route',enc)
         if row['intent']=='STOP_COFFEE': examples.setdefault('context',enc)
         if row['intent']=='NO_ACTION': examples.setdefault('negative',enc)
@@ -131,7 +135,7 @@ def main():
     encoder,info=AutoModel.from_pretrained(BASE,attn_implementation='eager',output_loading_info=True,**opts)
     require(not info.get('missing_keys') and not info.get('mismatched_keys') and not info.get('error_msgs'),
             'Original encoder weights not fully loaded: '+str(info))
-    report['A_original']=smoke(encoder,batch,original)
+    report['A_original']=smoke(encoder,batch,original,observed_ids)
     report['A_original']['unused_checkpoint_keys']=info.get('unexpected_keys',[])
     del encoder
     gc.collect()
@@ -140,7 +144,7 @@ def main():
     state=torch.load(a.v72/'best.pt',map_location='cpu',weights_only=True)
     encoder.load_state_dict({k[len('encoder.'):]:v for k,v in state.items() if k.startswith('encoder.')},strict=True)
     del state
-    report['B_v72']=smoke(encoder,batch,legacy)
+    report['B_v72']=smoke(encoder,batch,legacy,observed_ids)
     require(report['A_original']['architecture']==report['B_v72']['architecture']
             and report['A_original']['head_sha256']==report['B_v72']['head_sha256'],
             'A/B architecture/initial heads mismatch')

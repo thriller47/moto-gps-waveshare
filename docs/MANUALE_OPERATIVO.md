@@ -10,6 +10,7 @@ Dal worktree `/mnt/c/MotoGPS/moto-gps-v9`, con V9b.1 già generato:
 git pull --ff-only origin bertino-v9-unified
 PY="$HOME/motonlu-bertino-env/bin/python"
 "$PY" -B scripts/offline_nlu/test_motonlu_v9.py && \
+"$PY" -B scripts/offline_nlu/test_v9_vocab.py && \
 "$PY" -B scripts/offline_nlu/preflight_motonlu_v9.py --pilot "$HOME/motogps-build/MotoNLU/v9-unified/pilot-v9b1" --v72 "$HOME/motogps-build/MotoNLU/v72" --threads 4
 ```
 

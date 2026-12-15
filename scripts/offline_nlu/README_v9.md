@@ -230,6 +230,29 @@ matched A/B. 45 validation cases remain insufficient for final selection;
 legacy positives alone cannot measure false actions. No runtime policy,
 Android/ESP32 change, model export, training, or CI in this stage.
 
+## V9c.1 — Vocabulary preflight fix
+
+User WSL passed the six V9c tests and all 17,774 tokenization comparisons,
+then failed on the original encoder's vocabulary cardinality assertion.
+The embedding table can legitimately contain unused rows. Validate actual
+embedding dimensions against config, all vocabulary/special/padding IDs,
+positional capacity and all IDs observed in train/validation. Retain the
+A/B architecture, tokenizer and head identity checks; never resize or
+change the tokenizer. Report embedding_rows, tokenizer_length,
+unique_token_ids, max_token_id and unused_embedding_rows. Android V7.2
+vocab asset has 31,102 IDs (0..31,101); actual original embedding size
+must be confirmed by WSL, not inferred.
+
+Run the additional regression tests before repeating the same preflight:
+
+```bash
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_v9_vocab.py
+```
+
+Six new synthetic tests passed locally; full real-encoder preflight pending.
+No training or model/asset modifications.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and

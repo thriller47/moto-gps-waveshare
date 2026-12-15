@@ -2,6 +2,38 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**15/12/2026 — V9c.1, correzione preflight vocabolario.** Valhalla unica integrazione
+(`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
+correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
+V9b.1 confermata dall'utente WSL; 17.729 train, 45 validation, SHA invariato.
+Sul ramo `bertino-v9-unified` (parent `b15c3aa`) utente conferma 6 test V9c
+OK; preflight reale supera confronto tokenizer/offset su 17.774 righe e
+caricamento originale, poi si ferma sul requisito troppo stretto
+config.vocab_size == len(tokenizer). Corretto con verifica reale della
+tabella embeddings, tutti gli ID del vocabolario/speciali/padding e gli ID
+osservati nei corpus; report dimensioni e righe inutilizzate, mantenuta
+identità A/B. Vocab Android V7.2 verificato 31.102 ID contigui, dimensione
+embeddings originale non ancora misurata sul PC utente. Sei nuovi test
+sintetici del controllo vocabolario passati localmente; preflight completo
+su checkpoint reali ancora da ripetere. Nessun ridimensionamento pesi,
+cambio tokenizer, training, build/CI o modifica Android/ESP32.
+**Prossimo passo:** ripetere preflight WSL e condividere JSON; poi completare
+validazione V9 e trainer/evaluator prima del confronto A/B.
+
+## V9c.1 — Correzione preflight (15/12/2026)
+
+Il conteggio delle voci del tokenizer non deve coincidere con il numero
+di righe embedding. Verificare invece dimensione effettiva contro config,
+ID validi, speciali e padding, capacità posizionale e appartenenza degli
+ID prodotti dal corpus al vocabolario. Non accettare ID fuori tabella,
+non aggiungere/rimuovere righe. Sei test sintetici: righe extra, ID
+fuori range anche con cardinalità uguale, ID negativo, config incoerente,
+padding/speciali, posizioni/ID osservati. 6/6 in container. Helper/test
+pubblicati con blob identici a quelli testati; integrazione preflight
+su encoder reali non verificata qui. Il report reale resta necessario.
+
+## V9c — Stato precedente (15/12/2026)
+
 **15/12/2026 — BERTino V9c, modello e loss.** Valhalla unica integrazione
 (`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
 correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
