@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Matched V9 A/B optimizer smoke and explicitly provisional pilot training."""
+"""Matched V9 A/B optimizer smoke and frozen expanded-validation training."""
 import argparse
 import gc
 import json
@@ -18,6 +18,17 @@ SEED = 47
 EPOCHS = 3
 BATCH = 8
 ACCUM = 2
+VALIDATION_SHA = 'a255c864459ac489d7ea2a2deee557a4c719840095d39a09e0a782344cb9eb93'
+VALIDATION_COUNT = 195
+INITIAL_HEAD_SHA = 'c6c217b992419ef072ef6f2f3dd14e670fc26242a87529b189cbac53392a51a4'
+
+
+def validation_source(a, files):
+    if a.mode == 'smoke':
+        require(a.validation_dir is None, 'Smoke uses the original pinned pilot validation')
+        return a.pilot / 'validation.jsonl', *files['validation.jsonl']
+    require(a.validation_dir is not None, 'Training requires --validation-dir pointing to validation-v9d1')
+    return a.validation_dir / 'validation.jsonl', VALIDATION_SHA, VALIDATION_COUNT
 
 
 def evaluate(model, rows, encoded, pad_id):
@@ -108,25 +119,28 @@ def atomic_save(obj,path):
 
 
 def train(a,tok,encoded,val,val_encoded,observed,hashes):
-    require(a.allow_pilot_selection,'Full pilot training requires explicit --allow-pilot-selection; validation is only 45 rows')
+    require(len(val)==VALIDATION_COUNT and hashes['validation.jsonl']==VALIDATION_SHA,'Training requires frozen expanded validation')
     require(a.out is not None and a.variant in ('A','B'),'Specify --out and --variant A or B')
-    from preflight_motonlu_v9 import REVISION,V72_CHECKPOINT
+    from preflight_motonlu_v9 import REVISION,V72_CHECKPOINT,file_hash
+    from transformers import __version__ as transformers_version
     a.out.mkdir(parents=True,exist_ok=True)
     model,shape,head=initialize(a.variant,a,tok,observed)
+    require(head==INITIAL_HEAD_SHA,'Initial head fingerprint differs from verified preflight')
     steps=math.ceil(len(encoded)/(BATCH*ACCUM)); total=EPOCHS*steps; warmup=int(.1*total)
     meta=dict(variant=a.variant,source_revision=REVISION,source_checkpoint=V72_CHECKPOINT if a.variant=='B' else None,
               data_sha256=hashes,architecture=shape,initial_head_sha256=head,epochs=EPOCHS,seed=SEED,
               batch=BATCH,accumulation=ACCUM,encoder_lr=2e-5,head_lr=1e-4,weight_decay=.01,
-              warmup_updates=warmup,total_updates=total,threads=a.threads,torch=torch.__version__,pilot_only=True)
+              warmup_updates=warmup,total_updates=total,threads=a.threads,torch=torch.__version__,
+              transformers=transformers_version,validation_count=len(val),experiment='v9d2-expanded-authored')
     meta_path=a.out/'metadata.json'; last=a.out/'last.pt'; best_path=a.out/'best.pt'
     optimizer=make_optimizer(model); scheduler=make_scheduler(optimizer,warmup,total)
-    first=1; best=None
+    first=1; best=None; best_epoch=None
     if a.resume:
         require(meta_path.is_file() and last.is_file() and best_path.is_file(),'Missing resume artifacts')
         require(json.loads(meta_path.read_text())==meta,'Resume metadata mismatch')
         ck=torch.load(last,map_location='cpu',weights_only=True)
         model.load_state_dict(ck['model']); optimizer.load_state_dict(ck['optimizer']); scheduler.load_state_dict(ck['scheduler'])
-        first=ck['epoch']+1; best=tuple(ck['best']); del ck
+        first=ck['epoch']+1; best=tuple(ck['best']); best_epoch=ck['best_epoch']; del ck
         require(scheduler.last_epoch==(first-1)*steps,'Resume scheduler mismatch')
     else:
         require(not any(a.out.iterdir()),'Output must be empty; use a new directory or --resume')
@@ -139,10 +153,20 @@ def train(a,tok,encoded,val,val_encoded,observed,hashes):
         # Provisional selection on authored validation only; prefer fewer false executable intents on ties.
         score=(m['macro_known_full_exact'],-m['counters'].get('false_executable_intent',0),m['intent_macro_f1'])
         if best is None or score>best:
-            best=score; atomic_save(model.state_dict(),best_path)
+            best=score; best_epoch=epoch; atomic_save(model.state_dict(),best_path)
         (a.out/f'validation-epoch-{epoch}.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n')
-        atomic_save(dict(epoch=epoch,best=list(best),model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict()),last)
-        print(json.dumps(dict(epoch=epoch,validation=summary(m),best=best,next_lr=scheduler.get_last_lr()),indent=2),flush=True)
+        atomic_save(dict(epoch=epoch,best=list(best),best_epoch=best_epoch,model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict()),last)
+        print(json.dumps(dict(epoch=epoch,validation=summary(m),best=best,best_epoch=best_epoch,next_lr=scheduler.get_last_lr()),indent=2),flush=True)
+    require(best_epoch is not None and best_path.is_file(),'No selected checkpoint')
+    model.load_state_dict(torch.load(best_path,map_location='cpu',weights_only=True),strict=True)
+    selected=evaluate(model,val,val_encoded,tok.pad_token_id)
+    selected_score=(selected['macro_known_full_exact'],-selected['counters'].get('false_executable_intent',0),selected['intent_macro_f1'])
+    require(selected_score==best,'Selected checkpoint score differs from saved best; inspect resume artifacts')
+    result=dict(variant=a.variant,metadata=meta,best_epoch=best_epoch,best_checkpoint_sha256=file_hash(best_path),
+                validation=selected,note='Authored selection validation, not independent blind evaluation')
+    report=a.out/'training-report.json'
+    tmp=report.with_suffix('.tmp'); tmp.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n'); tmp.replace(report)
+    print(json.dumps(dict(variant=a.variant,best_epoch=best_epoch,checkpoint_sha256=result['best_checkpoint_sha256'],validation=summary(selected)),indent=2),flush=True)
 
 
 def main():
@@ -153,10 +177,14 @@ def main():
     p.add_argument('--v72',type=Path,required=True); p.add_argument('--threads',type=int,default=6)
     p.add_argument('--variant',choices=('A','B')); p.add_argument('--out',type=Path)
     p.add_argument('--resume',action='store_true'); p.add_argument('--allow-download',action='store_true')
-    p.add_argument('--allow-pilot-selection',action='store_true'); a=p.parse_args()
+    p.add_argument('--validation-dir',type=Path); a=p.parse_args()
     require(a.threads>=1,'Invalid threads')
     if a.mode=='smoke': require(not a.resume and a.out is None and a.variant is None,'Smoke always runs both models without output files')
-    else: require(a.allow_pilot_selection and a.out is not None and a.variant is not None,'Pilot training not explicitly enabled')
+    else: require(a.out is not None and a.variant is not None and a.validation_dir is not None,'Training requires --variant, --out and --validation-dir')
+    val_path,val_hash,val_count=validation_source(a,FILES)
+    if a.mode=='train':
+        protected=(a.pilot.resolve(),a.v72.resolve(),a.validation_dir.resolve())
+        require(not any(a.out.resolve()==p or p in a.out.resolve().parents for p in protected),'Output must be outside frozen input directories')
     torch.set_num_threads(a.threads)
     meta=json.loads((a.v72/'metadata.json').read_text())
     require(meta.get('experiment')=='v7.2' and meta.get('base')==BASE and meta.get('revision')==REVISION and meta.get('dataset_sha256')==V72_DATASET,'V7.2 metadata mismatch')
@@ -165,8 +193,10 @@ def main():
     old=AutoTokenizer.from_pretrained(a.v72/'tokenizer',use_fast=True,local_files_only=True)
     require(tok.is_fast and old.is_fast and tok.get_vocab()==old.get_vocab() and tok.all_special_ids==old.all_special_ids and tok.pad_token_id==old.pad_token_id,'Tokenizer mismatch')
     raw={}; data={}; observed=set(); hashes={}
-    for name,(h,n) in FILES.items():
-        rows=load((a.pilot/name).read_bytes(),h); require(len(rows)==n,'Unexpected split count')
+    sources={'train.jsonl':(a.pilot/'train.jsonl',*FILES['train.jsonl']),
+             'validation.jsonl':(val_path,val_hash,val_count)}
+    for name,(path,h,n) in sources.items():
+        rows=load(path.read_bytes(),h); require(len(rows)==n,'Unexpected split count')
         enc=[]
         for r in rows:
             x=encode(r,tok); require(x==encode(r,old),'Tokenization mismatch: '+r['id'])

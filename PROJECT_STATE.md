@@ -2,6 +2,43 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**15/12/2026 — V9d.2, avvio confronto A/B.** Valhalla unica integrazione
+(`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
+correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
+V9d.1 confermata dall'utente WSL: 195 validation (13 per intento, 26
+non eseguibili), 29 righe/84 label preferenze note; nessuna collisione
+esatta/skeleton nei controlli previsti. SHA validation
+a255c864459ac489d7ea2a2deee557a4c719840095d39a09e0a782344cb9eb93.
+Train 17.729 SHA aa82cd4b... e challenge45 invariati. Ramo
+`bertino-v9-unified` (parent `3675966`): trainer ora richiede validation
+estesa pin, rifiuta fallback pilot45 per training, conserva smoke e
+protocollo A/B 3 epoche. Fingerprint iniziale teste verificato, report
+checkpoint selezionato con hash e metriche. Quattro test nuovi forniti,
+non ancora eseguiti in questo ambiente; smoke reale precedente verde.
+**Prossimo passo:** eseguire test e training A/B sequenziali su WSL
+in directory separate; condividere training-report.json di entrambi.
+Nessun training completo avviato qui, CI/build, export o cambio Android/ESP32.
+
+## V9d.2 — Training congelato (15/12/2026)
+
+Stessi hyperparametri V9d.0, seed, ordine, orizzonte 3327 step,
+warmup332, CPU FP32; unico fattore sperimentale origine encoder.
+Validation195 per selezione macro-known-full-exact, spareggio falsi
+intenti eseguibili e macro-F1. Challenge e diagnostica legacy non
+lette dal trainer. Vecchio override pilot rimosso; directory output
+separate dai corpus/checkpoint sorgente. Metadata include versione
+Transformers e validation count; resume richiede identità e checkpoint
+di fine epoca. Report finale ricarica best.pt, verifica score e registra
+best_epoch/hash. Test di selezione file aggiunti, non eseguiti qui.
+Resume completo e training reale ancora da verificare. Validation
+scritta a mano, 13 casi/classe, preferenze parziali: non è gold
+naturale blind né prova sufficiente per promozione Android. Prima
+di integrazione valutare challenge, regressioni legacy con proiezione
+compatibile e comandi naturali indipendenti; considerare seed multipli.
+Manuale e README aggiornati. Nessun merge.
+
+## V9d.1 — Stato precedente (15/12/2026)
+
 **15/12/2026 — V9d.1, smoke A/B verde e validation estesa.**
 Valhalla unica integrazione (`38232c7`, solo AGENTS);
 `android-render-offload` `b910a33` conserva la correzione

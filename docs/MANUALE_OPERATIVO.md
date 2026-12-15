@@ -2,6 +2,32 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9d.2 — training A/B (15/12/2026)
+
+Validation195 confermata WSL. Eseguire sequenzialmente:
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+WORK="$HOME/motogps-build/MotoNLU/v9-unified"
+"$PY" -B scripts/offline_nlu/test_v9_validation_source.py && \
+"$PY" -B -u scripts/offline_nlu/train_motonlu_v9.py train \
+  --pilot "$WORK/pilot-v9b1" --validation-dir "$WORK/validation-v9d1" \
+  --v72 "$HOME/motogps-build/MotoNLU/v72" --threads 6 \
+  --variant A --out "$WORK/train-v9d2-A" && \
+"$PY" -B -u scripts/offline_nlu/train_motonlu_v9.py train \
+  --pilot "$WORK/pilot-v9b1" --validation-dir "$WORK/validation-v9d1" \
+  --v72 "$HOME/motogps-build/MotoNLU/v72" --threads 6 \
+  --variant B --out "$WORK/train-v9d2-B"
+```
+
+Condividere i due training-report.json. Per riprendere dopo un checkpoint
+di fine epoca ripetere il comando della singola variante con --resume.
+Directory nuove e vuote; non scrivere log dentro prima di avviare.
+Quattro test nuovi da eseguire; training completo non verificato qui.
+Vedi [README V9](../scripts/offline_nlu/README_v9.md).
+
 ## BERTino V9d.1 — validation estesa (15/12/2026)
 
 Smoke optimizer A/B confermato dall'utente, pass=true, nessun checkpoint.

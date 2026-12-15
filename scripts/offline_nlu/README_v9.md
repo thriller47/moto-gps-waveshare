@@ -381,6 +381,50 @@ independent natural utterance gold, and 13 cases per class remain a
 small sample. Reserve challenge and future natural speech tests for
 final evaluation. No training or model changes in this stage.
 
+## V9d.2 — Matched training on frozen expanded validation
+
+User WSL confirmed validation195 and unchanged training/challenge hashes.
+Training now requires --validation-dir with validation.jsonl SHA256
+a255c864459ac489d7ea2a2deee557a4c719840095d39a09e0a782344cb9eb93;
+the old 45-row pilot override is removed. Smoke retains the original
+45-row validation. All existing optimizer settings remain unchanged.
+Run variants sequentially in separate new output directories:
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+WORK="$HOME/motogps-build/MotoNLU/v9-unified"
+"$PY" -B scripts/offline_nlu/test_v9_validation_source.py && \
+"$PY" -B -u scripts/offline_nlu/train_motonlu_v9.py train \
+  --pilot "$WORK/pilot-v9b1" --validation-dir "$WORK/validation-v9d1" \
+  --v72 "$HOME/motogps-build/MotoNLU/v72" --threads 6 \
+  --variant A --out "$WORK/train-v9d2-A" && \
+"$PY" -B -u scripts/offline_nlu/train_motonlu_v9.py train \
+  --pilot "$WORK/pilot-v9b1" --validation-dir "$WORK/validation-v9d1" \
+  --v72 "$HOME/motogps-build/MotoNLU/v72" --threads 6 \
+  --variant B --out "$WORK/train-v9d2-B"
+```
+
+Four new tests for validation path selection are provided, not executed
+in this environment. Full real training and resume remain unverified.
+Do not place logs in the new output directory before running (must be
+empty). At epoch end last.pt holds optimizer/scheduler state; best.pt
+is selected by macro-known-full-exact, then fewer false executable
+intents, then macro intent F1. To resume an interrupted run after an
+epoch checkpoint, repeat that variant's exact command with --resume.
+If interrupted before the first epoch checkpoint, use a fresh output
+directory. Do not mix A/B output. Each successful run writes
+training-report.json with selected epoch, checkpoint SHA256, metrics
+and metadata; share both reports. If best checkpoint score differs on
+reload the run fails closed; inspect artifacts before continuing.
+
+No access to challenge or legacy diagnostics during training.
+Validation is authored, only 29 rows / 84 known preference labels and
+26 non-executable cases; independent natural speech and legacy
+regression checks remain required before deployment. No training
+executed in this environment.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and
