@@ -28,6 +28,14 @@ These instructions apply to the repository unless a more specific AGENTS.md exis
 - Check the workflow triggers before pushing: instructions in this file alone do not disable automatic GitHub Actions `push` triggers. Do not claim CI ran only once unless verified.
 - If the final build fails, investigate and batch necessary fixes before requesting another run; avoid repeated speculative runs.
 
+## Critical technical collaboration
+- Do not agree with the user merely to be agreeable. Treat their proposals and the assistant's own proposals as hypotheses to examine, not conclusions to defend.
+- If a premise is incorrect, a trade-off is overlooked, or a better alternative exists, explain it respectfully and concretely, with the mechanism, relevant evidence and expected consequences. Challenge choices when justified; do not manufacture disagreement.
+- Clearly separate measured results, user-reported observations, theoretical estimates, assumptions and unresolved hypotheses. State uncertainty and validation limits; never claim an unexecuted test or inferred causal relationship as established.
+- Explain meaningful design alternatives and why one is preferred, including costs, regression risks and how to verify the decision. Prefer controlled comparisons and explicit acceptance criteria over speculative optimizations.
+- Acknowledge and correct your own mistakes promptly. Preserve prior validated decisions unless new evidence or explicit user direction justifies changing them; document the reason.
+- Keep explanations constructive and educational: the user is learning alongside development. Optimize for technical correctness and reproducibility, not approval.
+
 ## Engineering rules
 - Prefer small, reviewable changes on an appropriate feature/test branch. Merge into `valhalla` only with explicit approval; never push upstream or target the deleted `main` branch.
 - Check Android ↔ BLE ↔ ESP32 compatibility before changing payloads or navigation semantics.
