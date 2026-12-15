@@ -425,6 +425,44 @@ Validation is authored, only 29 rows / 84 known preference labels and
 regression checks remain required before deployment. No training
 executed in this environment.
 
+## V9d.3 — Frozen checkpoint evaluation
+
+User reports confirm both full matched runs completed; best epoch 3
+for both. A/B selection full exact 155/195 vs 164/195; paired outcomes
+149 both correct, 25 both wrong, 6 A only, 15 B only. B is a provisional
+lead, not an independently established winner. Both have four
+identical false executable intents out of 26 non-executable gold.
+Preference exact 22/29 vs 26/29; BIO issue rows 4 vs 9.
+
+Run read-only evaluation against the exact two checkpoint hashes:
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_evaluate_v9d3.py && \
+"$PY" -B -u scripts/offline_nlu/evaluate_v9d3.py \
+  --work "$HOME/motogps-build/MotoNLU/v9-unified" --threads 6
+```
+
+The evaluator verifies source and data metadata, strict checkpoint
+loading and exact replay of the selection report, then scores the
+untouched 45 authored challenge cases and 5,279 historical positive
+examples projected via the V9b converter, by original suite/split.
+The 1,070 original NO_ACTION/REJECT rows are **not scored as unified
+negatives**: some were rejected only by the old restricted task.
+Their raw predicted intent distributions and uncalibrated confidence
+are retained separately for later review. The legacy scores are
+diagnostic, not directly comparable to previous policy-aware scores.
+Original validation influenced old model selection; challenge is small
+and authored, not independently collected natural speech.
+No optimizer, checkpoint writes, or tuning. Output:
+`$HOME/motogps-build/MotoNLU/v9-unified/evaluation-v9d3/report.json`.
+Share this report. 4 local pure-Python helper tests passed, partition
+of uploaded original corpus verified with a stub converter, syntax
+checked. Real projection, tokenization and checkpoint inference remain
+to be verified in WSL. Freeze both models and do not tune on challenge.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and

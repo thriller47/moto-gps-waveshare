@@ -2,6 +2,64 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**15/12/2026 — V9d.3, addestramenti A/B completati, verifica congelata.**
+Valhalla unica integrazione (`38232c7`, solo AGENTS);
+`android-render-offload` `b910a33` conserva la correzione
+geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
+Ramo `bertino-v9-unified` (parent `facf69e`): ricevuti e analizzati
+entrambi i training-report.json dall'utente, migliore epoca 3 per
+entrambi, metadata identici eccetto variante e checkpoint sorgente.
+Validation195: A 155/195 full exact, B 164/195; intenti 178/179;
+preferenze esatte 22/29 e 26/29; BIO 4/9; falsi intenti eseguibili
+4/26 ciascuno, stessi quattro casi. B candidato preferito provvisorio,
+non promozione. V9d.3 aggiunge valutatore read-only per checkpoint
+congelati, replay validation, challenge45 e 6349 legacy (5279 positivi
+proiettati, 1070 negativi storici solo distribuzione grezza).
+4/4 test locali pure Python passati; partizione verificata sui corpus
+caricati con converter stub, sintassi verificata, inferenza reale non
+eseguita qui (checkpoint e Transformers assenti). Nessun retraining,
+export, CI/build, modifica Android/ESP32 o merge.
+**Prossimo passo:** eseguire evaluate_v9d3.py su WSL e condividere
+evaluation-v9d3/report.json. Poi audit errori, decoder/policy e
+validazione naturale indipendente; non usare challenge per tuning.
+
+## V9d.3 — Confronto A/B e verifica congelata (15/12/2026)
+
+A best.pt SHA256 326fd73cf8a582fb4355f8e92816939791606183a431739b35ba1ebca0975949;
+B best.pt SHA256 2768a0090913389c047438e0728509cf95df626613261eec31d3eadb1892d7b7.
+Entrambi epoca3. A/B known_full_exact 79,49%/84,10%, macro F1 intent
+91,24%/91,65%, span F1 89,07%/88,83%, preference F1 88,14%/95,08%.
+Confronto appaiato: 149 entrambi corretti, 25 entrambi errati,
+6 solo A corretti, 15 solo B corretti; +9 casi B. Test McNemar
+esatto descrittivo p≈0,078 (validation di selezione, non prova
+indipendente). Entrambi 13/13 NO_ACTION, quattro REJECT predetti
+eseguibili (indecisione su meta/salta, modifica multipla tappe,
+rimozione senza identificatore, cambio meta + due soste).
+Non confondere raw intent con azione effettivamente eseguita.
+Problemi comuni: NEW_ROUTE vs ADD_PLACE/REPLACE_DESTINATION, negazione
+su preferenze autostrada, ruolo durata vs STOP_TIME, confini STOP_SOON.
+B più errori BIO (9 vs 4); necessario decoder strutturale e policy
+prima dell'integrazione. Non ritoccare annotazioni dopo aver visto
+risultati per far salire score; una frase ridondante STOP_VIEWPOINT
+ha due indicatori di prossimità, gold ne annota uno: limite da
+documentare, non correzione retroattiva del confronto.
+
+evaluate_v9d3.py fissa SHA checkpoint e dataset, verifica metadata
+e replay validation esatto, carica best.pt con strict=True e inferenza
+senza aggiornamenti. Challenge45 già congelata, non usare per tuning.
+Legacy positivi tramite convert V9b, metriche per suite/split;
+NO_ACTION/REJECT originali non hanno gold unificato, per questi si
+riportano solo distribuzioni intent e confidence grezza. Le vecchie
+validation non sono indipendenti dai checkpoint sorgenti; score
+proiettato non confrontabile direttamente con score policy legacy.
+Confronto appaiato per suite. Test locali 4/4 su helper esatti,
+partizione reale 5279/1070 con converter stub; conversione completa,
+tokenizzazione e inferenza checkpoint reali da verificare su WSL.
+Nessuna calibrazione, nessun training o sostituzione di modelli.
+Manuale e README aggiornati.
+
+## V9d.2 — Stato precedente (15/12/2026)
+
 **15/12/2026 — V9d.2, avvio confronto A/B.** Valhalla unica integrazione
 (`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
 correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
