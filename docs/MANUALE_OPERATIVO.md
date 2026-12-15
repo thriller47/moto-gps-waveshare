@@ -2,6 +2,21 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9c.2 — metriche A/B (15/12/2026)
+
+Preflight reale confermato dall'utente: pass=true, 17.774 tokenizzazioni
+identiche, gradienti e architetture OK. Nel worktree V9:
+
+```bash
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_evaluate_v9.py
+```
+
+Test sintetici delle metriche 8/8 verificati localmente. Nessun nuovo
+dataset da generare; nessun trainer o training in questa fase.
+Vedi [README V9](../scripts/offline_nlu/README_v9.md).
+
 ## BERTino V9c — preflight modello (15/12/2026)
 
 Dal worktree `/mnt/c/MotoGPS/moto-gps-v9`, con V9b.1 già generato:

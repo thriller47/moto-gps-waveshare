@@ -253,6 +253,44 @@ PY="$HOME/motonlu-bertino-env/bin/python"
 Six new synthetic tests passed locally; full real-encoder preflight pending.
 No training or model/asset modifications.
 
+## V9c.2 — Preflight passed and evaluation contract
+
+User WSL preflight passed on both real encoders (torch 2.7.1+cpu,
+transformers 4.52.4). 17,774 tokenizations identical, zero errors, max 38
+tokens; 32,102 embedding rows, 31,102 tokenizer IDs, 1,000 unused rows.
+Both models have 67,633,226 parameters and identical initial head hash
+c6c217b992419ef072ef6f2f3dd14e670fc26242a87529b189cbac53392a51a4.
+Gradient checks passed, no optimizer updates. The six unused original
+checkpoint keys are the MLM pretraining head. Preserve embedding size
+and max input length 128 for the baseline. Initial loss on four examples
+is not a model-selection result.
+
+evaluate_v9.py adds a raw BIO decoder and known-label metrics:
+intent accuracy/macro F1, per-intent known full exact, span F1 on
+supervised spans, preference F1 only on known labels, confusion and
+false executable intents on NO_ACTION/REJECT. Flag illegal BIO I
+continuations; track raw spans on non-executable gold separately.
+Undefined F1 is null. A false executable intent is a raw prediction
+diagnostic, not a measured runtime execution. No decoder policy,
+legacy projection or confidence calibration yet.
+
+```bash
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_evaluate_v9.py
+```
+
+Eight pure-Python unit tests passed locally. Real model inference and
+trainer integration are still pending. Before full A/B, enlarge independent
+gold; the original V7.2 validation influenced the V7.2 checkpoint choice
+and cannot serve as independent evidence for B. Keep challenge out of
+selection. Proposed baseline: AdamW, encoder LR 2e-5, heads 1e-4,
+microbatch 8, accumulation 2 (effective 16), cosine, warmup 10%,
+gradient clip norm 1, three initial epochs, same seed/order and budget.
+Normalize each loss over supervised counts across accumulation group
+rather than averaging unequal masked microbatch means. Confirm on
+optimizer smoke first. No class weighting or trimming in the baseline.
+No training yet.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and

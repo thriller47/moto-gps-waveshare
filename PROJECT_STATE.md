@@ -2,6 +2,55 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**15/12/2026 — V9c.2, preflight A/B verde e metriche.** Valhalla unica integrazione
+(`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
+correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
+V9b.1 confermata dall'utente WSL; 17.729 train, 45 validation, SHA invariato.
+Sul ramo `bertino-v9-unified` (parent `7188754`) utente conferma preflight
+reale pass=true: torch 2.7.1+cpu, transformers 4.52.4; 17.774/17.774 righe
+tokenizzate senza errori, max38 token; entrambi DistilBERT 6/768/12/3072,
+32.102 righe embeddings, 31.102 ID, 1.000 righe inutilizzate, 67.633.226
+parametri, hash teste identico c6c217b9..., gradienti OK. Nessun training.
+A/B smoke loss su 4 esempi 7,0571 vs 6,5197: non evidenza di superiorità.
+V9c.2: evaluate_v9.py, decoder BIO diagnostico e metriche con maschere,
+macro sulle classi supportate, confusion e falsi intenti eseguibili;
+8/8 test sintetici eseguiti localmente, blob verificati. Non ancora
+integrato nel trainer, non policy runtime. Nessun build/CI, export o
+cambio Android/ESP32. **Prossimo passo:** ampliare gold di valutazione
+indipendente, implementare trainer A/B con identico budget e smoke
+optimizer, prima di training completo e scelta modello.
+
+## V9c.2 — Preflight confermato e valutazione (15/12/2026)
+
+Report WSL dell'utente: A/B architettura e teste iniziali identiche,
+forward/backward senza NaN; original revision 90742427dedadb84c393de607c0d66785b59ef51,
+checkpoint V7.2 37cdd1b9d6d46f3cf67a28454f5cf05a8751d3747c665e7404d226ccaf920f73.
+I sei pesi originali MLM non utilizzati appartengono alla testa di
+pretraining, non all'encoder. Non tagliare le 1.000 righe embedding in
+baseline: risparmio teorico 768.000 parametri, circa 2,93 MiB FP32 o 0,73
+MiB INT8, prima dei metadati. Max 38 token osservati non implica limite
+futuro; mantenere 128 con padding dinamico.
+
+Nuovo evaluate_v9.py: span exact e F1 con ruolo/offset, BIO illegale
+segnalato, known_full_exact ignora solo annotazioni non supervisionate;
+macro F1 e macro known-full-exact per intenti con supporto; matrice di
+confusione; conta intenti eseguibili su NO_ACTION/REJECT e span grezzi
+spurii separatamente. F1 non definita se denominatore zero.
+Otto test pure Python passati localmente, nessuna predizione reale
+V9 ancora disponibile. Non è un decoder operativo né calibrazione.
+Non usare 45 validation come prova conclusiva; le validation legacy
+V7.2 hanno già influito sulla selezione del checkpoint B, non sono
+indipendenti per A/B. Challenge riservata alla verifica finale.
+Proposta trainer: AdamW, encoder LR 2e-5, teste 1e-4, microbatch 8,
+accumulo 2 (16 effettivo), warmup 10%, cosine, clipping norm1,
+3 epoche iniziali stesso budget, seed/order e regole di selezione,
+normalizzazione per conteggio supervisionato nell'intero gruppo di
+accumulo. Parametri proposti, non eseguiti. Ripetere confronto su più
+seed se margine esiguo; mantenere test naturale indipendente.
+README/manuale aggiornati; nessun merge.
+
+## V9c.1 — Stato precedente (15/12/2026)
+
 **15/12/2026 — V9c.1, correzione preflight vocabolario.** Valhalla unica integrazione
 (`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
 correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
