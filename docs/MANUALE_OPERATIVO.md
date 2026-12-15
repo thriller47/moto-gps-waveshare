@@ -2,6 +2,22 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9b.1 — pilot contrasti (15/12/2026)
+
+Dal worktree `/mnt/c/MotoGPS/moto-gps-v9` (non checkout Android), con V9b già generato:
+
+```bash
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_prepare_unified_v9b1.py && \
+"$PY" -B scripts/offline_nlu/prepare_unified_v9b1.py --base "$HOME/motogps-build/MotoNLU/v9-unified/candidate-v9b" --out "$HOME/motogps-build/MotoNLU/v9-unified/pilot-v9b1"
+```
+
+Condividere report.json. Previsti 17.729 train, 45 validation, 45 challenge,
+773 diagnostici legacy positivi. Nessun nuovo ZIP da scaricare. Pilot
+sintetico, non training-ready definitivo; 6 test locali passati, CLI
+completa WSL da verificare. Vedi [README V9](../scripts/offline_nlu/README_v9.md).
+
 ## BERTino V9b — corpus candidato (15/12/2026)
 
 Dal worktree separato V9, non dal checkout Android. Conservare il file

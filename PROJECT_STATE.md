@@ -2,6 +2,42 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**15/12/2026 — BERTino V9b.1, pilot contrasti.** Valhalla unica integrazione
+(`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
+correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
+Utente conferma fluidità 15/12, 240 MHz; obiettivo più strade/2.5D.
+`bertino-v9-unified` da `smart-stops-bertino` `be552fb`; V7.2/V8e.1 congelati.
+Utente WSL conferma V9b 17.699 train, 6.349 legacy, 301 sospesi, screening
+630 V5/V2 senza ulteriori collisioni, SHA identico. V9b.1 aggiunge 30
+contrasti training, 45 validation e 45 challenge (pilot sintetico, non
+blind indipendente) e 773 positivi legacy per diagnostica separata.
+6/6 test unitari locali, conversione su corpus reali, nessuna collisione
+testuale o template identico tra nuovi benchmark e train; controllo
+storico testuale separato via GitHub 0/630, CLI WSL completa da eseguire.
+Train previsto 17.729, SHA aa82cd4b324599f278593317f39aaf1f6514c5fcfd22f832993b950117bcb8d3.
+301 casi ancora sospesi; policy runtime numeri/contesto non implementata.
+A/B invariato: BERTino originale vs V7.2, sei layer, tre teste nuove,
+tutti i layer adattabili, stessa configurazione. Nessun training/build/CI,
+export o prova hardware V9. **Prossimo passo:** eseguire CLI V9b.1 nel
+worktree e condividere report.json; ampliare validazione indipendente e
+implementare modello/loss multitask V9c. Vedi scripts/offline_nlu/README_v9.md.
+
+## V9b.1 — Decisioni (15/12/2026)
+
+120 esempi annotati manualmente in v9b1_cases.txt, script e test con
+hash dei corpus congelati, offset e ruoli, maschere preferenze anche
+parziali, controllo testo/template. 15 intenti, due train e tre per ciascuna
+suite di valutazione. Non dimostrata assenza parafrasi o famiglie legacy
+condivise; pilot troppo piccolo per selezionare A/B da solo. 773 positivi
+validation legacy mantenuti diagnostici; no vecchi negativi reinterpretati.
+Contesto attivo, indici residui e conferme sono requisiti runtime futuri.
+Parser Android attuale rifiuta decimali/segni, nessun cambio al contratto
+in questa fase. Sbilanciamento intenti: misurare macro F1/errori per classe,
+eventuale pesatura limitata solo in esperimento separato; non duplicare
+meccanicamente. Manuale/README aggiornati. Nessun merge, build o CI.
+
+## V9b — Stato precedente (15/12/2026)
+
 **15/12/2026 — BERTino V9b, corpus candidato.** Valhalla unica integrazione
 (`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
 correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.

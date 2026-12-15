@@ -120,6 +120,57 @@ Compare without ONNX/quantization changes first, and report variability,
 not just a single best score. V8e.1 remains a frozen comparison. No training,
 Android build, CI, or integration in this stage.
 
+## V9b.1 — Authored contrast pilot (15/12/2026)
+
+User WSL confirms the V9b corpus report, including SHA256
+1cb9c09f231cc89629facbd59267ce6bde2bd5a1cf67b108e65b84f930f51b90,
+17,699 train, 6,349 legacy benchmark rows, 301 deferred, 630 historical
+V5/V2 rows screened with no additional exclusions.
+
+The pilot adds 120 manually authored synthetic cases, two training rows
+and three validation / three challenge rows per each of the 15 intents.
+The 30 training examples are targeted contrasts, not a balance correction.
+The 45 validation and 45 challenge cases are disjoint authored diagnostic
+suites, **not an independent blind benchmark** and too small to rank A/B
+reliably on their own. Convert the 773 positive original validation rows
+to a separate legacy diagnostic; do not treat legacy labels as independently
+reviewed V9 gold or reuse legacy negative labels. The 301 deferred stay
+deferred. No decimal policy change: current Android ContextualNlu parser
+rejects decimal/signed quantities; parser/units/limits and cancellation
+need explicit tests before those examples can be recovered.
+Contextual intent requires an active editable itinerary, current pending
+stop index/name resolution, and confirmation for edits. NEW_ROUTE must
+not silently replace an active itinerary. NO_ACTION and REJECT never
+execute slots/preferences. These are design requirements, not implemented
+runtime behavior. The new cases use per-label preference masks, not
+fabricated defaults. Legacy effective preference semantics remain as in V9b.
+For A/B, use same loss/sampling settings; evaluate macro metrics and
+per-class errors. Consider capped inverse-square-root intent weighting
+as a separate controlled trial, not an automatic change or guaranteed gain.
+
+From the V9 worktree:
+
+```bash
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_prepare_unified_v9b1.py && \
+"$PY" -B scripts/offline_nlu/prepare_unified_v9b1.py \
+  --base "$HOME/motogps-build/MotoNLU/v9-unified/candidate-v9b" \
+  --out "$HOME/motogps-build/MotoNLU/v9-unified/pilot-v9b1"
+```
+
+Local tests: 6/6 unit tests; parse 120 authored rows and compare against
+the reconstructed real V9b train/legacy rows, no exact or authored
+validation/challenge slot-skeleton collisions. Convert all 773 legacy
+positive validation rows. Separate GitHub historical exact comparison of
+120 new utterances with the 630 V5/V2 holdouts yields zero overlaps.
+Full CLI against WSL files still pending. Expected training 17,729;
+train SHA256 aa82cd4b324599f278593317f39aaf1f6514c5fcfd22f832993b950117bcb8d3.
+Original V9b remains unchanged. Share report.json. No training.
+Next: larger balanced validation/independent natural utterance suite,
+semantic/family audit and V9c multitask model/loss tests before A/B.
+Do not declare paraphrase leakage absent from exact/skeleton checks alone.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and
