@@ -2,6 +2,52 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**15/12/2026 — V9d.1, smoke A/B verde e validation estesa.**
+Valhalla unica integrazione (`38232c7`, solo AGENTS);
+`android-render-offload` `b910a33` conserva la correzione
+geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
+V9b.1 confermata dall'utente WSL; 17.729 train, SHA invariato.
+Ramo `bertino-v9-unified` (parent `18390a8`): smoke optimizer reale
+confermato dall'utente pass=true, quattro chiamate per variante
+(tre con LR non nullo), pesi encoder/teste cambiati, gradienti finiti,
+supervisione identica e LR finale zero. Nessun checkpoint salvato.
+V9d.1 aggiunge 150 frasi annotate manualmente, 10 per intento, per
+195 validation attese (13 per classe); nessuna modifica train/challenge.
+Quattro test locali con funzioni di annotazione ricostruite dalle
+sorgenti, verifica sintattica, blob identici; screening separato sui
+quattro corpus caricati, 120 casi pilot e 630 storici senza collisioni
+esatte/di struttura nei controlli eseguiti. CLI completa sui file
+congelati ancora da verificare su WSL. Non è gold naturale indipendente.
+**Prossimo passo:** eseguire prepare_v9d1.py e condividere report.json;
+fissare hash della nuova validation e integrarla nel trainer A/B
+prima di avviare le tre epoche. Challenge resta esclusa dalla selezione.
+Nessun training completo, build/CI, export o cambio Android/ESP32.
+
+## V9d.1 — Smoke e validation (15/12/2026)
+
+Smoke WSL riportato dall'utente: A/B 3,93/3,90 s per quattro chiamate,
+loss media non pesata per chiamata 6,877758/6,425528; gradient norm
+massima pre-clipping 15,834757/16,343302. Test funzionale, non confronto
+di generalizzazione; teste nuove, 64 esempi per variante. Raw validation
+45: A 5/45 intenti, B 3/45; falsi intenti eseguibili 6/6 vs 1/6.
+Nessun uso di tali risultati per scegliere il vincitore.
+Nuovo v9d1_validation.txt (150 frasi; SHA256
+edfd19d48640a97a1d0f9acc73d82466211eab43d1a039512b824fa5aea1bd93),
+prepare_v9d1.py e test_prepare_v9d1.py. Riutilizza annotazioni V9b.1,
+maschere e offset, controlla hash e conteggi dei file train/validation/
+challenge pilot, legacy e V5/V2; rifiuta collisioni esatte e skeleton
+con train/validation/challenge o duplicati nuovi. Controllo esatto
+legacy/storici. Output separato validation.jsonl/report.json; non
+scrive alcun file train o challenge. Test locali 4/4 con copia delle
+funzioni necessarie, verifica sintattica dei due script; integrazione
+con moduli reali e file congelati da verificare su PC utente.
+Non confondere assenza di collisioni esatte/skeleton con assenza di
+parafrasi o famiglie condivise; suite scritta a mano, non blind reale.
+Trainer ancora vincolato a validation45; non usare train
+--allow-pilot-selection per il confronto completo. Nessun merge.
+
+## V9d.0 — Stato precedente (15/12/2026)
+
 **15/12/2026 — V9d.0, trainer A/B e smoke optimizer.** Valhalla unica integrazione
 (`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
 correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.

@@ -343,6 +343,44 @@ and full mode real execution/resume still unverified. Next: WSL smoke,
 then larger independent gold and final matched runs. No training
 or Android/ESP32 build in this stage.
 
+## V9d.1 — Optimizer smoke passed; expanded validation
+
+User WSL smoke passed A and B: four optimizer calls each, same
+supervision and LR sequence, finite gradients, changed encoder/heads,
+zero final LR, no checkpoint saved. This is not a model comparison.
+Mean sum of three group losses: 6.877758 / 6.425528. Timing of the four
+calls: 3.93 / 3.90 seconds; not a full-training estimate.
+
+Add 150 authored validation cases (10 per intent) to the original 45,
+for 195 total (13 per intent). Keep the 17,729 training rows and 45
+challenge rows byte-for-byte unchanged. The new script pins hashes
+and counts of all pilot splits, the legacy benchmark and V5/V2;
+it rejects exact text and slot-skeleton overlaps with pilot train,
+validation and challenge, duplicates in new validation, and exact
+legacy/historical overlaps. This is a conservative screen, not semantic
+deduplication. No validation labels enter training. Four local unit
+tests passed using locally reconstructed annotation helpers; Python
+syntax checked. Separate screens against uploaded original corpora,
+120 pilot authored cases and 630 historical rows found no collisions
+in the checks performed. Full WSL CLI using frozen files pending.
+
+```bash
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_prepare_v9d1.py && \
+"$PY" -B scripts/offline_nlu/prepare_v9d1.py \
+  --pilot "$HOME/motogps-build/MotoNLU/v9-unified/pilot-v9b1" \
+  --base "$HOME/motogps-build/MotoNLU/v9-unified/candidate-v9b" \
+  --out "$HOME/motogps-build/MotoNLU/v9-unified/validation-v9d1"
+```
+
+Share report.json. The trainer still pins original 45-row validation;
+integrate the new validated hash before complete A/B training. Do not
+use the pilot override. The enlarged authored validation is not
+independent natural utterance gold, and 13 cases per class remain a
+small sample. Reserve challenge and future natural speech tests for
+final evaluation. No training or model changes in this stage.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and

@@ -2,6 +2,23 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9d.1 — validation estesa (15/12/2026)
+
+Smoke optimizer A/B confermato dall'utente, pass=true, nessun checkpoint.
+Nel worktree `/mnt/c/MotoGPS/moto-gps-v9`:
+
+```bash
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_prepare_v9d1.py && \
+"$PY" -B scripts/offline_nlu/prepare_v9d1.py --pilot "$HOME/motogps-build/MotoNLU/v9-unified/pilot-v9b1" --base "$HOME/motogps-build/MotoNLU/v9-unified/candidate-v9b" --out "$HOME/motogps-build/MotoNLU/v9-unified/validation-v9d1"
+```
+
+Condividere report.json. Attesi 195 casi, 13 per intento; train e
+challenge invariati. CLI completa ancora da verificare; quattro test
+locali con helper ricostruiti passati. Non avviare il trainer ancora
+vincolato al pilot45. Vedi [README V9](../scripts/offline_nlu/README_v9.md).
+
 ## BERTino V9d.0 — smoke optimizer A/B (15/12/2026)
 
 Dal worktree `/mnt/c/MotoGPS/moto-gps-v9`, con pilot V9b.1 già generato:
