@@ -2,6 +2,50 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**15/12/2026 — V9d.0, trainer A/B e smoke optimizer.** Valhalla unica integrazione
+(`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
+correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
+V9b.1 confermata dall'utente WSL; 17.729 train, 45 validation, SHA invariato.
+Ramo `bertino-v9-unified` (parent `c18be0c`): preflight reale A/B confermato
+dall'utente, 17.774 tokenizzazioni identiche, 67.633.226 parametri, hash
+teste identico, gradienti OK. V9d.0 implementa trainer CPU FP32 con
+AdamW, LR 2e-5/1e-4, microbatch8/accumulo2, cosine/warmup10%, clip1,
+3 epoche (1109 chiamate optimizer/epoca, 3327 totali, warmup332).
+Loss normalizzate sui conteggi supervisionati dell'intero gruppo.
+Smoke A/B 4 chiamate per encoder, scheduler abbreviato 1/4, no checkpoint.
+Cinque test PyTorch locali del nucleo optimizer passati (torch 2.10.0+cpu);
+script CLI compilato sintatticamente, esecuzione reale non ancora
+verificata (Transformers/pesi non disponibili qui). Trainer pilot
+completo esplicitamente opt-in, salvataggi per epoca e resume; non
+avviato, validazione45 insufficiente per promozione. Nessun training
+reale, build/CI, export o cambio Android/ESP32.
+**Prossimo passo:** eseguire smoke WSL e condividere report; ampliare
+validazione indipendente prima del training A/B completo.
+
+## V9d.0 — Trainer (15/12/2026)
+
+v9_training.py: AdamW weight_decay .01 uniforme, seed ordine 47+epoca,
+head seed da preflight, tutti i parametri addestrabili; somme CE/BCE
+per microbatch divise per denominatori dell'intero gruppo, incluso
+ultimo batch incompleto e maschere vuote. Clipping norm1; scheduler
+cosine equivalente alla formula V7.2, step dopo optimizer. Primo LR
+zero durante warmup previsto dalla convenzione LambdaLR. Nessuna
+pesatura classi. 5/5 test sintetici: ordine/coda, equivalenza gradienti
+batch intero (senza dropout), maschere vuote, scheduler/update,
+parametri congelati rifiutati. Blob core/test identici al codice testato.
+train_motonlu_v9.py integra eval raw e corpus/checkpoint hash pin,
+tokenizzazione A/B, smoke sequenziale con hash encoder/teste prima/dopo,
+4 chiamate optimizer su 64 esempi per modello (prima LR zero);
+45 validation solo diagnostica. Nessun accesso challenge. Modalità
+train richiede --allow-pilot-selection, variante e directory separata;
+selezione provvisoria macro-known-full-exact, spareggio falsi intenti
+eseguibili e macro-F1. best.pt e last.pt atomici, resume a fine epoca
+con metadata identici e orizzonte fisso; non testati su checkpoint reali.
+Non selezionare vincitore su 45 righe; serve gold naturale più ampio.
+Nessuna modifica ai dati/modelli legacy. README/manuale aggiornati.
+
+## V9c.2 — Stato precedente (15/12/2026)
+
 **15/12/2026 — V9c.2, preflight A/B verde e metriche.** Valhalla unica integrazione
 (`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
 correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.

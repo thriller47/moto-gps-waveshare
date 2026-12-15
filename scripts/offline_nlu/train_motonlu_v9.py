@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Matched V9 A/B optimizer smoke and explicitly provisional pilot training."""
+import argparse
+import gc
+import json
+import math
+from pathlib import Path
+import time
+
+import torch
+
+from build_unified_v9 import load, require
+from motonlu_v9 import UnifiedNLU, encode, collate, INTENTS, BIO, PREFERENCES
+from evaluate_v9 import decode_bio, metrics
+from v9_training import groups, order_for_epoch, make_optimizer, make_scheduler, update, parameter_hash
+
+SEED = 47
+EPOCHS = 3
+BATCH = 8
+ACCUM = 2
+
+
+def evaluate(model, rows, encoded, pad_id):
+    model.eval()
+    predictions = []
+    with torch.inference_mode():
+        for start in range(0,len(rows),BATCH):
+            chunk=encoded[start:start+BATCH]
+            b=collate(chunk,pad_id)
+            i,e,p=model(b['input_ids'],b['attention_mask'])
+            require(all(torch.isfinite(x).all().item() for x in (i,e,p)), 'Nonfinite prediction')
+            for j,enc in enumerate(chunk):
+                row=rows[start+j]
+                labels=[BIO[k] for k in e[j,:len(enc['offsets'])].argmax(-1).tolist()]
+                entities,issues=decode_bio(row['text'],enc['offsets'],labels)
+                predictions.append(dict(id=row['id'],intent=INTENTS[int(i[j].argmax())],
+                                        entities=entities,bio_issues=issues,
+                                        preferences=[name for name,logit in zip(PREFERENCES,p[j]) if float(logit)>=0]))
+    return metrics(rows,predictions,INTENTS)
+
+
+def initialize(variant, a, tok, observed):
+    from transformers import AutoConfig, AutoModel
+    from preflight_motonlu_v9 import BASE, REVISION, HEAD_SEED, architecture, head_hash
+    torch.manual_seed(SEED)
+    if variant=='A':
+        enc,info=AutoModel.from_pretrained(BASE,revision=REVISION,local_files_only=not a.allow_download,
+                    attn_implementation='eager',output_loading_info=True)
+        require(not any(info.get(k) for k in ('missing_keys','mismatched_keys','error_msgs')), 'Incomplete original encoder')
+    else:
+        config=AutoConfig.from_pretrained(a.v72/'encoder_config',local_files_only=True)
+        enc=AutoModel.from_config(config,attn_implementation='eager')
+        state=torch.load(a.v72/'best.pt',map_location='cpu',weights_only=True)
+        enc.load_state_dict({k[8:]:v for k,v in state.items() if k.startswith('encoder.')},strict=True)
+        del state
+    shape=architecture(enc,tok,observed)
+    model=UnifiedNLU(enc,head_seed=HEAD_SEED)
+    require(sum(p.numel() for p in model.parameters())==67633226,'Unexpected parameter count')
+    return model,shape,head_hash(model)
+
+
+def run_epoch(model,optimizer,scheduler,encoded,pad_id,epoch,limit=None):
+    order=order_for_epoch(len(encoded),SEED,epoch)
+    torch.manual_seed(SEED+epoch)
+    reports=[]
+    start=time.monotonic()
+    for number,group in enumerate(groups(order,BATCH,ACCUM),1):
+        batches=[collate([encoded[i] for i in ix],pad_id) for ix in group]
+        report=update(model,optimizer,scheduler,batches)
+        reports.append(report)
+        if number%100==0 or limit is not None:
+            print(json.dumps(dict(epoch=epoch,update=number,seconds=round(time.monotonic()-start,2),**report)),flush=True)
+        if limit is not None and number==limit: break
+    return reports
+
+
+def summary(m):
+    return {k:v for k,v in m.items() if k not in ('errors','confusion','per_intent')}
+
+
+def smoke(a,tok,encoded,val,val_encoded,observed):
+    from preflight_motonlu_v9 import head_hash
+    result={}
+    for variant in ('A','B'):
+        model,shape,head=initialize(variant,a,tok,observed)
+        before=parameter_hash(model.encoder)
+        optimizer=make_optimizer(model)
+        scheduler=make_scheduler(optimizer,1,4)
+        updates=run_epoch(model,optimizer,scheduler,encoded,tok.pad_token_id,1,limit=4)
+        require(len(updates)==4 and updates[-1]['next_lr']==[0.,0.],'Smoke schedule mismatch')
+        require(parameter_hash(model.encoder)!=before and head_hash(model)!=head,'Encoder or heads did not update')
+        m=evaluate(model,val,val_encoded,tok.pad_token_id)
+        result[variant]=dict(architecture=shape,initial_head_sha256=head,updates=updates,
+                             encoder_changed=True,heads_changed=True,validation=summary(m))
+        del model,optimizer,scheduler
+        gc.collect()
+    require(result['A']['architecture']==result['B']['architecture'] and
+            result['A']['initial_head_sha256']==result['B']['initial_head_sha256'],'A/B mismatch')
+    require([u['supervised'] for u in result['A']['updates']]==[u['supervised'] for u in result['B']['updates']],'Batch mismatch')
+    print(json.dumps(dict(mode='smoke',checkpoint_saved=False,
+                          note='Four optimizer calls per encoder, compressed schedule, not a model comparison.',**result,**{'pass':True}),indent=2),flush=True)
+
+
+def atomic_save(obj,path):
+    tmp=path.with_suffix('.tmp')
+    torch.save(obj,tmp)
+    tmp.replace(path)
+
+
+def train(a,tok,encoded,val,val_encoded,observed,hashes):
+    require(a.allow_pilot_selection,'Full pilot training requires explicit --allow-pilot-selection; validation is only 45 rows')
+    require(a.out is not None and a.variant in ('A','B'),'Specify --out and --variant A or B')
+    from preflight_motonlu_v9 import REVISION,V72_CHECKPOINT
+    a.out.mkdir(parents=True,exist_ok=True)
+    model,shape,head=initialize(a.variant,a,tok,observed)
+    steps=math.ceil(len(encoded)/(BATCH*ACCUM)); total=EPOCHS*steps; warmup=int(.1*total)
+    meta=dict(variant=a.variant,source_revision=REVISION,source_checkpoint=V72_CHECKPOINT if a.variant=='B' else None,
+              data_sha256=hashes,architecture=shape,initial_head_sha256=head,epochs=EPOCHS,seed=SEED,
+              batch=BATCH,accumulation=ACCUM,encoder_lr=2e-5,head_lr=1e-4,weight_decay=.01,
+              warmup_updates=warmup,total_updates=total,threads=a.threads,torch=torch.__version__,pilot_only=True)
+    meta_path=a.out/'metadata.json'; last=a.out/'last.pt'; best_path=a.out/'best.pt'
+    optimizer=make_optimizer(model); scheduler=make_scheduler(optimizer,warmup,total)
+    first=1; best=None
+    if a.resume:
+        require(meta_path.is_file() and last.is_file() and best_path.is_file(),'Missing resume artifacts')
+        require(json.loads(meta_path.read_text())==meta,'Resume metadata mismatch')
+        ck=torch.load(last,map_location='cpu',weights_only=True)
+        model.load_state_dict(ck['model']); optimizer.load_state_dict(ck['optimizer']); scheduler.load_state_dict(ck['scheduler'])
+        first=ck['epoch']+1; best=tuple(ck['best']); del ck
+        require(scheduler.last_epoch==(first-1)*steps,'Resume scheduler mismatch')
+    else:
+        require(not any(a.out.iterdir()),'Output must be empty; use a new directory or --resume')
+        meta_path.write_text(json.dumps(meta,indent=2)+'\n')
+        tok.save_pretrained(a.out/'tokenizer'); model.encoder.config.save_pretrained(a.out/'encoder_config')
+    for epoch in range(first,EPOCHS+1):
+        reports=run_epoch(model,optimizer,scheduler,encoded,tok.pad_token_id,epoch)
+        require(len(reports)==steps and scheduler.last_epoch==epoch*steps,'Optimizer update count mismatch')
+        m=evaluate(model,val,val_encoded,tok.pad_token_id)
+        # Provisional selection on authored validation only; prefer fewer false executable intents on ties.
+        score=(m['macro_known_full_exact'],-m['counters'].get('false_executable_intent',0),m['intent_macro_f1'])
+        if best is None or score>best:
+            best=score; atomic_save(model.state_dict(),best_path)
+        (a.out/f'validation-epoch-{epoch}.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n')
+        atomic_save(dict(epoch=epoch,best=list(best),model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict()),last)
+        print(json.dumps(dict(epoch=epoch,validation=summary(m),best=best,next_lr=scheduler.get_last_lr()),indent=2),flush=True)
+
+
+def main():
+    from transformers import AutoTokenizer
+    from preflight_motonlu_v9 import BASE,REVISION,V72_CHECKPOINT,V72_DATASET,FILES,file_hash
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('mode',choices=('smoke','train')); p.add_argument('--pilot',type=Path,required=True)
+    p.add_argument('--v72',type=Path,required=True); p.add_argument('--threads',type=int,default=6)
+    p.add_argument('--variant',choices=('A','B')); p.add_argument('--out',type=Path)
+    p.add_argument('--resume',action='store_true'); p.add_argument('--allow-download',action='store_true')
+    p.add_argument('--allow-pilot-selection',action='store_true'); a=p.parse_args()
+    require(a.threads>=1,'Invalid threads')
+    if a.mode=='smoke': require(not a.resume and a.out is None and a.variant is None,'Smoke always runs both models without output files')
+    else: require(a.allow_pilot_selection and a.out is not None and a.variant is not None,'Pilot training not explicitly enabled')
+    torch.set_num_threads(a.threads)
+    meta=json.loads((a.v72/'metadata.json').read_text())
+    require(meta.get('experiment')=='v7.2' and meta.get('base')==BASE and meta.get('revision')==REVISION and meta.get('dataset_sha256')==V72_DATASET,'V7.2 metadata mismatch')
+    require(file_hash(a.v72/'best.pt')==V72_CHECKPOINT,'V7.2 checkpoint mismatch')
+    tok=AutoTokenizer.from_pretrained(BASE,revision=REVISION,use_fast=True,local_files_only=not a.allow_download)
+    old=AutoTokenizer.from_pretrained(a.v72/'tokenizer',use_fast=True,local_files_only=True)
+    require(tok.is_fast and old.is_fast and tok.get_vocab()==old.get_vocab() and tok.all_special_ids==old.all_special_ids and tok.pad_token_id==old.pad_token_id,'Tokenizer mismatch')
+    raw={}; data={}; observed=set(); hashes={}
+    for name,(h,n) in FILES.items():
+        rows=load((a.pilot/name).read_bytes(),h); require(len(rows)==n,'Unexpected split count')
+        enc=[]
+        for r in rows:
+            x=encode(r,tok); require(x==encode(r,old),'Tokenization mismatch: '+r['id'])
+            observed.update(x['input_ids']); enc.append(x)
+        raw[name]=rows; data[name]=enc; hashes[name]=h
+    args=(a,tok,data['train.jsonl'],raw['validation.jsonl'],data['validation.jsonl'],observed)
+    if a.mode=='smoke': smoke(*args)
+    else: train(*args,hashes)
+
+
+if __name__=='__main__': main()

@@ -291,6 +291,58 @@ rather than averaging unequal masked microbatch means. Confirm on
 optimizer smoke first. No class weighting or trimming in the baseline.
 No training yet.
 
+## V9d.0 — Matched A/B trainer and optimizer smoke
+
+The user confirmed cosine decay with warmup, as in V7.2. CPU FP32
+baseline: AdamW (uniform weight decay .01), encoder LR 2e-5, heads 1e-4,
+microbatch 8, accumulation 2, gradient clip norm 1, three epochs.
+17,729 examples => 1,109 optimizer calls/epoch, 3,327 total, 332 warmup
+calls. LambdaLR uses linear warmup then half-cosine to zero, stepped
+after optimizer; the first call uses LR zero as in the previous
+warmup convention. Seed 47 + epoch for order and dropout, isolated
+head seed 4901. Each head's summed loss is divided by its own total
+supervised count across the entire accumulation group; not an average
+of differently masked microbatch means. Empty masks contribute zero.
+No balancing, encoder freezing, vocabulary trimming or quantization.
+
+Five unit tests passed on local PyTorch 2.10.0+cpu (toy encoder):
+deterministic order/tail, accumulated gradients equivalent to one batch
+without dropout, empty masks, scheduler/optimizer update, rejection
+of frozen parameters. Core/test blobs match tested sources.
+CLI train_motonlu_v9.py syntax compiled; actual Transformers/real weights
+unavailable in this runtime. Full real optimizer smoke remains pending.
+
+Run from the V9 worktree:
+
+```bash
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_evaluate_v9.py && \
+"$PY" -B scripts/offline_nlu/test_v9_training.py && \
+"$PY" -B scripts/offline_nlu/train_motonlu_v9.py smoke \
+  --pilot "$HOME/motogps-build/MotoNLU/v9-unified/pilot-v9b1" \
+  --v72 "$HOME/motogps-build/MotoNLU/v72" --threads 6
+```
+
+Smoke loads both encoders sequentially with verified source hashes and
+identical tokenizer/heads. Four optimizer calls on the same 64 examples
+per variant; compressed warmup 1 call and cosine horizon 4 calls (first
+LR zero); confirms finite loss/grad norm, changed encoder AND heads,
+identical supervision counts and zero final LR. Runs raw metrics on
+45 validation rows after smoke. No checkpoint is written; never use
+smoke scores to select A/B. Challenge/legacy diagnostics not accessed.
+
+Full provisional pilot mode is implemented but explicitly gated by
+`train --allow-pilot-selection --variant A|B --out <new-directory>`.
+Do not run it as the final experiment before expanding independent
+validation. It uses only pinned pilot train/validation, three epochs,
+best.pt and last.pt (optimizer/scheduler state), epoch-end resume with
+identical metadata; no automatic deletion/overwrite of a separate run.
+Checkpoint selection on 45 authored rows is provisional only. Smoke
+and full mode real execution/resume still unverified. Next: WSL smoke,
+then larger independent gold and final matched runs. No training
+or Android/ESP32 build in this stage.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and
