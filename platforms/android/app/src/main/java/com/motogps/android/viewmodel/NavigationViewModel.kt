@@ -2929,6 +2929,34 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             "fix_age_ms=$ageMs received_ago_ms=${SystemClock.elapsedRealtime() - lastAcceptedFixArrivalMs} " +
                             "gnss_stale=$gnssStale position=accepted_gps")
                     }
+                    // A completed RouteGeometry must precede the snapshot that
+                    // presents it. Queue the due window first, just as on route
+                    // start/reconnect; do not make ESP wait another snapshot tick.
+                    // Route windows are much larger than navigation snapshots.
+                    // Update their GPS origin once per second around junctions;
+                    // keep the former sparse cadence elsewhere for BLE headroom.
+                    if (!_hasArrived.value) {
+                        val activeGeom = currentGeometry ?: geometry
+                        val now = SystemClock.elapsedRealtime()
+                        val elapsed = now - lastGeometryTransmissionMs
+                        if (activeGeom != null && elapsed >= 900L) {
+                            val nearTurn = activeSnap.maneuverName == "roundabout" ||
+                                (activeSnap.maneuverName !in
+                                    setOf("continue", "none", "arrive") &&
+                                    activeSnap.distanceToManeuverM <= 100L)
+                            if (nearTurn || elapsed >= 1_500L) {
+                                sendNearbyRouteGeometry(activeGeom)
+                                lastGeometryTransmissionMs = now
+                            } else if (elapsed >= 1_400L) {
+                                val candidateWindow = RouteGeometryWindow.around(
+                                    activeGeom, lat, lon, routeProgressMatcher.matchedProgressMeters())
+                                if (RouteGeometryWindow.isWinding(candidateWindow)) {
+                                    sendNearbyRouteGeometry(activeGeom)
+                                    lastGeometryTransmissionMs = now
+                                }
+                            }
+                        }
+                    }
                     ReplayTraceRecorder.snapshot(activeSnap, lat, lon)
                     sendNavigationSnapshotWithStops(activeSnap)
                     // Log changes of the next verified local candidate.
@@ -2958,32 +2986,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                             lastMapSceneLat = lat
                             lastMapSceneLon = lon
                             updateSpeedLimitAndMapScene(lat, lon, mapContext)
-                        }
-                    }
-
-                    // Route windows are much larger than navigation snapshots.
-                    // Update their GPS origin once per second around junctions;
-                    // keep the former sparse cadence elsewhere for BLE headroom.
-                    if (!_hasArrived.value) {
-                        val activeGeom = currentGeometry ?: geometry
-                        val now = SystemClock.elapsedRealtime()
-                        val elapsed = now - lastGeometryTransmissionMs
-                        if (activeGeom != null && elapsed >= 900L) {
-                            val nearTurn = activeSnap.maneuverName == "roundabout" ||
-                                (activeSnap.maneuverName !in
-                                    setOf("continue", "none", "arrive") &&
-                                    activeSnap.distanceToManeuverM <= 100L)
-                            if (nearTurn || elapsed >= 1_500L) {
-                                sendNearbyRouteGeometry(activeGeom)
-                                lastGeometryTransmissionMs = now
-                            } else if (elapsed >= 1_400L) {
-                                val candidateWindow = RouteGeometryWindow.around(
-                                    activeGeom, lat, lon, routeProgressMatcher.matchedProgressMeters())
-                                if (RouteGeometryWindow.isWinding(candidateWindow)) {
-                                    sendNearbyRouteGeometry(activeGeom)
-                                    lastGeometryTransmissionMs = now
-                                }
-                            }
                         }
                     }
                 }
