@@ -2,6 +2,47 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**15/12/2026 — BERTino V9b, corpus candidato.** Valhalla unica integrazione
+(`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
+correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.
+Utente conferma fluidità su strada 15/12 e clock ESP32 fisso 240 MHz; priorità
+più strade/2.5D. Ramo `bertino-v9-unified` da `smart-stops-bertino` `be552fb`;
+V7.2/V8e.1 congelati, INT8 V2 non ha superato i gate. Audit V9a confermato
+dall'utente: 18.000 train, 6.349 held-out, zero collisioni esatte rilevate.
+V9b: generatore candidato con 15 intenti, 29 BIO (14 ruoli), 30 preferenze;
+182 REJECT riclassificati NEW_ROUTE, 301 casi sospesi, 17.699 train candidati
+prima dello screening storico V5/V2. Otto test unitari e conversione dei quattro
+corpus reali caricati eseguiti con successo; collisione storica sintetica
+iniettata correttamente esclusa. CLI WSL verifica anche 630 holdout storici
+con blob pin, non ancora eseguita sui file Git reali. Nessun training,
+build/CI, export o prova hardware V9. A/B concordato: BERTino originale
+preaddestrato vs encoder V7.2, tre teste nuove, sei layer/768/12/3072,
+tokenizer originale, tutti i layer adattabili, learning rate separati e
+medesimo protocollo. Niente riduzione obbligatoria layer.
+**Prossimo passo:** eseguire CLI V9b nel worktree, condividere corpus_report.json;
+definire contrast/validation gold unificato e policy contesto/numeri prima
+del training A/B. Vedi scripts/offline_nlu/README_v9.md.
+
+## V9b — Decisioni e verifica (15/12/2026)
+
+Corpus caricati e review negativa verificati tramite SHA256. Mantenute le
+annotazioni dei benchmark originali, non trasformare REJECT legacy in gold
+unificato. Conversione train: 7.300 positivi V7.2 + 7.350 positivi V8e +
+182 route recuperate + 2.272 NO_ACTION + 595 REJECT; 301 sospesi:
+157 limiti, 49 decimali, 48 annullamenti, 17 riordini multiposizione, 16
+timing zero, 14 nomi ambigui. Queste sono scelte di corpus candidato,
+non semantica runtime già validata. Preferenze V7.2 effettive/default,
+non necessariamente esplicite; mascherate su altri esempi. Entity loss
+mascherata sui non eseguibili. Contrasti, famiglia/parafrasi e gold V9
+restano da definire. Script build_unified_v9.py e test_build_unified_v9.py,
+manuale e README aggiornati. Nessun corpus privato pubblicato. Test locali
+8/8, conversione completa dei quattro corpus prima dello screening V5/V2,
+SHA train 1cb9c09f231cc89629facbd59267ce6bde2bd5a1cf67b108e65b84f930f51b90.
+CLI con file storici reali da eseguire in WSL. Non modificati Android/ESP32,
+nessun merge o build.
+
+## V9a — stato precedente (15/12/2026)
+
 **15/12/2026 — V9a Unified, audit iniziale.** Valhalla unica integrazione
 (`38232c7`, solo AGENTS); `android-render-offload` `b910a33` conserva la
 correzione geometria/snapshot `c326b38`, test mattutino con parità ON pendente.

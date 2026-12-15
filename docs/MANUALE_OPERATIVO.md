@@ -2,6 +2,22 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9b — corpus candidato (15/12/2026)
+
+Dal worktree separato V9, non dal checkout Android. Conservare il file
+bertino-v9b-revisione.zip nella home WSL (senza estrarlo).
+
+```bash
+git pull --ff-only origin bertino-v9-unified
+PY="${MOTONLU_VENV:-$HOME/motonlu-bertino-env}/bin/python"
+"$PY" scripts/offline_nlu/test_build_unified_v9.py
+"$PY" scripts/offline_nlu/build_unified_v9.py --v72 "${MOTONLU_V72_WORK:-$HOME/motogps-build/MotoNLU/v72}" --v8e "${MOTONLU_V8E_WORK:-$HOME/motogps-build/MotoNLU/v8e-contextual}" --review "$HOME/bertino-v9b-revisione.zip" --out "$HOME/motogps-build/MotoNLU/v9-unified/candidate-v9b"
+```
+
+Condividere corpus_report.json; nessun training in questa fase. Otto test
+unitari e conversione dei corpus caricati passati, screening storico V5/V2
+completo via CLI ancora da verificare. Vedi [README V9](../scripts/offline_nlu/README_v9.md).
+
 ## BERTino V9 Unified — audit iniziale (15/12/2026)
 
 Esperimento separato, non sostituisce il modello Android. Da WSL, checkout pulito:
