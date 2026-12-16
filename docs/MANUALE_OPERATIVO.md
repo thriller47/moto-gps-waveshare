@@ -2,6 +2,31 @@
 
 **Aggiornato:** 16 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9e.5 — export nuovo benchmark (16/12/2026)
+
+Eseguire da **WSL Ubuntu**, nello stesso worktree e ambiente
+Python del training V9, con checkpoint B già presente. Non
+riaddestrare, non rigenerare il dataset, non avviare Android Studio.
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+"$HOME/motonlu-bertino-env/bin/python" -B -u scripts/offline_nlu/evaluate_v9e5.py export \
+  --work "$HOME/motogps-build/MotoNLU/v9-unified" \
+  --out /mnt/c/MotoGPS/bertino-v9e5.zip --threads 6
+```
+
+Condividere `C:\MotoGPS\bertino-v9e5.zip`. Se il file esiste,
+scegliere un nome nuovo con `--out`. L'export non include i pesi,
+esegue solo 64 inferenze CPU e conserva 72 scenari incluse 8
+variazioni di stato. Il controllo JVM (confronto anche col mapper
+route già presente) verrà effettuato qui, senza installare Kotlin
+sul PC utente. Test locale sintetico completato, non inferenza
+reale: rilevato limite comune sul consenso plurale allo sterrato.
+Il guard V9e.4 e il modello B restano congelati fino a misura
+reale; non installare ancora V9 su Android. Dettagli in
+[README V9](../scripts/offline_nlu/README_v9.md).
+
 ## BERTino V9e.4 — verifica policy, senza nuovo training (16/12/2026)
 
 Replay del già esportato `C:\MotoGPS\bertino-v9e3.zip`: eseguito

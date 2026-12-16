@@ -2,26 +2,78 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**16/12/2026 — V9e.4, policy Kotlin su emissioni reali congelate.**
+**16/12/2026 — V9e.5, benchmark nuovo e confronto mapper.**
 Valhalla unica integrazione `38232c7`, android-render-offload
-`b910a33` (ref verificati); hardware/strada invariati dall'handoff
-V9e.2. Branch sperimentale `bertino-v9-unified` (parent `8cd4f23`).
-V9-B, corpus, decoder Viterbi ed emissioni V9e.3 invariati.
-ZIP reale V9e.3 verificato: report baseline riprodotto identico,
-243/243 percorsi BIO/span UTF-16. V9e.4 corregge nel guard il veto
-esplicito di modifica, il target km del giro con ruolo erroneo,
-la curviness alta esplicita, i vincoli di unità/asfalto/autostrada.
-48/48 disposizioni attese (prima 46/48), 28/28 preview concordanti
-sulle annotazioni note dopo policy (prima 26/28), 0 preview
-indesiderate (prima 1). Accuratezza grezza immutata: 41/48 e
-167/195 validation. Test JVM effettivi: 102 BIO + 22 guard
-precedenti, 66 contrasti nuovi e 500/500 parità sintetica.
-Nessun training, APK, firmware, CI (0 run V9 pre-commit) o merge.
-Guard isolato, nessuna autorizzazione di esecuzione; risultati
-su casi noti, non un benchmark indipendente o prova Android.
-**Prossimo passo:** V9e.5 — confrontare su casi nuovi non visti
-la policy e il mapper legacy, poi definire adattatore del runtime
-con conferma e stato live; solo dopo valutare ONNX/latency Android.
+`b910a33`; stato strada/hardware invariato dall'handoff V9e.2.
+Branch `bertino-v9-unified` (parent `14b0f99`): V9-B e policy
+V9e.4 congelate. V9e.5 prepara 72 scenari annotati prima di
+inferenza (64 frasi distinte, 8 contrasti di stato), verifica
+collisioni esatte normalizzate con train/validation/V9e.3,
+export logits reali CPU e confronto su stesso input tra V9Guard
+e mapper route legacy NluIntentMapper (confidenza iniettata 1.0;
+non è inferenza V7.2). Controlli locali: 4 test Python, compilazione
+JVM reale e pipeline sintetica 72/72; oracle gold 72/72 esiti,
+35/36 preview concordanti; scoperto caso e5-006, consenso plurale
+alle strade bianche non recepito da entrambi i mapper. Errore
+sintetico iniettato e5-027 rilevato come preview indesiderata
+in entrambi. Nessun risultato neurale V9e.5 ancora disponibile.
+V9e.4 ultimo replay reale 243/243, 48/48 esiti, 28/28 preview
+concordanti; non modificato. Nessun training, APK, firmware, CI
+(0 run nel ramo pre-commit) o merge. **Prossimo passo:** eseguire
+export WSL su checkpoint B congelato e condividere
+`C:\MotoGPS\bertino-v9e5.zip`; eseguire check JVM qui, analizzare
+errori e confronto prima di modificare la policy o integrare.
+
+## V9e.5 — Nuovo benchmark a policy congelata (16/12/2026)
+
+v9e5_cases.txt: 18 route positive, 10 route negative, 18 contesti
+positivi, 10 negativi contestuali, 8 coppie stato e 8 robustness
+(4 route/4 contestuali). 64 frasi distinte, 72 stati. Gold intenti,
+span, preferenze note, quantità tipizzate, indice residuo ed esito
+fissati prima di inferenza reale. Zero collisioni esatte normalizzate
+con 40 frasi V9e.3 già verificato; train/validation verificabili
+in export WSL, escludere collisioni dalle metriche clean (non
+asserire indipendenza semantica o speech reale). Non riusare i
+nuovi casi come training. Non leggere challenge/legacy benchmark.
+
+evaluate_v9e5.py export verifica SHA checkpoint B, train e
+validation e metadata, carica strettamente encoder; inferenza
+per ciascuna delle 64 frasi una volta sola (stato non input),
+riusa emissioni per le 8 coppie. Tokenizzazione per inferenza
+senza gold; segnala eventuali span gold non rappresentabili.
+ZIP contiene TSV V9e.3 compatibile, records, manifest hash,
+provenienza e collisioni; nessun peso. check esegue V9Pipeline
+reale e V9e5Legacy.kt (NluIntentMapper, MotoNluCore, NluSimpleService,
+MotoAiRouteParser, CircularTourPlanner e ValhallaRouteLocations
+compilati davvero sul JVM con org.json 20240303). Legacy riceve
+solo input route rappresentabili: NEW_ROUTE -> POINT_TO_POINT,
+remap offset NluText senza perdita, confidence 1.0 esplicita sia
+per gold sia per predetto. REJECT/azioni contestuali e ruoli non
+supportati sono UNMAPPABLE, non rejection; report confronto
+paired su stessi casi e conteggio esclusi. Non è benchmark
+modelli V7.2/V8e, non è runtime/Android, nessuna mutazione.
+
+Report separa raw exact distinto (esclude duplicati stato e
+collisioni note), esiti, preview concordanti con valori annotati,
+preview sbagliate/indesiderate, copertura persa, oracle gold,
+confronto legacy route su pred/gold. Non conta semplicemente
+PREVIEW come correttezza, non usa oracle come verità indipendente.
+Strict no-wrong-preview è criterio diagnostico, non promozione
+automatica; esaminare comunque copertura/clarify e limiti.
+
+Test effettivi: 4 unittest, check Python sintassi, Kotlin 1.9.0/JRE21
++ org.json 20240303, test end-to-end sintetico marcato source
+synthetic_smoke (il check normale lo rifiuta), 72/72 percorsi BIO
+/span. Gold: 72/72 esiti, 35/36 preview concordanti, unica
+incongruenza e5-006 ("vanno bene anche le strade bianche":
+ASPHALT_ONLY mantenuto da entrambi nonostante consenso esplicito;
+conservativo ma semanticamente discordante). Iniettato errore
+NEW_ROUTE su domanda informativa e5-027: entrambi producono una
+preview indesiderata, correttamente rilevata dal report. Non
+modificare policy sulla suite prima di misurare output B reali.
+Nessun train/export reale locale: checkpoint è sul PC utente.
+Manuale e README aggiornati con export unico. V9Guard, decoder,
+mapper legacy e modello invariati. Nessun APK/CI/merge.
 
 ## V9e.4 — Consolidamento guard Kotlin (16/12/2026)
 

@@ -659,6 +659,68 @@ build/CI, model/ONNX update or navigation mutation. Next evaluate
 fresh held-out language and reconcile with the mapper/planner
 before connecting a preview-only runtime adapter.
 
+## V9e.5 — New held-out authored scenarios and paired legacy mapper
+
+Freeze V9-B, the V9e.4 guard and stable V7.2 mapper. New annotations
+in `v9e5_cases.txt`: 72 scenarios / 64 distinct phrases (18 route
+valid, 10 route negative, 18 contextual valid, 10 contextual
+negative, 8 same-phrase state contrasts, 8 robustness). Gold
+intent, spans, known preferences, quantities, pending index and
+expected disposition are set **before real inference**. No exact
+normalized overlap with V9e.3; export checks frozen train and
+validation too and reports/excludes overlaps for clean metrics.
+Not an independent natural speech sample or a guarantee against
+paraphrase contamination. Keep cases out of training.
+
+Run only this export on WSL with the previous frozen checkpoint:
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+"$HOME/motonlu-bertino-env/bin/python" -B -u scripts/offline_nlu/evaluate_v9e5.py export \
+  --work "$HOME/motogps-build/MotoNLU/v9-unified" \
+  --out /mnt/c/MotoGPS/bertino-v9e5.zip --threads 6
+```
+
+Share `C:\MotoGPS\bertino-v9e5.zip`. Choose a fresh name if
+it exists. CPU inference only, 64 unique texts; the identical
+emissions are reused for eight context/state contrasts. Gold
+boundaries audited separately from inference, not fed to model.
+No training, APK, challenge/legacy benchmark or weights in ZIP.
+
+The local `check` uses real Kotlin V9Bio/V9Guard and actual
+legacy NluIntentMapper/NluText/NluSimpleService/route schema (JVM,
+requires kotlinc/java and org.json JAR). It compares route
+predictions or gold projected without changing shared semantic
+roles, confidence explicitly 1.0 to isolate mapper behavior.
+Legacy `REJECT`, contextual commands, unsupported roles/lossy
+normalized offsets are UNMAPPABLE, not clarify. Paired metrics
+use the same mappable cases; all-route counts disclose exclusions.
+No V7.2/V8e neural inference or confidence gate evaluation.
+
+Optional local check for tool-equipped machine:
+
+```bash
+"$HOME/motonlu-bertino-env/bin/python" -B scripts/offline_nlu/evaluate_v9e5.py check \
+  --bundle /mnt/c/MotoGPS/bertino-v9e5.zip \
+  --out /mnt/c/MotoGPS/bertino-v9e5-report.json \
+  --json-jar /path/to/json-20240303.jar
+```
+
+Report measures distinct clean raw exact, group/state dispositions,
+known preview agreement including independently annotated quantities
+and indices, wrong/unwanted preview, lost valid coverage, gold-input
+oracle and paired route mapper results. No automatic runtime approval.
+Actual local tests: 4 Python tests and full synthetic JVM smoke,
+72/72 paths/spans; gold 72/72 expected dispositions, 35/36 known
+preview agreement (e5-006 plural permission for unpaved roads keeps
+asphalt in both mappers). Injected wrong route on an informational
+query e5-027 counted as unwanted preview in both. Source
+`synthetic_smoke` explicitly not accepted by normal real check.
+These are not real model results. Real WSL export pending; keep
+policy frozen until review. No changes to Android NLU runtime or
+training, APK, CI or integration.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and

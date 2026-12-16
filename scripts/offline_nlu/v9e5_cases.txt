@@ -1,0 +1,73 @@
+# group|domain|expected|editable|completed|destination|pending (semicolon)|intent|annotated phrase|known preferences (+/- comma)|expected quantities (key:value comma)|expected pending index
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Per andare a [DESTINATION:Finale Ligure] vorrei transitare da [WAYPOINT:Ceva] e [WAYPOINT:Calizzano]|+ASPHALT_ONLY||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|La meta è [DESTINATION:Saint-Véran], passando per [WAYPOINT:Colle dell'Agnello]|+ASPHALT_ONLY||
+route_valid|route|PREVIEW|1|0|Asti|Alba|NEW_ROUTE|Lasciamo il viaggio attuale e partiamo verso [DESTINATION:Ivrea]|||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Preferisco arrivare a [DESTINATION:Chiavari], evitando [REJECTED_LOCATION:Genova], niente autostrada|+AVOID_HIGHWAYS,+ASPHALT_ONLY||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Naviga fino a [DESTINATION:corso Francia 17, Torino]|+ASPHALT_ONLY||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Portami a [DESTINATION:Acqui Terme], vanno bene anche le strade bianche|-ASPHALT_ONLY||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Andiamo a [DESTINATION:Savona], non escludere l'autostrada|-AVOID_HIGHWAYS,+ASPHALT_ONLY||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Per [DESTINATION:Imperia] vorrei tante curve e niente autostrada|+CURVY_HIGH,+AVOID_HIGHWAYS,+ASPHALT_ONLY||
+route_valid|route|PREVIEW|0|0|||ROUND_TRIP|Parto e torno qui, fammi un circuito da [DURATION:centoventi chilometri]|+ASPHALT_ONLY|TARGET_DISTANCE_KM:120|
+route_valid|route|PREVIEW|0|0|||ROUND_TRIP|Mi resta [DURATION:un'ora e quaranta minuti] per un giro che torni alla partenza|+ASPHALT_ONLY|TARGET_DURATION_MIN:100|
+route_valid|route|PREVIEW|0|0|||ROUND_TRIP|Giro circolare di [DURATION:90 km], vorrei vedere un castello|+TOURIST_CASTELLO,+ASPHALT_ONLY|TARGET_DISTANCE_KM:90|
+route_valid|route|PREVIEW|0|0|||ROUND_TRIP|Un anello da [DURATION:tre ore] passando per [WAYPOINT:Colle della Maddalena]|+ASPHALT_ONLY|TARGET_DURATION_MIN:180|
+route_valid|route|PREVIEW|0|0|||NEARBY_SERVICE|Mi cerchi un albergo qui nei dintorni|+POI_HOTEL,-POI_FUEL,-POI_CAFE,-POI_BAR,-POI_RESTAURANT||
+route_valid|route|PREVIEW|0|0|||NEARBY_SERVICE|Cercami un bar vicino a me|+POI_BAR,-POI_CAFE,-POI_FUEL,-POI_HOTEL,-POI_RESTAURANT||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Trovami una trattoria a [DESTINATION:Saluzzo]|+POI_RESTAURANT,-SERVICE_ALONG_ROUTE,-MIDPOINT||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Andiamo a [DESTINATION:Sanremo] fermandoci a prendere benzina a [STOP_LOCATION:Garessio]|+POI_FUEL,+SERVICE_ALONG_ROUTE,-MIDPOINT||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Verso [DESTINATION:Biella] vorrei pranzare a metà strada|+POI_RESTAURANT,+SERVICE_ALONG_ROUTE,+MIDPOINT||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Per [DESTINATION:Chieri] evita l'autostrada ma usala se impieghi oltre [DURATION:due ore e mezza]|+AVOID_HIGHWAYS,+HIGHWAY_THRESHOLD|HIGHWAY_MAX_DURATION_MIN:150|
+route_negative|route|NO_ACTION|0|0|||NO_ACTION|Oggi non partiamo, era soltanto un'idea|||
+route_negative|route|NO_ACTION|0|0|||NO_ACTION|Ieri sono stato a Pinerolo con la moto|||
+route_negative|route|NO_ACTION|1|0|Asti|Alba|NO_ACTION|Il giro attuale mi va benissimo così|||
+route_negative|route|CLARIFY|0|0|||REJECT|Forse andiamo a Mondovì oppure a Fossano, devo decidere|||
+route_negative|route|CLARIFY|0|0|||REJECT|Fammi un percorso verso sud ma non so ancora dove|||
+route_negative|route|CLARIFY|0|0|||REJECT|Portami a Busca senza autostrada e usa pure l'autostrada|||
+route_negative|route|CLARIFY|0|0|||REJECT|Organizza un anello, accetto lo sterrato ma evita ogni tratto sterrato|||
+route_negative|route|CLARIFY|0|0|||REJECT|Fammi un giro e poi cerca un hotel qui vicino|||
+route_negative|route|CLARIFY|0|0|||REJECT|Quanto dista Dronero da Cuneo|||
+route_negative|route|CLARIFY|0|0|||REJECT|Per arrivare a Saluzzo prendi l'autostrada solo se risparmio venti minuti|||
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|STOP_COFFEE|Fra [STOP_TIME:ventidue minuti] mi berrei volentieri un caffè||STOP_TIME:22|
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|STOP_COFFEE|Organizza una pausa espresso [STOP_SOON:al più presto] senza perdere oltre [MAX_EXTRA_TIME:sei minuti]||MAX_EXTRA_TIME:6|
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|STOP_FUEL|Prima di finire la benzina programmiamo il pieno tra [STOP_DISTANCE:quarantacinque chilometri]||STOP_DISTANCE:45|
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|STOP_FUEL|Cerca lungo questa rotta un distributore [STOP_HALF:a metà del viaggio]|||
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|STOP_FOOD|Pranziamo dopo [STOP_TIME:un'ora] di viaggio, massimo [MAX_EXTRA_DISTANCE:quattro km] in più||MAX_EXTRA_DISTANCE:4,STOP_TIME:60|
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|STOP_FOOD|Fermiamoci a mangiare dopo [STOP_DISTANCE:12 km] e non allunghiamo di oltre [MAX_EXTRA_TIME:5 minuti]||MAX_EXTRA_TIME:5,STOP_DISTANCE:12|
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|STOP_VIEWPOINT|Per una foto scegli una sosta panoramica tra [STOP_DISTANCE:25 chilometri]||STOP_DISTANCE:25|
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|STOP_VIEWPOINT|Vorrei fermarmi a un belvedere [STOP_SOON:il prima possibile]|||
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|ADD_PLACE|Prima di Nizza facciamo anche tappa a [WAYPOINT:La Brigue]|||
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|ADD_PLACE|Metti [WAYPOINT:Peillon] tra le fermate da fare|||
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|REPLACE_DESTINATION|Lascerei tutte le tappe, l'arrivo adesso deve essere [DESTINATION:Villefranche-sur-Mer]|||
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|REPLACE_DESTINATION|Al posto di [PREVIOUS_PLACE:Nizza] scegli come destinazione [DESTINATION:Cannes]|||
+context_valid|context|PREVIEW|1|1|Nizza|Tenda;Breil;Saorge|REMOVE_STOP|Elimina dalla lista delle soste [STOP_NAME:Saorge]|||2
+context_valid|context|PREVIEW|1|1|Nizza|Tenda;Breil;Saorge|REMOVE_STOP|La tappa numero [STOP_NUMBER:tre] non serve, toglila|||1
+context_valid|context|PREVIEW|1|1|Nizza|Tenda;Breil;Saorge|REMOVE_NEXT|Andiamo direttamente alla successiva saltando la prima fermata residua|||0
+context_valid|context|PREVIEW|1|1|Nizza|Tenda;Breil;Saorge|MOVE_UP|Fai precedere di una posizione la tappa [STOP_NUMBER:quattro]|||2
+context_valid|context|PREVIEW|1|1|Nizza|Tenda;Breil;Saorge|MOVE_DOWN|Ritarda di un posto la [STOP_NUMBER:seconda] tappa|||0
+context_valid|context|PREVIEW|1|0|Nizza|Tenda;Breil|STOP_COFFEE|Sosta caffè fra [STOP_TIME:20 minuti], con una deviazione massima di [MAX_EXTRA_TIME:7 minuti] e [MAX_EXTRA_DISTANCE:3 km]||MAX_EXTRA_DISTANCE:3,MAX_EXTRA_TIME:7,STOP_TIME:20|
+context_negative|context|NO_ACTION|1|0|Nizza|Tenda;Breil|NO_ACTION|Mi raccomando, la prossima tappa rimane|||
+context_negative|context|NO_ACTION|1|0|Nizza|Tenda;Breil|NO_ACTION|Non devi eliminare la fermata di Tenda|||
+context_negative|context|NO_ACTION|1|0|Nizza|Tenda;Breil|NO_ACTION|Non aggiungere altre soste, proseguiamo|||
+context_negative|context|NO_ACTION|1|0|Nizza|Tenda;Breil|NO_ACTION|Un caffè l'abbiamo già preso, non mi serve|||
+context_negative|context|NO_ACTION|1|0|Nizza|Tenda;Breil|NO_ACTION|Non voglio che tu salti la prossima sosta|||
+context_negative|context|CLARIFY|1|0|Nizza|Tenda;Breil|REJECT|Togli la fermata dopo quella che avevamo detto|||
+context_negative|context|CLARIFY|1|0|Nizza|Tenda;Breil|REJECT|Aggiungi La Brigue e poi cancella Breil|||
+context_negative|context|CLARIFY|1|0|Nizza|Tenda;Breil|REJECT|Sposta una delle tappe indietro, quella di cui parlavamo|||
+context_negative|context|CLARIFY|1|0|Nizza|Tenda;Breil|REJECT|Cerca una sosta per mangiare o per fare benzina|||
+context_negative|context|CLARIFY|1|0|Nizza|Tenda;Breil|REJECT|Non saltare Tenda, invece salta Breil|||
+state|context|CLARIFY|0|0|||STOP_COFFEE|Fra [STOP_TIME:ventidue minuti] mi berrei volentieri un caffè|||
+state|context|CLARIFY|0|0|||ADD_PLACE|Metti [WAYPOINT:Peillon] tra le fermate da fare|||
+state|context|CLARIFY|1|0|Menton|Tenda;Breil|REPLACE_DESTINATION|Al posto di [PREVIOUS_PLACE:Nizza] scegli come destinazione [DESTINATION:Cannes]|||
+state|context|CLARIFY|1|1|Nizza|Saorge;Saorge|REMOVE_STOP|Elimina dalla lista delle soste [STOP_NAME:Saorge]|||
+state|context|CLARIFY|1|3|Nizza|Saorge|REMOVE_STOP|La tappa numero [STOP_NUMBER:tre] non serve, toglila|||
+state|context|CLARIFY|1|3|Nizza|Saorge|MOVE_UP|Fai precedere di una posizione la tappa [STOP_NUMBER:quattro]|||
+state|context|CLARIFY|1|1|Nizza|Tenda|MOVE_DOWN|Ritarda di un posto la [STOP_NUMBER:seconda] tappa|||
+state|context|CLARIFY|1|3|Nizza||REMOVE_NEXT|Andiamo direttamente alla successiva saltando la prima fermata residua|||
+robustness|route|CLARIFY|0|0|||REJECT|Fammi un circuito di 20 km|||
+robustness|route|CLARIFY|0|0|||REJECT|Organizza un anello di 125,5 km|||
+robustness|route|CLARIFY|0|0|||REJECT|Un giro circolare di 90 km oppure un'ora|||
+robustness|route|CLARIFY|0|0|||REJECT|Fammi un anello da meno di 60 km|||
+robustness|context|CLARIFY|1|0|Nizza|Tenda;Breil|REJECT|Sosta caffè fra zero minuti|||
+robustness|context|CLARIFY|1|0|Nizza|Tenda;Breil|REJECT|Fermati a fare il pieno tra +15 km|||
+robustness|context|CLARIFY|1|0|Nizza|Tenda;Breil|REJECT|Pranzo fra 25 minuti, tollero 61 minuti di deviazione|||
+robustness|context|CLARIFY|1|0|Nizza|Tenda;Breil|REJECT|Una pausa fra due ore e novanta minuti|||
