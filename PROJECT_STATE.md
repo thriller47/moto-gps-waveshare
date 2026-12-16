@@ -2,6 +2,75 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**16/12/2026 — V9e.2, prototipo Kotlin decoder e guard di anteprima.**
+Valhalla unica integrazione `38232c7`, android-render-offload `b910a33`
+(ref verificati), correzione geometria/snapshot `c326b38` e ultimo
+test strada positivo 15/12 riportato dall'utente, nuova prova parità
+ON ancora pendente secondo handoff. Ramo `bertino-v9-unified`
+(parent `2e8c667`): report WSL V9e.1 verificato, greedy/Viterbi
+5197/5474 -> 5214/5474 full exact, +17, nessuna regressione,
+41 -> 0 righe BIO irregolari. Validation195 164 -> 167.
+V9-B pesi congelati, A conservato. V9e.2 aggiunge V9Bio.kt e V9Guard.kt
+non collegati al runtime; decisioni solo NO_ACTION/CLARIFY/PREVIEW.
+Test JVM reali locali con kotlinc 1.9.0/JRE21: 102 percorsi BIO
+(100 ottimo esaustivo) e 22 scenari guard, parità esatta Python/Kotlin
+500/500 sintetici a 29 etichette; blob confrontati. Nessun build APK,
+test Android, modifica BLE/ESP32, CI o training; zero Actions sul
+ramo prima del commit. Non ancora parità su logits reali né benchmark
+policy su contesti indipendenti. **Prossimo passo:** V9e.3 testare
+decoder su logits reali e guard su scenari di navigazione con stato
+esplicito e copertura/clarify separati, adattare mapper esistente;
+non attivare esecuzione o sostituire V7.2 prima dei gate.
+
+## V9e.2 — Prototipo Kotlin e verifica JVM (16/12/2026)
+
+Report V9e.1 utente (checkpoint B SHA256
+2768a0090913389c047438e0728509cf95df626613261eec31d3eadb1892d7b7):
+5197 corretti in entrambe, 260 errati in entrambe, 17 recuperati e
+0 regressioni su 5474; BIO 41->0; validation 84,10->85,64%,
+span F1 88,83->93,30%, FP span 27->14, intenti 179/195 invariati,
+4/26 falsi intenti eseguibili grezzi invariati. Challenge esclusa.
+Promosso Viterbi come baseline sperimentale, non runtime stabile.
+
+V9Bio.kt implementa medesimo DP Python a logits Double, vincolo
+I-role, special token, overlap e tie-break; non cambia intenti/pref.
+V9Guard.kt è preflight puro JVM e non autorizza alcuna mutazione.
+NO_ACTION scarta tutto; REJECT chiarisce; ruoli/cardinalità, offset
+UTF-16 (convertire code point esterni), stato editabile, tappe
+residue numerazione assoluta e nome univoco, limiti spostamento,
+destinazione precedente, conflitti tra ruoli e preferenze.
+Ignora TUTTE le preferenze grezze per comandi contestuali, che
+non hanno supervisione preferenze completa. Quantità intere,
+minuti/ore e km, limiti da SmartStopRequest.validate (1..600
+min, 1..500 km, budget 1..60 min/1..50 km). Parser numerico
+adattato da ContextualNlu, duplicazione temporanea per test isolato,
+non modifica il legacy. Nessuna correzione silenziosa dei ruoli;
+nessun default operativo inventato se manca una quantità.
+PREVIEW non è permesso di eseguire: stato da ricontrollare
+alla conferma, necessaria ancora mappatura nel runtime.
+Guard incompleto: non verifica semantica negazioni/multipli,
+completezza dei numeri omessi, timing SOON/HALF in linguaggio,
+durata/distanza giro, autorizzazioni asfalto/autostrada o budget
+su routing reale; recuperare NluIntentMapper e SmartStopBudget
+prima di deployment. Nessuna soglia arbitraria di confidenza.
+Non presumere che 22 scenari equivalgano ad affidabilità su strada.
+
+Verifica locale effettiva: scripts/offline_nlu/verify_v9e2.py
+compila solo 2 file Kotlin produzione e 2 harness con kotlinc
+1.9.0/JRE21, 102 BIO path (100 brute-force optimum),
+22 scenari guard, 500 fixture Python/Kotlin identiche
+(29 label, tie/float/offset speciali e sovrapposti). Stesso codice
+pubblicato, blob hash verificati. Non Android/Gradle, nessun accesso
+checkpoint. Procedura facoltativa WSL se kotlinc/java in PATH.
+Non installare tool solo per ripetere verifica già passata.
+V9e.3: parità su logits reali, scenari con stato annotato separato
+dal gold linguistico, misurare falsi intenti, chiarimenti e
+perdita copertura, non confondere preview con esecuzione.
+Priorità comandi naturali, non ottimizzazione su assurdità.
+Manuale e README aggiornati. Nessun merge.
+
+## V9e.1 — Stato precedente (16/12/2026)
+
 **16/12/2026 — V9e.1, decoder BIO vincolato a pesi invariati.**
 Valhalla unica integrazione (ultimo riferimento noto `38232c7`, solo AGENTS);
 `android-render-offload` (ultimo riferimento noto `b910a33`) conserva

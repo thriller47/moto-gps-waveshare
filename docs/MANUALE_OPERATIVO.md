@@ -2,6 +2,24 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9e.2 — prototipo Kotlin (16/12/2026)
+
+Test JVM locali effettivamente passati: 102 percorsi BIO, 22 scenari
+guard, 500/500 parità sintetica Python/Kotlin. Riproduzione facoltativa
+solo se `kotlinc` e `java` sono già disponibili in PATH:
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+"$HOME/motonlu-bertino-env/bin/python" -B scripts/offline_nlu/verify_v9e2.py
+```
+
+Nessuna build Android necessaria. Non installare altri strumenti solo
+per ripetere il test già eseguito. Prototipo non collegato al runtime,
+PREVIEW non autorizza esecuzione; V9e.3 parità logits reali e verifica
+policy su contesti espliciti ancora pendenti. Nessun training.
+Vedi [README V9](../scripts/offline_nlu/README_v9.md).
+
 ## BERTino V9e.1 — decoder BIO vincolato (16/12/2026)
 
 Baseline sperimentale V9-B congelata, A conservato. Da worktree V9:

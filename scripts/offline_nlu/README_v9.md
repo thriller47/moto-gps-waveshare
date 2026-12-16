@@ -510,6 +510,48 @@ regex parser as a replacement for neural semantics. Next: evaluate
 decoder effect before V9e.2 policy adaptation and parity tests. No
 Kotlin, Android/ESP32, CI or export change yet.
 
+## V9e.2 — Isolated Kotlin BIO and operational preflight
+
+User V9e.1 report: 5197/5474 -> 5214/5474 known full exact, 17
+recoveries, zero regressions; 41 -> 0 BIO issue rows. Validation195
+164 -> 167, span F1 88.83% -> 93.30%. Intent and preferences unchanged.
+Retain Viterbi for experimental V9-B, no change to weights.
+
+V9Bio.kt is the JVM equivalent of the Python constrained decoder.
+V9Guard.kt is a pure Kotlin experimental preflight, not wired to
+the app. NO_ACTION discards slots/preferences, REJECT clarifies,
+PREVIEW is never an execution authorization. Validates UTF-16
+span offsets, compatible roles/cardinality, editable route state,
+unique remaining stops and absolute indices, move boundaries,
+previous destination, integer timing/budgets (SmartStopRequest
+ranges), route preference conflicts. Contextual predictions
+discard all untrained preference logits rather than mutate route
+settings. Numeric helper adapted from ContextualNlu for isolation;
+legacy files unchanged, consolidate before deployment.
+No automatic reinterpretation or slot invention. Remaining gaps:
+route duration/distance and surface/highway rules from NluIntentMapper,
+missing quantities, semantic negation and compound requests, full
+SmartStopBudget validation on actual route and stale-state protection.
+Do not consider PREVIEW evidence of correct interpretation.
+
+Actual local standalone JVM verification with kotlinc 1.9.0/JRE21:
+102 BIO paths (100 exhaustive optimum checks), 22 guard scenarios,
+500/500 exact synthetic Python/Kotlin paths with all 29 labels.
+No Android/Gradle build or real checkpoint logits parity yet.
+Optional reproduction if kotlinc and java are already on PATH:
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+"$HOME/motonlu-bertino-env/bin/python" -B scripts/offline_nlu/verify_v9e2.py
+```
+
+No need to install additional tooling solely to repeat the passed
+local check. V9e.3 will need real emissions, independently annotated
+route-state scenarios, coverage and clarification counts, and
+existing mapper/planner checks before runtime integration.
+No training, APK, firmware or CI in this stage.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and
