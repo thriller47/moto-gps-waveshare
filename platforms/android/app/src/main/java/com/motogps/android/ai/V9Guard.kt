@@ -39,8 +39,8 @@ internal object V9Guard {
     private val ordinals = listOf("prima", "seconda", "terza", "quarta", "quinta", "sesta", "settima", "ottava", "nona", "decima")
     private fun number(s: String) = s.toIntOrNull() ?: numbers[s]
     private fun ordinal(s: String): Int? = (number(s) ?: (ordinals.indexOf(s) + 1)).takeIf { it in 1..32 }
-    private val distance = Regex("^(\\d+|[\\p{L}]+) (?:km|chilometr[oi]|kilometr[oi])$")
-    private fun km(s: String) = distance.matchEntire(s)?.groupValues?.get(1)?.let(::number)
+    private val distance = Regex("^(?:(\\d+) ?|([\\p{L}]+) )(?:km|chilometr[oi]|kilometr[oi])$")
+    private fun km(s: String) = distance.matchEntire(s)?.let { number(it.groupValues[1].ifEmpty { it.groupValues[2] }) }
     private fun minutes(s: String): Int? {
         if (s in setOf("mezz ora", "mezza ora")) return 30
         if (s in setOf("un quarto d ora", "un quarto di ora")) return 15
@@ -55,6 +55,95 @@ internal object V9Guard {
     }
     private fun clarify(reason: String) = V9Decision(V9Disposition.CLARIFY, reason)
 
+    // Keep the original emissions and UTF-16 spans untouched. Rules operate on
+    // a separate view of the command, masking names before matching language.
+    private fun mask(p: V9Input, keepQuantities: Boolean = false): String {
+        val text = StringBuilder(p.text)
+        p.slots.asReversed().filter {
+            !keepQuantities || it.role !in setOf("DURATION", "MAX_EXTRA_DISTANCE")
+        }.forEach { text.replace(it.start, it.end, " ".repeat(it.end - it.start)) }
+        return text.toString()
+    }
+
+    // Negation of an edit is not consent to execute it. A second edit verb in
+    // the same command is ambiguous; don't turn a compound request into a
+    // different action. In particular "non so il nome" is NOT a veto.
+    private val editVerb = "(?:salt(?:are|arla|arlo|arle|arli|iam[oa]|ate|a)|" +
+        "togli(?:ere|erla|erlo|erle|erli|amo)?|rimuov(?:ere|erla|erlo|e|iamo)|" +
+        "cancell(?:are|arla|arlo|a|iamo)|elimin(?:are|arla|arlo|a|iamo)|" +
+        "spost(?:are|arla|arlo|a|iamo)|anticip(?:are|arla|arlo|a|iamo)|" +
+        "posticip(?:are|arla|arlo|a|iamo)|aggiung(?:ere|erla|erlo|i|iamo)|" +
+        "inser(?:ire|irla|irlo|isci|iamo)|cambi(?:are|arla|arlo|a|amo)|" +
+        "sostitu(?:ire|irla|irlo|isci|iamo))"
+    private val negatedEdit = Regex("\\bnon (?:(?:devi|voglio|puoi) )?(?:la |lo |le |li )?$editVerb\\b")
+    private val anyEdit = Regex("\\b(?:$editVerb|metti|portami|raggiungi|andiamo)\\b")
+    private val conditional = Regex("\\b(?:forse|se|non so|non sono sicuro|anziche|invece|tranne|a meno che)\\b")
+
+    // The existing CircularTourPlanner accepts 30..300 km; keep this
+    // standalone JVM preflight independent of Android/Valhalla dependencies.
+    // Reconcile against the planner again when wiring to the runtime.
+    private val loopKmRange = 30..300
+    private val loopAnchor = Regex("\\b(?:giro(?: ad anello)?|anello|circuito|percorso circolare) (?:di|da)$")
+    private val quantityMention = Regex("(?<![\\p{L}\\p{N}])(?:\\d+\\s*|[\\p{L}]+\\s+)(?:km|chilometr[oi]|kilometr[oi]|or[ae]|minut[oi])\\b|\\b(?:mezz['’]ora|un quarto d['’]ora)\\b", RegexOption.IGNORE_CASE)
+    private val invalidQuantity = Regex("\\d[.,]\\d|[-−+]\\s*\\d")
+    private val uncertainQuantity = Regex("\\b(?:non(?: di| da)?|anziche|invece di|meno di|piu di|oltre|almeno)\\s*$")
+
+    // Only explicit loop-target wording can repair a single misplaced
+    // MAX_EXTRA_DISTANCE span; never reinterpret an actual detour allowance.
+    private fun loopDistanceRepair(p: V9Input, masked: String): V9Slot? {
+        if (p.intent != "ROUND_TRIP") return null
+        val slot = p.slots.singleOrNull { it.role == "MAX_EXTRA_DISTANCE" } ?: return null
+        if (p.slots.any { it.role in stopRoles + "DURATION" && it !== slot }) return null
+        val before = fold(masked.substring(0, slot.start))
+        val after = fold(masked.substring(slot.end))
+        if (!loopAnchor.containsMatchIn(before) ||
+            Regex("\\b(?:non|forse|se|anziche|invece|devia\\w*|extra|massimo)\\b").containsMatchIn("$before $after") ||
+            km(fold(slot.text)) == null) return null
+        return slot
+    }
+
+    // Adapt the stable mapper's explicit highway/surface policy to the
+    // experimental guard. No POI or place is inferred by these rules.
+    private fun routePreferences(s: String, prefs: MutableSet<String>): String? {
+        fun permissionIsClear(pattern: Regex) =
+            !conditional.containsMatchIn(s) && !Regex("\\bnon\\b").containsMatchIn(pattern.replace(s, " "))
+        val surface = "(?:tratti sterrati|sterrato|strade bianche|ghiaia)"
+        val surfaceAllow = Regex("\\b(?:accetto(?: anche)?|va bene(?: anche)?|usa pure|puoi includere|non mi dispiace|non mi da fastidio|non voglio evitare) (?:i |le |lo |la |qualche |dei )?$surface\\b")
+        val surfaceDeny = Regex("\\b(?:evita|escludi|niente|non accetto|non voglio|senza|non usare) (?:i |le |lo |la )?$surface\\b")
+        val allowSurface = surfaceAllow.containsMatchIn(s.replace(Regex("\\bnon (?:accetto|va bene|puoi includere|usa pure)\\b"), "veto"))
+        val denySurface = surfaceDeny.containsMatchIn(s)
+        if (allowSurface && denySurface) return "conflicting_surface"
+        // Asphalt is the conservative default, even with noisy logits.
+        if (allowSurface && !denySurface && permissionIsClear(surfaceAllow)) prefs.remove("ASPHALT_ONLY")
+        else prefs.add("ASPHALT_ONLY")
+
+        val highway = "(?:l |la |le )?autostrad[ae]"
+        val hwAllow = Regex("\\b(?:usa pure|prendi pure|non evitare|non escludere) $highway\\b")
+        val hwDeny = Regex("\\b(?:non voglio|niente|evita|escludi|senza|non usare|non prendere) $highway\\b")
+        val allowHighway = hwAllow.containsMatchIn(s.replace(Regex("\\bnon (?:usa pure|prendi pure)\\b"), "veto"))
+        val denyHighway = hwDeny.containsMatchIn(s.replace(Regex("\\bnon (?:evitare|escludere)\\b"), "consenti"))
+        if (allowHighway && denyHighway) return "conflicting_highway"
+        if ("HIGHWAY_THRESHOLD" !in prefs) {
+            if (denyHighway) prefs.add("AVOID_HIGHWAYS")
+            if (allowHighway && permissionIsClear(hwAllow)) prefs.remove("AVOID_HIGHWAYS")
+        } else if (allowHighway || Regex("\\b(?:risparmi\\w*|guadagn\\w*)\\b").containsMatchIn(s) ||
+            !Regex("\\b(?:piu di|oltre|supera|superiamo|massimo|entro|impieg\\w*)\\b").containsMatchIn(s)) {
+            return "highway_threshold_ambiguous"
+        }
+
+        val highCurves = Regex("\\b(?:pien[oa] di curve|tantissime curve|tante curve|molte curve|molto tortuos[oa])\\b")
+        val lowCurves = Regex("\\b(?:poche curve|senza curve|meno curve|evita(?:re)? le curve|non (?:voglio|fare) (?:tante|molte) curve)\\b")
+        if (highCurves.containsMatchIn(s)) {
+            if (lowCurves.containsMatchIn(s) || conditional.containsMatchIn(s) ||
+                Regex("\\bnon (?:\\w+ ){0,3}(?:pien[oa] di curve|tantissime curve|tante curve|molte curve|molto tortuos[oa])\\b").containsMatchIn(s)) {
+                return "curviness_ambiguous"
+            }
+            prefs.removeAll { it.startsWith("CURVY_") }
+            prefs.add("CURVY_HIGH")
+        }
+        return null
+    }
+
     /** UTF-16 offsets from Kotlin tokenizer; external code-point offsets must be converted first. */
     fun check(p: V9Input, state: V9RouteState): V9Decision {
         if (p.intent == "NO_ACTION") return V9Decision(V9Disposition.NO_ACTION, "no_action")
@@ -66,7 +155,17 @@ internal object V9Guard {
                 p.text.substring(s.start, s.end) != s.text || s.text.isBlank()) return clarify("invalid_offsets")
             end = s.end
         }
-        val by = p.slots.groupBy { it.role }
+        val language = fold(mask(p))
+        if (p.intent in edits && negatedEdit.containsMatchIn(language)) {
+            if (anyEdit.containsMatchIn(negatedEdit.replace(language, " ")) || conditional.containsMatchIn(language)) {
+                return clarify("negated_compound_edit")
+            }
+            return V9Decision(V9Disposition.NO_ACTION, "explicit_edit_veto")
+        }
+        val quantityText = mask(p, keepQuantities = true)
+        val repaired = loopDistanceRepair(p, quantityText)
+        val effectiveSlots = p.slots.map { if (it === repaired) it.copy(role = "DURATION") else it }
+        val by = effectiveSlots.groupBy { it.role }
         fun n(role: String) = by[role]?.size ?: 0
         fun value(role: String) = by[role]?.singleOrNull()?.text
         fun only(vararg roles: String) = by.keys.all { it in roles }
@@ -75,8 +174,8 @@ internal object V9Guard {
         if (context && state.completed !in 0..32) return clarify("invalid_route_state")
         val quantities = mutableMapOf<String, Int>()
         var index: Int? = null
-        val prefs = if (context) emptySet() else p.preferences
-        if (context && Regex("\\d[.,]\\d|[-−+]\\s*\\d").containsMatchIn(p.text)) return clarify("unsupported_quantity")
+        val prefs = if (context) mutableSetOf() else p.preferences.toMutableSet()
+        if (context && invalidQuantity.containsMatchIn(p.text)) return clarify("unsupported_quantity")
         when (p.intent) {
             "ADD_PLACE" -> if (!only("WAYPOINT") || n("WAYPOINT") != 1) return clarify("waypoint_required")
             "REPLACE_DESTINATION" -> {
@@ -116,9 +215,37 @@ internal object V9Guard {
                     if (!only("DESTINATION", "WAYPOINT", "STOP_LOCATION", "DURATION", "REJECTED_LOCATION") ||
                         n("DESTINATION") != (if (p.intent == "NEW_ROUTE") 1 else 0) || n("WAYPOINT") > 8 || n("STOP_LOCATION") > 1 || n("DURATION") > 1) return clarify("route_slots_incompatible")
                     val rejected = by["REJECTED_LOCATION"].orEmpty().map { fold(it.text) }.toSet()
-                    if (p.slots.any { it.role in setOf("DESTINATION", "WAYPOINT", "STOP_LOCATION") && fold(it.text) in rejected }) return clarify("conflicting_places")
+                    if (effectiveSlots.any { it.role in setOf("DESTINATION", "WAYPOINT", "STOP_LOCATION") && fold(it.text) in rejected }) return clarify("conflicting_places")
+                    if (invalidQuantity.containsMatchIn(quantityText)) return clarify("unsupported_quantity")
+                    val target = by["DURATION"]?.singleOrNull()
+                    // Reject explicit quantities omitted by the neural head,
+                    // or additional quantities not covered by the one target.
+                    if (quantityMention.containsMatchIn(mask(p))) return clarify("unmapped_route_quantity")
+                    if (target != null) {
+                        val before = fold(quantityText.substring(0, target.start))
+                        val after = fold(quantityText.substring(target.end))
+                        if (p.intent == "ROUND_TRIP" && uncertainQuantity.containsMatchIn(before)) return clarify("ambiguous_loop_quantity")
+                        val distance = km(fold(target.text))
+                        val duration = minutes(fold(target.text))
+                        when {
+                            p.intent == "ROUND_TRIP" && distance != null -> {
+                                if (Regex("^(?:extra|in piu|di deviazione)\\b").containsMatchIn(after) ||
+                                    Regex("\\b(?:massimo|al massimo)\\s*$").containsMatchIn(before))
+                                    return clarify("ambiguous_loop_quantity")
+                                if (distance !in loopKmRange) return clarify("loop_distance_out_of_range")
+                                quantities["TARGET_DISTANCE_KM"] = distance
+                            }
+                            p.intent == "ROUND_TRIP" && duration != null -> quantities["TARGET_DURATION_MIN"] = duration
+                            p.intent == "NEW_ROUTE" && "HIGHWAY_THRESHOLD" in prefs && duration != null ->
+                                quantities["HIGHWAY_MAX_DURATION_MIN"] = duration
+                            else -> return clarify("invalid_route_quantity")
+                        }
+                    }
                 }
+                if (p.intent != "NEARBY_SERVICE") routePreferences(language, prefs)?.let { return clarify(it) }
                 if (prefs.count { it.startsWith("CURVY_") } > 1 || prefs.count { it.startsWith("POI_") } > 1) return clarify("conflicting_preferences")
+                if (n("STOP_LOCATION") == 1 && (prefs.none { it.startsWith("POI_") } || "SERVICE_ALONG_ROUTE" !in prefs || "MIDPOINT" in prefs))
+                    return clarify("stop_location_incompatible")
                 if ("MIDPOINT" in prefs && "SERVICE_ALONG_ROUTE" !in prefs || "SERVICE_ALONG_ROUTE" in prefs && prefs.none { it.startsWith("POI_") }) return clarify("service_preferences_incompatible")
                 if ("HIGHWAY_THRESHOLD" in prefs && (p.intent != "NEW_ROUTE" || "AVOID_HIGHWAYS" !in prefs || n("DURATION") != 1)) return clarify("highway_threshold_incompatible")
             }

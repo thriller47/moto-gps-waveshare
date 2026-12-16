@@ -607,6 +607,58 @@ including supplementary Unicode + 48 scenarios), exact BIO/span
 parity. Source blob hashes verified. Real checkpoint inference
 not run locally; WSL export pending. No new training, APK or merge.
 
+## V9e.4 — Guard semantics on the frozen real replay
+
+V9-B, corpus, BIO decoder and V9e.3 fixture format unchanged.
+The real V9e.3 report was reproduced exactly before modifying the
+policy. Explicit negative edits are NO_ACTION (or CLARIFY for
+recognized compound/conditional edits); do not veto every "non".
+Respect state checks and preserve positive destination replacement.
+Only single, explicitly anchored ROUND_TRIP distance targets may
+repair MAX_EXTRA_DISTANCE -> DURATION at policy time; actual stop
+detour budgets retain their original semantics. Return typed
+TARGET_DISTANCE_KM (30..300, from live CircularTourPlanner),
+TARGET_DURATION_MIN or HIGHWAY_MAX_DURATION_MIN; reject ambiguous,
+missing/incompatible explicit quantities, signed/decimal or mixed
+loop targets. The stable mapper's surface/highway constraints are
+adapted in the isolated guard, with safe asphalt default; explicit
+strong non-contradictory curve requests resolve CURVY_HIGH. Names
+are masked to avoid recovering preferences from addresses. These
+are limited, conservative semantic checks, not a general parser.
+The stable NluIntentMapper and Android runtime remain untouched.
+
+Reuse the previously exported ZIP. No WSL re-inference or new
+training is necessary. For optional reproduction with kotlinc
+and java already on PATH:
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+"$HOME/motonlu-bertino-env/bin/python" -B scripts/offline_nlu/verify_v9e4.py \
+  --bundle /mnt/c/MotoGPS/bertino-v9e3.zip \
+  --out /mnt/c/MotoGPS/bertino-v9e4-report.json
+```
+
+Choose a new output name if it exists. Actual local JVM tests
+(kotlinc 1.9.0/JRE21): 102 BIO paths, 22 existing guard scenarios,
+66 new policy contrasts with injected predictions, 500/500 synthetic
+Python/Kotlin paths, then 243/243 real BIO paths and spans. Gate
+passed: raw exact 167/195 validation, 41/48 authored scenarios
+unchanged; expected decisions 46/48 -> 48/48; normal known
+post-policy preview agreement 26/28 -> 28/28; unwanted previews
+1 -> 0, lost valid coverage 1 -> 0. Scenario-005 (120 min/high
+curves), -028 (75 km) and -030 (veto skip) corrected. The original
+V9e.3 report counters still mark both recovered previews as raw
+linguistic mismatches. Read the new `v9e4` section for post-policy
+agreement; it compares intent, annotated spans (allowing the
+explicit repair), known preferences, quantities and pending index,
+not unlabelled preferences or actual routing. No independent new
+neural benchmark: rules were chosen after seeing this replay and
+new contrasts are unit tests, not training data. No Android
+build/CI, model/ONNX update or navigation mutation. Next evaluate
+fresh held-out language and reconcile with the mapper/planner
+before connecting a preview-only runtime adapter.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and

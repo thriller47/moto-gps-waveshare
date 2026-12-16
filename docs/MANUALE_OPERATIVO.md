@@ -1,6 +1,33 @@
 # Moto Chat GPS — Manuale operativo
 
-**Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
+**Aggiornato:** 16 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
+
+## BERTino V9e.4 — verifica policy, senza nuovo training (16/12/2026)
+
+Replay del già esportato `C:\MotoGPS\bertino-v9e3.zip`: eseguito
+qui con esito positivo (243/243 parità BIO/span, 48/48 esiti
+attesi, 28/28 preview concordanti sulle annotazioni note, 0
+preview indesiderate). 66 nuovi contrasti policy passati. Il
+modello B e le predizioni grezze sono gli stessi di V9e.3. Non
+rigenerare il ZIP, non fare training, non compilare Android.
+
+Riproduzione facoltativa da WSL **solo se** `kotlinc` e `java`
+sono già nel PATH (nessun bisogno di installarli per ripetere
+un test già eseguito):
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+"$HOME/motonlu-bertino-env/bin/python" -B scripts/offline_nlu/verify_v9e4.py \
+  --bundle /mnt/c/MotoGPS/bertino-v9e3.zip \
+  --out /mnt/c/MotoGPS/bertino-v9e4-report.json
+```
+
+Il report deve avere un nome non esistente. `v9e4.acceptance_passed`
+deve essere true; i due errori linguistici delle preview recuperate
+restano conteggiati nel raw, distinto dall'accordo post-policy.
+Guard ancora sperimentale, PREVIEW non autorizza esecuzione;
+nessuna prova reale Android. Dettagli e limiti in [README V9](../scripts/offline_nlu/README_v9.md).
 
 ## BERTino V9e.3 — benchmark pipeline (16/12/2026)
 

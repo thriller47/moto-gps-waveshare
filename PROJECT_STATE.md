@@ -2,24 +2,76 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**16/12/2026 — V9e.3, banco prova pipeline offline.**
+**16/12/2026 — V9e.4, policy Kotlin su emissioni reali congelate.**
 Valhalla unica integrazione `38232c7`, android-render-offload
-`b910a33` ultimi ref verificati; stato hardware/strada invariato
-dall'ultimo handoff V9e.2. Ramo `bertino-v9-unified` (parent `d5a2f7c`):
-V9-B e Viterbi congelati. V9e.3 aggiunge export ZIP di 195 replay
-validation + 48 scenari (40 frasi distinte, 8 coppie di stato),
-runner JVM V9Bio/V9Guard e report separato per categoria.
-Localmente compilazione reale Kotlin, 243/243 fixture sintetiche
-con parità percorsi e span UTF-16, 48/48 disposizioni con predizioni
-gold. Test intero ZIP->JVM->report passato, blob verificati.
-Non sono logits reali né risultati di BERTino. Export reale su
-WSL ancora da eseguire; nessun checkpoint disponibile qui.
-Guard/mapper operativo invariato, non collegato al navigatore.
-Nessun training, APK, firmware, CI (0 run V9 prima del commit) o merge.
-**Prossimo passo:** utente esegue export e condivide
-`C:\MotoGPS\bertino-v9e3.zip`; eseguire check JVM sui logits
-reali, analizzare errori modello/guard e copertura prima di
-adattare mapper o decidere fine-tuning.
+`b910a33` (ref verificati); hardware/strada invariati dall'handoff
+V9e.2. Branch sperimentale `bertino-v9-unified` (parent `8cd4f23`).
+V9-B, corpus, decoder Viterbi ed emissioni V9e.3 invariati.
+ZIP reale V9e.3 verificato: report baseline riprodotto identico,
+243/243 percorsi BIO/span UTF-16. V9e.4 corregge nel guard il veto
+esplicito di modifica, il target km del giro con ruolo erroneo,
+la curviness alta esplicita, i vincoli di unità/asfalto/autostrada.
+48/48 disposizioni attese (prima 46/48), 28/28 preview concordanti
+sulle annotazioni note dopo policy (prima 26/28), 0 preview
+indesiderate (prima 1). Accuratezza grezza immutata: 41/48 e
+167/195 validation. Test JVM effettivi: 102 BIO + 22 guard
+precedenti, 66 contrasti nuovi e 500/500 parità sintetica.
+Nessun training, APK, firmware, CI (0 run V9 pre-commit) o merge.
+Guard isolato, nessuna autorizzazione di esecuzione; risultati
+su casi noti, non un benchmark indipendente o prova Android.
+**Prossimo passo:** V9e.5 — confrontare su casi nuovi non visti
+la policy e il mapper legacy, poi definire adattatore del runtime
+con conferma e stato live; solo dopo valutare ONNX/latency Android.
+
+## V9e.4 — Consolidamento guard Kotlin (16/12/2026)
+
+Baseline reale `bertino-v9e3.zip` SHA256
+`4cc9c1a2a0c4418177843f24e2cae351ae39848505bf5bde97f4c91da1578a6b`:
+check Kotlin riprodotto con kotlinc 1.9.0/JRE21, report identico
+al report utente. Normal 26/28 exact noto, 27/28 preview;
+negativi realistici 7/8 esiti, 1 preview indesiderata; tutti gli
+8 contrasti di stato e 4 robustness correttamente bloccati.
+
+V9Guard.kt conserva predizioni/span grezzi. Su testo mascherato
+(applicando offset UTF-16 validati), veto di azioni di edit
+esplicitamente negate: NO_ACTION senza indice/parametri, o
+CLARIFY se altra azione/condizione riconosciuta. Non usare
+"non" come veto generico: "non so il nome" resta una richiesta
+senza selettore, "non arriviamo più a X, sostituisci ..." resta
+valida solo se lo stato corrisponde. Riparazione locale del ruolo
+MAX_EXTRA_DISTANCE -> DURATION solo in ROUND_TRIP con un singolo
+span km e sintassi esplicita di obiettivo del giro, non budget
+di deviazione. Esporta quantità tipizzate TARGET_DISTANCE_KM
+(30..300 da CircularTourPlanner), TARGET_DURATION_MIN, e
+HIGHWAY_MAX_DURATION_MIN. Blocca quantità multiple/esplicite
+non coperte, incompatibili, decimali o segni; niente inferenze
+da numeri civici/nomi mascherati. Durata massima non equivale
+a risparmio. Adatta vincoli di NluIntentMapper: asfalto di
+default, permessi espliciti e non ambigui per sterrato/autostrada,
+contraddizioni -> CLARIFY; alto livello curve solo se testo
+esplicito e senza contrasto. Mapper stabile invariato; range
+separato nel prototipo, verificato contro sorgente planner nel
+runner; riconciliare in integrazione. Non è un parser generale
+per tutte le negazioni, ore, quantità o comandi composti.
+
+Risultato sullo stesso ZIP: 243/243 parità, 167/195 validation
+exact grezzo, 41/48 scenari exact grezzo, 48/48 esiti guard
+attesi; scenario-005 CURVY_HIGH e durata 120 min, scenario-028
+TARGET_DISTANCE_KM=75, scenario-030 NO_ACTION explicit_edit_veto.
+28/28 preview concordanti su intenti, span (incl. la riparazione
+esplicita), preferenze annotate note e quantità/indice rispetto
+all'oracle; 0 non volute, 0 richieste normali chiarite. Il campo
+wrong_preview del report storico resta 2 perché misura il raw;
+non confonderlo con accordo post-policy. I quattro gruppi restano
+separati; gli 8 contrasti di stato sono tutti bloccati. Gli altri
+errori grezzi non scompaiono. Nessun nuovo training/corpus e nessun
+accesso challenge/legacy: correzioni tarate sui casi già noti,
+non stima di generalizzazione. 66 test nuovi in V9e4Checks.kt
+con predizioni iniettate (non frasi per training), 22 guard/102
+BIO preesistenti, 500/500 sintetici, replay reale e gate
+verify_v9e4.py eseguiti localmente, tutti passati. Manuale/README
+aggiornati per ripetere sullo stesso ZIP senza inferenza. Nessuna
+build Android o test dispositivo/BLE; PREVIEW non esegue nulla.
 
 ## V9e.3 — Benchmark pipeline separato per uso realistico (16/12/2026)
 
