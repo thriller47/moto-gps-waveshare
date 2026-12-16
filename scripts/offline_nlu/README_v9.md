@@ -463,6 +463,53 @@ of uploaded original corpus verified with a stub converter, syntax
 checked. Real projection, tokenization and checkpoint inference remain
 to be verified in WSL. Freeze both models and do not tune on challenge.
 
+## V9e.1 — Frozen V9-B constrained BIO decoding
+
+User confirmed the hybrid model/Kotlin approach and the importance of
+realistic commands over deliberately implausible requests. Separate
+natural utterance coverage, realistic STT/negations, and malformed-input
+robustness. Do not remove difficult rows from frozen benchmarks or
+treat their synthetic frequency as real-world prevalence.
+V9d.3 user report: A/B challenge 40/45 each, positive legacy
+4835/5279 vs 5033/5279. B is the experimental baseline; retain A.
+
+v9_bio.py implements maximum summed-logit BIO Viterbi with legal
+same-role continuation and special-token boundaries. No new weights,
+intent conditioning, slot cardinality, confidence or preference change.
+Six actual local Python tests passed, including exhaustive optimum
+comparison on 50 small sequences. Tested core/test blob hashes match.
+The experimental evaluator compares both decoders on the same
+emissions from frozen B, replays validation195 and projects 5279
+positive legacy rows. Challenge and historical negative rows are
+excluded from evaluation here, never used for tuning. It checks the
+original greedy selection report, unchanged intent/preference outputs
+and no BIO issues in the constrained path. Semantic validity is not
+guaranteed by legal BIO. No real model inference tested here.
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_v9_bio.py && \
+"$PY" -B -u scripts/offline_nlu/evaluate_v9e1.py \
+  --work "$HOME/motogps-build/MotoNLU/v9-unified" --threads 6
+```
+
+Share `evaluation-v9e1/report.json` from the V9 work directory.
+Local Python decoder timing is diagnostic only, excluded from the
+immutable report. No training or checkpoint writes.
+
+Kotlin audit on V9 branch: MotoNluCore/Engine implement existing
+normalization, old decoder/asset ABI and fixture checks; NluIntentMapper
+has route/slot/cardinality, preference conflicts and duration/loop
+guards. ContextualNlu has conservative quantity/ordinal parsing and
+unique pending-stop resolution; SmartStopBudget validates actual
+detour and stop positioning. Adapt individual invariants and helpers
+to the new ABI; do not copy old confidence thresholds or the complete
+regex parser as a replacement for neural semantics. Next: evaluate
+decoder effect before V9e.2 policy adaptation and parity tests. No
+Kotlin, Android/ESP32, CI or export change yet.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and

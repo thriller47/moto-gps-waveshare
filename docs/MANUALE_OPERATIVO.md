@@ -2,6 +2,25 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9e.1 — decoder BIO vincolato (16/12/2026)
+
+Baseline sperimentale V9-B congelata, A conservato. Da worktree V9:
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B scripts/offline_nlu/test_v9_bio.py && \
+"$PY" -B -u scripts/offline_nlu/evaluate_v9e1.py \
+  --work "$HOME/motogps-build/MotoNLU/v9-unified" --threads 6
+```
+
+Condividere `evaluation-v9e1/report.json`. Confronto greedy/Viterbi
+su stessi logits, validation195 e 5279 positivi legacy; challenge
+non letta. 6 test locali decoder passati; CLI reale da verificare.
+Nessun training, salvataggio pesi o modifica Kotlin in questa fase.
+Vedi [README V9](../scripts/offline_nlu/README_v9.md).
+
 ## BERTino V9d.3 — valutazione congelata (15/12/2026)
 
 Training A/B completato (report utente), epoca migliore 3 per entrambi.

@@ -2,6 +2,77 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**16/12/2026 — V9e.1, decoder BIO vincolato a pesi invariati.**
+Valhalla unica integrazione (ultimo riferimento noto `38232c7`, solo AGENTS);
+`android-render-offload` (ultimo riferimento noto `b910a33`) conserva
+correzione geometria/snapshot `c326b38`, test con parità ON pendente
+secondo ultimo handoff Android. Ramo `bertino-v9-unified` (parent `51cd07f`):
+V9d.3 report utente conferma replay e challenge45, A/B 40/45 esatti,
+positivi legacy 4835/5279 vs 5033/5279. V9-B baseline sperimentale,
+A conservato; nessuna promozione. V9e.1 implementa Viterbi BIO puro
+Python, senza vincoli dipendenti dall'intento o riaddestramento.
+6/6 test locali reali (incluso confronto esaustivo su 50 sequenze);
+blob core/test identici al codice testato. Nuovo valutatore su
+validation195 e 5279 positivi legacy con stessi logits greedy/Viterbi,
+replay greedy esatto richiesto. CLI su pesi reali non eseguita qui.
+Audit Kotlin: esistono decoder, mapper conservativo, parser numerico,
+risoluzione tappe residue e verifica budget, da adattare a V9.
+Nessuna modifica Android/ESP32, build/CI, merge, export o training.
+**Prossimo passo:** eseguire evaluate_v9e1.py su WSL e condividere
+evaluation-v9e1/report.json; poi V9e.2 adattamento protetto della policy
+e test di parità Python/Kotlin. Tenere challenge fuori dal tuning.
+
+## V9e.1 — Decoder e priorità realistiche (16/12/2026)
+
+Utente approva approccio ibrido e sottolinea che richieste assurde sono
+improbabili. Separare qualità dei comandi naturali di guida, negazioni/
+ripensamenti/STT realistici e robustezza a input impossibili o multipli.
+Non ottimizzare sulla frequenza artificiale dei casi limite e non
+rimuovere retroattivamente casi dai benchmark congelati: misurare a parte
+rifiuti/chiarimenti, falsi comandi e perdita di copertura positiva.
+Non basta il confidence threshold. V9-B candidato principale congelato
+SHA256 2768a0090913389c047438e0728509cf95df626613261eec31d3eadb1892d7b7;
+A conservato. V9d.3 legacy diagnostica, non gold naturale indipendente.
+La challenge ha già evidenziato una negazione su cui B predice REMOVE_NEXT;
+non introdurre regole ad hoc per quella frase.
+
+v9_bio.py massimizza somma dei logits di un percorso BIO valido:
+I-R ammesso solo dopo B-R/I-R dello stesso ruolo, senza attraversare
+token speciali o offset sovrapposti; O imposto a token senza span.
+Nessun parametro nuovo, costo O(T*L), backtracking deterministico.
+Non impone cardinalità/compatibilità dei ruoli, non corregge semantica,
+non cambia intenti o preferenze; una sequenza BIO valida può essere
+semanticamente sbagliata. Test locali 6/6 con optimality brute-force
+su 50 casi, percorso legale, speciale, ruolo errato, overlap,
+input non finiti o schema errato. evaluate_v9e1.py carica solo B
+con hash e metadata verificati, confronta greedy e Viterbi sullo
+stesso forward (195 validation + 5279 positivi legacy); riporta
+metriche, errori, esiti appaiati, percorsi modificati; verifica
+confusion/preferenze immutate e zero problemi BIO. Greedy validation
+deve coincidere con il report selezione. Non accede alla challenge
+né valuta vecchi negativi come gold unificato. Timing Python solo
+diagnostico, escluso dall'output semantico riproducibile.
+Valutatore non eseguito con Transformers/checkpoint reali qui.
+
+Audit sorgenti Kotlin al ref 51cd07f (ramo V9, non nuova integrazione):
+MotoNluCore.kt gestisce normalizzazione, offset e decoder V7.2;
+MotoNluEngine.kt verifica manifest/asset e fixture ONNX, ABI legacy;
+NluIntentMapper.kt controlla confidence, cardinalità destinazione,
+tappe, stop/durata, ancore escluse, categorie servizi, MIDPOINT,
+HIGHWAY_THRESHOLD, contraddizioni asfalto/autostrada e range giro.
+ContextualNlu.kt contiene parser numerico conservativo (rifiuta segni/
+decimali, ordinale 1..32), validazione nomi/composti e resolve su tappe
+residue con nome univoco; SmartStopBudget.kt verifica inserimento,
+snap, deviazione e tempo/distanza di arrivo. Riutilizzare helper e
+invarianti verificati, non riusare alla cieca soglia .70 legacy,
+parser completo o ABI delle vecchie teste. V9e.2 dovrà validare
+intento/ruoli, numeri dal testo originale e stato navigazione senza
+inventare slot né eseguire modifiche ambigue. Test reali Android
+ancora da fare; nessun sorgente Kotlin modificato in questo commit.
+Manuale e README aggiornati.
+
+## V9d.3 — Stato precedente (15/12/2026)
+
 **15/12/2026 — V9d.3, addestramenti A/B completati, verifica congelata.**
 Valhalla unica integrazione (`38232c7`, solo AGENTS);
 `android-render-offload` `b910a33` conserva la correzione
