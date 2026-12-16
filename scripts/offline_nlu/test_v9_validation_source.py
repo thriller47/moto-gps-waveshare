@@ -19,6 +19,14 @@ class ValidationSourceTests(unittest.TestCase):
         self.assertEqual(validation_source(a,self.files),(self.expanded/'validation.jsonl',VALIDATION_SHA,VALIDATION_COUNT))
         self.assertEqual(VALIDATION_COUNT,195)
 
+    def test_v9g1_uses_only_normalized_pin(self):
+        from prepare_v9g1 import NORMALIZED_VAL_SHA
+        for mode in ('smoke','train'):
+            a=SimpleNamespace(mode=mode,pilot=self.pilot,validation_dir=None,v9g1=True)
+            self.assertEqual(validation_source(a,self.files),(self.pilot/'validation.jsonl',NORMALIZED_VAL_SHA,195))
+            a.validation_dir=self.expanded
+            with self.assertRaises(ValueError):validation_source(a,self.files)
+
     def test_no_pilot_fallback(self):
         a=SimpleNamespace(mode='train',pilot=self.pilot,validation_dir=None)
         with self.assertRaises(ValueError):

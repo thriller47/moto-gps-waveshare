@@ -2,6 +2,62 @@
 
 **Aggiornato:** 17 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9g.1 — corpus essenziale e training B (17/12/2026)
+
+Da WSL nel worktree V9. Conservare le cartelle V9 originali e il checkpoint
+V7.2, già usati nelle fasi precedenti. Il generatore riproduce 4000 righe
+normalizzate, verifica i pin e non sovrascrive corpus diversi. V9g.1 cambia
+solo il training offline; un nuovo output evita di toccare V9-B o V9f.4.
+La suite moto64 resta esclusa dalla selezione; la validation195 originale
+resta intatta, la copia normalizzata è la sola usata per il checkpoint.
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9 &&
+git pull --ff-only origin bertino-v9-unified &&
+PY="$HOME/motonlu-bertino-env/bin/python" &&
+WORK="$HOME/motogps-build/MotoNLU/v9-unified" &&
+V72="$HOME/motogps-build/MotoNLU/v72" &&
+S=scripts/offline_nlu &&
+"$PY" -B "$S/test_prepare_v9g1.py" &&
+"$PY" -B "$S/test_v9_validation_source.py" &&
+"$PY" -B "$S/test_v9f4_schedule.py" &&
+"$PY" -B "$S/test_v9_training.py" &&
+"$PY" -B "$S/test_v9f4_resume.py" &&
+"$PY" -B "$S/prepare_v9g1.py" --work "$WORK" --out "$WORK/candidate-v9g1" &&
+"$PY" -B -u "$S/train_motonlu_v9.py" smoke --v9g1 \
+  --pilot "$WORK/candidate-v9g1" --v72 "$V72" --threads 6 &&
+"$PY" -B -u "$S/train_motonlu_v9.py" train --v9g1 \
+  --pilot "$WORK/candidate-v9g1" --v72 "$V72" --threads 6 \
+  --variant B --out "$WORK/train-v9g1" &&
+cp "$WORK/train-v9g1/training-report.json" /mnt/c/MotoGPS/bertino-v9g1-report.json
+```
+
+Il primo smoke tokenizza tutte le 4195 righe con i due tokenizer pin e
+fa quattro update su B senza salvare checkpoint; il training effettivo
+parte da zero, 250 update/epoca, 75 warmup, 750 totali. Se un comando
+fallisce non proseguire; inviare l'errore. Se interrotto dopo la prima
+validazione, ripetere il solo comando train con `--resume`; se prima,
+usare un'altra cartella di output. Conservare gli snapshot. Condividere
+solo `C:\MotoGPS\bertino-v9g1-report.json` (non i pesi).
+
+Dopo il congelamento del candidato, il confronto raw e normalizzato
+sugli stessi testi si può eseguire separatamente per ciascun modello:
+
+```bash
+for C in baseline 12k v9g1; do
+  "$PY" -B -u "$S/evaluate_v9g1.py" --work "$WORK" \
+    --candidate-dir "$WORK/candidate-v9g1" --checkpoint "$C" --threads 6 \
+    --out "/mnt/c/MotoGPS/bertino-v9g1-eval-$C.json" || break
+done
+```
+
+I tre checkpoint devono essere disponibili. Scegliere nuovi nomi report
+per una ripetizione. Non usare risultati moto64 per tuning. Confronto
+solo testuale, nessuna misura policy/Android. Prima di promuovere il
+modello sono necessari replay V9f.2 col suo hash reale e controlli JVM,
+ONNX e Android. Il generatore e i pin sono verificati localmente; i
+comandi con torch e i checkpoint effettivi sono da eseguire su WSL.
+
 ## BERTino V9f.5 — valutazione del checkpoint 12k selezionato
 
 Da WSL, usare il checkpoint train-v9f4-12k-matched con best_update 2218.

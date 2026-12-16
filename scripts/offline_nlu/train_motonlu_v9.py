@@ -25,6 +25,10 @@ INITIAL_HEAD_SHA = 'c6c217b992419ef072ef6f2f3dd14e670fc26242a87529b189cbac53392a
 
 
 def validation_source(a, files):
+    if getattr(a,'v9g1',False):
+        from prepare_v9g1 import NORMALIZED_VAL_SHA
+        require(a.validation_dir is None,'V9g.1 uses only its pinned normalized validation')
+        return a.pilot/'validation.jsonl', NORMALIZED_VAL_SHA, VALIDATION_COUNT
     if a.mode == 'smoke':
         require(a.validation_dir is None, 'Smoke uses the original pinned pilot validation')
         return a.pilot / 'validation.jsonl', *files['validation.jsonl']
@@ -113,7 +117,7 @@ def summary(m):
 def smoke(a,tok,encoded,val,val_encoded,observed):
     from preflight_motonlu_v9 import head_hash
     result={}
-    for variant in ('A','B'):
+    for variant in (('B',) if getattr(a,'v9g1',False) else ('A','B')):
         model,shape,head=initialize(variant,a,tok,observed)
         before=parameter_hash(model.encoder)
         optimizer=make_optimizer(model)
@@ -126,9 +130,12 @@ def smoke(a,tok,encoded,val,val_encoded,observed):
                              encoder_changed=True,heads_changed=True,validation=summary(m))
         del model,optimizer,scheduler
         gc.collect()
-    require(result['A']['architecture']==result['B']['architecture'] and
-            result['A']['initial_head_sha256']==result['B']['initial_head_sha256'],'A/B mismatch')
-    require([u['supervised'] for u in result['A']['updates']]==[u['supervised'] for u in result['B']['updates']],'Batch mismatch')
+    if not getattr(a,'v9g1',False):
+        require(result['A']['architecture']==result['B']['architecture'] and
+                result['A']['initial_head_sha256']==result['B']['initial_head_sha256'],'A/B mismatch')
+        require([u['supervised'] for u in result['A']['updates']]==[u['supervised'] for u in result['B']['updates']],'Batch mismatch')
+    else:
+        require(result['B']['initial_head_sha256']==INITIAL_HEAD_SHA,'Initial head fingerprint differs')
     print(json.dumps(dict(mode='smoke',checkpoint_saved=False,
                           note='Four optimizer calls per encoder, compressed schedule, not a model comparison.',**result,**{'pass':True}),indent=2),flush=True)
 
@@ -140,14 +147,16 @@ def atomic_save(obj,path):
 
 
 def train(a,tok,encoded,val,val_encoded,observed,hashes):
-    require(len(val)==VALIDATION_COUNT and hashes['validation.jsonl']==VALIDATION_SHA,'Training requires frozen expanded validation')
+    g1=getattr(a,'v9g1',False)
+    from prepare_v9g1 import NORMALIZED_VAL_SHA
+    require(len(val)==VALIDATION_COUNT and hashes['validation.jsonl']==(NORMALIZED_VAL_SHA if g1 else VALIDATION_SHA),'Training requires frozen expanded validation')
     require(a.out is not None and a.variant in ('A','B'),'Specify --out and --variant A or B')
     from preflight_motonlu_v9 import REVISION,V72_CHECKPOINT,file_hash
     from transformers import __version__ as transformers_version
     a.out.mkdir(parents=True,exist_ok=True)
     model,shape,head=initialize(a.variant,a,tok,observed)
     require(head==INITIAL_HEAD_SHA,'Initial head fingerprint differs from verified preflight')
-    reduced=getattr(a,'reduced_size',None)
+    reduced=4000 if g1 else getattr(a,'reduced_size',None)
     budget=getattr(a,'budget','epochs')
     checkpoints=validation_updates(len(encoded),budget)
     steps=math.ceil(len(encoded)/(BATCH*ACCUM)); total=checkpoints[-1]; warmup=int(.1*total)
@@ -160,6 +169,9 @@ def train(a,tok,encoded,val,val_encoded,observed,hashes):
         meta.update(experiment='v9f4-reduced',reduced_size=reduced,budget=budget,
                     validation_updates=checkpoints,data_pass_updates=steps,
                     data_passes_touched=(total+steps-1)//steps, data_pass_equivalents=total/steps)
+    if g1:
+        require(reduced==4000 and budget=='epochs' and total==750 and warmup==75,'V9g.1 schedule mismatch')
+        meta.update(experiment='v9g1',normalization='stt_normalize.py:NluText-compatible',original_validation_sha256=VALIDATION_SHA)
     meta_path=a.out/'metadata.json'; last=a.out/'last.pt'; best_path=a.out/'best.pt'
     optimizer=make_optimizer(model); scheduler=make_scheduler(optimizer,warmup,total)
     first=1; best=None; best_epoch=None; train_seconds=0.
@@ -235,17 +247,23 @@ def main():
     p.add_argument('--resume',action='store_true'); p.add_argument('--allow-download',action='store_true')
     p.add_argument('--validation-dir',type=Path)
     p.add_argument('--reduced-size',type=int,choices=(10000,12000))
+    p.add_argument('--v9g1',action='store_true',help='Pinned 4000-row normalized candidate; B only')
     p.add_argument('--budget',choices=('epochs','matched'),default='epochs')
     a=p.parse_args()
     require(a.reduced_size is None or a.mode=='train' and a.variant=='B',
             'Reduced training requires train --variant B')
-    train_hash,train_count=train_spec(a.reduced_size,a.budget,FILES['train.jsonl'][0])
+    if a.v9g1:
+        from prepare_v9g1 import TRAIN_SHA
+        require(a.reduced_size is None and a.budget=='epochs' and (a.mode=='smoke' or a.variant=='B'),'V9g.1 requires its own pinned epoch schedule and encoder B')
+        train_hash,train_count=TRAIN_SHA,4000
+    else:
+        train_hash,train_count=train_spec(a.reduced_size,a.budget,FILES['train.jsonl'][0])
     require(a.threads>=1,'Invalid threads')
-    if a.mode=='smoke': require(not a.resume and a.out is None and a.variant is None,'Smoke always runs both models without output files')
-    else: require(a.out is not None and a.variant is not None and a.validation_dir is not None,'Training requires --variant, --out and --validation-dir')
+    if a.mode=='smoke': require(not a.resume and a.out is None and a.variant is None,'Smoke runs without variant or output files')
+    else: require(a.out is not None and a.variant is not None and (a.v9g1 or a.validation_dir is not None),'Training requires --variant, --out and validation source')
     val_path,val_hash,val_count=validation_source(a,FILES)
     if a.mode=='train':
-        protected=(a.pilot.resolve(),a.v72.resolve(),a.validation_dir.resolve())
+        protected=tuple(p.resolve() for p in (a.pilot,a.v72,a.validation_dir) if p is not None)
         require(not any(a.out.resolve()==p or p in a.out.resolve().parents for p in protected),'Output must be outside frozen input directories')
     torch.set_num_threads(a.threads)
     meta=json.loads((a.v72/'metadata.json').read_text())
@@ -259,6 +277,9 @@ def main():
              'validation.jsonl':(val_path,val_hash,val_count)}
     for name,(path,h,n) in sources.items():
         rows=load(path.read_bytes(),h); require(len(rows)==n,'Unexpected split count')
+        if a.v9g1:
+            from stt_normalize import normalize_row
+            require(all(normalize_row(r)==r for r in rows),'V9g.1 requires normalized rows and spans')
         enc=[]
         for r in rows:
             x=encode(r,tok); require(x==encode(r,old),'Tokenization mismatch: '+r['id'])

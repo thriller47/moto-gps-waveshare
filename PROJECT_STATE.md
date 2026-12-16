@@ -2,15 +2,54 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**17/12/2026 — V9f.5, training 12k matched completato dall'utente.**
-Valhalla unica integrazione, ramo bertino-v9-unified (base 94a3a64).
-Report V9f.4 ricevuto, provenienza verificata su metadata; miglior
-stadio 2/update2218, 165/195 raw exact contro 164/195 V9-B. Pesi
-non presenti qui. Verifica appaiata dei logits baseline: 4 recuperi,
-3 regressioni. Nessuna promozione, build, CI o inferenza reale nuova.
-Ultimo test strada positivo riportato dall'utente il 15/12, V7.2 Android
-invariata. Prossimo passo — eseguire V9f.5 su WSL per replay validation,
-5279 legacy positivi e V9f.2 con checkpoint selezionato congelato.
+**17/12/2026 — V9g.1, corpus motociclistico essenziale pronto.**
+Valhalla unica integrazione, ramo bertino-v9-unified (base 3fa1881).
+4000 righe normalizzate, 3928 selezionate dal V9 originale + 72 esempi
+manuali mirati; validation195 normalizzata in copia, nuova suite testuale
+64 separata. Hash e riproducibilità verificati, 26/26 test Python senza
+torch e sintassi superati. Non eseguiti smoke/training PyTorch, export,
+CI, build o test hardware: pesi e dipendenze assenti qui. Ultimo test
+strada positivo riportato dall'utente 15/12, V7.2 Android invariata.
+Prossimo passo — WSL: rigenerare candidate-v9g1, eseguire test optimizer,
+smoke B e training 750 update; condividere training-report.json. Nessuna
+promozione: confronto finale e policy V9f.1 su checkpoint effettivo pendenti.
+
+## V9g.1 — Corpus normalizzato e trainer opt-in (17/12/2026)
+
+Audit completato sul V9 originale e 12k riprodotti con pin esatti. Il
+normalizzatore Android NluText converte in minuscolo e spazi, inclusi
+gli apostrofi; il precedente trainer passava il testo originario.
+La nuova suite testuale (64 casi, 15 intenti, 8 negativi) è stata scritta
+prima della selezione. Nessuna coincidenza esatta con i set storici;
+le strutture semplici possono coincidere con vecchi benchmark (3 forme
+mascherate), nessuna con il candidato. Non è STT registrato né blind
+naturale, non selezionare checkpoint o correggere training usando i risultati.
+
+prepare_v9g1.py seleziona per quote funzionali, brevità senza filler,
+varietà di struttura, ruoli e maschere di supervisione; 40 correzioni
+con REJECTED_LOCATION, 25 PREVIOUS_PLACE; 500 NO_ACTION/REJECT.
+Scartati dal bacino 758 selettori STOP_NUMBER non riconosciuti da
+V9Guard.ordinal (1..32, cardinali e ordinali supportati); non giudicare
+invalida una tappa assoluta >8. Inseriti solo 72 esempi manuali
+(34 servizi vicini, 19 anelli, 19 percorso diretto), nei 4000 totali.
+60 servizi vicini, 11 anelli a km, 3216 strutture mascherate; presenza
+15/15 intenti, 14/14 ruoli, 30/30 preferenze positive e negative note.
+Riproduzione identica con PYTHONHASHSEED differente. Report aggregato
+v9g1_summary.json, pin SHA256 7604cc33da73b459956784c370667df458956ac351112ecadb781b94a899c9db.
+
+Il trainer --v9g1 riusa encoder B (V7.2), teste V9 nuove con fingerprint
+immutato, batch 8 accum 2, seed 47, encoder LR 2e-5, teste 1e-4,
+cosine 75 warmup, 3 epoche e 750 update, validazione a 250/500/750.
+Smoke B soltanto, nessun checkpoint salvato; train con snapshot/resume
+ridotto esistente. Originali e modalità precedenti non sovrascritti.
+Il valutatore evaluate_v9g1.py confronta ogni checkpoint su input raw
+storico e copia normalizzata (195, 45, 5279 positivi legacy) e 64 casi
+moto. Non misura esecuzione o policy; export V9f.2 candidato da pin
+successivo al training, niente integrazione automatica. Il budget minore
+non è un confronto isolato a pari update. Non dedurre latenza Android.
+Manuale aggiornato con comandi WSL. 26 test solo Python e riproduzione
+corpus superati; reali tokenizzazione, optimizer, smoke, training,
+confronto e verifica Android pendenti. Nessuna modifica runtime.
 
 ## V9f.5 — Ricezione training-report e valutatore (17/12/2026)
 

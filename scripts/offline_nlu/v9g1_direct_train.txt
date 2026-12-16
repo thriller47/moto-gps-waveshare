@@ -1,0 +1,74 @@
+# Manually authored replacement rows only for audited coverage gaps. Not derived from benchmark outputs.
+# Group|intent|annotated normalized input#explicit known preference labels (positive or !negative)
+service|NEARBY_SERVICE|cerca un distributore in zona#POI_FUEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|trova benzina vicino a me#POI_FUEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|distributore più vicino#POI_FUEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|ho bisogno di fare il pieno qui vicino#POI_FUEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|dove faccio rifornimento in zona#POI_FUEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|mi serve benzina nei paraggi#POI_FUEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|cerca una pompa di benzina qui#POI_FUEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|cerca un ristorante vicino#POI_RESTAURANT,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|dove possiamo mangiare qui vicino#POI_RESTAURANT,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|trova una trattoria in zona#POI_RESTAURANT,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|ristorante più vicino#POI_RESTAURANT,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|mi cerchi un posto per pranzare nei dintorni#POI_RESTAURANT,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|cerchiamo una pizzeria qui vicino#POI_RESTAURANT,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|un posto dove mangiare nei paraggi#POI_RESTAURANT,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|cerca una caffetteria vicino a me#POI_CAFE,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|dove posso bere un caffè qui vicino#POI_CAFE,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|trova un posto per un caffè in zona#POI_CAFE,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|caffetteria più vicina#POI_CAFE,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|cerchiamo un espresso nei paraggi#POI_CAFE,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|mi serve una caffetteria qui#POI_CAFE,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|un posto per fare colazione vicino a me#POI_CAFE,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|cerca un bar nelle vicinanze#POI_BAR,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|bar più vicino#POI_BAR,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|trova un bar in zona#POI_BAR,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|un bar qui vicino#POI_BAR,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|dove c è un bar nei dintorni#POI_BAR,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|vedi se c è un bar vicino a me#POI_BAR,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|cerca un hotel in zona#POI_HOTEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|albergo più vicino#POI_HOTEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|trova da dormire nei dintorni#POI_HOTEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|mi serve un hotel vicino a me#POI_HOTEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|c è un albergo qui vicino#POI_HOTEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|una camera nei paraggi#POI_HOTEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|trovami un posto per dormire qui#POI_HOTEL,!SERVICE_ALONG_ROUTE
+loop|ROUND_TRIP|giro ad anello di [DURATION:100 km]
+loop|ROUND_TRIP|fammi un giro di [DURATION:80 chilometri]
+loop|ROUND_TRIP|anello da [DURATION:120 km]
+loop|ROUND_TRIP|giro di [DURATION:cento chilometri] tornando al punto di partenza
+loop|ROUND_TRIP|facciamo un anello di [DURATION:150 chilometri]
+loop|ROUND_TRIP|giro di [DURATION:60 km] con rientro qui
+loop|ROUND_TRIP|organizza un giro ad anello di [DURATION:duecento chilometri]
+loop|ROUND_TRIP|giro ad anello di [DURATION:130 km] senza autostrada#AVOID_HIGHWAYS
+loop|ROUND_TRIP|anello di [DURATION:75 km] con tante curve#CURVY_HIGH,!CURVY_LOW,!CURVY_MEDIUM
+loop|ROUND_TRIP|[DURATION:centocinquanta chilometri] di giro ad anello
+loop|ROUND_TRIP|giro di [DURATION:95 km] passando da [WAYPOINT:bossolasco] e tornando qui
+loop|ROUND_TRIP|giro ad anello di [DURATION:due ore]
+loop|ROUND_TRIP|un giro da [DURATION:tre ore] con ritorno
+loop|ROUND_TRIP|anello di [DURATION:60 minuti]
+loop|ROUND_TRIP|facciamo un giro di [DURATION:mezz ora]
+loop|ROUND_TRIP|andiamo a fare un giro di [DURATION:un ora e mezza]
+loop|ROUND_TRIP|un anello da [DURATION:due ore] pieno di curve#CURVY_HIGH,!CURVY_LOW,!CURVY_MEDIUM
+loop|ROUND_TRIP|giro di [DURATION:40 minuti] tornando qui
+loop|ROUND_TRIP|anello di [DURATION:un ora] via [WAYPOINT:peveragno]
+route|NEW_ROUTE|[DESTINATION:torino] passando da [WAYPOINT:alba]
+route|NEW_ROUTE|[DESTINATION:ventimiglia] passando per [WAYPOINT:limone piemonte]
+route|NEW_ROUTE|[DESTINATION:imperia] con tappa a [WAYPOINT:pieve di teco]
+route|NEW_ROUTE|[DESTINATION:genova] prima passando da [WAYPOINT:acqui terme]
+route|NEW_ROUTE|[DESTINATION:bra] dopo [WAYPOINT:mondovì] e [WAYPOINT:cherasco]
+route|NEW_ROUTE|[DESTINATION:la morra] passando per [WAYPOINT:barolo] e [WAYPOINT:novello]
+route|NEW_ROUTE|destinazione [DESTINATION:biella] passando da [WAYPOINT:ivrea]
+route|NEW_ROUTE|a [DESTINATION:alessandria] via [WAYPOINT:asti]
+route|NEW_ROUTE|andiamo a [DESTINATION:chianale]
+route|NEW_ROUTE|portami a [DESTINATION:passo della gardetta]
+route|NEW_ROUTE|vai verso [DESTINATION:colle della maddalena]
+route|NEW_ROUTE|naviga a [DESTINATION:barcelonnette]
+route|NEW_ROUTE|partiamo per [DESTINATION:montemagno]
+route|NEW_ROUTE|dai andiamo a [DESTINATION:garessio]
+route|NEW_ROUTE|arriviamo a [DESTINATION:saliceto]
+route|NEW_ROUTE|portami in [DESTINATION:via roma 24 a fossano]
+route|NEW_ROUTE|[DESTINATION:acqui terme] senza autostrada#AVOID_HIGHWAYS
+route|NEW_ROUTE|[DESTINATION:sestriere] evita gli sterrati#ASPHALT_ONLY
+route|NEW_ROUTE|[DESTINATION:savona] per strade tutte curve#CURVY_HIGH,!CURVY_LOW,!CURVY_MEDIUM

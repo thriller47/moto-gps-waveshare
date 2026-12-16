@@ -969,3 +969,36 @@ positives. V9f.2 export retains the same scenario and policy pins.
 Run the command in the operational manual and compare with frozen B.
 No tuning on the resulting holdout, no STT/device claims. Synthetic
 test fixtures are explicitly excluded from real emission reports.
+
+
+## V9g.1 — Essential motorcycle corpus, opt-in
+
+User-approved 4000 rows: 1400 routes, 350 loops, 350 local/en-route
+service/POI, 600 smart stops (150 per class), 200 add, 200 replace,
+250 remove/skip, 150 reorder, 500 non-executable. Start from full frozen
+parent, not 12k (loop capacity). Normalize all rows and spans with
+stt_normalize.py matching NluText (apostrophes become spaces). Keep
+original split bytes. 72 hand-authored replacement rows for audited gaps
+(34 nearby, 19 loop, 19 direct route), not an additional synthetic corpus.
+Only 40 route corrections and 25 previous-place replacements. Downrank
+fillers and large absolute indices; reject unsupported positive selectors
+according to V9Guard.ordinal. Labels and masks of retained rows unchanged.
+Selection is deterministic via coverage features, short wording and
+masked pattern diversity; no holdout errors or predictions used. See pins
+and aggregate report. 64 independently authored text cases frozen before
+selection; no exact or masked-pattern intersections with the selected
+training, though common templates with older evaluations can overlap.
+Never train on or tune using its results; not a natural speech benchmark.
+
+Run prepare_v9g1.py as in the operational manual. `--v9g1` on the existing
+trainer is opt-in. Smoke B runs 4 compressed optimizer calls, no saved
+weights. Actual training uses V7.2 encoder, fresh existing V9 heads, seed
+47/4901, effective batch16, AdamW encoder/head LR 2e-5/1e-4, 75 warmup,
+3 epochs (250/500/750 update selection), existing reduced resume handling.
+It is an equal-epoch practical candidate, not an update-matched ablation.
+Selection validation is the pinned normalized copy of original 195. Do not
+use moto64 or legacy scores for checkpoint selection. evaluate_v9g1.py
+replays each checkpoint with both original and derived normalized inputs;
+this is raw NLU, not guard or Android. Old invocation semantics preserved.
+No deployment or performance claim until real held-out, policy, ONNX and
+mobile checks pass. PyTorch smoke and training must run on WSL.

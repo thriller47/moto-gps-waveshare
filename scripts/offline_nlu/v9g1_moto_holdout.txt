@@ -1,0 +1,66 @@
+# Independent authored text-only evaluation. No training or checkpoint selection.
+# Group|intent|annotated normalized input#known preference labels (positive or !negative)
+route|NEW_ROUTE|vai a [DESTINATION:chioggia]
+route|NEW_ROUTE|portaci a [DESTINATION:castelnuovo ne monti]
+route|NEW_ROUTE|destinazione [DESTINATION:arco]
+route|NEW_ROUTE|raggiungiamo [DESTINATION:peschici]
+route|NEW_ROUTE|verso [DESTINATION:camaiore]
+route|NEW_ROUTE|[DESTINATION:montepulciano] via [WAYPOINT:pienza]
+route|NEW_ROUTE|[DESTINATION:montagnana] passando prima per [WAYPOINT:este]
+route|NEW_ROUTE|fai rotta su [DESTINATION:campitello di fassa] via [WAYPOINT:moena]
+route|NEW_ROUTE|prima [WAYPOINT:ceneda] poi [WAYPOINT:serravalle] arrivo a [DESTINATION:belluno]
+route|NEW_ROUTE|arriviamo a [DESTINATION:capalbio] dopo [WAYPOINT:orbetello] e [WAYPOINT:magliano in toscana]
+route|NEW_ROUTE|naviga fino a [DESTINATION:via san francesco 7 a pordenone]
+route|NEW_ROUTE|vai in [DESTINATION:piazza del popolo 18 ad ascoli piceno]
+route|NEW_ROUTE|portami al [DESTINATION:passo del giogo]
+route|NEW_ROUTE|[DESTINATION:varallo] senza prendere l autostrada#AVOID_HIGHWAYS
+route|NEW_ROUTE|a [DESTINATION:montecatini alto] solo su asfalto#ASPHALT_ONLY
+route|NEW_ROUTE|per [DESTINATION:foligno] fammi fare tante curve#CURVY_HIGH,!CURVY_LOW,!CURVY_MEDIUM
+route|NEW_ROUTE|andiamo a [DESTINATION:pitigliano] con tanti tornanti#PREFER_HAIRPINS
+route|NEW_ROUTE|[DESTINATION:bracciano] evitando le zone di pioggia#AVOID_BAD_WEATHER
+loop|ROUND_TRIP|giretto ad anello di [DURATION:65 km]
+loop|ROUND_TRIP|un anello lungo [DURATION:novanta chilometri]
+loop|ROUND_TRIP|giro circolare di [DURATION:170 km]
+loop|ROUND_TRIP|giro con ritorno qui in [DURATION:due ore e mezza]
+loop|ROUND_TRIP|fammi un anello da [DURATION:45 minuti]
+loop|ROUND_TRIP|giro di [DURATION:tre ore] rientrando qui senza autostrada#AVOID_HIGHWAYS
+loop|ROUND_TRIP|[DURATION:110 km] ad anello passando da [WAYPOINT:passo rolle]
+loop|ROUND_TRIP|un giro circolare di [DURATION:90 minuti] solo asfalto#ASPHALT_ONLY
+service|NEARBY_SERVICE|dove facciamo benzina qui#POI_FUEL,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|trova un posto dove cenare nei paraggi#POI_RESTAURANT,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|una caffetteria nei dintorni per favore#POI_CAFE,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|mi trovi un bar qui attorno#POI_BAR,!SERVICE_ALONG_ROUTE
+service|NEARBY_SERVICE|cerchiamo un albergo qui vicino#POI_HOTEL,!SERVICE_ALONG_ROUTE
+service|NEW_ROUTE|un ristorante nella zona di [DESTINATION:dozza]#POI_RESTAURANT,!SERVICE_ALONG_ROUTE
+service|NEW_ROUTE|cerca benzina a [DESTINATION:ponte nelle alpi]#POI_FUEL,!SERVICE_ALONG_ROUTE
+service|NEW_ROUTE|un albergo a [DESTINATION:alleghe]#POI_HOTEL,!SERVICE_ALONG_ROUTE
+service|NEW_ROUTE|andiamo a [DESTINATION:gubbio] con una pausa caffè a [STOP_LOCATION:scheggia]#POI_CAFE,SERVICE_ALONG_ROUTE,!MIDPOINT
+service|NEW_ROUTE|cerca un castello a [DESTINATION:gradara]#TOURIST_CASTELLO
+smart|STOP_COFFEE|pausa espresso fra [STOP_TIME:12 minuti]
+smart|STOP_COFFEE|fermata caffè tra [STOP_DISTANCE:trenta km]
+smart|STOP_COFFEE|un caffè [STOP_HALF:a metà del viaggio]
+smart|STOP_FUEL|benzina [STOP_SOON:al più presto]
+smart|STOP_FUEL|rifornimento fra [STOP_DISTANCE:55 km]
+smart|STOP_FUEL|facciamo il pieno tra [STOP_TIME:venticinque minuti] con al massimo [MAX_EXTRA_DISTANCE:4 km] di deviazione
+smart|STOP_FOOD|pranziamo tra [STOP_TIME:un ora]
+smart|STOP_FOOD|mangiamo [STOP_HALF:quando siamo a metà percorso]
+smart|STOP_FOOD|pausa pranzo [STOP_SOON:appena possibile] con deviazione massima [MAX_EXTRA_TIME:8 minuti]
+smart|STOP_VIEWPOINT|cerchiamo un belvedere fra [STOP_DISTANCE:35 chilometri]
+smart|STOP_VIEWPOINT|una sosta panoramica [STOP_SOON:alla prima occasione utile]
+smart|STOP_VIEWPOINT|fermiamoci per il panorama tra [STOP_TIME:venti minuti]
+edit|ADD_PLACE|facciamo sosta anche a [WAYPOINT:sassocorvaro]
+edit|ADD_PLACE|metti anche [WAYPOINT:offida] tra le tappe
+edit|REPLACE_DESTINATION|nuova destinazione [DESTINATION:amatrice]
+edit|REPLACE_DESTINATION|cambia la meta in [DESTINATION:borgo pace]
+edit|REMOVE_STOP|togli la fermata di [STOP_NAME:visso]
+edit|REMOVE_NEXT|prosegui saltando la prossima tappa
+edit|MOVE_UP|sposta su di un posto la tappa [STOP_NUMBER:2]
+edit|MOVE_DOWN|fai scendere la tappa [STOP_NUMBER:tre] di un posto
+negative|NO_ACTION|a terni ci sono già stato
+negative|NO_ACTION|non partire ancora
+negative|NO_ACTION|il distributore l ho appena trovato
+negative|NO_ACTION|grazie va bene così
+negative|REJECT|com è il traffico a modena
+negative|REJECT|cambia destinazione ma non so dove andare
+negative|REJECT|aggiungi e cancella la stessa tappa
+negative|REJECT|togli una sosta qualsiasi a caso
