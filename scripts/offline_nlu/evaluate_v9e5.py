@@ -82,7 +82,7 @@ def suite(personal_path=None, v9f2=False):
     return (ROOT/'v9e5_cases.txt').read_bytes(), (ROOT/'v9e3_cases.txt').read_bytes()
 
 
-def export(work, out, threads, personal_path=None, v9f2=False):
+def export(work, out, threads, personal_path=None, v9f2=False, reduced12k=False):
     if v9f2:
         from v9f2 import audit
         print(json.dumps(audit(work)))
@@ -97,15 +97,20 @@ def export(work, out, threads, personal_path=None, v9f2=False):
     from v9_bio import viterbi
     raw, old = suite(personal_path,v9f2); rows = cases(raw.decode(), personal_path is not None,v9f2)
     require(threads > 0, 'Invalid threads'); torch.set_num_threads(threads)
-    path=work/'train-v9d2-B'; meta=json.loads((path/'metadata.json').read_text()); report=json.loads((path/'training-report.json').read_text())
-    train_sha=FILES['train.jsonl'][0]; require(train_sha==TRAIN,'Frozen train pin drift')
+    from v9f5_candidate import CHECKPOINT_12K, TRAIN_12K, DIRECTORY, verify
+    path=work/(DIRECTORY if reduced12k else 'train-v9d2-B')
+    meta=json.loads((path/'metadata.json').read_text()); report=json.loads((path/'training-report.json').read_text())
+    checkpoint=CHECKPOINT_12K if reduced12k else CHECKPOINT
+    train_sha=TRAIN_12K if reduced12k else FILES['train.jsonl'][0]
+    require(FILES['train.jsonl'][0]==TRAIN,'Frozen train pin drift')
     require(report['metadata']==meta and meta['variant']=='B' and meta['source_checkpoint']==V72_CHECKPOINT
-        and meta['initial_head_sha256']==INITIAL_HEAD_SHA and report['best_epoch']==3
+        and meta['initial_head_sha256']==INITIAL_HEAD_SHA and report['best_epoch']==(2 if reduced12k else 3)
         and meta['data_sha256']=={'train.jsonl':train_sha,'validation.jsonl':VALIDATION}
-        and file_hash(path/'best.pt')==report['best_checkpoint_sha256']==CHECKPOINT,'Frozen B provenance mismatch')
+        and file_hash(path/'best.pt')==report['best_checkpoint_sha256']==checkpoint,'Frozen B provenance mismatch')
+    if reduced12k: verify(path,report,meta,file_hash)
     val=load((work/'validation-v9d1'/'validation.jsonl').read_bytes(),VALIDATION)
-    train=load((work/'pilot-v9b1'/'train.jsonl').read_bytes(),train_sha)
-    require(len(val)==195 and len(train)==17729,'Unexpected frozen counts')
+    train=load((work/('reduced-v9f3/12000' if reduced12k else 'pilot-v9b1')/'train.jsonl').read_bytes(),train_sha)
+    require(len(val)==195 and len(train)==(12000 if reduced12k else 17729),'Unexpected frozen counts')
     known = {'train': {key(r['text']) for r in train}, 'validation': {key(r['text']) for r in val},
              'v9e3': {key(r['text']) for r in old_cases(old.decode())}}
     if personal_path is not None or v9f2:
@@ -140,7 +145,7 @@ def export(work, out, threads, personal_path=None, v9f2=False):
     for row in rows:
         pred,offsets,logits,path_labels=by_text[row['text']]; pred=dict(pred,id=row['id'])
         lines.append(fixture(row,pred,offsets,logits,path_labels,BIO)); records.append(dict(row=row,pred=pred))
-    payload=dict(source='frozen_model_export',checkpoint=CHECKPOINT,train=train_sha,validation=VALIDATION,scenario_sha256=sha(raw),v9e3_sha256=sha(old),
+    payload=dict(source='frozen_model_export',checkpoint=checkpoint,train=train_sha,validation=VALIDATION,scenario_sha256=sha(raw),v9e3_sha256=sha(old),
                  overlaps=overlaps,unique_inferences=len(unique),gold_boundary_issues={r['id']:boundary_issues[r['text']] for r in rows if r['text'] in boundary_issues},records=records)
     if v9f2:
         require(not overlaps and not boundary_issues, 'Holdout overlap or annotation boundary error')
@@ -155,7 +160,7 @@ def write_bundle(out,payload,lines):
         z.writestr('manifest.json',json.dumps({k:sha(v) for k,v in files.items()}))
 
 
-def load_bundle(bundle, allow_synthetic=False, personal_path=None, v9f2=False):
+def load_bundle(bundle, allow_synthetic=False, personal_path=None, v9f2=False, reduced12k=False):
     with zipfile.ZipFile(bundle) as z:
         require(sorted(z.namelist())==['fixtures.tsv','manifest.json','records.json'],'Unexpected ZIP members')
         files={k:z.read(k) for k in ('fixtures.tsv','records.json')}
@@ -163,7 +168,9 @@ def load_bundle(bundle, allow_synthetic=False, personal_path=None, v9f2=False):
     raw, old=suite(personal_path,v9f2); rows=cases(raw.decode(), personal_path is not None,v9f2); data=json.loads(files['records.json']); records=data['records']
     require(data['source']=='frozen_model_export' or allow_synthetic and data['source']=='synthetic_smoke','Not a real emission export')
     # Same frozen train pin as export; check mode needs no ML dependencies.
-    require(data['checkpoint']==CHECKPOINT and data['train']==TRAIN and data['validation']==VALIDATION and data['scenario_sha256']==sha(raw) and data['v9e3_sha256']==sha(old) and data['unique_inferences']==len({r['text'] for r in rows}) and [r['row'] for r in records]==rows,'Bundle provenance mismatch')
+    from v9f5_candidate import CHECKPOINT_12K, TRAIN_12K
+    checkpoint,train = (CHECKPOINT_12K,TRAIN_12K) if reduced12k else (CHECKPOINT,TRAIN)
+    require(data['checkpoint']==checkpoint and data['train']==train and data['validation']==VALIDATION and data['scenario_sha256']==sha(raw) and data['v9e3_sha256']==sha(old) and data['unique_inferences']==len({r['text'] for r in rows}) and [r['row'] for r in records]==rows,'Bundle provenance mismatch')
     lines=files['fixtures.tsv'].decode().splitlines(); require(len(lines)==len(rows),'Fixture count mismatch')
     prior_keys = {key(r['text']) for r in cases(suite()[0].decode())} if personal_path or v9f2 else set()
     by_text={}; old_keys={key(r['text']) for r in old_cases(old.decode())}; ids={r['id'] for r in rows}
@@ -245,10 +252,10 @@ def tally(rows, field):
     return {k:count[k] for k in ('count','mapped','unmappable','expected_disposition','preview','clarify','no_action','known_correct_preview','wrong_preview','unwanted_preview','lost_valid_coverage')}
 
 
-def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None,v9f1=False,v9f2=False):
+def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None,v9f1=False,v9f2=False,reduced12k=False):
     v9f1 = v9f1 or v9f2
     require(not out.exists(),'Output exists; choose a fresh report path')
-    data,lines=load_bundle(bundle,allow_synthetic,personal_path,v9f2); records=data['records']
+    data,lines=load_bundle(bundle,allow_synthetic,personal_path,v9f2,reduced12k); records=data['records']
     kotlinc,java=shutil.which('kotlinc'),shutil.which('java')
     require(kotlinc and java and json_jar.is_file(),'Check only: kotlinc, java and org.json JVM JAR required')
     main=ROOT.parents[1]/'platforms/android/app/src/main/java/com/motogps/android'; ai=main/'ai'; routing=main/'routing'; test=ROOT/'kotlin'
@@ -305,6 +312,8 @@ def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None,v9f1=Fals
         from v9f2 import metrics
         result['v9f2']=metrics(clean)
         result['note']='V9f.2 authored holdout. State pairs share emissions. Known labels only. No STT or execution. Legacy projection cannot score corrections as exclusions. Synthetic fixtures test wiring only.'
+    if reduced12k:
+        result.update(checkpoint=data['checkpoint'],train=data['train'],model='v9f4-12k-matched')
     gate=result['clean_guard']; result['strict_no_wrong_preview_on_clean_suite']=bool(clean) and gate['wrong_preview']==gate['unwanted_preview']==0
     with out.open('x',encoding='utf-8') as f:json.dump(result,f,ensure_ascii=False,indent=2)
     print(json.dumps({k:v for k,v in result.items() if k!='details'},ensure_ascii=False,indent=2))
@@ -317,9 +326,10 @@ if __name__=='__main__':
     b=sub.add_parser('check'); b.add_argument('--bundle',type=Path,required=True); b.add_argument('--out',type=Path,required=True); b.add_argument('--json-jar',type=Path,required=True)
     b.add_argument('--v9f1',action='store_true')
     for parser in (a,b):
+        parser.add_argument('--reduced12k',action='store_true')
         choice=parser.add_mutually_exclusive_group()
         choice.add_argument('--v9f2',action='store_true',help='Frozen V9f.2 scenarios with V9f.1 policy')
         choice.add_argument('--personal', type=Path, help='Private V9e.7 UTF-8 annotation file')
     args=p.parse_args()
-    if args.mode=='export':export(args.work,args.out,args.threads,args.personal,args.v9f2)
-    else:check(args.bundle,args.out,args.json_jar,personal_path=args.personal,v9f1=args.v9f1,v9f2=args.v9f2)
+    if args.mode=='export':export(args.work,args.out,args.threads,args.personal,args.v9f2,args.reduced12k)
+    else:check(args.bundle,args.out,args.json_jar,personal_path=args.personal,v9f1=args.v9f1,v9f2=args.v9f2,reduced12k=args.reduced12k)

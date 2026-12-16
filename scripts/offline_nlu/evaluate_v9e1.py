@@ -61,21 +61,24 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--work',type=Path,required=True)
     p.add_argument('--threads',type=int,default=6)
+    p.add_argument('--reduced12k',action='store_true')
     a=p.parse_args()
     require(a.threads>=1,'Invalid threads')
     torch.set_num_threads(a.threads)
     work=a.work
-    path=work/'train-v9d2-B'
-    expected=CHECKPOINTS['B']
+    from v9f5_candidate import CHECKPOINT_12K, TRAIN_12K, DIRECTORY, verify
+    path=work/(DIRECTORY if a.reduced12k else 'train-v9d2-B')
+    expected=CHECKPOINT_12K if a.reduced12k else CHECKPOINTS['B']
     report=json.loads((path/'training-report.json').read_text(encoding='utf-8'))
     meta=json.loads((path/'metadata.json').read_text(encoding='utf-8'))
     require(report['metadata']==meta and report['variant']==meta['variant']=='B','Report metadata mismatch')
-    require(meta['data_sha256']=={'train.jsonl':FILES['train.jsonl'][0],'validation.jsonl':VALIDATION_SHA}
+    require(meta['data_sha256']=={'train.jsonl':TRAIN_12K if a.reduced12k else FILES['train.jsonl'][0],'validation.jsonl':VALIDATION_SHA}
             and meta['initial_head_sha256']==INITIAL_HEAD_SHA and meta['epochs']==3
-            and meta['source_checkpoint']==V72_CHECKPOINT and meta['experiment']=='v9d2-expanded-authored',
+            and meta['source_checkpoint']==V72_CHECKPOINT and meta['experiment']==('v9f4-reduced' if a.reduced12k else 'v9d2-expanded-authored'),
             'Training provenance mismatch')
-    require(report['best_epoch']==3 and report['best_checkpoint_sha256']==expected
+    require(report['best_epoch']==(2 if a.reduced12k else 3) and report['best_checkpoint_sha256']==expected
             and file_hash(path/'best.pt')==expected,'Frozen B checkpoint mismatch')
+    if a.reduced12k: verify(path,report,meta,file_hash)
     val=load((work/'validation-v9d1'/'validation.jsonl').read_bytes(),VALIDATION_SHA)
     legacy=load((work/'candidate-v9b'/'legacy_benchmarks.jsonl').read_bytes(),LEGACY)
     positives,negatives=legacy_groups(legacy,convert)
@@ -101,7 +104,7 @@ def main():
                  note='Identical emissions. Only BIO path changes. Timings are local Python decoder measurements, not Android latency. No challenge, historical negatives, policy or training.')
     # Timings vary across runs; keep separate from immutable semantic results.
     timings={name:result.pop('decoder_seconds') for name,result in results.items()}
-    dest=work/'evaluation-v9e1'; dest.mkdir(parents=True,exist_ok=True)
+    dest=work/('evaluation-v9f5-12k' if a.reduced12k else 'evaluation-v9e1'); dest.mkdir(parents=True,exist_ok=True)
     output(dest/'report.json',(json.dumps(payload,ensure_ascii=False,indent=2)+'\n').encode())
     print(json.dumps(dict(report=str(dest/'report.json'),decoder_seconds=timings,pass_=True),indent=2))
 

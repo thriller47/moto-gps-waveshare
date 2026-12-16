@@ -1,6 +1,33 @@
 # Moto Chat GPS — Manuale operativo
 
-**Aggiornato:** 16 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
+**Aggiornato:** 17 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
+
+## BERTino V9f.5 — valutazione del checkpoint 12k selezionato
+
+Da WSL, usare il checkpoint train-v9f4-12k-matched con best_update 2218.
+Il valutatore verifica hash del file training-report.json e di best.pt.
+Non riaddestrare, non rigenerare il report di training. Confronta
+validation195, 5279 positivi legacy e suite congelata V9f.2. I risultati
+servono alla valutazione, non alla selezione di nuovi checkpoint.
+Non modifica pesi o Android. Inferenza reale da verificare su WSL.
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9 &&
+git pull --ff-only origin bertino-v9-unified &&
+PY="$HOME/motonlu-bertino-env/bin/python" &&
+WORK="$HOME/motogps-build/MotoNLU/v9-unified" &&
+S=scripts/offline_nlu &&
+"$PY" -B "$S/test_v9f5_candidate.py" &&
+"$PY" -B -u "$S/evaluate_v9e1.py" --reduced12k --work "$WORK" --threads 6 &&
+cp "$WORK/evaluation-v9f5-12k/report.json" /mnt/c/MotoGPS/bertino-v9f5-legacy.json &&
+"$PY" -B -u "$S/evaluate_v9e5.py" export --reduced12k --v9f2 \
+  --work "$WORK" --out /mnt/c/MotoGPS/bertino-v9f5-scenari.zip --threads 6
+```
+
+Condividere bertino-v9f5-legacy.json e bertino-v9f5-scenari.zip.
+Il controllo JVM facoltativo usa evaluate_v9e5.py check --reduced12k
+--v9f2 con gli stessi argomenti bundle/out/json-jar delle sezioni
+precedenti. Se si ripete l'export, scegliere un nome ZIP libero.
 
 ## BERTino V9f.4 — training candidato 12000
 

@@ -952,3 +952,20 @@ matched; data_pass_equivalents and best_update describe actual work.
 The pure schedule tests passed locally; run the CPU optimizer and
 mid-pass dropout/resume tests on WSL before model training. No PyTorch,
 Transformers or verified checkpoint available in the assistant runtime.
+
+## V9f.5 — Evaluate the frozen 12k matched candidate
+
+User report confirms the 12k matched run completed. Selected validation
+stage 2 (2218 updates). Greedy 165/195 vs original B 164/195.
+Reconstructed baseline greedy path from V9e.3 emission fixture; 161
+both correct, 27 both wrong, 4 new-only and 3 old-only. This is a
+selection metric. No independent improvement established.
+
+--reduced12k on evaluate_v9e1.py and evaluate_v9e5.py selects the exact
+new candidate; default is unchanged. Checkpoint and report hash are
+pinned in v9f5_candidate.py. Existing V9e.1 evaluation compares greedy
+and Viterbi against validation195 and all 5279 projected legacy
+positives. V9f.2 export retains the same scenario and policy pins.
+Run the command in the operational manual and compare with frozen B.
+No tuning on the resulting holdout, no STT/device claims. Synthetic
+test fixtures are explicitly excluded from real emission reports.

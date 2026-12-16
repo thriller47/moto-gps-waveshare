@@ -2,6 +2,37 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**17/12/2026 — V9f.5, training 12k matched completato dall'utente.**
+Valhalla unica integrazione, ramo bertino-v9-unified (base 94a3a64).
+Report V9f.4 ricevuto, provenienza verificata su metadata; miglior
+stadio 2/update2218, 165/195 raw exact contro 164/195 V9-B. Pesi
+non presenti qui. Verifica appaiata dei logits baseline: 4 recuperi,
+3 regressioni. Nessuna promozione, build, CI o inferenza reale nuova.
+Ultimo test strada positivo riportato dall'utente il 15/12, V7.2 Android
+invariata. Prossimo passo — eseguire V9f.5 su WSL per replay validation,
+5279 legacy positivi e V9f.2 con checkpoint selezionato congelato.
+
+## V9f.5 — Ricezione training-report e valutatore (17/12/2026)
+
+Report SHA256 a4acd139c6671b3219fff625fc98877f2010d57d949871a936e133202de4d042.
+Best checkpoint SHA256 dichiarato 13ce8599c3f277f963cf034323c094e98b738676cec137481ab01dd61f1175df.
+Hash train/validation, encoder, head seed, budget e versioni coerenti,
+3327 update, 3399,04 s tempo optimizer riportato. Best raw 165/195
+(84,62%) vs 164/195 (84,10%), intenti 177 vs 179, span F1 93,30%
+vs 88,83%, BIO 3 vs 9, preferenze esatte 25/29 vs 26/29,
+falsi eseguibili raw 4/26 entrambi. Test appaiato sulla validation
+di selezione: 161 entrambi corretti, 27 entrambi errati, 4 solo 12k,
+3 solo baseline. Non stabilisce superiorità o sicurezza indipendente.
+La riduzione ha mantenuto la metrica aggregata a budget uguale,
+non dimostra ancora risparmio di tempo o generalizzazione.
+evaluate_v9e1.py e evaluate_v9e5.py accettano --reduced12k, pin
+esplicito di report e checkpoint, modalità baseline invariata.
+25/25 test Python locali, parità JVM sintetica 72/72 per il nuovo
+percorso. Inferenza reale da eseguire sul PC WSL. Zero Actions sul
+ramo prima del commit. Nessuna modifica runtime o modello esportato.
+
+## V9f.4 — Stato precedente (16/12/2026)
+
 **16/12/2026 — V9f.4, training ridotto predisposto.**
 Valhalla unica integrazione, ramo bertino-v9-unified (base 6af64e7).
 Trainer B con hash pin 12000/10000 e budget matched/epochs; 23/23
