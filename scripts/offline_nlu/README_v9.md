@@ -886,3 +886,38 @@ A policy that always asks for clarification cannot pass the coverage review.
 Freeze candidates and pick checkpoints on validation only. Keep the results
 separate from development suites. If used to tune, retire as a holdout.
 The synthetic replay validates plumbing and gold feasibility only.
+
+## V9f.3 — Nested reduced corpora
+
+The 10,000 and 12,000 rows are exact unchanged subsets of pinned V9-B
+training data; the first is contained in the second. No new utterances.
+Both were generated locally and re-run with a different PYTHONHASHSEED.
+See v9f3_summary.json for aggregate coverage and pinned output digests.
+
+Selection uses proportional integer quotas by source, intent and legacy
+V7.2 STT/natural format (read from original pinned V7.2 metadata),
+then by ordered roles, positive preferences, known mask, entity supervision
+and review category. Protected rows include V9b1 authored training rows,
+V7.1/V7.2 contrast revisions, all V8 source_family contrast rows, rare
+signatures (<=5 per source/intent), positive preferences with <=120
+examples and known negatives with <=50, and rare review categories
+(<=20). Keep one or more representatives of every source/intent/family
+and supervision signature. Within remaining quotas interleave annotated
+patterns and use rare entity values and deterministic SHA tie-breaking.
+Protection may skew proportions, reported in full. V8e format metadata
+is not available in the unified rows and is not inferred.
+
+The holdout audit checks the frozen parent before selection. No test
+predictions, annotations or errors inform the ranking. Since the selected
+rows are unmodified subsets, they inherit that isolation. The optional
+--personal audit also checks the private file without writing any text
+to the report. The resulting data hashes are identical with or without
+that option; use the same options to reproduce report.json itself.
+No private text enters Git. Validation195 is unchanged.
+
+Start with 12,000 as a conservative candidate; 10,000 measures a stronger
+reduction. Neither corpus is approved for deployment. Prepare the next
+trainer with identical V7.2 initialization and heads, fixed optimization
+schedule and validation-only selection. Compare equal optimizer budget
+separately from equal epochs. Never tune using V9f.2. A smaller corpus
+can reduce linguistic and geographic coverage and must be measured.

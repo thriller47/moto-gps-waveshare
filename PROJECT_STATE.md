@@ -2,6 +2,39 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**16/12/2026 — V9f.3, riduzioni stratificate congelate.**
+Valhalla unica integrazione, ramo bertino-v9-unified (base 8915029).
+Generatori riproducibili 12000 e 10000, 19/19 test Python, hash
+verificati su due esecuzioni e sottoinsiemi esatti annidati. Zero
+Actions sul ramo prima del commit. Nessun training, export, build,
+merge o nuovo collaudo hardware; ultimo test strada positivo riportato
+dall'utente il 15/12, V7.2 Android invariata. Prossimo passo V9f.4 —
+predisporre training controllato da encoder V7.2 e teste nuove, con
+corpus e seed pin, confronto a budget di update fisso e a epoche uguali.
+
+## V9f.3 — Riduzione del corpus (16/12/2026)
+
+prepare_v9f3.py genera solo sottoinsiemi del train V9-B da 17729 righe.
+Selezione senza consultare le predizioni di suite riservate, nessuna
+frase nuova. 4077 righe protette per rarità, contrasto o provenienza;
+4802 dopo copertura di ogni famiglia e combinazione di supervisione.
+Quote gerarchiche fonte/intento/formato V7.2/ruoli-preferenze-mask
+e categoria di revisione. Conservati tutti i 30 authored V9b1,
+1120 contrasti V7.1/7.2, 2463 righe contrast V8, positivi con frequenza
+<=120 e negativi noti <=50. Non aggiungere le 30 frasi personali.
+Report aggregato v9f3_summary.json; hash output fissati nello script.
+12000: 5378 V7.2, 6592 V8e, 30 authored, 7409/9683 strutture,
+2488/3059 valori di entità distinti per ruolo. 10000: 4479 V7.2,
+5491 V8e, 30 authored, 6205 strutture, 2238 valori. Entrambi preservano
+3142 gruppi fonte/intento/famiglia e 319 firme fonte/intento/etichette.
+Rapporto storico STT/naturale circa 60/40 mantenuto (metadati originali).
+La copertura delle categorie non garantisce qualità predittiva né copertura
+di tutte le formulazioni. Preferire 12000 come primo candidato conservativo,
+10000 come secondo; nessun confronto empirico di accuratezza ancora.
+Manuale aggiornato per generare sul PC WSL senza training.
+
+## V9f.2 — Stato precedente (16/12/2026)
+
 **16/12/2026 — V9f.2, baseline reale V9-B verificata.**
 Valhalla unica integrazione, ramo bertino-v9-unified (base 59178f4).
 ZIP WSL ricevuto e verificato, parità JVM 72/72. Raw exact 36/64,

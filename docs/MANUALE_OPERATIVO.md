@@ -2,6 +2,29 @@
 
 **Aggiornato:** 16 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9f.3 — rigenerazione dei due corpus ridotti
+
+Da WSL, con i corpus V9 già presenti (candidate-v9b, pilot-v9b1,
+validation-v9d1) e il dataset originale V7.2. Nessun checkpoint richiesto.
+La procedura verifica gli hash, genera due sottoinsiemi, rifiuta output
+preesistenti differenti. I file restano fuori da Git. Verificata in Linux
+sui corpus ricostruiti.
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9 &&
+git pull --ff-only origin bertino-v9-unified &&
+python3 -B scripts/offline_nlu/test_prepare_v9f3.py &&
+python3 -B scripts/offline_nlu/prepare_v9f3.py \
+  --work "$HOME/motogps-build/MotoNLU/v9-unified" \
+  --out "$HOME/motogps-build/MotoNLU/v9-unified/reduced-v9f3" \
+  --v72-dataset "$HOME/motogps-build/MotoNLU/v72/dataset.jsonl"
+```
+
+Output in reduced-v9f3/10000/train.jsonl, 12000/train.jsonl e report.json.
+Se V7.2 risiede altrove, indicare il percorso originale verificato.
+Il trainer V9d.2 resta vincolato al vecchio corpus: attendere la fase
+V9f.4 per i comandi di training dei candidati.
+
 ## BERTino V9f.2 — esportazione della suite riservata
 
 Da WSL, con l'ambiente e le cartelle candidate-v9b, pilot-v9b1,
