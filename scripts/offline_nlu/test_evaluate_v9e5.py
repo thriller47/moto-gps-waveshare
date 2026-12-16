@@ -10,8 +10,8 @@ from evaluate_v9e5 import (BIO_LABELS, CHECKPOINT, TRAIN, VALIDATION, cases, sui
                            check, load_bundle, guard_agreement, legacy_agreement, tally)
 
 
-def synthetic_bundle(path, inject_wrong=False):
-    raw,old=suite(); rows=cases(raw.decode()); lines=[]; records=[]
+def synthetic_bundle(path, inject_wrong=False, personal_path=None):
+    raw,old=suite(personal_path); rows=cases(raw.decode(),personal_path is not None); lines=[]; records=[]
     for r in rows:
         p={k:r[k] for k in ('id','intent','entities','preferences')}; p['bio_issues']=[]
         if inject_wrong and r['id']=='e5-027':
@@ -24,7 +24,7 @@ def synthetic_bundle(path, inject_wrong=False):
         logits=[[10.0 if label==actual else 0. for label in BIO_LABELS] for actual in labels]
         records.append(dict(row=r,pred=p)); lines.append(fixture(r,p,offsets,logits,labels,BIO_LABELS))
     write_bundle(path,dict(source='synthetic_smoke',checkpoint=CHECKPOINT,train=TRAIN,validation=VALIDATION,scenario_sha256=sha(raw),
-                           v9e3_sha256=sha(old),overlaps={},unique_inferences=64,gold_boundary_issues={},records=records),lines)
+                           v9e3_sha256=sha(old),overlaps={},unique_inferences=len({r['text'] for r in rows}),gold_boundary_issues={},records=records),lines)
 
 
 class V9e5Test(unittest.TestCase):

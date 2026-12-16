@@ -2,6 +2,35 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**16/12/2026 — V9e.7, test personale in attesa di export.**
+Valhalla unica integrazione, branch sperimentale bertino-v9-unified
+(base 18b5c9d). Modello B, decoder e guard V9e.6 invariati.
+Aggiunta opzione --personal al runner V9e.5. Le 30 frasi annotate
+rimangono esterne al repository. JVM locale sintetica verificata,
+replay reale V9e.5 identico a V9e.6. Zero Actions sul ramo prima
+del commit. Nessun APK, training, merge o nuovo test su strada.
+Stato hardware come V9e.2. Prossimo passo — export WSL V9e.7
+e verifica JVM delle predizioni reali, senza ritoccare la policy.
+
+## V9e.7 — Protocollo personale (16/12/2026)
+
+Il file privato è identificato per SHA256 normalizzato UTF-8/LF.
+Le 30 richieste sono distinte e senza sovrapposizioni normalizzate
+con V9e.3 e V9e.5. L'export verifica train e validation sul PC.
+25 casi principali prima delle esclusioni, 3 vincoli fuori schema
+con chiarimento atteso e 2 interpretazioni soggettive separate.
+Quattro modifiche assumono un itinerario attivo simulato. Il
+risultato misura il testo fornito, senza riconoscimento vocale.
+Non aggiungere le frasi personali al training o a Git.
+Test Python 5/5, smoke JVM V9e.5 e V9e.7 sintetici, parità
+30/30 e 25/25 anteprime principali con input gold. La policy
+propone anteprime incomplete per tutti e tre i vincoli fuori schema
+anche con input gold. Nessuna inferenza personale reale locale.
+Replay V9e.5 reale con runner aggiornato identico byte per byte.
+Manuale e README aggiornati.
+
+## V9e.6 — Stato precedente
+
 **16/12/2026 — V9e.6, replay reale su entrambi i benchmark.**
 Integrazione valhalla 38232c7, android-render-offload b910a33
 (ultimi ref noti), ramo bertino-v9-unified, base c1eecf9.

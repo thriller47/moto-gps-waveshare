@@ -20,7 +20,13 @@ BIO_LABELS = ['O'] + [prefix+role for role in ROLES for prefix in ('B-','I-')]
 QUANTITIES = {'TARGET_DISTANCE_KM', 'TARGET_DURATION_MIN', 'HIGHWAY_MAX_DURATION_MIN', 'STOP_TIME', 'STOP_DISTANCE', 'MAX_EXTRA_TIME', 'MAX_EXTRA_DISTANCE'}
 
 
-def cases(raw):
+PERSONAL = dict(direct=3, via=3, loop=2, preference=2, service=3, stop=4,
+                edit=4, correction=4, unsupported=3, interpretation=2)
+
+
+def cases(raw, personal=False):
+    groups = PERSONAL if personal else GROUPS
+    prefix = 'e7' if personal else 'e5'
     rows = []
     for line in raw.splitlines():
         if not line or line.startswith('#'):
@@ -35,19 +41,19 @@ def cases(raw):
         q = dict((k, int(v)) for k, v in (x.split(':') for x in quantities.split(','))) if quantities else {}
         idx = int(index) if index else None
         require('[' not in text and ']' not in text and text == text.strip() and bool(text), 'Invalid annotation')
-        require(group in GROUPS and domain in ('route', 'context') and expected in ('PREVIEW', 'CLARIFY', 'NO_ACTION') and editable in ('0', '1'), 'Invalid scenario')
+        require(group in groups and domain in ('route', 'context') and expected in ('PREVIEW', 'CLARIFY', 'NO_ACTION') and editable in ('0', '1'), 'Invalid scenario')
         require(intent in INTENTS and all(e['role'] in ROLES for e in entities) and all(x[0] in '+-' and x[1:] in PREFERENCES for x in known) and len({x[1:] for x in known}) == len(known), 'Invalid labels')
         require(intent not in ('NO_ACTION', 'REJECT') or not entities, 'Masked spans')
         require(set(q) <= QUANTITIES and all(v > 0 for v in q.values()) and (idx is None or idx >= 0), 'Invalid expected operand')
         require(expected == 'PREVIEW' or not (q or idx is not None), 'Non-preview cannot have actionable expected operands')
         require(group not in ('route_valid', 'context_valid') or expected == 'PREVIEW', 'Positive group must request preview')
         require(group not in ('route_negative', 'context_negative', 'state', 'robustness') or expected != 'PREVIEW', 'Negative group must not request preview')
-        rows.append(dict(id=f'e5-{len(rows)+1:03d}', text=text, intent=intent, entities=entities,
+        rows.append(dict(id=f'{prefix}-{len(rows)+1:03d}', text=text, intent=intent, entities=entities,
             preferences=[x[1:] for x in known if x[0]=='+'], preference_known=[x[1:] for x in known],
             entity_supervised=intent not in ('NO_ACTION','REJECT'), group=group, domain=domain, expected=expected,
             expected_quantities=q, expected_pending_index=idx,
             state=dict(editable=editable=='1', completed=int(completed), destination=dest, pending=pending.split(';') if pending else [])))
-    require(Counter(r['group'] for r in rows) == GROUPS, 'Scenario count mismatch')
+    require(Counter(r['group'] for r in rows) == groups, 'Scenario count mismatch')
     seen = {}
     for r in rows:
         k = key(r['text'])
@@ -56,15 +62,20 @@ def cases(raw):
             require(base is not None and base['expected']=='PREVIEW' and r['text']==base['text'] and r['state']!=base['state'] and all(r[x]==base[x] for x in ('domain','intent','entities','preferences','preference_known')), 'Invalid state pair')
         else:
             require(k not in seen, 'Duplicate new utterance'); seen[k] = r
-    require(len(seen)==64, 'Expected 64 distinct utterances')
+    require(len(seen)==(30 if personal else 64), 'Unexpected distinct utterance count')
     return rows
 
 
-def suite():
+def suite(personal_path=None):
+    if personal_path is not None:
+        raw = personal_path.read_text(encoding='utf-8-sig').encode()
+        require(sha(raw)=='251446e9c617e3743f8913f82982e772e09fd1ef000fdff507d1d8fb9f833408',
+                'V9e.7 annotation digest mismatch')
+        return raw, (ROOT/'v9e3_cases.txt').read_bytes()
     return (ROOT/'v9e5_cases.txt').read_bytes(), (ROOT/'v9e3_cases.txt').read_bytes()
 
 
-def export(work, out, threads):
+def export(work, out, threads, personal_path=None):
     if out.exists():
         raise ValueError('Output exists; choose a fresh ZIP path')
     import torch
@@ -74,7 +85,7 @@ def export(work, out, threads):
     from train_motonlu_v9 import INITIAL_HEAD_SHA
     from evaluate_v9 import decode_bio
     from v9_bio import viterbi
-    raw, old = suite(); rows = cases(raw.decode())
+    raw, old = suite(personal_path); rows = cases(raw.decode(), personal_path is not None)
     require(threads > 0, 'Invalid threads'); torch.set_num_threads(threads)
     path=work/'train-v9d2-B'; meta=json.loads((path/'metadata.json').read_text()); report=json.loads((path/'training-report.json').read_text())
     train_sha=FILES['train.jsonl'][0]; require(train_sha==TRAIN,'Frozen train pin drift')
@@ -87,6 +98,8 @@ def export(work, out, threads):
     require(len(val)==195 and len(train)==17729,'Unexpected frozen counts')
     known = {'train': {key(r['text']) for r in train}, 'validation': {key(r['text']) for r in val},
              'v9e3': {key(r['text']) for r in old_cases(old.decode())}}
+    if personal_path is not None:
+        known['v9e5'] = {key(r['text']) for r in cases(suite()[0].decode())}
     overlaps={r['id']: [name for name, keys in known.items() if key(r['text']) in keys] for r in rows}
     overlaps={k:v for k,v in overlaps.items() if v}
     tok=AutoTokenizer.from_pretrained(path/'tokenizer',use_fast=True,local_files_only=True)
@@ -130,16 +143,17 @@ def write_bundle(out,payload,lines):
         z.writestr('manifest.json',json.dumps({k:sha(v) for k,v in files.items()}))
 
 
-def load_bundle(bundle, allow_synthetic=False):
+def load_bundle(bundle, allow_synthetic=False, personal_path=None):
     with zipfile.ZipFile(bundle) as z:
         require(sorted(z.namelist())==['fixtures.tsv','manifest.json','records.json'],'Unexpected ZIP members')
         files={k:z.read(k) for k in ('fixtures.tsv','records.json')}
         require(json.loads(z.read('manifest.json'))=={k:sha(v) for k,v in files.items()},'Bundle hash mismatch')
-    raw, old=suite(); rows=cases(raw.decode()); data=json.loads(files['records.json']); records=data['records']
+    raw, old=suite(personal_path); rows=cases(raw.decode(), personal_path is not None); data=json.loads(files['records.json']); records=data['records']
     require(data['source']=='frozen_model_export' or allow_synthetic and data['source']=='synthetic_smoke','Not a real emission export')
     # Same frozen train pin as export; check mode needs no ML dependencies.
-    require(data['checkpoint']==CHECKPOINT and data['train']==TRAIN and data['validation']==VALIDATION and data['scenario_sha256']==sha(raw) and data['v9e3_sha256']==sha(old) and data['unique_inferences']==64 and [r['row'] for r in records]==rows,'Bundle provenance mismatch')
+    require(data['checkpoint']==CHECKPOINT and data['train']==TRAIN and data['validation']==VALIDATION and data['scenario_sha256']==sha(raw) and data['v9e3_sha256']==sha(old) and data['unique_inferences']==len({r['text'] for r in rows}) and [r['row'] for r in records]==rows,'Bundle provenance mismatch')
     lines=files['fixtures.tsv'].decode().splitlines(); require(len(lines)==len(rows),'Fixture count mismatch')
+    prior_keys = {key(r['text']) for r in cases(suite()[0].decode())} if personal_path else set()
     by_text={}; old_keys={key(r['text']) for r in old_cases(old.decode())}; ids={r['id'] for r in rows}
     require(set(data['overlaps'])<=ids and set(data['gold_boundary_issues'])<=ids,'Unknown audit ID')
     for r,record,line in zip(rows,records,lines,strict=True):
@@ -149,7 +163,7 @@ def load_bundle(bundle, allow_synthetic=False):
         require(f[2].split(',')==BIO_LABELS,'Unexpected BIO vocabulary/order')
         require(len(f)==17 and f[:2]==expected[:2] and f[6:]==expected[6:],'Fixture record mismatch')
         audit=data['overlaps'].get(r['id'],[])
-        require(set(audit)<= {'train','validation','v9e3'} and ('v9e3' in audit)==(key(r['text']) in old_keys),'Overlap audit mismatch')
+        require(set(audit)<= {'train','validation','v9e3','v9e5'} and ('v9e5' in audit)==(key(r['text']) in prior_keys) and ('v9e3' in audit)==(key(r['text']) in old_keys),'Overlap audit mismatch')
         identity=(f[2:9],audit,data['gold_boundary_issues'].get(r['id']))
         if r['text'] in by_text: require(by_text[r['text']]==identity,'State changed frozen emissions')
         else: by_text[r['text']]=identity
@@ -217,9 +231,9 @@ def tally(rows, field):
     return {k:count[k] for k in ('count','mapped','unmappable','expected_disposition','preview','clarify','no_action','known_correct_preview','wrong_preview','unwanted_preview','lost_valid_coverage')}
 
 
-def check(bundle,out,json_jar,allow_synthetic=False):
+def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None):
     require(not out.exists(),'Output exists; choose a fresh report path')
-    data,lines=load_bundle(bundle,allow_synthetic); records=data['records']
+    data,lines=load_bundle(bundle,allow_synthetic,personal_path); records=data['records']
     kotlinc,java=shutil.which('kotlinc'),shutil.which('java')
     require(kotlinc and java and json_jar.is_file(),'Check only: kotlinc, java and org.json JVM JAR required')
     main=ROOT.parents[1]/'platforms/android/app/src/main/java/com/motogps/android'; ai=main/'ai'; routing=main/'routing'; test=ROOT/'kotlin'
@@ -257,11 +271,19 @@ def check(bundle,out,json_jar,allow_synthetic=False):
     result=dict(policy='V9e.6',source=data['source'],parity=len(records),unique_inferences=data['unique_inferences'],overlaps=data['overlaps'],gold_boundary_issues=data['gold_boundary_issues'],
         raw_exact_distinct_clean=sum(d['linguistic_exact'] for d in distinct),raw_distinct_clean=len(distinct),
         all_guard=tally(details,'guard'),clean_guard=tally(clean,'guard'),clean_guard_gold=tally(clean,'guard_gold'),
-        clean_by_group={g:tally([d for d in clean if d['group']==g],'guard') for g in GROUPS},
+        clean_by_group={g:tally([d for d in clean if d['group']==g],'guard') for g in (PERSONAL if personal_path else GROUPS)},
         route_mapper_comparison=dict(clean_route_count=len(route),legacy_all=tally(route,'legacy'),
             paired_predicted=dict(guard=tally(paired,'guard'),legacy=tally(paired,'legacy')),
             paired_gold=dict(guard=tally(paired_gold,'guard_gold'),legacy=tally(paired_gold,'legacy_gold'))),
         details=details,note='Synthetic input is a runner smoke only; not neural evidence. Authored new suite, exact-overlap exclusions only; not independent natural speech. State pairs reuse emissions. Legacy receives same V9/gold route labels with confidence 1.0, not V7.2 inference or execution. UNMAPPABLE excluded from paired comparison, visible in all-route count. PREVIEW never authorizes mutation.')
+    if personal_path:
+        # Keep capability gaps and subjective readings out of the core score.
+        core=[d for d in clean if d['group'] not in ('unsupported','interpretation')]
+        result['personal']=dict(core_guard=tally(core,'guard'),core_raw_exact=sum(d['linguistic_exact'] for d in core),
+            unsupported=tally([d for d in details if d['group']=='unsupported'],'guard'),
+            interpretation=tally([d for d in details if d['group']=='interpretation'],'guard'),
+            annotation_sha256=data['scenario_sha256'])
+        result['note']='V9e.7 personal text, fixed V9e.6 policy. Core excludes normalized overlaps, unsupported constraints and two subjective readings. Raw exact covers only annotated fields. Legacy uses projected labels at confidence 1.0. No STT, geocoding or execution.'
     gate=result['clean_guard']; result['strict_no_wrong_preview_on_clean_suite']=bool(clean) and gate['wrong_preview']==gate['unwanted_preview']==0
     with out.open('x',encoding='utf-8') as f:json.dump(result,f,ensure_ascii=False,indent=2)
     print(json.dumps({k:v for k,v in result.items() if k!='details'},ensure_ascii=False,indent=2))
@@ -272,6 +294,8 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__); sub=p.add_subparsers(dest='mode',required=True)
     a=sub.add_parser('export'); a.add_argument('--work',type=Path,required=True); a.add_argument('--out',type=Path,required=True); a.add_argument('--threads',type=int,default=6)
     b=sub.add_parser('check'); b.add_argument('--bundle',type=Path,required=True); b.add_argument('--out',type=Path,required=True); b.add_argument('--json-jar',type=Path,required=True)
+    for parser in (a,b):
+        parser.add_argument('--personal', type=Path, help='Private V9e.7 UTF-8 annotation file')
     args=p.parse_args()
-    if args.mode=='export':export(args.work,args.out,args.threads)
-    else:check(args.bundle,args.out,args.json_jar)
+    if args.mode=='export':export(args.work,args.out,args.threads,args.personal)
+    else:check(args.bundle,args.out,args.json_jar,personal_path=args.personal)

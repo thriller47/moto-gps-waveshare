@@ -2,6 +2,25 @@
 
 **Aggiornato:** 16 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9e.7 — test personale da WSL
+
+Salvare il file annotato privato in C:\MotoGPS\bertino-v9e7.txt
+senza modificarlo. Il file e lo ZIP contengono le frasi personali.
+Mantenerli fuori dal repository. Da WSL eseguire
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9 &&
+git pull --ff-only origin bertino-v9-unified &&
+"$HOME/motonlu-bertino-env/bin/python" -B -u scripts/offline_nlu/evaluate_v9e5.py export \
+  --personal /mnt/c/MotoGPS/bertino-v9e7.txt \
+  --work "$HOME/motogps-build/MotoNLU/v9-unified" \
+  --out /mnt/c/MotoGPS/bertino-v9e7.zip --threads 6
+```
+
+Condividere privatamente lo ZIP risultante. Se esiste già usare
+un nome nuovo. Verifica JVM sintetica eseguita, export reale da
+eseguire sul PC con checkpoint B. Nessun nuovo training.
+
 ## BERTino V9e.5 — export nuovo benchmark (16/12/2026)
 
 Eseguire da **WSL Ubuntu**, nello stesso worktree e ambiente

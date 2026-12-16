@@ -739,6 +739,21 @@ wrong or unwanted previews. Two clarifications for omitted geographic
 exclusion and edit vs new route ambiguity. Previous 48 decisions
 unchanged. No independent generalization or device validation yet.
 
+## V9e.7 — Private personal replay
+
+Use the V9e.5 export and check commands with an additional
+`--personal /mnt/c/MotoGPS/bertino-v9e7.txt` on both commands
+and fresh V9e.7 ZIP/report filenames. Keep all personal files
+outside Git. UTF-8 BOM and CRLF are normalized before hashing.
+The runner pins annotations before inference and reuses V9e.6
+unchanged. Inspect personal.core_guard and core_raw_exact for
+25 primary cases minus normalized train/validation/e3/e5 overlaps.
+Separate capability and interpretation groups report 3 unsupported
+constraints and 2 subjective readings. Four cases assume editable
+route state. These are text inputs. No STT or geocoding is measured.
+A synthetic gold replay produced three incomplete previews on
+unsupported constraints. Real personal checkpoint inference pending.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and
