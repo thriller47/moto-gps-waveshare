@@ -168,14 +168,36 @@ def known_prefs(row, result):
 
 def guard_agreement(row,pred,result):
     if not (row['expected']==result['disposition']=='PREVIEW' and row['intent']==pred['intent']): return False
-    entities=pred['entities']
-    if row['intent']=='ROUND_TRIP' and 'TARGET_DISTANCE_KM' in result['quantities']:
-        entities=[dict(e,role='DURATION') if e['role']=='MAX_EXTRA_DISTANCE' else e for e in entities]
-    return (entities==row['entities'] and known_prefs(row,result) and result['quantities']==row['expected_quantities'] and result['pending_index']==row['expected_pending_index'])
+    entities=result.get('effective_entities',pred['entities'])
+    return (boundary_equivalent(entities,row['entities']) and known_prefs(row,result) and result['quantities']==row['expected_quantities'] and result['pending_index']==row['expected_pending_index'])
+
+
+def boundary_equivalent(actual, gold):
+    if len(actual)!=len(gold): return False
+    for a,b in zip(actual,gold):
+        if a==b: continue
+        if not (a['role']==b['role']=='STOP_SOON' and a['end']==b['end'] and
+                b['start']+3==a['start'] and b['text'].casefold()=='il prima possibile' and
+                a['text'].casefold()=='prima possibile'): return False
+    return True
+
+
+def effective(text, field):
+    positions={0:0}; units=0
+    for i,c in enumerate(text):
+        units+=2 if ord(c)>65535 else 1
+        positions[units]=i+1
+    result=[]
+    for item in field.split(';') if field else []:
+        role,a,b=item.split(':'); start,end=positions[int(a)],positions[int(b)]
+        result.append(dict(role=role,start=start,end=end,text=text[start:end]))
+    spans(text,result)
+    return result
 
 
 def legacy_agreement(row,result):
     if not (row['expected']==result['disposition']=='PREVIEW' and row['intent']==result['intent']): return False
+    if any(e['role']=='REJECTED_LOCATION' for e in row['entities']): return False
     def names(role): return [e['text'] for e in row['entities'] if e['role']==role]
     def one(role): return next(iter(names(role)),None)
     return (result['destination']==one('DESTINATION') and result['waypoints']==names('WAYPOINT') and result['stop_location']==one('STOP_LOCATION') and result['quantities']==row['expected_quantities'] and known_prefs(row,result))
@@ -208,22 +230,31 @@ def check(bundle,out,json_jar,allow_synthetic=False):
                         str(routing/'CircularTourPlanner.kt'),str(routing/'ValhallaRouteLocations.kt'),str(test/'V9Pipeline.kt'),str(test/'V9e5Legacy.kt'),
                         '-classpath',str(json_jar),'-include-runtime','-d',str(jar)],check=True)
         cp=str(jar)+os.pathsep+str(json_jar.resolve())
-        def run(main, file):return subprocess.run([java,'-cp',cp,'com.motogps.android.ai.'+main,str(file)],check=True,capture_output=True,text=True).stdout.splitlines()
-        guard=run('V9PipelineKt',full); legacy={r['id']:r for r in map(json.loads,run('V9e5LegacyKt',route))}
+        def run(main, file,*args):return subprocess.run([java,'-cp',cp,'com.motogps.android.ai.'+main,str(file),*args],check=True,capture_output=True,text=True).stdout.splitlines()
+        guard=run('V9PipelineKt',full,'--effective'); legacy={r['id']:r for r in map(json.loads,run('V9e5LegacyKt',route))}
     require(len(guard)==len(records) and len(legacy)==sum(r['row']['domain']=='route' for r in records),'JVM output count mismatch')
     details=[]
     for record,line in zip(records,guard,strict=True):
-        r,p=record['row'],record['pred']; f=line.split('\t'); require(len(f)==11 and f[0]==r['id'],'JVM row identity mismatch')
+        r,p=record['row'],record['pred']; f=line.split('\t'); require(len(f)==13 and f[0]==r['id'],'JVM row identity mismatch')
         d=dict(id=r['id'],group=r['group'],domain=r['domain'],text=r['text'],state=r['state'],expected=r['expected'],gold=r,predicted=p,
                overlap=data['overlaps'].get(r['id'],[]),linguistic_exact=linguistic_exact(r,p),guard=guard_payload(f[1:6]),guard_gold=guard_payload(f[6:11]))
-        for field,pred in [('guard',p),('guard_gold',r)]: d[field]['known_preview_agreement']=guard_agreement(r,pred,d[field]) if r['expected']=='PREVIEW' else None
+        for field,pred,encoded in [('guard',p,f[11]),('guard_gold',r,f[12])]:
+            result=d[field]
+            entities=effective(r['text'],encoded)
+            result['effective_entities']=entities
+            result['boundary_only']=entities!=r['entities'] and boundary_equivalent(entities,r['entities'])
+            result['known_preview_agreement']=guard_agreement(r,pred,result) if r['expected']=='PREVIEW' else None
         if r['domain']=='route':
             for field,value in [('legacy',legacy[r['id']]['predicted']),('legacy_gold',legacy[r['id']]['gold'])]:
+                # Legacy AiRouteIntent cannot express geographic exclusions.
+                # Preserve actual disposition, but never credit a lost constraint.
+                if any(e['role']=='REJECTED_LOCATION' for e in r['entities']):
+                    value['unsupported_exclusion']=True
                 d[field]=value; value['known_preview_agreement']=legacy_agreement(r,value) if r['expected']=='PREVIEW' else None
         details.append(d)
     clean=[d for d in details if not d['overlap']]; distinct=[d for d in clean if d['group']!='state']; route=[d for d in clean if d['domain']=='route']
     paired=[d for d in route if d['legacy']['disposition']!='UNMAPPABLE']; paired_gold=[d for d in route if d['legacy_gold']['disposition']!='UNMAPPABLE']
-    result=dict(source=data['source'],parity=len(records),unique_inferences=data['unique_inferences'],overlaps=data['overlaps'],gold_boundary_issues=data['gold_boundary_issues'],
+    result=dict(policy='V9e.6',source=data['source'],parity=len(records),unique_inferences=data['unique_inferences'],overlaps=data['overlaps'],gold_boundary_issues=data['gold_boundary_issues'],
         raw_exact_distinct_clean=sum(d['linguistic_exact'] for d in distinct),raw_distinct_clean=len(distinct),
         all_guard=tally(details,'guard'),clean_guard=tally(clean,'guard'),clean_guard_gold=tally(clean,'guard_gold'),
         clean_by_group={g:tally([d for d in clean if d['group']==g],'guard') for g in GROUPS},

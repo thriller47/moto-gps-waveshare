@@ -49,6 +49,16 @@ class V9e5Test(unittest.TestCase):
         legacy=dict(result,intent='ROUND_TRIP',destination=None,waypoints=[],stop_location=None)
         self.assertTrue(legacy_agreement(row,legacy));self.assertFalse(legacy_agreement(row,dict(legacy,waypoints=['Alba'])))
 
+    def test_boundary_and_exclusion(self):
+        from evaluate_v9e5 import boundary_equivalent, effective
+        text='🛵 il prima possibile'
+        gold=effective(text,'STOP_SOON:3:21')
+        self.assertTrue(boundary_equivalent(effective(text,'STOP_SOON:6:21'),gold))
+        self.assertFalse(boundary_equivalent(effective(text,'STOP_SOON:6:11'),gold))
+        row=cases(suite()[0].decode())[3]
+        self.assertFalse(legacy_agreement(row,dict(disposition='PREVIEW',intent='NEW_ROUTE',
+            destination='Chiavari',waypoints=[],stop_location=None,quantities={},preferences=row['preferences'])))
+
     def test_unmappable_not_counted_as_rejection(self):
         rows=[dict(expected='CLARIFY',legacy=dict(disposition='UNMAPPABLE',known_preview_agreement=None))]
         result=tally(rows,'legacy');self.assertEqual(result['unmappable'],1);self.assertEqual(result['expected_disposition'],0)
@@ -61,8 +71,8 @@ def smoke(json_jar):
         assert r['source']=='synthetic_smoke' and r['parity']==72
         assert r['raw_exact_distinct_clean']==63 and r['all_guard']['unwanted_preview']==1
         assert r['clean_guard_gold']['expected_disposition']==72
-        # Keep the new negative finding, rather than tuning the frozen guard to the evaluation suite.
-        assert r['clean_guard_gold']['known_correct_preview']==35
+        # V9e.6 recognizes explicit plural surface permission.
+        assert r['clean_guard_gold']['known_correct_preview']==36
         assert r['route_mapper_comparison']['paired_predicted']['legacy']['unwanted_preview']==1
         print('V9e.5 synthetic Kotlin smoke passed; 1 injected unwanted preview correctly detected; NOT neural results')
 

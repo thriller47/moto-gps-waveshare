@@ -2,6 +2,50 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**16/12/2026 — V9e.6, replay reale su entrambi i benchmark.**
+Integrazione valhalla 38232c7, android-render-offload b910a33
+(ultimi ref noti), ramo bertino-v9-unified, base c1eecf9.
+Guard Kotlin sperimentale aggiornato, checkpoint B e Viterbi invariati.
+V9e.5 reale 70/72 esiti attesi, 34/36 preview valide concordanti,
+zero indesiderate o discordanti. Due chiarimenti residui.
+V9e.3 reale invariato su tutti i 48 scenari. JVM locale verificata,
+nessuna build APK, CI (0 run V9 pre-commit), integrazione o nuova
+prova su strada. Stato hardware come V9e.2. Suite ora nota e usata
+per sviluppo. Prossima azione proposta — provare comandi vocali
+inediti prima di collegare la policy al runtime.
+
+## V9e.6 — Correzioni e misura su emissioni congelate (16/12/2026)
+
+ZIP V9e.5 reale, 64 frasi distinte e 8 coppie di stato, zero
+collisioni dichiarate. Prima delle correzioni 63/72 disposizioni,
+27/36 richieste valide concordanti, 5 preview discordanti, 4
+indesiderate, 4 chiarimenti su richieste valide. V9Guard ora
+protegge mantenimento e negazione indiretta, blocca comandi
+composti e meta incerta, tratta il consenso plurale allo sterrato.
+Riparazioni limitate a indicatori espliciti per circuito con ritorno,
+ricerca ristorante, metà strada, tempo di guida e urgenza.
+V9Pipeline espone gli span effettivi opzionalmente, senza modificare
+predizioni grezze. evaluate_v9e5 mantiene separato il raw (36/64).
+Unico sconto di confine e5-036, articolo di STOP_SOON davanti a
+prima possibile. Con questa metrica la baseline vale 28/36.
+Il mapper legacy non riceve più credito per esclusioni perse.
+Su 26 casi confrontabili V9 25/26 esiti contro 23/26 legacy,
+con input V9 identico e confidence legacy 1.0, senza inferenza V7.2.
+
+Risultato 70/72 esiti attesi, 34/36 preview corrette sui dati
+annotati, 0 discordanti, 0 indesiderate, 8/8 stato e 8/8 limiti.
+e5-004 manca Genova da evitare, e5-037 ambigua modifica a viaggio
+attivo verso Nizza. CLARIFY in entrambi, nessuna modifica automatica.
+Oracle 72/72 e 36/36. V9e.3 243/243 BIO e span, 48/48 esiti e
+28/28 preview, stesso output di V9e.4. V9e.5 72/72 parità.
+Eseguiti 5 test Python e smoke con errore iniettato rilevato,
+102 test BIO, 500/500 parità sintetica, 22+66+22 contrasti guard.
+Nessun training. Test su casi noti, non stima su parlato inedito.
+Manuale verificato, stessi comandi e prerequisiti. Per ripetere
+usare i due ZIP esistenti e nomi di report nuovi.
+
+## V9e.5 — Stato prima dell’export reale
+
 **16/12/2026 — V9e.5, benchmark nuovo e confronto mapper.**
 Valhalla unica integrazione `38232c7`, android-render-offload
 `b910a33`; stato strada/hardware invariato dall'handoff V9e.2.

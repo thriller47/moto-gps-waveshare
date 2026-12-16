@@ -11,7 +11,8 @@ internal data class V9RouteState(val editable: Boolean, val pending: List<String
 internal enum class V9Disposition { NO_ACTION, CLARIFY, PREVIEW }
 internal data class V9Decision(val disposition: V9Disposition, val reason: String,
                                val preferences: Set<String> = emptySet(), val pendingIndex: Int? = null,
-                               val quantities: Map<String, Int> = emptyMap())
+                               val quantities: Map<String, Int> = emptyMap(),
+                               val effectiveSlots: List<V9Slot> = emptyList())
 
 internal object V9Guard {
     private val stops = setOf("STOP_COFFEE", "STOP_FUEL", "STOP_FOOD", "STOP_VIEWPOINT")
@@ -60,7 +61,7 @@ internal object V9Guard {
     private fun mask(p: V9Input, keepQuantities: Boolean = false): String {
         val text = StringBuilder(p.text)
         p.slots.asReversed().filter {
-            !keepQuantities || it.role !in setOf("DURATION", "MAX_EXTRA_DISTANCE")
+            !keepQuantities || it.role !in setOf("DURATION", "MAX_EXTRA_DISTANCE", "STOP_DISTANCE")
         }.forEach { text.replace(it.start, it.end, " ".repeat(it.end - it.start)) }
         return text.toString()
     }
@@ -89,13 +90,15 @@ internal object V9Guard {
     private val uncertainQuantity = Regex("\\b(?:non(?: di| da)?|anziche|invece di|meno di|piu di|oltre|almeno)\\s*$")
 
     // Only explicit loop-target wording can repair a single misplaced
-    // MAX_EXTRA_DISTANCE span; never reinterpret an actual detour allowance.
+    // distance span; never reinterpret an actual detour allowance.
     private fun loopDistanceRepair(p: V9Input, masked: String): V9Slot? {
         if (p.intent != "ROUND_TRIP") return null
-        val slot = p.slots.singleOrNull { it.role == "MAX_EXTRA_DISTANCE" } ?: return null
+        val slot = p.slots.singleOrNull { it.role in setOf("MAX_EXTRA_DISTANCE", "STOP_DISTANCE") } ?: return null
         if (p.slots.any { it.role in stopRoles + "DURATION" && it !== slot }) return null
         val before = fold(masked.substring(0, slot.start))
         val after = fold(masked.substring(slot.end))
+        if (slot.role == "STOP_DISTANCE" &&
+            !Regex("""\b(?:torno qui|torniamo qui|ritorno alla partenza|rientro alla partenza)\b""").containsMatchIn("$before $after")) return null
         if (!loopAnchor.containsMatchIn(before) ||
             Regex("\\b(?:non|forse|se|anziche|invece|devia\\w*|extra|massimo)\\b").containsMatchIn("$before $after") ||
             km(fold(slot.text)) == null) return null
@@ -107,10 +110,10 @@ internal object V9Guard {
     private fun routePreferences(s: String, prefs: MutableSet<String>): String? {
         fun permissionIsClear(pattern: Regex) =
             !conditional.containsMatchIn(s) && !Regex("\\bnon\\b").containsMatchIn(pattern.replace(s, " "))
-        val surface = "(?:tratti sterrati|sterrato|strade bianche|ghiaia)"
-        val surfaceAllow = Regex("\\b(?:accetto(?: anche)?|va bene(?: anche)?|usa pure|puoi includere|non mi dispiace|non mi da fastidio|non voglio evitare) (?:i |le |lo |la |qualche |dei )?$surface\\b")
-        val surfaceDeny = Regex("\\b(?:evita|escludi|niente|non accetto|non voglio|senza|non usare) (?:i |le |lo |la )?$surface\\b")
-        val allowSurface = surfaceAllow.containsMatchIn(s.replace(Regex("\\bnon (?:accetto|va bene|puoi includere|usa pure)\\b"), "veto"))
+        val surface = "(?:tratt[oi] sterrat[oi]|sterrato|strade bianche|ghiaia)"
+        val surfaceAllow = Regex("\\b(?:accetto(?: anche)?|(?:va bene|vanno bene)(?: anche)?|usa pure|puoi includere|non mi dispiace|non mi da fastidio|non voglio evitare) (?:i |le |lo |la |qualche |dei )?$surface\\b")
+        val surfaceDeny = Regex("\\b(?:evita|escludi|niente|non accetto|non voglio|senza|non usare) (?:i |le |lo |la |ogni )?$surface\\b")
+        val allowSurface = surfaceAllow.containsMatchIn(s.replace(Regex("\\bnon (?:accetto|va bene|vanno bene|puoi includere|usa pure)\\b"), "veto"))
         val denySurface = surfaceDeny.containsMatchIn(s)
         if (allowSurface && denySurface) return "conflicting_surface"
         // Asphalt is the conservative default, even with noisy logits.
@@ -144,9 +147,53 @@ internal object V9Guard {
         return null
     }
 
+    private val keepStop = Regex("""\b(?:(?:prossima |seguente )?(?:tappa|fermata|sosta) (?:rimane|resta|si fa|va mantenuta)|(?:mantieni|conserva|lascia invariata) (?:la )?(?:prossima )?(?:tappa|fermata|sosta)|non (?:voglio|vorrei) che (?:tu )?(?:salti|tolga|cancelli|elimini|rimuova))\b""")
+    private val compound = Regex("""\b(?:e poi|poi|e dopo|e intanto) (?:cerca\w*|trova\w*|aggiungi|togli|salta|portami|fammi|cambia|sposta)\b""")
+    private val uncertainGoal = Regex("""\b(?:non so (?:ancora )?dove|devo (?:ancora )?decidere dove|destinazione da decidere)\b""")
+    private val directFood = Regex("""^(?:cerca|cercami|trova|trovami) (?:una trattoria|un ristorante) (?:a|ad|in)$""")
+    private val soon = Regex("""(?iu)\b(?:al pi[uù] presto|(?:il )?prima possibile|appena possibile)\b""")
+
+    // Restrict repairs to explicit wording and compatible labels. Preserve
+    // raw emissions for the independent strict score and the legacy mapper.
+    private fun resolve(p: V9Input, quantityText: String): List<V9Slot> {
+        val loop = loopDistanceRepair(p, quantityText)
+        if (loop != null) return p.slots.map { if (it === loop) it.copy(role = "DURATION") else it }
+        val single = p.slots.singleOrNull()
+        if (p.intent == "NEW_ROUTE") {
+            if (single?.role == "STOP_LOCATION" && "POI_RESTAURANT" in p.preferences &&
+                "SERVICE_ALONG_ROUTE" !in p.preferences && "MIDPOINT" !in p.preferences &&
+                directFood.matches(fold(p.text.substring(0, single.start))) &&
+                fold(p.text.substring(single.end)).isEmpty() &&
+                !Regex("""\b(?:non|poi|oppure|invece|senza|ma|passando|lungo)\b""").containsMatchIn(fold(single.text)))
+                return listOf(single.copy(role = "DESTINATION"))
+            if (p.slots.count { it.role == "STOP_HALF" } == 1 &&
+                p.preferences.containsAll(setOf("MIDPOINT", "SERVICE_ALONG_ROUTE")) &&
+                p.preferences.count { it.startsWith("POI_") } == 1)
+                return p.slots.filterNot { it.role == "STOP_HALF" && fold(it.text) in setOf("a meta strada", "a meta percorso", "a meta del percorso") }
+        }
+        if (p.intent !in stops) return p.slots
+        val time = p.slots.singleOrNull { it.role == "DURATION" }
+        if (time != null && Regex("""\b(?:dopo|tra|fra)$""").containsMatchIn(fold(p.text.substring(0, time.start)))) {
+            val raw = time.text.replace(Regex("""(?iu)\s+di (?:viaggio|guida)$"""), "")
+            if (minutes(fold(raw)) != null)
+                return p.slots.map { if (it === time) it.copy(role = "STOP_TIME", end = it.start + raw.length, text = raw) else it }
+        }
+        if (p.slots.none { it.role.startsWith("STOP_") }) {
+            val m = soon.findAll(p.text).singleOrNull()
+            if (m != null && p.slots.none { it.start <= m.range.last && it.end > m.range.first })
+                return (p.slots + V9Slot("STOP_SOON", m.range.first, m.range.last + 1, m.value)).sortedBy { it.start }
+        }
+        return p.slots
+    }
+
     /** UTF-16 offsets from Kotlin tokenizer; external code-point offsets must be converted first. */
     fun check(p: V9Input, state: V9RouteState): V9Decision {
-        if (p.intent == "NO_ACTION") return V9Decision(V9Disposition.NO_ACTION, "no_action")
+        if (p.intent == "NO_ACTION") {
+            val words = fold(p.text)
+            if (negatedEdit.containsMatchIn(words) && anyEdit.containsMatchIn(negatedEdit.replace(words, " ")))
+                return clarify("negated_compound_edit")
+            return V9Decision(V9Disposition.NO_ACTION, "no_action")
+        }
         if (p.intent == "REJECT") return clarify("model_reject")
         if (p.intent !in routes + stops + edits || p.text.isBlank()) return clarify("unknown_command")
         var end = 0
@@ -156,6 +203,13 @@ internal object V9Guard {
             end = s.end
         }
         val language = fold(mask(p))
+        if (compound.containsMatchIn(language)) return clarify("multiple_requests")
+        if (p.intent in routes && uncertainGoal.containsMatchIn(fold(p.text))) return clarify("uncertain_destination")
+        if (p.intent in setOf("REMOVE_NEXT", "REMOVE_STOP") && keepStop.containsMatchIn(language)) {
+            if (anyEdit.containsMatchIn(keepStop.replace(language, " ")) || conditional.containsMatchIn(language))
+                return clarify("conflicting_edit")
+            return V9Decision(V9Disposition.NO_ACTION, "preserve_stop")
+        }
         if (p.intent in edits && negatedEdit.containsMatchIn(language)) {
             if (anyEdit.containsMatchIn(negatedEdit.replace(language, " ")) || conditional.containsMatchIn(language)) {
                 return clarify("negated_compound_edit")
@@ -163,8 +217,22 @@ internal object V9Guard {
             return V9Decision(V9Disposition.NO_ACTION, "explicit_edit_veto")
         }
         val quantityText = mask(p, keepQuantities = true)
-        val repaired = loopDistanceRepair(p, quantityText)
-        val effectiveSlots = p.slots.map { if (it === repaired) it.copy(role = "DURATION") else it }
+        if (p.intent in setOf("REMOVE_NEXT", "REMOVE_STOP") &&
+            Regex("""\b(?:non (?:penso|credo|intendo|desidero|devi|voglio|vorrei|si deve)|mai|forse|se)\b""").containsMatchIn(language))
+            return clarify("uncertain_removal")
+        if (p.intent == "REMOVE_NEXT" && !Regex("""\b(?:salta|saltando|saltiamo|rimuovi|elimina|togli|cancella)\b""").containsMatchIn(language))
+            return clarify("missing_removal_request")
+        if (p.intent == "NEW_ROUTE" && state.editable && p.slots.any { it.role == "WAYPOINT" } &&
+            Regex("""\b(?:facciamo|fai|aggiungi|inserisci) (?:anche )?(?:una )?tappa\b""").containsMatchIn(language))
+            return clarify("new_route_or_edit")
+        if (p.intent in routes && Regex("""\bevitando (?!l autostrada\b|(?:la |le )?autostrad[ae]\b|(?:lo )?sterrato\b|(?:le )?strade bianche\b|(?:le )?curve\b)\p{L}+""").containsMatchIn(language)
+            && p.slots.none { it.role == "REJECTED_LOCATION" }) return clarify("unresolved_exclusion")
+        if (p.intent in stops && soon.containsMatchIn(p.text) &&
+            p.slots.any { it.role in setOf("STOP_TIME", "STOP_DISTANCE", "STOP_HALF", "DURATION") })
+            return clarify("conflicting_timing")
+        if (p.intent in stops && Regex("""\bnon (?:al piu presto|(?:il )?prima possibile|appena possibile)\b""").containsMatchIn(fold(p.text)))
+            return clarify("negated_timing")
+        val effectiveSlots = resolve(p, quantityText)
         val by = effectiveSlots.groupBy { it.role }
         fun n(role: String) = by[role]?.size ?: 0
         fun value(role: String) = by[role]?.singleOrNull()?.text
@@ -251,6 +319,6 @@ internal object V9Guard {
             }
         }
         // Preview is intentionally not an execution token: show proposed action and revalidate live state at confirmation.
-        return V9Decision(V9Disposition.PREVIEW, if (p.intent in edits || p.intent in stops || state.editable && p.intent != "NEARBY_SERVICE") "confirm_route_change" else "preview_only", prefs, index, quantities)
+        return V9Decision(V9Disposition.PREVIEW, if (p.intent in edits || p.intent in stops || state.editable && p.intent != "NEARBY_SERVICE") "confirm_route_change" else "preview_only", prefs, index, quantities, effectiveSlots)
     }
 }

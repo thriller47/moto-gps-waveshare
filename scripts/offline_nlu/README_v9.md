@@ -721,6 +721,24 @@ These are not real model results. Real WSL export pending; keep
 policy frozen until review. No changes to Android NLU runtime or
 training, APK, CI or integration.
 
+## V9e.6 — Replay both existing bundles
+
+Reuse the V9e.4 verification command and V9e.5 check command above
+with fresh output paths. No new export needed. V9Pipeline supports
+optional --effective to include post-policy spans. The V9e.5 runner
+uses those spans and reports boundary_only for a missing Italian
+article in STOP_SOON “il prima possibile”. Raw exact stays 36/64.
+Legacy mapped output lacks geographic exclusions, now counted as
+unsupported instead of correct. The paired comparison uses the same
+V9 inputs with confidence 1.0 for the legacy route mapper.
+
+Real regression results on known inputs, after tuning the policy
+on this suite: 70/72 expected dispositions, 34/36 known correct
+previews (previously 27, or 28 with the article adjustment), zero
+wrong or unwanted previews. Two clarifications for omitted geographic
+exclusion and edit vs new route ambiguity. Previous 48 decisions
+unchanged. No independent generalization or device validation yet.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and

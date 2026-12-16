@@ -14,8 +14,9 @@ private fun decision(d: V9Decision) = listOf(d.disposition.name, d.reason, d.pen
     d.quantities.toSortedMap().entries.joinToString(",") { "${it.key}:${it.value}" }, d.preferences.sorted().joinToString(","))
 
 fun main(args: Array<String>) {
-    require(args.size == 1)
-    File(args.single()).forEachLine { line ->
+    val detailed = args.size == 2 && args[1] == "--effective"
+    require(args.size == 1 || detailed)
+    File(args[0]).forEachLine { line ->
         val f = line.split('\t'); require(f.size == 17)
         val text = un64(f[1]); val labels = csv(f[2])
         val offsets = f[3].split(';').map { val a = it.split(':'); a[0].toInt() to a[1].toInt() }
@@ -39,7 +40,10 @@ fun main(args: Array<String>) {
             val state = V9RouteState(f[9] == "1", csv(f[12]).map(::un64), f[10].toInt(), f[11].takeIf { it.isNotEmpty() }?.let(::un64))
             val predicted = V9Guard.check(V9Input(text,f[6],actual,csv(f[7]).toSet()),state)
             val oracle = V9Guard.check(V9Input(text,f[13],slots(f[15],text),csv(f[14]).toSet()),state)
-            println((listOf(f[0]) + decision(predicted) + decision(oracle)).joinToString("\t"))
+            val extra = if (detailed) listOf(predicted, oracle).map { d ->
+                d.effectiveSlots.joinToString(";") { "${it.role}:${it.start}:${it.end}" }
+            } else emptyList()
+            println((listOf(f[0]) + decision(predicted) + decision(oracle) + extra).joinToString("\t"))
         }
     }
 }
