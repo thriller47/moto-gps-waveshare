@@ -2,6 +2,47 @@
 
 **Aggiornato:** 16 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9f.4 — training candidato 12000
+
+Da WSL, nel worktree V9, usare l'ambiente PyTorch già impiegato per
+V9-B. Il primo confronto mantiene gli stessi 3327 aggiornamenti e
+gli stessi tre istanti di validazione del riferimento. La procedura
+genera i corpus se assenti e ne verifica gli hash anche se già presenti;
+poi esegue test optimizer e resume prima del training. I pesi originali
+V7.2 devono essere disponibili. Training reale da verificare su WSL.
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9 &&
+git pull --ff-only origin bertino-v9-unified &&
+PY="$HOME/motonlu-bertino-env/bin/python" &&
+WORK="$HOME/motogps-build/MotoNLU/v9-unified" &&
+V72="$HOME/motogps-build/MotoNLU/v72" &&
+S=scripts/offline_nlu &&
+"$PY" -B "$S/test_v9f4_schedule.py" &&
+"$PY" -B "$S/test_v9_training.py" &&
+"$PY" -B "$S/test_v9f4_resume.py" &&
+"$PY" -B "$S/prepare_v9f3.py" --work "$WORK" \
+  --out "$WORK/reduced-v9f3" --v72-dataset "$V72/dataset.jsonl" &&
+"$PY" -B -u "$S/train_motonlu_v9.py" train \
+  --pilot "$WORK/reduced-v9f3/12000" --reduced-size 12000 --budget matched \
+  --validation-dir "$WORK/validation-v9d1" --v72 "$V72" --threads 6 \
+  --variant B --out "$WORK/train-v9f4-12k-matched" &&
+cp "$WORK/train-v9f4-12k-matched/training-report.json" /mnt/c/MotoGPS/bertino-v9f4-12k-report.json
+```
+
+Condividere solo C:\MotoGPS\bertino-v9f4-12k-report.json. Non caricare i
+pesi. Il trainer richiede output vuoto o --resume con metadati identici.
+Se interrotto dopo una validazione, ripetere il solo comando train
+con --resume e poi copiare il report. Se interrotto prima del primo
+checkpoint, usare una nuova cartella. Mantenere qualche GiB libero per
+gli snapshot e optimizer. Non cambiare thread, budget o dimensione
+durante resume. Il file best.pt viene materializzato al termine;
+last.pt è lo stato dell'ultima validazione. Non rimuovere i best-stage
+finché serve il resume. Opzione --budget epochs per un esperimento
+separato (2250 update a 12000, 1875 a 10000), sempre con altro output.
+Il confronto matched usa 3 stadi di validazione, non 3 veri passaggi
+sul corpus ridotto.
+
 ## BERTino V9f.3 — rigenerazione dei due corpus ridotti
 
 Da WSL, con i corpus V9 già presenti (candidate-v9b, pilot-v9b1,

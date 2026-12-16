@@ -13,6 +13,7 @@ from build_unified_v9 import load, require
 from motonlu_v9 import UnifiedNLU, encode, collate, INTENTS, BIO, PREFERENCES
 from evaluate_v9 import decode_bio, metrics
 from v9_training import groups, order_for_epoch, make_optimizer, make_scheduler, update, parameter_hash
+from v9f4_schedule import train_spec, validation_updates, slices
 
 SEED = 47
 EPOCHS = 3
@@ -85,6 +86,26 @@ def run_epoch(model,optimizer,scheduler,encoded,pad_id,epoch,limit=None):
     return reports
 
 
+def run_window(model,optimizer,scheduler,encoded,pad_id,start,end):
+    """Resume within a data pass using the saved CPU RNG state."""
+    require(scheduler.last_epoch==start,'Window scheduler mismatch')
+    reports=[]; started=time.monotonic()
+    for data_pass,first,last in slices(len(encoded),start,end):
+        order=order_for_epoch(len(encoded),SEED,data_pass)
+        if first==0:
+            torch.manual_seed(SEED+data_pass)
+        for group in list(groups(order,BATCH,ACCUM))[first:last]:
+            batches=[collate([encoded[i] for i in ix],pad_id) for ix in group]
+            report=update(model,optimizer,scheduler,batches)
+            reports.append(report)
+            number=start+len(reports)
+            if number%100==0 or number==end:
+                print(json.dumps(dict(data_pass=data_pass,update=number,
+                    seconds=round(time.monotonic()-started,2),**report)),flush=True)
+    require(len(reports)==end-start,'Incorrect number of optimizer calls')
+    return reports
+
+
 def summary(m):
     return {k:v for k,v in m.items() if k not in ('errors','confusion','per_intent')}
 
@@ -126,44 +147,79 @@ def train(a,tok,encoded,val,val_encoded,observed,hashes):
     a.out.mkdir(parents=True,exist_ok=True)
     model,shape,head=initialize(a.variant,a,tok,observed)
     require(head==INITIAL_HEAD_SHA,'Initial head fingerprint differs from verified preflight')
-    steps=math.ceil(len(encoded)/(BATCH*ACCUM)); total=EPOCHS*steps; warmup=int(.1*total)
+    reduced=getattr(a,'reduced_size',None)
+    budget=getattr(a,'budget','epochs')
+    checkpoints=validation_updates(len(encoded),budget)
+    steps=math.ceil(len(encoded)/(BATCH*ACCUM)); total=checkpoints[-1]; warmup=int(.1*total)
     meta=dict(variant=a.variant,source_revision=REVISION,source_checkpoint=V72_CHECKPOINT if a.variant=='B' else None,
               data_sha256=hashes,architecture=shape,initial_head_sha256=head,epochs=EPOCHS,seed=SEED,
               batch=BATCH,accumulation=ACCUM,encoder_lr=2e-5,head_lr=1e-4,weight_decay=.01,
               warmup_updates=warmup,total_updates=total,threads=a.threads,torch=torch.__version__,
               transformers=transformers_version,validation_count=len(val),experiment='v9d2-expanded-authored')
+    if reduced is not None:
+        meta.update(experiment='v9f4-reduced',reduced_size=reduced,budget=budget,
+                    validation_updates=checkpoints,data_pass_updates=steps,
+                    data_passes_touched=(total+steps-1)//steps, data_pass_equivalents=total/steps)
     meta_path=a.out/'metadata.json'; last=a.out/'last.pt'; best_path=a.out/'best.pt'
     optimizer=make_optimizer(model); scheduler=make_scheduler(optimizer,warmup,total)
-    first=1; best=None; best_epoch=None
+    first=1; best=None; best_epoch=None; train_seconds=0.
     if a.resume:
-        require(meta_path.is_file() and last.is_file() and best_path.is_file(),'Missing resume artifacts')
+        require(meta_path.is_file() and last.is_file() and (reduced is not None or best_path.is_file()),'Missing resume artifacts')
         require(json.loads(meta_path.read_text())==meta,'Resume metadata mismatch')
         ck=torch.load(last,map_location='cpu',weights_only=True)
         model.load_state_dict(ck['model']); optimizer.load_state_dict(ck['optimizer']); scheduler.load_state_dict(ck['scheduler'])
-        first=ck['epoch']+1; best=tuple(ck['best']); best_epoch=ck['best_epoch']; del ck
-        require(scheduler.last_epoch==(first-1)*steps,'Resume scheduler mismatch')
+        first=ck['epoch']+1; best=tuple(ck['best']); best_epoch=ck['best_epoch']
+        require(1<=best_epoch<first<=EPOCHS+1,'Invalid resume stage')
+        if reduced is not None:
+            snapshot=a.out/f'best-stage-{best_epoch}.pt'
+            require(snapshot.is_file() and file_hash(snapshot)==ck['best_sha256'],'Resume best checkpoint mismatch')
+            torch.set_rng_state(ck['rng_state'])
+            train_seconds=ck['train_seconds']
+        del ck
+        require(scheduler.last_epoch==checkpoints[first-2],'Resume scheduler mismatch')
     else:
         require(not any(a.out.iterdir()),'Output must be empty; use a new directory or --resume')
         meta_path.write_text(json.dumps(meta,indent=2)+'\n')
         tok.save_pretrained(a.out/'tokenizer'); model.encoder.config.save_pretrained(a.out/'encoder_config')
     for epoch in range(first,EPOCHS+1):
-        reports=run_epoch(model,optimizer,scheduler,encoded,tok.pad_token_id,epoch)
-        require(len(reports)==steps and scheduler.last_epoch==epoch*steps,'Optimizer update count mismatch')
+        start=checkpoints[epoch-2] if epoch>1 else 0
+        end=checkpoints[epoch-1]
+        started=time.monotonic()
+        reports=(run_window(model,optimizer,scheduler,encoded,tok.pad_token_id,start,end)
+                 if budget=='matched' else run_epoch(model,optimizer,scheduler,encoded,tok.pad_token_id,epoch))
+        train_seconds+=time.monotonic()-started
+        require(len(reports)==end-start and scheduler.last_epoch==end,'Optimizer update count mismatch')
         m=evaluate(model,val,val_encoded,tok.pad_token_id)
         # Provisional selection on authored validation only; prefer fewer false executable intents on ties.
         score=(m['macro_known_full_exact'],-m['counters'].get('false_executable_intent',0),m['intent_macro_f1'])
         if best is None or score>best:
-            best=score; best_epoch=epoch; atomic_save(model.state_dict(),best_path)
+            best=score; best_epoch=epoch
+            target=a.out/f'best-stage-{epoch}.pt' if reduced is not None else best_path
+            atomic_save(model.state_dict(),target)
         (a.out/f'validation-epoch-{epoch}.json').write_text(json.dumps(m,ensure_ascii=False,indent=2)+'\n')
-        atomic_save(dict(epoch=epoch,best=list(best),best_epoch=best_epoch,model=model.state_dict(),optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict()),last)
+        snapshot=dict(epoch=epoch,best=list(best),best_epoch=best_epoch,model=model.state_dict(),
+                      optimizer=optimizer.state_dict(),scheduler=scheduler.state_dict())
+        if reduced is not None:
+            snapshot.update(rng_state=torch.get_rng_state(),train_seconds=train_seconds,best_sha256=file_hash(a.out/f'best-stage-{best_epoch}.pt'))
+        atomic_save(snapshot,last)
+        del snapshot
         print(json.dumps(dict(epoch=epoch,validation=summary(m),best=best,best_epoch=best_epoch,next_lr=scheduler.get_last_lr()),indent=2),flush=True)
-    require(best_epoch is not None and best_path.is_file(),'No selected checkpoint')
-    model.load_state_dict(torch.load(best_path,map_location='cpu',weights_only=True),strict=True)
+    require(best_epoch is not None,'No selected checkpoint')
+    selected_path=a.out/f'best-stage-{best_epoch}.pt' if reduced is not None else best_path
+    require(selected_path.is_file(),'Missing selected checkpoint')
+    model.load_state_dict(torch.load(selected_path,map_location='cpu',weights_only=True),strict=True)
+    if reduced is not None:
+        # Copy exact bytes so resume and final provenance agree with the snapshot.
+        import shutil
+        tmp=best_path.with_suffix('.tmp')
+        shutil.copyfile(selected_path,tmp); tmp.replace(best_path)
     selected=evaluate(model,val,val_encoded,tok.pad_token_id)
     selected_score=(selected['macro_known_full_exact'],-selected['counters'].get('false_executable_intent',0),selected['intent_macro_f1'])
     require(selected_score==best,'Selected checkpoint score differs from saved best; inspect resume artifacts')
     result=dict(variant=a.variant,metadata=meta,best_epoch=best_epoch,best_checkpoint_sha256=file_hash(best_path),
                 validation=selected,note='Authored selection validation, not independent blind evaluation')
+    if reduced is not None:
+        result.update(optimizer_seconds=round(train_seconds,2),best_update=checkpoints[best_epoch-1])
     report=a.out/'training-report.json'
     tmp=report.with_suffix('.tmp'); tmp.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n'); tmp.replace(report)
     print(json.dumps(dict(variant=a.variant,best_epoch=best_epoch,checkpoint_sha256=result['best_checkpoint_sha256'],validation=summary(selected)),indent=2),flush=True)
@@ -177,7 +233,13 @@ def main():
     p.add_argument('--v72',type=Path,required=True); p.add_argument('--threads',type=int,default=6)
     p.add_argument('--variant',choices=('A','B')); p.add_argument('--out',type=Path)
     p.add_argument('--resume',action='store_true'); p.add_argument('--allow-download',action='store_true')
-    p.add_argument('--validation-dir',type=Path); a=p.parse_args()
+    p.add_argument('--validation-dir',type=Path)
+    p.add_argument('--reduced-size',type=int,choices=(10000,12000))
+    p.add_argument('--budget',choices=('epochs','matched'),default='epochs')
+    a=p.parse_args()
+    require(a.reduced_size is None or a.mode=='train' and a.variant=='B',
+            'Reduced training requires train --variant B')
+    train_hash,train_count=train_spec(a.reduced_size,a.budget,FILES['train.jsonl'][0])
     require(a.threads>=1,'Invalid threads')
     if a.mode=='smoke': require(not a.resume and a.out is None and a.variant is None,'Smoke always runs both models without output files')
     else: require(a.out is not None and a.variant is not None and a.validation_dir is not None,'Training requires --variant, --out and --validation-dir')
@@ -193,7 +255,7 @@ def main():
     old=AutoTokenizer.from_pretrained(a.v72/'tokenizer',use_fast=True,local_files_only=True)
     require(tok.is_fast and old.is_fast and tok.get_vocab()==old.get_vocab() and tok.all_special_ids==old.all_special_ids and tok.pad_token_id==old.pad_token_id,'Tokenizer mismatch')
     raw={}; data={}; observed=set(); hashes={}
-    sources={'train.jsonl':(a.pilot/'train.jsonl',*FILES['train.jsonl']),
+    sources={'train.jsonl':(a.pilot/'train.jsonl',train_hash,train_count),
              'validation.jsonl':(val_path,val_hash,val_count)}
     for name,(path,h,n) in sources.items():
         rows=load(path.read_bytes(),h); require(len(rows)==n,'Unexpected split count')

@@ -2,6 +2,40 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**16/12/2026 — V9f.4, training ridotto predisposto.**
+Valhalla unica integrazione, ramo bertino-v9-unified (base 6af64e7).
+Trainer B con hash pin 12000/10000 e budget matched/epochs; 23/23
+test Python senza PyTorch e sintassi verificati. Test reale dropout
+resume da eseguire su WSL, pesi/torch/transformers assenti qui.
+Zero Actions sul ramo prima del commit. Nessun training, export,
+build, merge o nuovo collaudo hardware eseguito qui; V7.2 Android
+invariata, ultimo test strada positivo riportato dall'utente 15/12.
+Prossimo passo — eseguire comando WSL V9f.4 12000 matched e riportare
+training-report.json. Nessuna suite riservata usata nella selezione.
+
+## V9f.4 — Regime controllato (16/12/2026)
+
+Primo candidato 12000 matched: 3327 update, warmup 332, tre
+validazioni agli stessi update del V9-B (1109/2218/3327). Dataset
+rimescolato per passaggio, ultimo parziale; 4,436 passaggi equivalenti.
+Alternativa epochs: 2250 update, warmup 225, validazioni 750/1500/2250.
+10000 disponibile con stessi budget (1875 update a tre epoche).
+Encoder V7.2 e tokenizer originali con hash/architettura verificati,
+nuove teste con fingerprint V9-B, seed 47/4901, AdamW LR 2e-5/1e-4,
+batch 8 accum 2, clip 1 e cosine invariati. Checkpoint selection sulla
+validation195, metrica e frequenza matched come V9d.2. Nessun riuso
+di pesi V9-B, nessun accesso a holdout/challenge nel trainer.
+Per matched, salvataggio RNG CPU anche a metà passaggio; restore
+optimizer/scheduler e migliore snapshot identificato con hash. Test
+toy reale incluso nei comandi WSL prima del training, non eseguito
+qui. Snapshot separati per non sovrascrivere quello selezionato in
+caso di interruzione. Report include best_update e tempo optimizer.
+Il campo storico best_epoch indica lo stadio 1–3 di validazione.
+Manuale operativo aggiornato. Confronto a epoche uguali e test
+finali indipendenti ancora da fare, nessuna promozione.
+
+## V9f.3 — Stato precedente (16/12/2026)
+
 **16/12/2026 — V9f.3, riduzioni stratificate congelate.**
 Valhalla unica integrazione, ramo bertino-v9-unified (base 8915029).
 Generatori riproducibili 12000 e 10000, 19/19 test Python, hash

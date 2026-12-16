@@ -921,3 +921,34 @@ trainer with identical V7.2 initialization and heads, fixed optimization
 schedule and validation-only selection. Compare equal optimizer budget
 separately from equal epochs. Never tune using V9f.2. A smaller corpus
 can reduce linguistic and geographic coverage and must be measured.
+
+## V9f.4 — Reduced training with matched or equal-epoch budget
+
+Use the manual's WSL procedure. Existing V9d.2 invocations preserve their
+original dataset pin, metadata and optimizer schedule. The reduced path
+is opt-in through --reduced-size 12000 (or 10000), variant B only.
+
+| Corpus | Budget | Validation updates | Warmup |
+| --- | --- | --- | --- |
+| 17729 baseline | epochs | 1109,2218,3327 | 332 |
+| 12000 | matched | 1109,2218,3327 | 332 |
+| 12000 | epochs | 750,1500,2250 | 225 |
+| 10000 | matched | 1109,2218,3327 | 332 |
+| 10000 | epochs | 625,1250,1875 | 187 |
+
+Matched uses the same optimizer calls/schedule and three selection
+opportunities as baseline, with additional shuffled passes and a partial
+last pass. It does not match individual batches, examples or wall time.
+Equal epochs changes update count and LR schedule. Train separately;
+don't interpret outcome as an isolated effect of corpus size without
+considering sampling and repetition. Keep validation-only checkpoint
+selection. Candidate results cannot establish new holdout performance.
+
+Reduced resume saves the CPU RNG state at each validation boundary, even
+inside a data pass. Immutable best-stage-N snapshots remain available
+until successful completion; last.pt is authoritative on resume.
+The metadata field epochs is the number of validation stages for
+matched; data_pass_equivalents and best_update describe actual work.
+The pure schedule tests passed locally; run the CPU optimizer and
+mid-pass dropout/resume tests on WSL before model training. No PyTorch,
+Transformers or verified checkpoint available in the assistant runtime.
