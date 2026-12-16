@@ -2,6 +2,38 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**16/12/2026 — V9f.2, baseline reale V9-B verificata.**
+Valhalla unica integrazione, ramo bertino-v9-unified (base 59178f4).
+ZIP WSL ricevuto e verificato, parità JVM 72/72. Raw exact 36/64,
+semantica 56/72, anteprime corrette 26/36, 5 anteprime problematiche.
+Suite congelata, policy e pesi invariati; nessuna build, CI o training.
+Zero Actions sul ramo prima del commit. Ultimo test strada positivo
+riportato dall'utente il 15/12, nessun nuovo collaudo hardware qui.
+V7.2 Android invariata. Prossimo passo V9f.3 — preparare una riduzione
+stratificata del corpus, con bilanciamento dei domini e protezione delle
+etichette rare, senza usare V9f.2 per selezione o tuning.
+
+## V9f.2 — Baseline WSL reale (16/12/2026)
+
+ZIP SHA256 eccdb77fa90c7947bddc17e8dfd6329ef716d8e1a0138c8c8f5cd6d9c15fdf15.
+Provenienza e manifest verificati, 64 inferenze, nessun overlap o errore
+dei confini gold. Replay Kotlin V9f.1: 58/72 disposizioni, 56/72
+semantica, 7/8 coppie complete. 36 richieste valide: 26 anteprime
+corrette, 2 errate, 8 chiarimenti. 36 altri scenari: 3 anteprime
+indesiderate, 30 disposizioni corrette, 2 chiarimenti al posto di NO_ACTION
+e un NO_ACTION al posto di chiarimento.
+Gruppi validi: route 10/18, context 16/18. Robustezza 8/8. Oracle
+con etichette gold 72/72, nessuna prova di accuratezza su strada.
+Una coppia di stato richiede chiarimento prudenziale anche se il
+modello propone una sostituzione con meta precedente coincidente:
+l'interpretazione dipende dall'azione desiderata. Conservare il gold
+congelato e riportare la limitazione. Nessuna correzione ad hoc della suite.
+Report privato salvato. Usare risultati per confronto finale fra candidati
+già selezionati su validation; non scegliere i campioni in base agli errori
+V9f.2. Manuale invariato, nessun cambio dei comandi.
+
+## V9f.2 — Stato precedente (16/12/2026)
+
 **16/12/2026 — V9f.2, suite di valutazione congelata.**
 Valhalla unica integrazione, ramo bertino-v9-unified (base 11c3d7a).
 72 scenari, 64 testi, 8 coppie di stato. Verifiche locali 15/15 Python,
