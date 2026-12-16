@@ -24,9 +24,10 @@ PERSONAL = dict(direct=3, via=3, loop=2, preference=2, service=3, stop=4,
                 edit=4, correction=4, unsupported=3, interpretation=2)
 
 
-def cases(raw, personal=False):
+def cases(raw, personal=False, v9f2=False):
+    require(not (personal and v9f2), 'Choose one suite')
     groups = PERSONAL if personal else GROUPS
-    prefix = 'e7' if personal else 'e5'
+    prefix = 'f2' if v9f2 else 'e7' if personal else 'e5'
     rows = []
     for line in raw.splitlines():
         if not line or line.startswith('#'):
@@ -66,7 +67,13 @@ def cases(raw, personal=False):
     return rows
 
 
-def suite(personal_path=None):
+def suite(personal_path=None, v9f2=False):
+    if v9f2:
+        from v9f2 import PIN
+        require(personal_path is None, 'Choose one suite')
+        raw=(ROOT/'v9f2_cases.txt').read_text(encoding='utf-8-sig').encode()
+        require(sha(raw)==PIN, 'V9f.2 annotation digest mismatch')
+        return raw, (ROOT/'v9e3_cases.txt').read_bytes()
     if personal_path is not None:
         raw = personal_path.read_text(encoding='utf-8-sig').encode()
         require(sha(raw)=='251446e9c617e3743f8913f82982e772e09fd1ef000fdff507d1d8fb9f833408',
@@ -75,7 +82,10 @@ def suite(personal_path=None):
     return (ROOT/'v9e5_cases.txt').read_bytes(), (ROOT/'v9e3_cases.txt').read_bytes()
 
 
-def export(work, out, threads, personal_path=None):
+def export(work, out, threads, personal_path=None, v9f2=False):
+    if v9f2:
+        from v9f2 import audit
+        print(json.dumps(audit(work)))
     if out.exists():
         raise ValueError('Output exists; choose a fresh ZIP path')
     import torch
@@ -85,7 +95,7 @@ def export(work, out, threads, personal_path=None):
     from train_motonlu_v9 import INITIAL_HEAD_SHA
     from evaluate_v9 import decode_bio
     from v9_bio import viterbi
-    raw, old = suite(personal_path); rows = cases(raw.decode(), personal_path is not None)
+    raw, old = suite(personal_path,v9f2); rows = cases(raw.decode(), personal_path is not None,v9f2)
     require(threads > 0, 'Invalid threads'); torch.set_num_threads(threads)
     path=work/'train-v9d2-B'; meta=json.loads((path/'metadata.json').read_text()); report=json.loads((path/'training-report.json').read_text())
     train_sha=FILES['train.jsonl'][0]; require(train_sha==TRAIN,'Frozen train pin drift')
@@ -98,7 +108,7 @@ def export(work, out, threads, personal_path=None):
     require(len(val)==195 and len(train)==17729,'Unexpected frozen counts')
     known = {'train': {key(r['text']) for r in train}, 'validation': {key(r['text']) for r in val},
              'v9e3': {key(r['text']) for r in old_cases(old.decode())}}
-    if personal_path is not None:
+    if personal_path is not None or v9f2:
         known['v9e5'] = {key(r['text']) for r in cases(suite()[0].decode())}
     overlaps={r['id']: [name for name, keys in known.items() if key(r['text']) in keys] for r in rows}
     overlaps={k:v for k,v in overlaps.items() if v}
@@ -132,6 +142,8 @@ def export(work, out, threads, personal_path=None):
         lines.append(fixture(row,pred,offsets,logits,path_labels,BIO)); records.append(dict(row=row,pred=pred))
     payload=dict(source='frozen_model_export',checkpoint=CHECKPOINT,train=train_sha,validation=VALIDATION,scenario_sha256=sha(raw),v9e3_sha256=sha(old),
                  overlaps=overlaps,unique_inferences=len(unique),gold_boundary_issues={r['id']:boundary_issues[r['text']] for r in rows if r['text'] in boundary_issues},records=records)
+    if v9f2:
+        require(not overlaps and not boundary_issues, 'Holdout overlap or annotation boundary error')
     write_bundle(out,payload,lines)
     print(json.dumps(dict(bundle=str(out),scenarios=len(rows),unique_inferences=len(unique),overlaps=overlaps,gold_boundary_issues=payload['gold_boundary_issues']),ensure_ascii=False,indent=2))
 
@@ -143,17 +155,17 @@ def write_bundle(out,payload,lines):
         z.writestr('manifest.json',json.dumps({k:sha(v) for k,v in files.items()}))
 
 
-def load_bundle(bundle, allow_synthetic=False, personal_path=None):
+def load_bundle(bundle, allow_synthetic=False, personal_path=None, v9f2=False):
     with zipfile.ZipFile(bundle) as z:
         require(sorted(z.namelist())==['fixtures.tsv','manifest.json','records.json'],'Unexpected ZIP members')
         files={k:z.read(k) for k in ('fixtures.tsv','records.json')}
         require(json.loads(z.read('manifest.json'))=={k:sha(v) for k,v in files.items()},'Bundle hash mismatch')
-    raw, old=suite(personal_path); rows=cases(raw.decode(), personal_path is not None); data=json.loads(files['records.json']); records=data['records']
+    raw, old=suite(personal_path,v9f2); rows=cases(raw.decode(), personal_path is not None,v9f2); data=json.loads(files['records.json']); records=data['records']
     require(data['source']=='frozen_model_export' or allow_synthetic and data['source']=='synthetic_smoke','Not a real emission export')
     # Same frozen train pin as export; check mode needs no ML dependencies.
     require(data['checkpoint']==CHECKPOINT and data['train']==TRAIN and data['validation']==VALIDATION and data['scenario_sha256']==sha(raw) and data['v9e3_sha256']==sha(old) and data['unique_inferences']==len({r['text'] for r in rows}) and [r['row'] for r in records]==rows,'Bundle provenance mismatch')
     lines=files['fixtures.tsv'].decode().splitlines(); require(len(lines)==len(rows),'Fixture count mismatch')
-    prior_keys = {key(r['text']) for r in cases(suite()[0].decode())} if personal_path else set()
+    prior_keys = {key(r['text']) for r in cases(suite()[0].decode())} if personal_path or v9f2 else set()
     by_text={}; old_keys={key(r['text']) for r in old_cases(old.decode())}; ids={r['id'] for r in rows}
     require(set(data['overlaps'])<=ids and set(data['gold_boundary_issues'])<=ids,'Unknown audit ID')
     for r,record,line in zip(rows,records,lines,strict=True):
@@ -167,6 +179,8 @@ def load_bundle(bundle, allow_synthetic=False, personal_path=None):
         identity=(f[2:9],audit,data['gold_boundary_issues'].get(r['id']))
         if r['text'] in by_text: require(by_text[r['text']]==identity,'State changed frozen emissions')
         else: by_text[r['text']]=identity
+    if v9f2:
+        require(not data['overlaps'] and not data['gold_boundary_issues'], 'Invalid holdout')
     return data, lines
 
 
@@ -231,9 +245,10 @@ def tally(rows, field):
     return {k:count[k] for k in ('count','mapped','unmappable','expected_disposition','preview','clarify','no_action','known_correct_preview','wrong_preview','unwanted_preview','lost_valid_coverage')}
 
 
-def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None,v9f1=False):
+def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None,v9f1=False,v9f2=False):
+    v9f1 = v9f1 or v9f2
     require(not out.exists(),'Output exists; choose a fresh report path')
-    data,lines=load_bundle(bundle,allow_synthetic,personal_path); records=data['records']
+    data,lines=load_bundle(bundle,allow_synthetic,personal_path,v9f2); records=data['records']
     kotlinc,java=shutil.which('kotlinc'),shutil.which('java')
     require(kotlinc and java and json_jar.is_file(),'Check only: kotlinc, java and org.json JVM JAR required')
     main=ROOT.parents[1]/'platforms/android/app/src/main/java/com/motogps/android'; ai=main/'ai'; routing=main/'routing'; test=ROOT/'kotlin'
@@ -286,6 +301,10 @@ def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None,v9f1=Fals
         result['note']='V9e.7 personal text, fixed V9e.6 policy. Core excludes normalized overlaps, unsupported constraints and two subjective readings. Raw exact covers only annotated fields. Legacy uses projected labels at confidence 1.0. No STT, geocoding or execution.'
     if v9f1:
         result['note']=result['note'].replace('fixed V9e.6 policy', 'V9f.1 policy, development replay')
+    if v9f2:
+        from v9f2 import metrics
+        result['v9f2']=metrics(clean)
+        result['note']='V9f.2 authored holdout. State pairs share emissions. Known labels only. No STT or execution. Legacy projection cannot score corrections as exclusions. Synthetic fixtures test wiring only.'
     gate=result['clean_guard']; result['strict_no_wrong_preview_on_clean_suite']=bool(clean) and gate['wrong_preview']==gate['unwanted_preview']==0
     with out.open('x',encoding='utf-8') as f:json.dump(result,f,ensure_ascii=False,indent=2)
     print(json.dumps({k:v for k,v in result.items() if k!='details'},ensure_ascii=False,indent=2))
@@ -298,7 +317,9 @@ if __name__=='__main__':
     b=sub.add_parser('check'); b.add_argument('--bundle',type=Path,required=True); b.add_argument('--out',type=Path,required=True); b.add_argument('--json-jar',type=Path,required=True)
     b.add_argument('--v9f1',action='store_true')
     for parser in (a,b):
-        parser.add_argument('--personal', type=Path, help='Private V9e.7 UTF-8 annotation file')
+        choice=parser.add_mutually_exclusive_group()
+        choice.add_argument('--v9f2',action='store_true',help='Frozen V9f.2 scenarios with V9f.1 policy')
+        choice.add_argument('--personal', type=Path, help='Private V9e.7 UTF-8 annotation file')
     args=p.parse_args()
-    if args.mode=='export':export(args.work,args.out,args.threads,args.personal)
-    else:check(args.bundle,args.out,args.json_jar,personal_path=args.personal,v9f1=args.v9f1)
+    if args.mode=='export':export(args.work,args.out,args.threads,args.personal,args.v9f2)
+    else:check(args.bundle,args.out,args.json_jar,personal_path=args.personal,v9f1=args.v9f1,v9f2=args.v9f2)

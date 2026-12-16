@@ -2,6 +2,32 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**16/12/2026 — V9f.2, suite di valutazione congelata.**
+Valhalla unica integrazione, ramo bertino-v9-unified (base 11c3d7a).
+72 scenari, 64 testi, 8 coppie di stato. Verifiche locali 15/15 Python,
+replay JVM sintetico 72/72 con etichette attese. Manca la misura reale
+su V9-B. Zero Actions sul ramo prima del commit, nessuna build o merge.
+Ultimo test strada positivo riportato dall'utente il 15/12, nessun nuovo
+collaudo hardware in questa sessione. V7.2 Android invariata.
+Prossimo passo — esportare da WSL bertino-v9f2.zip con il checkpoint B
+congelato e verificare le predizioni con V9f.1. Nessun training.
+
+## V9f.2 — Valutazione separata prima della selezione del corpus (16/12/2026)
+
+Aggiunti v9f2_cases.txt, v9f2.py e test. evaluate_v9e5.py accetta
+--v9f2 per export e check. Le modalità precedenti restano disponibili.
+Coperti i 15 intenti. Una struttura in comune con il training è stata
+sostituita prima del congelamento. Zero coincidenze di testo normalizzato
+o struttura con entità mascherate nei dieci insiemi verificati, incluso
+il file privato escluso dal repository. La verifica non esclude parafrasi.
+Gli archivi reali V9e.5 e V9e.7 superano ancora i controlli di lettura.
+V9f.2 è sintetica, con annotazioni manuali. Riservarla alla valutazione
+finale di candidati già selezionati su validation. Mai usarla per scegliere
+frasi, soglie, dimensione o checkpoint. Non pubblicare le frasi personali.
+Pesi V9-B assenti qui. Procedura e prerequisiti nel manuale.
+
+## V9f.1 — Stato precedente (16/12/2026)
+
 **16/12/2026 — V9f.1, controllo sperimentale delle anteprime.**
 Valhalla unica integrazione, ramo bertino-v9-unified (base 0a8d766).
 V9Guard.checkF1 attivabile solo nei replay con --v9f1. V9-B e Android

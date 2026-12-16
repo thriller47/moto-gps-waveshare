@@ -10,8 +10,8 @@ from evaluate_v9e5 import (BIO_LABELS, CHECKPOINT, TRAIN, VALIDATION, cases, sui
                            check, load_bundle, guard_agreement, legacy_agreement, tally)
 
 
-def synthetic_bundle(path, inject_wrong=False, personal_path=None):
-    raw,old=suite(personal_path); rows=cases(raw.decode(),personal_path is not None); lines=[]; records=[]
+def synthetic_bundle(path, inject_wrong=False, personal_path=None, v9f2=False):
+    raw,old=suite(personal_path,v9f2); rows=cases(raw.decode(),personal_path is not None,v9f2); lines=[]; records=[]
     for r in rows:
         p={k:r[k] for k in ('id','intent','entities','preferences')}; p['bio_issues']=[]
         if inject_wrong and r['id']=='e5-027':

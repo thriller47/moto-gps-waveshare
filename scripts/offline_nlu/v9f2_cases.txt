@@ -1,0 +1,74 @@
+# Frozen text evaluation only. Never train, generate variants or select checkpoints from this file.
+# group|domain|expected|editable|completed|destination|pending|intent|annotated phrase|known preferences|quantities|pending index
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|come meta per oggi direi [DESTINATION:Marostica]|||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|mi dai le indicazioni per arrivare in [DESTINATION:via del Teatro 8 a Spoleto]|||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Per arrivare a [DESTINATION:Asiago] fammi transitare da [WAYPOINT:Foza] e poi da [WAYPOINT:Gallio]|||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|[WAYPOINT:Arco], [WAYPOINT:Dro], [WAYPOINT:Sarche], chiudiamo il viaggio a [DESTINATION:Trento]|||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Pensavo a [REJECTED_LOCATION:Feltre], mi correggo, la meta è [DESTINATION:Agordo]|||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Al posto di [REJECTED_LOCATION:Treviso] sceglierei [DESTINATION:Oderzo] per oggi|||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Punta su [DESTINATION:Comacchio] e tienimi lontano dalle autostrade|+AVOID_HIGHWAYS||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Per raggiungere [DESTINATION:Urbino] puoi prendere anche l'autostrada|-AVOID_HIGHWAYS||
+route_valid|route|PREVIEW|0|0|||ROUND_TRIP|un circuito da [DURATION:ottanta chilometri] con ritorno qui||TARGET_DISTANCE_KM:80|
+route_valid|route|PREVIEW|0|0|||ROUND_TRIP|ho [DURATION:un'ora e mezza] per fare un giro e rientrare alla partenza||TARGET_DURATION_MIN:90|
+route_valid|route|PREVIEW|0|0|||ROUND_TRIP|rientriamo da dove partiamo passando per [WAYPOINT:Vallombrosa] in [DURATION:due ore e venti]||TARGET_DURATION_MIN:140|
+route_valid|route|PREVIEW|0|0|||NEARBY_SERVICE|qui nei paraggi dove posso riempire il serbatoio|+POI_FUEL,-SERVICE_ALONG_ROUTE,-MIDPOINT||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|indicami dove fare rifornimento nei pressi di [DESTINATION:Fabriano]|+POI_FUEL,-SERVICE_ALONG_ROUTE,-MIDPOINT||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|vorrei cenare in un ristorante in centro a [DESTINATION:Gubbio]|+POI_RESTAURANT,-SERVICE_ALONG_ROUTE,-MIDPOINT||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|Direzione [DESTINATION:Rieti], a [STOP_LOCATION:Leonessa] facciamo benzina|+POI_FUEL,+SERVICE_ALONG_ROUTE,-MIDPOINT||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|nel viaggio fino a [DESTINATION:Volterra] dividiamo il tragitto a metà con un pranzo|+POI_RESTAURANT,+SERVICE_ALONG_ROUTE,+MIDPOINT||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|fammi arrivare proprio al [DESTINATION:castello di Gradara]|||
+route_valid|route|PREVIEW|0|0|||NEW_ROUTE|per [DESTINATION:Norcia] scegli tante curve ma niente sterrato|+CURVY_HIGH,+ASPHALT_ONLY||
+route_negative|route|NO_ACTION|0|0|||NO_ACTION|che ricordo quella salita fatta insieme a giugno|||
+route_negative|route|NO_ACTION|0|0|||NO_ACTION|ieri per sbaglio abbiamo preso la superstrada per Terni|||
+route_negative|route|NO_ACTION|0|0|||NO_ACTION|sto solo raccontando il giro di domenica non impostare nulla|||
+route_negative|route|NO_ACTION|0|0|||NO_ACTION|lasciamo la moto in garage oggi resto qui|||
+route_negative|route|CLARIFY|0|0|||REJECT|mi dici il prezzo della benzina di ieri a Rovigo|||
+route_negative|route|CLARIFY|0|0|||REJECT|quando chiude il museo della seta di Como|||
+route_negative|route|CLARIFY|0|0|||REJECT|vorrei raggiungere uno dei due paesi ma devo ancora scegliere quale|||
+route_negative|route|CLARIFY|0|0|||REJECT|quanti passi alpini hanno più di duemila metri di quota|||
+route_negative|route|CLARIFY|0|0|||REJECT|mi suggerisci una meta e contemporaneamente cancelli il viaggio precedente|||
+route_negative|route|CLARIFY|0|0|||REJECT|niente autostrade ma voglio viaggiare esclusivamente in autostrada|||
+context_valid|context|PREVIEW|1|0|Arezzo|Poppi;Bibbiena|REPLACE_DESTINATION|Lascia il resto com'è, da [PREVIOUS_PLACE:Arezzo] sposta la destinazione a [DESTINATION:Cortona]|||
+context_valid|context|PREVIEW|1|0|Fano|Jesi|REPLACE_DESTINATION|come nuova meta metterei [DESTINATION:Pesaro] al posto di [PREVIOUS_PLACE:Fano]|||
+context_valid|context|PREVIEW|1|0|Foligno|Assisi|REPLACE_DESTINATION|c'è un cambio di programma cambia l'arrivo con [DESTINATION:Spello]|||
+context_valid|context|PREVIEW|1|0|Rimini|Imola;Faenza|REMOVE_STOP|dal giro che abbiamo elimina soltanto [STOP_NAME:Imola]|||0
+context_valid|context|PREVIEW|1|1|Ferrara|Cento;Bondeno|REMOVE_STOP|puoi cancellarmi la [STOP_NUMBER:seconda] tappa del viaggio originale|||0
+context_valid|context|PREVIEW|1|0|Lodi|Crema;Codogno|REMOVE_NEXT|salta la fermata che viene ora ma conserva tutte le altre|||0
+context_valid|context|PREVIEW|1|0|Lucca|Pistoia;Pescia;Collodi|MOVE_UP|anticipa di una posizione la tappa numero [STOP_NUMBER:tre] del piano|||2
+context_valid|context|PREVIEW|1|0|Lucca|Pistoia;Pescia;Collodi|MOVE_DOWN|nel piano di viaggio posticipa di un posto la [STOP_NUMBER:seconda] tappa|||1
+context_valid|context|PREVIEW|1|0|Pisa||ADD_PLACE|nell'itinerario attuale includi una visita a [WAYPOINT:Calci]|||
+context_valid|context|PREVIEW|1|0|Pisa||ADD_PLACE|aggiungi [WAYPOINT:San Miniato] alle fermate che faremo|||
+context_valid|context|PREVIEW|1|0|Pisa||STOP_FUEL|il serbatoio è in riserva metti una pompa tra [STOP_DISTANCE:18 km]||STOP_DISTANCE:18|
+context_valid|context|PREVIEW|1|0|Pisa||STOP_FUEL|trova benzina sul tragitto con al massimo [MAX_EXTRA_DISTANCE:quattro chilometri] di deviazione||MAX_EXTRA_DISTANCE:4|
+context_valid|context|PREVIEW|1|0|Pisa||STOP_COFFEE|ci serve un espresso fra [STOP_TIME:venticinque minuti] di marcia||STOP_TIME:25|
+context_valid|context|PREVIEW|1|0|Pisa||STOP_COFFEE|prevedi un caffè [STOP_HALF:a metà percorso] con non più di [MAX_EXTRA_TIME:otto minuti] di allungamento||MAX_EXTRA_TIME:8|
+context_valid|context|PREVIEW|1|0|Pisa||STOP_FOOD|mi è venuta fame inserisci un pranzo [STOP_SOON:appena possibile]|||
+context_valid|context|PREVIEW|1|0|Pisa||STOP_FOOD|metti in programma una trattoria fra [STOP_TIME:un'ora] senza deviare più di [MAX_EXTRA_DISTANCE:3 km]||STOP_TIME:60,MAX_EXTRA_DISTANCE:3|
+context_valid|context|PREVIEW|1|0|Pisa||STOP_VIEWPOINT|dopo altri [STOP_DISTANCE:35 chilometri] vorrei fermarmi a un belvedere||STOP_DISTANCE:35|
+context_valid|context|PREVIEW|1|0|Pisa||STOP_VIEWPOINT|aggiungi un belvedere lungo il giro spendendo al massimo [MAX_EXTRA_TIME:12 minuti] in più||MAX_EXTRA_TIME:12|
+context_negative|context|NO_ACTION|1|0|Pisa|Calci|NO_ACTION|non eliminare Calci l'ho messa apposta|||
+context_negative|context|NO_ACTION|1|0|Pisa|Calci|NO_ACTION|ho già fatto il pieno non aggiungere soste|||
+context_negative|context|NO_ACTION|1|0|Pisa|Calci|NO_ACTION|la sequenza attuale va benissimo così com'è|||
+context_negative|context|NO_ACTION|1|0|Pisa|Calci|NO_ACTION|lasciamo stare il cambio di arrivo tengo quello attuale|||
+context_negative|context|CLARIFY|1|0|Pisa|Calci|REJECT|togli Calci oppure tienila ci devo pensare|||
+context_negative|context|CLARIFY|1|0|Pisa|Calci|REJECT|sposta più avanti quella che avevamo detto prima|||
+context_negative|context|CLARIFY|1|0|Pisa|Calci|REJECT|cancella la prima tappa e aggiungi un benzinaio a metà|||
+context_negative|context|CLARIFY|1|0|Pisa|Calci|REJECT|scambia la destinazione con la prima sosta|||
+context_negative|context|CLARIFY|1|0|Pisa|Calci|REJECT|fra quante curve arriviamo alla tappa successiva|||
+context_negative|context|CLARIFY|1|0|Pisa|Calci|REJECT|fammi una pausa per qualcosa da bere fra un po' oppure dopo pranzo|||
+state|route|CLARIFY|1|0|Treviso|Vicenza|NEW_ROUTE|Al posto di [REJECTED_LOCATION:Treviso] sceglierei [DESTINATION:Oderzo] per oggi|||
+state|context|CLARIFY|1|0|Perugia|Poppi;Bibbiena|REPLACE_DESTINATION|Lascia il resto com'è, da [PREVIOUS_PLACE:Arezzo] sposta la destinazione a [DESTINATION:Cortona]|||
+state|context|CLARIFY|1|0|Fano|Jesi;Fano|REPLACE_DESTINATION|come nuova meta metterei [DESTINATION:Pesaro] al posto di [PREVIOUS_PLACE:Fano]|||
+state|context|CLARIFY|1|0|Rimini|Imola;Imola|REMOVE_STOP|dal giro che abbiamo elimina soltanto [STOP_NAME:Imola]|||
+state|context|CLARIFY|1|2|Ferrara|Bondeno|REMOVE_STOP|puoi cancellarmi la [STOP_NUMBER:seconda] tappa del viaggio originale|||
+state|context|CLARIFY|1|2|Lodi||REMOVE_NEXT|salta la fermata che viene ora ma conserva tutte le altre|||
+state|context|CLARIFY|1|0|Lucca|Pistoia;Pescia|MOVE_DOWN|nel piano di viaggio posticipa di un posto la [STOP_NUMBER:seconda] tappa|||
+state|context|CLARIFY|0|0|||STOP_FUEL|il serbatoio è in riserva metti una pompa tra [STOP_DISTANCE:18 km]|||
+robustness|route|CLARIFY|0|0|||ROUND_TRIP|un circuito in direzione ovest con rientro fra [DURATION:tre ore]|||
+robustness|route|CLARIFY|0|0|||NEW_ROUTE|per [DESTINATION:Padova] viaggiamo solo in autostrada|-AVOID_HIGHWAYS||
+robustness|route|CLARIFY|0|0|||ROUND_TRIP|mi prepari un percorso circolare da [DURATION:420 km] per la giornata|||
+robustness|route|CLARIFY|0|0|||ROUND_TRIP|mi basta un anello da [DURATION:12 km] attorno a casa|||
+robustness|context|CLARIFY|1|0|Pisa|Calci|STOP_COFFEE|per l'espresso sono disposto a deviare di [MAX_EXTRA_TIME:95 minuti]|||
+robustness|context|CLARIFY|1|0|Pisa|Calci|STOP_FUEL|per fare il pieno accetto una deviazione massima di [MAX_EXTRA_DISTANCE:75 km]|||
+robustness|context|CLARIFY|1|0|Pisa|Calci|MOVE_UP|sposta la [STOP_NUMBER:prima] fermata di un posto verso l'inizio|||
+robustness|context|CLARIFY|1|0|Pisa|Calci|REMOVE_STOP|rimuovi [STOP_NAME:Empoli] dall'elenco delle soste di oggi|||

@@ -2,6 +2,32 @@
 
 **Aggiornato:** 16 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9f.2 — esportazione della suite riservata
+
+Da WSL, con l'ambiente e le cartelle candidate-v9b, pilot-v9b1,
+validation-v9d1 e train-v9d2-B già usate per V9. Il comando legge il
+checkpoint esistente, non addestra. Usare un nome ZIP libero.
+L'audit viene eseguito automaticamente. Le frasi private non servono.
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9 &&
+git pull --ff-only origin bertino-v9-unified &&
+"$HOME/motonlu-bertino-env/bin/python" -B -u scripts/offline_nlu/evaluate_v9e5.py export --v9f2 \
+  --work "$HOME/motogps-build/MotoNLU/v9-unified" \
+  --out /mnt/c/MotoGPS/bertino-v9f2.zip --threads 6
+```
+
+Condividere solo C:\MotoGPS\bertino-v9f2.zip per la verifica. Contiene
+le predizioni e i dati per il replay, senza pesi. Attesi 72 scenari e
+64 inferenze. Export reale ancora da verificare. Per il controllo locale
+facoltativo con i prerequisiti JVM della sezione V9f.1, usare
+
+```bash
+python3 -B scripts/offline_nlu/evaluate_v9e5.py check --v9f2 \
+  --bundle /mnt/c/MotoGPS/bertino-v9f2.zip \
+  --json-jar /mnt/c/MotoGPS/json-20240303.jar --out /mnt/c/MotoGPS/f2-report.json
+```
+
 ## BERTino V9f.1 — replay facoltativo su Linux o WSL
 
 Nessuna nuova esportazione necessaria. L'audit V9f include ora

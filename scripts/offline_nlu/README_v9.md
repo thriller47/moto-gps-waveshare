@@ -858,3 +858,31 @@ pilot rows separate from the 30 private diagnostics. Freeze independent
 family and state tests first. Fix optimizer updates for the data comparison,
 then compare equal epochs separately to measure savings. Report both domain
 scores, paired regressions, actual updates and CPU time. No size selected yet.
+
+## V9f.2 — Locked evaluation before corpus revision
+
+Use evaluate_v9e5.py export --v9f2 and check --v9f2 as documented in the
+operational manual. The flag selects the pinned annotation file and V9f.1
+guard. Frozen V9-B only. Do not mix with --personal. Run v9f2.py --work
+"$HOME/motogps-build/MotoNLU/v9-unified" for a standalone audit, optionally
+adding --personal with the private V9e.7 annotation path for a local check.
+The personal set was checked before freezing. It is never bundled.
+
+The 64 authored texts cover 15 intents. Of 72 scenarios, 18 route and 18
+context previews are expected, plus 20 negative cases, 8 changed states
+and 8 robustness scenarios. The same text must have identical emissions
+across states. Only the guard gets a route snapshot. The audit rejects
+normalized text and annotated SLOT pattern intersections. It cannot prove
+paraphrase independence, unseen place names, or natural speech performance.
+No examples, derivatives or labels from this suite belong in training.
+Apply v9f2.disjoint to any future proposed corpus before training.
+
+Report raw exact on 64 distinct texts. On 72 scenarios, semantic_correct
+requires the expected decision and, for previews, the intent and all
+annotated operands, slots and preferences. Report both_states_correct on
+eight pairs separately. Inspect wrong and unwanted previews before valid
+coverage. Require zero of both types of unsafe preview for consideration.
+A policy that always asks for clarification cannot pass the coverage review.
+Freeze candidates and pick checkpoints on validation only. Keep the results
+separate from development suites. If used to tune, retire as a holdout.
+The synthetic replay validates plumbing and gold feasibility only.
