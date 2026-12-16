@@ -132,6 +132,51 @@ class RenderTxPolicyTest {
         finish(p,p.poll(0,true)!!,4)
         assertNull(p.poll(0,true))
     }
+    @Test fun immediateWorkOnlyAfterMatchingAckAndNeverDuringActiveWrite() {
+        val p=RenderTxPolicy()
+        p.connect(2,7,true,182,stageCamera=true,reuseRoads=true)
+        assertFalse(p.hasImmediateWork())
+        assertTrue(p.reset(RenderReset(7,1,3)))
+        assertTrue(p.scene(scene))
+        val c=RenderCamera(id,1,0,RenderPoint(0,0),0,4096,3728,4059)
+        assertTrue(p.camera(c,1000))
+        assertTrue(p.hasImmediateWork())
+        finish(p,p.poll(0,true)!!,1)
+        assertTrue(p.hasImmediateWork())
+        val first=p.poll(0,true)!!
+        assertFalse(p.hasImmediateWork())
+        assertTrue(p.encoded(first,2))
+        p.ack(2,MotoBLEAcknowledgement(2,0,0)) // early ACK
+        assertFalse(p.hasImmediateWork())
+        p.written(first,true,20)
+        assertTrue(p.hasImmediateWork())
+        val nextId=id.copy(sceneRevision=2)
+        assertTrue(p.scene(scene.copy(identity=nextId)))
+        assertTrue(p.camera(c.copy(identity=nextId,serial=2),2000))
+        val stale=p.poll(2501,true)!!
+        assertTrue(stale.pairedCamera)
+        assertFalse(p.hasImmediateWork())
+        p.discardUnencodedCamera(stale)
+        assertTrue(p.hasImmediateWork())
+        val next=p.poll(2501,true)!!
+        assertEquals(nextId,(next.payload as RenderTxPolicy.Payload.Scene).value.identity)
+        assertFalse(p.hasImmediateWork())
+        p.disconnect()
+        assertFalse(p.hasImmediateWork())
+    }
+    @Test fun immediateWorkWaitsForLateAckWithoutChangingRetryDeadline() {
+        val p=start()
+        val reset=p.poll(0,true)!!
+        assertTrue(p.encoded(reset,1))
+        p.written(reset,true,50)
+        assertTrue(p.scene(scene))
+        assertFalse(p.hasImmediateWork())
+        p.ack(3,MotoBLEAcknowledgement(1,0,0))
+        assertFalse(p.hasImmediateWork())
+        assertNull(p.poll(799,true))
+        p.ack(2,MotoBLEAcknowledgement(1,0,0))
+        assertTrue(p.hasImmediateWork())
+    }
     @Test fun timeoutAndOldAck() {
         val p=start();val r=p.poll(0,true)!!;assertTrue(p.encoded(r,1));p.written(r,true,0)
         assertNull(p.poll(749,true));val retry=p.poll(750,true)!!

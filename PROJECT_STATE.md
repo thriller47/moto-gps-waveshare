@@ -1,6 +1,15 @@
-# Moto Chat GPS — stato operativo del progetto
+# Moto GPS — Project State
 
-**Aggiornato: 11 dicembre 2026.** [Repository](https://github.com/thriller47/moto-gps-waveshare) · [Manuale operativo](docs/MANUALE_OPERATIVO.md) · [Roadmap](docs/ROADMAP.md).
+## STATO ATTUALE — RIPARTIRE DA QUI
+
+**16/12/2026.** Integrazione: `valhalla` invariata (`38232c7` verificato prima del lavoro). Esperimento: `android-render-offload`, E-INT2c.5g.4. Base `b910a33`. Test su strada LiveProtected del 16/12: utente non ha percepito anomalie, anche nel tratto denso vicino a centro commerciale/parcheggi/rotonde. Diagnostica: 8.643/26.196 iterazioni offload (33,00%), 0 mismatch fra 1.421 audit applicati e 0 mismatch registrati, 0 record persi; 47 scarti camera per età. 34,15 FPS medi nelle finestre in movimento (>10 km/h), minimo 20,44 FPS nel tratto denso. Una sola deviazione/ricalcolo riuscito, arrivo non catturato. Nessuna prova controllata di guadagno FPS/autonomia.
+
+Ultima modifica: risveglio del writer Android su offer/ACK quando idle e lavoro immediatamente disponibile; dopo camera non codificabile, prova il prossimo messaggio nello stesso boundary (max 3 tentativi). Nessun cambiamento firmware, protocollo, protezioni, soglie, cadenza nominale o priorità legacy. Test JVM aggiunti; in questa sessione nessun compilatore Kotlin/SDK Android locale e nessun test JVM eseguito. CI e prova reale della modifica pendenti. Il collaudo mattutino si riferisce alla revisione precedente, non a 5g.4.
+
+Prossimo passo: unica build Android e installazione sul telefono (ESP LiveProtected già installato). Verifica a banco con riconnessione e BASE, poi confronto dei log su percorso equivalente: camera drop, age, fallback 23/24, reason 19, FPS e queue; non allentare guardie. Replay denso 07:41:26–07:42:30 da conservare per misure raster (ancora da eseguire). Marker/alert e margine numerico rimangono sviluppi separati.
+
+
+**Aggiornato: 16 dicembre 2026.** [Repository](https://github.com/thriller47/moto-gps-waveshare) · [Manuale operativo](docs/MANUALE_OPERATIVO.md) · [Roadmap](docs/ROADMAP.md).
 Questo documento contiene lo stato attuale; le diagnosi e istruzioni superate rimangono nello [snapshot integrale del 03/12](docs/archive/PROJECT_STATE_SNAPSHOT_2026-12-03.md).
 
 ## Priorità corrente — Android render offload e autonomia ESP32 (08/12/2026)
@@ -578,3 +587,8 @@ moto-android android-render-offload
 moto-esp32 android-render-offload COM4 -RenderShadow -LiveProtected
 ```
 TE OFF, 240MHz, automatic benchmark OFF, Android Offload Parity ON (stream switch), BASE + full capture. Test navigation start, route updates, reroute, stopping navigation, BLE disconnect/reconnect, toggle stream off/on; test alert/waypoint fallback if legitimately observable, otherwise leave pending. Compare events23/24, 19/20, queue age, FPS, heap; expect conservative envelope to reduce fast availability versus replay. Restore regular parity firmware via same command without -LiveProtected. No road authorization from replay or first build. valhalla unchanged.
+
+
+**E-INT2c.5g.4 — wake-up trasporto Android (16/12/2026).** Analisi ZIP mattutino 07:35:22–07:47:22: 7.222 fast, 1.421 audit OK, 17.553 fallback (5.785 no_view, 2.954 geometry, 3.334 marker/alert, 3.392 envelope, 2.088 late; 0 mismatch e projection). Camera RX age mediana 1.064 ms, p95 1.433 ms; 47 drop, 43 paired. Cadence e GPS correlati per tempo; 124 finestre in movimento sopra 10 km/h, media 34,15 FPS non pesata, 7 finestre <25 FPS fra 07:41:53 e 07:42:24 circa. Scena fino a 278 candidate, 20/160 trasmesse e zoom 1x; utente conferma zona densa e nessuna anomalia percepita. Correlazione, non causalità provata. Una sola deviazione, reroute offline 45 ms. Rispetto 15/12 offload 31,41→33,00%, late 4327→2088; giri non A/B controllati. 
+
+Implementato in MotoBLEManager/RenderTxPolicy: hint puro hasImmediateWork (nessun effetto su timeout/ACK), risveglio con ownership writeInProgress e monitor writeQueue quando un offer o un ACK rende possibile inviare e writer idle. Il drain controlla prima la FIFO legacy e non interrompe messaggi parziali. Tick 200 ms e retry 750 ms invariati. Camera non codificabile (età fuori 0..1500 ms o invalidità) scartata con log preesistente; fino a 3 poll complessivi nello stesso boundary, al massimo due camere scartabili, uscita immediata dopo aver accodato un solo messaggio. RENDER_SHADOW include offer_wakes/ack_wakes/drop_continued cumulativi per connessione, RENDER_TX_DISPATCH aggiunge fix_age_ms camera nei campioni esistenti. Regression test policy (early/late/foreign ACK, active, reset, discard, disconnect) e stream (pair scaduta → scena nuova → camera fresca); scritti, non eseguiti. Nessun vantaggio misurato ancora. Manuale controllato, nessun cambio dei comandi. Non toccati ESP32, codec, zoom, predizione, budget, 240MHz, guardie e stabile. Build finale Android e verifica banco prima del prossimo ZIP completo. Nessun firmware o launcher da ricompilare per 5g.4 se già installato 5g.3.

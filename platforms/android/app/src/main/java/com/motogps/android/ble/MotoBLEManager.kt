@@ -152,6 +152,20 @@ class MotoBLEManager(private val context: Context) {
     private var shadowAckAt=0L
     private var shadowAckWrittenAt:Long?=null
     private var shadowCameraTimingAt=0L
+    private var shadowOfferWakes=0L
+    private var shadowAckWakes=0L
+    private var shadowDropContinued=0L
+    // An offer or ACK may make work eligible while the writer is idle.
+    // Acquire the same ownership flag as legacy; the posted drain still
+    // checks the legacy queue first, including newly queued messages.
+    private fun wakeShadowWriterLocked():Boolean {
+        if(writeInProgress || !shadow.enabled || gracefulClosing || closed ||
+            bluetoothGatt==null || handshakeState!=HandshakeState.COMPLETED ||
+            !shadow.tx.hasImmediateWork()) return false
+        writeInProgress=true
+        mainHandler.post { processNextWrite() }
+        return true
+    }
     private val shadowTick=object:Runnable {
         override fun run() {
             synchronized(writeQueue) {
@@ -184,9 +198,10 @@ class MotoBLEManager(private val context: Context) {
             if(!shadow.enabled || gracefulClosing || closed) return
             val now=SystemClock.elapsedRealtime()
             val reason=shadow.offer(frame,alert,now)
+            if(wakeShadowWriterLocked()) shadowOfferWakes++
             if(now-shadowLastLog>=3000L) {
                 shadowLastLog=now
-                DiagnosticLog.event("RENDER_SHADOW","reason=${reason ?: shadow.tx.failure ?: "ok"} messages=$shadowMessages bytes=$shadowBytes queued_frames=${writeQueue.size} zoom_x100=${shadow.lastZoom?.let { (it*100).toInt() } ?: 0} build_us=${shadow.lastBuildUs ?: -1}")
+                DiagnosticLog.event("RENDER_SHADOW","reason=${reason ?: shadow.tx.failure ?: "ok"} messages=$shadowMessages bytes=$shadowBytes queued_frames=${writeQueue.size} zoom_x100=${shadow.lastZoom?.let { (it*100).toInt() } ?: 0} build_us=${shadow.lastBuildUs ?: -1} offer_wakes=$shadowOfferWakes ack_wakes=$shadowAckWakes drop_continued=$shadowDropContinued")
             }
         }
     }
@@ -195,6 +210,7 @@ class MotoBLEManager(private val context: Context) {
         renderModeAdvertised=0;shadowFrameSize=20;shadowLastLog=0L
         shadowBytes=0L;shadowMessages=0L
         shadowDispatchAt=0L;shadowAckSequence=0;shadowAckAt=0L;shadowAckWrittenAt=null;shadowCameraTimingAt=0L
+        shadowOfferWakes=0L;shadowAckWakes=0L;shadowDropContinued=0L
         mainHandler.removeCallbacks(shadowTick)
     }
     // Called only at a completely idle logical-message boundary, under the
@@ -202,30 +218,39 @@ class MotoBLEManager(private val context: Context) {
     private fun enqueueShadowAtBoundaryLocked() {
         if(!shadow.enabled || gracefulClosing || closed || shadowDispatch!=null ||
             activeMessageSequence!=null || writeQueue.isNotEmpty()) return
-        val now=SystemClock.elapsedRealtime()
-        val d=shadow.tx.poll(now,true) ?: return
-        val frames=shadow.frames(bleCodec,codecPtr,d,now)
-        if(frames.isEmpty()) {
-            if(d.payload is RenderTxPolicy.Payload.Camera) {
-                val camera=d.payload
-                DiagnosticLog.event("RENDER_TX_CAMERA_DROP","revision=${camera.value.identity.sceneRevision} paired=${d.pairedCamera} age_ms=${camera.fixElapsedMs?.let { now-it } ?: -1}")
-                shadow.tx.discardUnencodedCamera(d)
-            } else shadow.tx.written(d,false,now)
+        // At most a paired and an ordinary camera can be discarded at
+        // this boundary. Do not wait another tick to offer valid work.
+        var discardedCamera=false
+        repeat(3) {
+            val now=SystemClock.elapsedRealtime()
+            val d=shadow.tx.poll(now,true) ?: return
+            val frames=shadow.frames(bleCodec,codecPtr,d,now)
+            if(frames.isEmpty()) {
+                if(d.payload is RenderTxPolicy.Payload.Camera) {
+                    val camera=d.payload
+                    DiagnosticLog.event("RENDER_TX_CAMERA_DROP","revision=${camera.value.identity.sceneRevision} paired=${d.pairedCamera} age_ms=${camera.fixElapsedMs?.let { now-it } ?: -1}")
+                    shadow.tx.discardUnencodedCamera(d)
+                    discardedCamera=true
+                    return@repeat
+                } else shadow.tx.written(d,false,now)
+                return
+            }
+            val seq=sequenceOf(frames[0])
+            if(!shadow.tx.encoded(d,seq)) {shadow.tx.written(d,false,now);return}
+            shadowDispatch=d;shadowSequence=seq;shadowDispatchAt=now
+            if(d.payload !is RenderTxPolicy.Payload.Camera) {
+                shadowAckSequence=seq;shadowAckAt=now;shadowAckWrittenAt=null
+            }
+            if(d.payload !is RenderTxPolicy.Payload.Camera || now-shadowCameraTimingAt>=3000L) {
+                if(d.payload is RenderTxPolicy.Payload.Camera) shadowCameraTimingAt=now
+                DiagnosticLog.event("RENDER_TX_DISPATCH","seq=$seq kind=${d.payload.javaClass.simpleName} attempt=${d.attempt} scene_mode=${shadow.tx.wireScene(d)?.mode ?: 0} paired=${d.pairedCamera} offer_wait_ms=${d.queuedAt?.let { now-it } ?: -1} fix_age_ms=${(d.payload as? RenderTxPolicy.Payload.Camera)?.fixElapsedMs?.let { now-it } ?: -1} frames=${frames.size}")
+            }
+            frames.forEach { writeQueue.addLast(it) }
+            shadowBytes+=frames.sumOf { it.size }.toLong()
+            shadowMessages++
+            if(discardedCamera) shadowDropContinued++
             return
         }
-        val seq=sequenceOf(frames[0])
-        if(!shadow.tx.encoded(d,seq)) {shadow.tx.written(d,false,now);return}
-        shadowDispatch=d;shadowSequence=seq;shadowDispatchAt=now
-        if(d.payload !is RenderTxPolicy.Payload.Camera) {
-            shadowAckSequence=seq;shadowAckAt=now;shadowAckWrittenAt=null
-        }
-        if(d.payload !is RenderTxPolicy.Payload.Camera || now-shadowCameraTimingAt>=3000L) {
-            if(d.payload is RenderTxPolicy.Payload.Camera) shadowCameraTimingAt=now
-            DiagnosticLog.event("RENDER_TX_DISPATCH","seq=$seq kind=${d.payload.javaClass.simpleName} attempt=${d.attempt} scene_mode=${shadow.tx.wireScene(d)?.mode ?: 0} paired=${d.pairedCamera} offer_wait_ms=${d.queuedAt?.let { now-it } ?: -1} frames=${frames.size}")
-        }
-        frames.forEach { writeQueue.addLast(it) }
-        shadowBytes+=frames.sumOf { it.size }.toLong()
-        shadowMessages++
     }
     private fun finishShadowWriteLocked(frame:ByteArray?,success:Boolean) {
         val d=shadowDispatch ?: return
@@ -886,6 +911,7 @@ class MotoBLEManager(private val context: Context) {
                             shadowAckSequence=0
                         }
                         shadow.tx.ack(shadowConnection,ack)
+                        if(wakeShadowWriterLocked()) shadowAckWakes++
                     }
                 }
             }

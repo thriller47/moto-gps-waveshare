@@ -104,6 +104,13 @@ internal class RenderTxPolicy {
     private fun fail(reason:String) {
         failure=reason;ready=false;committed=null;committedScene=null;reset=null;scene=null;camera=null;pairedCamera=null;pairedCameraQueuedAt=null;active=null;retry=null
     }
+    /** Side-effect-free hint for an idle GATT writer. ACK timeout/retry
+     * is still driven by poll on the periodic watchdog. */
+    fun hasImmediateWork():Boolean =
+        ready && active==null && (reset!=null || retry!=null ||
+            (reuseRoads && pairedCamera?.value?.identity?.let { it==committed }==true) ||
+            scene!=null || camera?.value?.identity?.let { it==committed }==true)
+
     /** Call only when no legacy message is partially written. Legacy
      * heartbeat/control priority and fix-age-at-send belong to integration.
      */
