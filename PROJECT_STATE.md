@@ -2,6 +2,32 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**16/12/2026 — V9f, audit completato.** Valhalla unica integrazione,
+ramo bertino-v9-unified (base 86746eb). Aggiunti audit_v9f.py e test.
+Ricostruzione verificata per hash, test locali 4/4 e replay JVM V9e.7
+identico al report, parità 30/30. Zero Actions sul ramo prima del commit.
+Nessun training, APK, merge o test hardware. Ultimo test strada positivo
+riferito dall'utente il 15/12, parità ON ancora da verificare su strada.
+V9-B resta sperimentale, V7.2 in Android. Due anteprime errate sulle
+modifiche simulate e tre vincoli persi. Prossimo passo — definire e
+testare il contratto di chiarimento e gestione dello stato prima del training.
+
+## V9f — Risultati e decisione sperimentale (16/12/2026)
+
+Export privato V9e.7 verificato con policy V9e.6. Sui 25 casi principali
+15 esatti grezzi, 16 anteprime corrette sui campi noti, 7 richieste di
+chiarimento, 2 anteprime errate. Tutte le 4 modifiche con stato simulato
+diventano NEW_ROUTE. Anche con annotazioni di riferimento il guard propone
+3/3 anteprime su vincoli fuori schema. Due casi interpretativi separati.
+Nessuna frase personale trasferita nel repository o negli split.
+
+Rigenerati in locale candidate-v9b, pilot-v9b1 e validation-v9d1 dagli
+archivi originali. Hash esatti su train 17729 e validation 195. Due audit
+identici. Il README V9 riporta limiti e protocollo proposto, il manuale
+contiene il comando di sola lettura. Nessuna modifica runtime o ai pesi.
+
+## V9e.7 — Stato precedente (16/12/2026)
+
 **16/12/2026 — V9e.7, test personale in attesa di export.**
 Valhalla unica integrazione, branch sperimentale bertino-v9-unified
 (base 18b5c9d). Modello B, decoder e guard V9e.6 invariati.

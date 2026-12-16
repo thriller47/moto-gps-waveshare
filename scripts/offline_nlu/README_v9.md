@@ -769,3 +769,51 @@ unsupported constraints. Real personal checkpoint inference pending.
 5. Mobile benchmark on Samsung under concurrent navigation/render load:
    cold/warm latency, P50/P95, PSS and semantic correctness. Preserve V7.2/V8e.1
    until approved integration. No build or CI until the relevant phase is ready.
+
+## V9f — Read-only audit and proposed training comparison
+
+Run test_audit_v9f.py and audit_v9f.py --work "$HOME/motogps-build/MotoNLU/v9-unified"
+with Python 3. Both input hashes and counts are mandatory. The script emits
+aggregate JSON. Cues are normalized whole words or phrases counted once per
+row. They measure lexical coverage, not causality. Patterns replace annotated
+entities by SLOT. Unannotated names remain, so pattern counts can overstate
+linguistic diversity. Preference comparisons ignore unknown bits.
+
+Frozen train has 17,729 distinct normalized texts and 9,683 patterns.
+No text or pattern overlap with validation195. No mixed intent or conflicting
+known preference within a pattern. 204 patterns have different role sequences,
+including stop names versus numbers. This alone does not establish label errors.
+
+* All 358 rows with andiamo are NEW_ROUTE despite 1,302 replacement rows.
+  The encoder receives only text. State can change the desired operation.
+* 48 anzi rows have four patterns, two accounting for 46 rows. The 34
+  NEW_ROUTE rows with three waypoints use two explicit arrival patterns.
+* No distance unit matched in 497 round trips. Of 214 autostrada rows,
+  165 request avoidance. Permission and preference for highways differ.
+* No local NEW_ROUTE fuel search with vicino a and known false along-route
+  flag. All 19 spiaggia rows set the tourist flag. Review destination scope.
+
+### Proposed comparison, pending approval
+
+1. Freeze action semantics first. Test identical input with no route, a
+   matching editable route and unrelated or completed stops. Resolve references
+   against state. Clarify ambiguous edits and unsupported constraints before
+   preview. Keep true exclusions distinct from corrections. Never map a
+   positive highway preference to mere permission or avoidance.
+2. Freeze independent evaluation families before drafting training changes.
+   Hold out wording, names and combinations. Reserve the private 30 for
+   regression only, exclude paraphrases derived from them. Keep challenge45
+   out of selection. Check normalized text and patterns against all splits.
+3. Compare frozen B with the revised guard first. Then compare a matched
+   control and candidate initialized from the same V7.2 encoder and fresh
+   V9 heads, using V9d.2 seeds, three epochs, effective batch 16 and the same
+   update budget. Replace a small reviewed subset of redundant variants
+   one for one, preserving intent counts and masks. Target edit cues, corrections,
+   distance units, local vs en-route services and ordered stops. Keep decoder
+   and guard identical across arms. Evaluate expanded labels separately.
+4. Select on validation only. Report paired raw errors, wrong and correct previews,
+   clarifications and false actions separately. Require no wrong previews or
+   unsupported previews on safety cases, improved correct coverage on fresh
+   supported cases and no loss against Viterbi B on validation (167/195)
+   or legacy positives (5047/5279). Inspect individual regressions even at
+   equal totals. A small clean suite cannot establish a production error rate.

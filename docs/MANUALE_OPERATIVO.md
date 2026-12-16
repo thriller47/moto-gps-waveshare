@@ -2,6 +2,19 @@
 
 **Aggiornato:** 16 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9f — audit facoltativo da WSL
+
+Eseguito in ambiente Linux sui due split ricostruiti e verificati per hash.
+Usa solo Python standard e i dati locali pilot-v9b1 e validation-v9d1.
+Stampa statistiche aggregate su terminale. Non richiede pesi o frasi personali.
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9 &&
+git pull --ff-only origin bertino-v9-unified &&
+python3 -B scripts/offline_nlu/test_audit_v9f.py &&
+python3 -B scripts/offline_nlu/audit_v9f.py --work "$HOME/motogps-build/MotoNLU/v9-unified"
+```
+
 ## BERTino V9e.7 — test personale da WSL
 
 Salvare il file annotato privato in C:\MotoGPS\bertino-v9e7.txt
