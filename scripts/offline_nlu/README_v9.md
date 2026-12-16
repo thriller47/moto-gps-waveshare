@@ -552,6 +552,61 @@ route-state scenarios, coverage and clarification counts, and
 existing mapper/planner checks before runtime integration.
 No training, APK, firmware or CI in this stage.
 
+## V9e.3 — Frozen real-emission pipeline benchmark
+
+Keep V9-B, Python/Kotlin Viterbi and V9Guard unchanged. Export 195
+selection replay rows and 48 authored scenarios (28 normal, 8
+realistic negatives, 8 incompatible route states with the same
+utterances as valid cases, 4 robustness); no challenge or legacy
+access in this stage. State is not model input. Gold intent,
+entities, known preferences and expected disposition fixed
+before real inference. Exact overlaps with train/validation
+reported, not claimed independent natural speech.
+
+Run only the export on WSL:
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B -u scripts/offline_nlu/evaluate_v9e3.py export \
+  --work "$HOME/motogps-build/MotoNLU/v9-unified" \
+  --out /mnt/c/MotoGPS/bertino-v9e3.zip --threads 6
+```
+
+Upload `C:\MotoGPS\bertino-v9e3.zip`. The output must not already
+exist; choose a fresh name on rerun. No kotlinc is needed for
+export, no checkpoint is included in ZIP. Frozen checkpoint and
+data hashes verified; selection replay requires 167/195 exact
+(count check). Entity logits, Python path, offsets converted to
+UTF-16 and predicted intent/preferences (already decoded in Python)
+are exported; not parity of all neural heads or Android tokenizer.
+
+Local JVM analysis (assistant environment or any machine with
+kotlinc/java on PATH):
+
+```bash
+"$HOME/motonlu-bertino-env/bin/python" -B scripts/offline_nlu/evaluate_v9e3.py check \
+  --bundle /mnt/c/MotoGPS/bertino-v9e3.zip \
+  --out /mnt/c/MotoGPS/bertino-v9e3-report.json
+```
+
+The check compares actual Kotlin BIO paths and spans with Python,
+then runs V9Guard on predicted and gold inputs for the 48 scenarios.
+Report separates linguistic known exact, correct/incorrect/unwanted
+preview, lost valid coverage, clarify and no-action by category.
+Gold-input oracle isolates guard limitations, not a second neural
+model. Preview is not authorization or full correctness: unknown
+preferences, real routing and actual execution are not evaluated.
+No new guard rules until the baseline has been measured.
+
+Actual local checks: Python syntax, 48 annotated scenarios parsed,
+JVM 48/48 expected dispositions with synthetic gold emissions;
+complete ZIP->JVM->report check on 243 synthetic rows (195 dummy
+including supplementary Unicode + 48 scenarios), exact BIO/span
+parity. Source blob hashes verified. Real checkpoint inference
+not run locally; WSL export pending. No new training, APK or merge.
+
 ## Subsequent controlled experiments
 
 1. Harmonize schema and corpus after audit; add independent contrast sets and

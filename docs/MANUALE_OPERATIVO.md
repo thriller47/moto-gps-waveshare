@@ -2,6 +2,27 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9e.3 — benchmark pipeline (16/12/2026)
+
+Dal worktree V9, export logits reali senza Kotlin/Android:
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+"$PY" -B -u scripts/offline_nlu/evaluate_v9e3.py export \
+  --work "$HOME/motogps-build/MotoNLU/v9-unified" \
+  --out /mnt/c/MotoGPS/bertino-v9e3.zip --threads 6
+```
+
+Condividere `C:\MotoGPS\bertino-v9e3.zip` (nessun checkpoint).
+Usare un nome nuovo se il file esiste. Check JVM qui o
+facoltativamente su PC con kotlinc/java; comandi in
+[README V9](../scripts/offline_nlu/README_v9.md).
+Test locale sintetico completo 243/243 e 48/48 esiti guard gold
+passati; inferenza reale ancora da verificare. Nessuna azione
+sul navigatore, nessun training o build.
+
 ## BERTino V9e.2 — prototipo Kotlin (16/12/2026)
 
 Test JVM locali effettivamente passati: 102 percorsi BIO, 22 scenari

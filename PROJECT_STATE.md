@@ -2,6 +2,73 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**16/12/2026 — V9e.3, banco prova pipeline offline.**
+Valhalla unica integrazione `38232c7`, android-render-offload
+`b910a33` ultimi ref verificati; stato hardware/strada invariato
+dall'ultimo handoff V9e.2. Ramo `bertino-v9-unified` (parent `d5a2f7c`):
+V9-B e Viterbi congelati. V9e.3 aggiunge export ZIP di 195 replay
+validation + 48 scenari (40 frasi distinte, 8 coppie di stato),
+runner JVM V9Bio/V9Guard e report separato per categoria.
+Localmente compilazione reale Kotlin, 243/243 fixture sintetiche
+con parità percorsi e span UTF-16, 48/48 disposizioni con predizioni
+gold. Test intero ZIP->JVM->report passato, blob verificati.
+Non sono logits reali né risultati di BERTino. Export reale su
+WSL ancora da eseguire; nessun checkpoint disponibile qui.
+Guard/mapper operativo invariato, non collegato al navigatore.
+Nessun training, APK, firmware, CI (0 run V9 prima del commit) o merge.
+**Prossimo passo:** utente esegue export e condivide
+`C:\MotoGPS\bertino-v9e3.zip`; eseguire check JVM sui logits
+reali, analizzare errori modello/guard e copertura prima di
+adattare mapper o decidere fine-tuning.
+
+## V9e.3 — Benchmark pipeline separato per uso realistico (16/12/2026)
+
+evaluate_v9e3.py export fissa checkpoint B e validation/train SHA,
+verifica metadata e ricarica stretta, tokenizza e inferisce con
+PyTorch CPU, senza salvare pesi né eseguire navigation. Replay
+validation195 deve avere 167 esatti come V9e.1; verifica conteggio,
+non equivalenza completa di ogni predizione del vecchio report.
+Esporta logits entità e percorsi Python Viterbi, intenti/preferenze
+argmax/soglia zero già decodificati in Python, span convertiti in
+UTF-16, dati di scenario; hash interni ZIP. Checkpoint non nel ZIP.
+Segnala collisioni testuali con train e validation, non prova
+indipendenza semantica. Non legge challenge o legacy in questo test.
+
+v9e3_cases.txt: 28 richieste normali (rotte, servizi, soste, tappe,
+giri), 8 negazioni/ambiguità realistici, 8 casi stato incompatibile
+che ripetono esattamente frasi normali con diverso stato, 4
+robustezza. Totale 48 scenari scritti a mano (40 testi distinti).
+Stato meta, tappe residue, completed/editable annotati separatamente.
+Il modello non riceve lo stato; l'eventuale differenza numerica
+tra due inferenze della stessa frase in batch diversi non è
+effetto del contesto. Gold linguistico e disposizione attesa
+fissati prima di vedere logits. Preferenze parziali, non inferire
+negativi non noti. Non è gold naturale indipendente.
+
+V9Pipeline.kt confronta percorso Viterbi e span effettivi Kotlin
+con Python; per i 48 scenari esegue guard sia sulle predizioni
+reali sia sulle annotazioni gold (oracle strutturale, non secondo
+modello). Report per categoria: esattezza nota, disposizione
+attesa, preview corrette sulle etichette note, preview sbagliate/
+indesiderate, clarify/no-action e copertura persa; oracle
+identifica eventuali limiti del guard a prescindere dal modello.
+No-action/clarify distinti anche quando entrambi non mutano.
+Non misura geocoding, routing, durata/distanza giro, conferma,
+protezione completa negazioni/multipli, né effettiva esecuzione.
+Nessuna nuova regola policy introdotta prima della misura.
+Preferenze/intent logits non inclusi nella parità del decoder;
+Android tokenizer non verificato qui. Niente APK.
+
+Test locali effettivi: py_compile, parsing 48 casi, JVM con
+48 predizioni sintetiche gold, tutti esiti attesi; test ZIP
+completo 243/243 (195 dummy con emoji e nome accentato + 48
+scenari) su stessi sorgenti pubblicati. Non usare 100% sintetico
+come accuratezza neurale. Verifiche reali WSL e analisi report
+pendenti. Per evitare installare kotlinc su PC utente, check può
+essere eseguito qui con ZIP esportato; manuale e README aggiornati.
+
+## V9e.2 — Stato precedente (16/12/2026)
+
 **16/12/2026 — V9e.2, prototipo Kotlin decoder e guard di anteprima.**
 Valhalla unica integrazione `38232c7`, android-render-offload `b910a33`
 (ref verificati), correzione geometria/snapshot `c326b38` e ultimo
