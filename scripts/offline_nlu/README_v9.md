@@ -817,3 +817,44 @@ including stop names versus numbers. This alone does not establish label errors.
    supported cases and no loss against Viterbi B on validation (167/195)
    or legacy positives (5047/5279). Inspect individual regressions even at
    equal totals. A small clean suite cannot establish a production error rate.
+
+## V9f.1 — Interpretation contract and training size review
+
+Opt in with --v9f1 on verify_v9e4.py or evaluate_v9e5.py check.
+Default replay uses the previous policy. V9Guard.checkF1 runs after
+check and can only downgrade PREVIEW to CLARIFY. Prior validation, vetoes,
+spans, normalized quantities and raw predictions remain intact. No execution.
+
+| Model evidence | State and preflight responsibility |
+| --- | --- |
+| New route with correction | Retain the selected destination if idle and compatible. Ask when replacement or removal cues conflict with an editable trip or a rejected place matches its destination. |
+| Replacement | Require editable state, a known current destination, a different target and agreement with any previous place. Clarify a previous name shared with a pending stop. |
+| Removal or move | Keep existing unique pending name, next or absolute index checks. Completed stops cannot be selected by absolute number. Names of completed stops are unavailable. |
+| Loop target | Use explicit units to separate time and distance from detour budgets. Clarify recognized unsupported compass directions. |
+| Highway | Keep allowance, avoidance and validated time threshold distinct. Clarify recognized preferences for compulsory or preferred motorway use. |
+| Service and place | Keep local, along-route and midpoint separate. Ask about ambiguous proximity or a recognized place qualifier omitted from the destination. |
+
+Lexical cues are deliberately limited, masked spans can hide cues, and the
+guard cannot enforce geographic exclusions or confirm geocoder results.
+A route preview still requires independent capability and state validation
+before any eventual runtime application. See V9f1Checks.kt for state pairs.
+V9e.7 is now development evidence. No private utterance goes into training.
+
+### Corpus size experiment proposed before V10
+
+[Archived results](../../docs/archive/PROJECT_STATE_SNAPSHOT_2026-12-03.md#L189-L244)
+support testing a smaller corpus. V6.1 to V7 changed size, wording,
+STT mix and update count together. Normalized novel improved, original novel
+fell from 78.89% to 76.89%, regressions fell from 5/5 to 4/5. V7.1 and
+V7.2 improved the normalized suite at constant size by replacing rows.
+
+The audit simulates caps by source, masked pattern, intent, ordered roles,
+positive preferences and known mask. It never writes examples. A cap of three
+would keep 12,895 rows, disproportionately cutting legacy routing. Avoid that
+blind cap. Compare the full baseline against a smaller stratified subset
+before changing formulations. Preserve source and intent shares, rare roles,
+negatives, units, multiword places and label masks. Keep the 30 authored
+pilot rows separate from the 30 private diagnostics. Freeze independent
+family and state tests first. Fix optimizer updates for the data comparison,
+then compare equal epochs separately to measure savings. Report both domain
+scores, paired regressions, actual updates and CPU time. No size selected yet.

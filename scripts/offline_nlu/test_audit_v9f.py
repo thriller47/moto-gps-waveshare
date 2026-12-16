@@ -30,6 +30,15 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(result['validation_pattern_overlap'], 1)
         self.assertEqual(result['validation_text_overlap'], 0)
 
+    def test_cap_keeps_domains_labels_and_masks(self):
+        a = dict(row('a'), source='first')
+        rows = [a, a, dict(a, source='second'), dict(a, preferences=['P']),
+                dict(a, preference_known=[])]
+        caps = audit(rows, [])['cap_sensitivity']
+        self.assertEqual(caps['1']['sources'], {'first': 3, 'second': 1})
+        self.assertEqual(caps['2']['total'], 5)
+        self.assertEqual(caps['uncapped']['total'], len(rows))
+
     def test_frozen(self):
         with TemporaryDirectory() as root:
             path = Path(root)/'sample'

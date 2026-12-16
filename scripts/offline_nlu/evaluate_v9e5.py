@@ -231,7 +231,7 @@ def tally(rows, field):
     return {k:count[k] for k in ('count','mapped','unmappable','expected_disposition','preview','clarify','no_action','known_correct_preview','wrong_preview','unwanted_preview','lost_valid_coverage')}
 
 
-def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None):
+def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None,v9f1=False):
     require(not out.exists(),'Output exists; choose a fresh report path')
     data,lines=load_bundle(bundle,allow_synthetic,personal_path); records=data['records']
     kotlinc,java=shutil.which('kotlinc'),shutil.which('java')
@@ -245,7 +245,7 @@ def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None):
                         '-classpath',str(json_jar),'-include-runtime','-d',str(jar)],check=True)
         cp=str(jar)+os.pathsep+str(json_jar.resolve())
         def run(main, file,*args):return subprocess.run([java,'-cp',cp,'com.motogps.android.ai.'+main,str(file),*args],check=True,capture_output=True,text=True).stdout.splitlines()
-        guard=run('V9PipelineKt',full,'--effective'); legacy={r['id']:r for r in map(json.loads,run('V9e5LegacyKt',route))}
+        guard=run('V9PipelineKt',full,'--effective',*(['--v9f1'] if v9f1 else [])); legacy={r['id']:r for r in map(json.loads,run('V9e5LegacyKt',route))}
     require(len(guard)==len(records) and len(legacy)==sum(r['row']['domain']=='route' for r in records),'JVM output count mismatch')
     details=[]
     for record,line in zip(records,guard,strict=True):
@@ -268,7 +268,7 @@ def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None):
         details.append(d)
     clean=[d for d in details if not d['overlap']]; distinct=[d for d in clean if d['group']!='state']; route=[d for d in clean if d['domain']=='route']
     paired=[d for d in route if d['legacy']['disposition']!='UNMAPPABLE']; paired_gold=[d for d in route if d['legacy_gold']['disposition']!='UNMAPPABLE']
-    result=dict(policy='V9e.6',source=data['source'],parity=len(records),unique_inferences=data['unique_inferences'],overlaps=data['overlaps'],gold_boundary_issues=data['gold_boundary_issues'],
+    result=dict(policy='V9f.1' if v9f1 else 'V9e.6',source=data['source'],parity=len(records),unique_inferences=data['unique_inferences'],overlaps=data['overlaps'],gold_boundary_issues=data['gold_boundary_issues'],
         raw_exact_distinct_clean=sum(d['linguistic_exact'] for d in distinct),raw_distinct_clean=len(distinct),
         all_guard=tally(details,'guard'),clean_guard=tally(clean,'guard'),clean_guard_gold=tally(clean,'guard_gold'),
         clean_by_group={g:tally([d for d in clean if d['group']==g],'guard') for g in (PERSONAL if personal_path else GROUPS)},
@@ -284,6 +284,8 @@ def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None):
             interpretation=tally([d for d in details if d['group']=='interpretation'],'guard'),
             annotation_sha256=data['scenario_sha256'])
         result['note']='V9e.7 personal text, fixed V9e.6 policy. Core excludes normalized overlaps, unsupported constraints and two subjective readings. Raw exact covers only annotated fields. Legacy uses projected labels at confidence 1.0. No STT, geocoding or execution.'
+    if v9f1:
+        result['note']=result['note'].replace('fixed V9e.6 policy', 'V9f.1 policy, development replay')
     gate=result['clean_guard']; result['strict_no_wrong_preview_on_clean_suite']=bool(clean) and gate['wrong_preview']==gate['unwanted_preview']==0
     with out.open('x',encoding='utf-8') as f:json.dump(result,f,ensure_ascii=False,indent=2)
     print(json.dumps({k:v for k,v in result.items() if k!='details'},ensure_ascii=False,indent=2))
@@ -294,8 +296,9 @@ if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__); sub=p.add_subparsers(dest='mode',required=True)
     a=sub.add_parser('export'); a.add_argument('--work',type=Path,required=True); a.add_argument('--out',type=Path,required=True); a.add_argument('--threads',type=int,default=6)
     b=sub.add_parser('check'); b.add_argument('--bundle',type=Path,required=True); b.add_argument('--out',type=Path,required=True); b.add_argument('--json-jar',type=Path,required=True)
+    b.add_argument('--v9f1',action='store_true')
     for parser in (a,b):
         parser.add_argument('--personal', type=Path, help='Private V9e.7 UTF-8 annotation file')
     args=p.parse_args()
     if args.mode=='export':export(args.work,args.out,args.threads,args.personal)
-    else:check(args.bundle,args.out,args.json_jar,personal_path=args.personal)
+    else:check(args.bundle,args.out,args.json_jar,personal_path=args.personal,v9f1=args.v9f1)

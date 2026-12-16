@@ -2,6 +2,27 @@
 
 **Aggiornato:** 16 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9f.1 — replay facoltativo su Linux o WSL
+
+Nessuna nuova esportazione necessaria. L'audit V9f include ora
+`cap_sensitivity`, una simulazione di riduzione senza modificare i file.
+Per ripetere i controlli JVM servono Python 3.12, JDK 21, kotlinc 1.9
+nel PATH e, per V9e.5/7, il JAR org.json 20240303. Verificato su Linux.
+Esempio WSL con archivi e JAR disponibili in C:\MotoGPS dopo il pull
+indicato sotto. Usare percorsi di output nuovi e privati.
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9
+DIR=/mnt/c/MotoGPS
+S=scripts/offline_nlu
+python3 -B "$S/verify_v9e4.py" --v9f1 --bundle "$DIR/bertino-v9e3.zip" --out "$DIR/f1-e3.json"
+python3 -B "$S/evaluate_v9e5.py" check --v9f1 --bundle "$DIR/bertino-v9e5.zip" --json-jar "$DIR/json-20240303.jar" --out "$DIR/f1-e5.json"
+python3 -B "$S/evaluate_v9e5.py" check --v9f1 --bundle "$DIR/bertino-v9e7.zip" --personal "$DIR/bertino-v9e7.txt" --json-jar "$DIR/json-20240303.jar" --out "$DIR/f1-e7.json"
+```
+
+Senza `--v9f1` resta attiva la politica di confronto precedente.
+Il report personale contiene testo privato. Tenere fuori da Git.
+
 ## BERTino V9f — audit facoltativo da WSL
 
 Eseguito in ambiente Linux sui due split ricostruiti e verificati per hash.

@@ -29,9 +29,9 @@ def standalone():
         jar, data = Path(tmp) / 'checks.jar', Path(tmp) / 'fixtures.tsv'
         fixtures(data)
         subprocess.run([kotlinc, str(main/'V9Bio.kt'), str(main/'V9Guard.kt'),
-                        *(str(test/name) for name in ('V9Checks.kt', 'V9e4Checks.kt', 'V9Parity.kt')),
+                        *(str(test/name) for name in ('V9Checks.kt', 'V9e4Checks.kt', 'V9f1Checks.kt', 'V9Parity.kt')),
                         '-include-runtime', '-d', str(jar)], check=True)
-        for name, args in [('V9ChecksKt', []), ('V9e4ChecksKt', []), ('V9ParityKt', [str(data)])]:
+        for name, args in [('V9ChecksKt', []), ('V9e4ChecksKt', []), ('V9f1ChecksKt', []), ('V9ParityKt', [str(data)])]:
             subprocess.run([java, '-cp', str(jar), 'com.motogps.android.ai.' + name, *args], check=True)
 
 
@@ -54,14 +54,14 @@ def known_preview_agreement(row, pred, detail):
     return set(filter(None, actual[4].split(','))) & set(row['preference_known']) == set(row['preferences'])
 
 
-def verify(bundle, out):
+def verify(bundle, out, v9f1=False):
     if out.exists():
         raise ValueError('Output exists; choose a fresh report path')
     standalone()
     with tempfile.TemporaryDirectory(prefix='v9e4-report-') as tmp:
         raw_path = Path(tmp) / 'report.json'
         # Same provenance + real-emission BIO/span parity checks as V9e.3.
-        check(bundle, raw_path)
+        check(bundle, raw_path, v9f1=v9f1)
         result = json.loads(raw_path.read_text(encoding='utf-8'))
     with zipfile.ZipFile(bundle) as z:
         records = json.loads(z.read('records.json'))['records']
@@ -86,6 +86,8 @@ def verify(bundle, out):
         note='Same frozen/logit replay; post-policy agreement on known annotations only, not a neural improvement or a blind estimate. The two recovered previews remain raw mismatches in V9e.3-compatible counters.')
     result['v9e4']['acceptance_passed'] = (result['parity'] == 243 and validation_exact == 167 and raw_exact == 41
         and expected == 48 and agreement == 28 and unwanted == 0)
+    if v9f1:
+        result['policy']='V9f.1'
     with out.open('x', encoding='utf-8') as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
     print(json.dumps(result['v9e4'], ensure_ascii=False, indent=2))
@@ -97,5 +99,6 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--bundle', type=Path, required=True)
     p.add_argument('--out', type=Path, required=True)
+    p.add_argument('--v9f1', action='store_true')
     args = p.parse_args()
-    verify(args.bundle, args.out)
+    verify(args.bundle, args.out, args.v9f1)

@@ -14,8 +14,10 @@ private fun decision(d: V9Decision) = listOf(d.disposition.name, d.reason, d.pen
     d.quantities.toSortedMap().entries.joinToString(",") { "${it.key}:${it.value}" }, d.preferences.sorted().joinToString(","))
 
 fun main(args: Array<String>) {
-    val detailed = args.size == 2 && args[1] == "--effective"
-    require(args.size == 1 || detailed)
+    val flags = args.drop(1)
+    val detailed = "--effective" in flags
+    val policy = if ("--v9f1" in flags) V9Guard::checkF1 else V9Guard::check
+    require(args.isNotEmpty() && flags.all { it == "--effective" || it == "--v9f1" })
     File(args[0]).forEachLine { line ->
         val f = line.split('\t'); require(f.size == 17)
         val text = un64(f[1]); val labels = csv(f[2])
@@ -38,8 +40,8 @@ fun main(args: Array<String>) {
         check(actual == slots(f[8],text)) { "Span mismatch: ${f[0]}" }
         if (f[9] == "-") println(f[0]) else {
             val state = V9RouteState(f[9] == "1", csv(f[12]).map(::un64), f[10].toInt(), f[11].takeIf { it.isNotEmpty() }?.let(::un64))
-            val predicted = V9Guard.check(V9Input(text,f[6],actual,csv(f[7]).toSet()),state)
-            val oracle = V9Guard.check(V9Input(text,f[13],slots(f[15],text),csv(f[14]).toSet()),state)
+            val predicted = policy(V9Input(text,f[6],actual,csv(f[7]).toSet()),state)
+            val oracle = policy(V9Input(text,f[13],slots(f[15],text),csv(f[14]).toSet()),state)
             val extra = if (detailed) listOf(predicted, oracle).map { d ->
                 d.effectiveSlots.joinToString(";") { "${it.role}:${it.start}:${it.end}" }
             } else emptyList()

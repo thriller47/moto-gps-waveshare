@@ -130,7 +130,7 @@ def summarize(records, output):
     return dict(parity=len(records),groups={k:dict(v) for k,v in counts.items()},details=details,
         note='Authored scenarios, not natural speech sample. Preview is not execution or full semantic safety. Oracle runs guard with gold intent/slots/preferences; it is not a second model.')
 
-def check(bundle,out):
+def check(bundle,out,v9f1=False):
     with zipfile.ZipFile(bundle) as z:
         if sorted(z.namelist())!=['fixtures.tsv','manifest.json','records.json']: raise ValueError('Unexpected ZIP members')
         files={k:z.read(k) for k in ('fixtures.tsv','records.json')}
@@ -143,7 +143,7 @@ def check(bundle,out):
     with tempfile.TemporaryDirectory() as tmp:
         jar=Path(tmp)/'pipeline.jar'; fixture_path=Path(tmp)/'fixtures.tsv'; fixture_path.write_bytes(files['fixtures.tsv'])
         subprocess.run([kotlinc,str(main/'V9Bio.kt'),str(main/'V9Guard.kt'),str(ROOT/'kotlin/V9Pipeline.kt'),'-include-runtime','-d',str(jar)],check=True)
-        run=subprocess.run([java,'-cp',str(jar),'com.motogps.android.ai.V9PipelineKt',str(fixture_path)],check=True,capture_output=True,text=True)
+        run=subprocess.run([java,'-cp',str(jar),'com.motogps.android.ai.V9PipelineKt',str(fixture_path),*(['--v9f1'] if v9f1 else [])],check=True,capture_output=True,text=True)
     result=summarize(records,run.stdout.splitlines()); result['overlap_train_or_validation']=data['overlap_train_or_validation']
     with out.open('x',encoding='utf-8') as f: json.dump(result,f,ensure_ascii=False,indent=2)
     print(json.dumps({k:v for k,v in result.items() if k!='details'},indent=2))

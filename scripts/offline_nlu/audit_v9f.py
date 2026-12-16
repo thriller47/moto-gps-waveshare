@@ -46,6 +46,21 @@ def pref_conflict(rows):
     return any(len(values) > 1 for values in seen.values())
 
 
+def cap_sensitivity(train):
+    """Count only. A blind cap can change domain mix and erase slot diversity."""
+    counts = Counter((r.get('source', 'unknown'), skeleton(r), r['intent'],
+                      tuple(e['role'] for e in r['entities']),
+                      tuple(sorted(r['preferences'] or [])), tuple(sorted(r['preference_known'])))
+                     for r in train)
+    result = {}
+    for cap in (None, 1, 2, 3, 5):
+        sources = Counter()
+        for signature, n in counts.items():
+            sources[signature[0]] += min(n, cap) if cap else n
+        result[str(cap or 'uncapped')] = dict(total=sum(sources.values()), sources=sources)
+    return result
+
+
 def audit(train, valid):
     groups = defaultdict(list)
     norm = [key(r['text']) for r in train]
@@ -59,6 +74,7 @@ def audit(train, valid):
             and 'POI_FUEL' in (r['preferences'] or [])]
     return dict(
         train=len(train), validation=len(valid), patterns=len(groups),
+        cap_sensitivity=cap_sensitivity(train),
         normalized_duplicates=len(train)-len(set(norm)),
         validation_text_overlap=len(set(norm) & {key(r['text']) for r in valid}),
         validation_pattern_overlap=len(groups.keys() & {skeleton(r) for r in valid}),

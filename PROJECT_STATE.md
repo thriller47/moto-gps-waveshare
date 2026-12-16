@@ -2,6 +2,40 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**16/12/2026 — V9f.1, controllo sperimentale delle anteprime.**
+Valhalla unica integrazione, ramo bertino-v9-unified (base 0a8d766).
+V9Guard.checkF1 attivabile solo nei replay con --v9f1. V9-B e Android
+V7.2 invariati nel funzionamento. Test locali 26 nuovi casi JVM e 10
+Python superati. Zero Actions sul ramo prima del commit, nessuna build,
+merge o nuovo test hardware. Ultimo test strada positivo riportato
+dall'utente il 15/12, parità ON ancora da verificare su strada.
+Restano 9 chiarimenti su 25 richieste principali. Prossimo passo V9f.2
+— congelare una suite indipendente per famiglia e stato prima di decidere
+la dimensione del training. Nessun nuovo addestramento autorizzato qui.
+
+## V9f.1 — Contratto e risultati (16/12/2026)
+
+Il controllo può trattenere una proposta chiedendo chiarimenti. Non
+cambia intento, pesi o itinerario. V9e.3 parità 243, 48/48 disposizioni,
+28/28 anteprime sui campi noti. V9e.5 identico nei dettagli, 70/72
+disposizioni e 34/36 anteprime corrette. V9e.7 ora diagnostico, con
+stati ipotetici. Su 30 casi, le 16 anteprime corrette restano invariate,
+3 errate e 3 indesiderate diventano chiarimenti. Grezzo 17/30 invariato.
+Verificato su annotazioni di riferimento anche il blocco dei tre vincoli
+fuori schema. Test JVM storici e parità BIO sintetica 500/500 superati.
+Nessuna frase privata aggiunta al repository o ai dati. Mancano ancora
+prove indipendenti, riconoscimento vocale e integrazione runtime.
+
+[Snapshot del 3 dicembre](docs/archive/PROJECT_STATE_SNAPSHOT_2026-12-03.md),
+righe 189–244. V6.1 15000, V7 8000 con composizione diversa, V7.1 e
+V7.2 sostituiscono 480 e 640 righe. Novel normalizzato 76,44%, 81,11%,
+83,11%, 87,33%. Suite già nota, altre metriche non monotone. V9f.1
+estende audit_v9f.py senza scrivere split. Limitare a tre righe per
+firma lascia 3831/7952 V7.2 contro 9034/9747 V8e. Il README descrive
+la proposta di confronto stratificato che integra il piano V9f.
+
+## V9f — Stato precedente (16/12/2026)
+
 **16/12/2026 — V9f, audit completato.** Valhalla unica integrazione,
 ramo bertino-v9-unified (base 86746eb). Aggiunti audit_v9f.py e test.
 Ricostruzione verificata per hash, test locali 4/4 e replay JVM V9e.7

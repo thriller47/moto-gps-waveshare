@@ -186,6 +186,45 @@ internal object V9Guard {
         return p.slots
     }
 
+    // Opt-in V9f.1 preflight. Keep check() as the frozen V9e.6 comparator.
+    // Never re-label a new trip as an edit or manufacture a missing operand.
+    private val compass = Regex("""\b(?:verso|in direzione|puntando a|direzione) (?:il |a )?(?:nord|sud|est|ovest|nordest|nordovest|sudest|sudovest)\b""")
+    private val preferMotorway = Regex("""\b(?:(?:tutt[oa]|soltanto|solo|sempre|preferibilmente|preferisco|privilegia|preferisci|prendi|usa) (?:in |l |la |le )*autostrad[ae]|autostrada (?:obbligatoria|preferita))\b""")
+    private val replaceCue = Regex("""\b(?:invece (?:di|che)|anziche|al posto di|sostituisci|cambia (?:la )?(?:meta|destinazione))\b""")
+    private val removeCue = Regex("""\b(?:non (?:passiamo|passare|passo) piu|salta|saltiamo|rimuovi|togli|elimina|cancella)\b""")
+    private val placeQualifier = Regex("""\b(?:spiaggia|castello|museo|parco|lago|stazione|ospedale|porto|aeroporto) (?:di|del|della|dei|degli|delle)$""")
+
+    fun checkF1(p: V9Input, state: V9RouteState): V9Decision {
+        val base = check(p, state)
+        if (base.disposition != V9Disposition.PREVIEW) return base
+        val language = fold(mask(p))
+        if (compass.containsMatchIn(language)) return clarify("unsupported_direction")
+        val positive = language.replace(Regex("""\b(?:non|senza) (?:usa|prendi|usare|prendere)\b"""), "veto")
+        if (preferMotorway.containsMatchIn(positive)) return clarify("unsupported_highway_preference")
+        if (p.intent == "REPLACE_DESTINATION") {
+            val current = state.destination?.let(::fold)
+            if (current.isNullOrBlank()) return clarify("missing_current_destination")
+            if (p.slots.any { it.role == "PREVIOUS_PLACE" } && state.pending.any { fold(it) == current })
+                return clarify("ambiguous_previous_place")
+            if (p.slots.any { it.role == "DESTINATION" && fold(it.text) == current })
+                return clarify("unchanged_destination")
+        }
+        if (p.intent !in routes) return base
+        if (state.editable && (replaceCue.containsMatchIn(language) || removeCue.containsMatchIn(language) ||
+                p.slots.any { it.role == "REJECTED_LOCATION" && fold(it.text) == state.destination?.let(::fold) }))
+            return clarify("new_route_or_edit")
+        if (p.intent == "NEW_ROUTE") {
+            val dest = base.effectiveSlots.single { it.role == "DESTINATION" }
+            val prefix = fold(p.text.substring(0, dest.start))
+            if (placeQualifier.containsMatchIn(prefix)) return clarify("incomplete_destination")
+            if ("SERVICE_ALONG_ROUTE" in base.preferences && "MIDPOINT" !in base.preferences &&
+                base.effectiveSlots.none { it.role == "STOP_LOCATION" } &&
+                Regex("""\b(?:vicino a|nei pressi di|intorno a)$""").containsMatchIn(prefix))
+                return clarify("service_scope_unclear")
+        }
+        return base
+    }
+
     /** UTF-16 offsets from Kotlin tokenizer; external code-point offsets must be converted first. */
     fun check(p: V9Input, state: V9RouteState): V9Decision {
         if (p.intent == "NO_ACTION") {
