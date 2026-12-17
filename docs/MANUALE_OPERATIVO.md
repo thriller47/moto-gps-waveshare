@@ -2,6 +2,58 @@
 
 **Aggiornato:** 17 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9g.2 — stesse 4000 frasi, budget matched (17/12/2026)
+
+Usare WSL nel worktree V9 già usato per V9g.1. Non rigenerare il corpus,
+non riprendere il suo checkpoint: V9g.2 riparte da V7.2 con le tre teste
+V9 iniziali identiche; stesso train/validation normalizzati, batch, seed,
+loss e LR. Varia solo l'orizzonte cosine (332 warmup, 3327 update).
+Il trainer verifica i pin dei file, e non sovrascrive output esistenti.
+Rischio: 13,308 passaggi equivalenti sul corpus possono sovradattare.
+Le tre validazioni di selezione sono a 1109/2218/3327 update, quindi il
+campo best_epoch identifica uno stadio e non un passaggio sul corpus.
+
+```bash
+cd /mnt/c/MotoGPS/moto-gps-v9 &&
+test "$(git branch --show-current)" = bertino-v9-unified &&
+git pull --ff-only origin bertino-v9-unified &&
+PY="$HOME/motonlu-bertino-env/bin/python" &&
+WORK="$HOME/motogps-build/MotoNLU/v9-unified" &&
+V72="$HOME/motogps-build/MotoNLU/v72" &&
+S=scripts/offline_nlu &&
+OUT="$WORK/train-v9g2" &&
+"$PY" -B "$S/test_v9g_schedule.py" &&
+"$PY" -B "$S/test_v9_validation_source.py" &&
+"$PY" -B "$S/test_v9_training.py" &&
+"$PY" -B "$S/test_v9f4_resume.py" &&
+"$PY" -B -u "$S/train_motonlu_v9.py" train --v9g2 --budget matched \
+  --pilot "$WORK/candidate-v9g1" --v72 "$V72" --threads 6 \
+  --variant B --out "$OUT" &&
+"$PY" -B -m zipfile -c /mnt/c/MotoGPS/bertino-v9g2-results.zip \
+  "$OUT/training-report.json" "$OUT"/validation-epoch-*.json
+```
+
+Condividere `C:\MotoGPS\bertino-v9g2-results.zip` (non i pesi).
+Tempo optimizer stimato ~51 minuti sul PC del precedente training;
+non una misura V9g.2. Se interrotto dopo uno stadio salvato, ripetere
+solo il comando train con `--resume` (stesse identiche opzioni e output),
+poi il comando ZIP; se nessuno stadio salvato scegliere una nuova
+directory pulita o conservare e rinominare quella parziale prima del
+riavvio. Niente ripresa dal modello g1. I test torch devono passare
+prima di avviare il training. Non lanciare valutazioni holdout per tuning.
+
+Facoltativamente, dopo il training, solo replay di selezione:
+
+```bash
+"$PY" -B -u "$S/evaluate_v9g1.py" --work "$WORK" \
+  --candidate-dir "$WORK/candidate-v9g1" --checkpoint v9g2 --threads 6 \
+  --selection-only --out /mnt/c/MotoGPS/bertino-v9g2-selection.json
+```
+
+La modalità e il valutatore sono nuovi; i test Python puri sono passati,
+ma i comandi torch e il training reale sono da verificare su WSL.
+Nessun cambio Android/ESP32, build o integrazione automatica.
+
 ## BERTino V9g.1 — corpus essenziale e training B (17/12/2026)
 
 Da WSL nel worktree V9. Conservare le cartelle V9 originali e il checkpoint

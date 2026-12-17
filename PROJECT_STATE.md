@@ -2,17 +2,57 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**17/12/2026 — V9g.1, corpus motociclistico essenziale pronto.**
-Valhalla unica integrazione, ramo bertino-v9-unified (base 3fa1881).
-4000 righe normalizzate, 3928 selezionate dal V9 originale + 72 esempi
-manuali mirati; validation195 normalizzata in copia, nuova suite testuale
-64 separata. Hash e riproducibilità verificati, 26/26 test Python senza
-torch e sintassi superati. Non eseguiti smoke/training PyTorch, export,
-CI, build o test hardware: pesi e dipendenze assenti qui. Ultimo test
-strada positivo riportato dall'utente 15/12, V7.2 Android invariata.
-Prossimo passo — WSL: rigenerare candidate-v9g1, eseguire test optimizer,
-smoke B e training 750 update; condividere training-report.json. Nessuna
-promozione: confronto finale e policy V9f.1 su checkpoint effettivo pendenti.
+**17/12/2026 — V9g.2, ablation a budget optimizer equivalente pronta.**
+Valhalla unica integrazione, ramo bertino-v9-unified (base 5bd1751).
+V9g.1 addestrato dall'utente, report e replay coerenti: 105/195
+riconoscimenti completi, F1 preferenze 22,86%, 10/26 intenti falsamente
+eseguibili (raw, non esecuzioni). Il 12k conserva 165/195 anche su STT
+normalizzato; mantenere i 4000 esempi e tutte le maschere invariati.
+Nuova modalità --v9g2 --budget matched: 3327 update, 332 warmup,
+selezione a 1109/2218/3327, V7.2 encoder e nuove teste V9 invariate.
+31/31 test Python senza torch, sintassi e hash corpus verificati;
+zero workflow push sul commit base, nuovo commit senza CI previsto.
+Non eseguiti training/smoke/optimizer PyTorch, export, build o hardware.
+V7.2 Android invariata; ultimo test strada positivo riportato 15/12.
+Prossimo passo — WSL: test optimizer/resume, training da zero in
+train-v9g2 e condividere ZIP con training-report e tre validation-stage.
+Nessuna promozione o tuning su moto64/legacy; rischio sovradattamento.
+
+## V9g.2 — Verifica diagnostica e confronto matched (17/12/2026)
+
+ZIP diagnostico utente SHA256
+b129de29a39fa598c26938b622d469b47c0203b8302bb38fdf4bd844da1a9f99.
+Il replay normalized greedy V9g.1 coincide esattamente con epoca 3
+e training-report (best hash 8bf40961...); replay raw 12k coincide
+con report originario. Validation195, non holdout: raw/normalized
+full exact B 164/161, 12k 165/165, g1 105/105; F1 preferenze
+95,08/93,33/22,86% rispettivamente su entrambi gli input.
+G1 a 250/500/750 update: full exact 50/101/105, intenti 146/156/157,
+span F1 40,36/75,14/76,62%, TP preferenze 4/3/4 su 30,
+falsi intenti eseguibili 8/12/10 su 26. L'ultima finestra cosine
+usa in media 10,6% di LR peak. Plateau non dimostra né sottoaddestramento
+né causa unica dello sbilanciamento. Il confronto precedente variava
+anche orizzonte LR e numero update; normalizzazione mantenuta.
+
+V9g.2 isola il budget/schedule mantenendo identico candidate-v9g1
+(train SHA256 7604cc33...; validation d68f58e9...; moto 8712d364...),
+encoder iniziale B, head seed, batch 8 accum 2, seed47,
+LR 2e-5/1e-4, AdamW e loss non pesate. Nessuna frase aggiunta.
+Nuovo flag mutuamente esclusivo --v9g2, obbligatorio --budget matched;
+stesse tre finestre di selezione di 12k e originale, 13,308 passaggi
+equivalenti (14 toccati). Il campo storico best_epoch indica una
+finestra/stadio, non una singola epoca sul corpus in questa modalità.
+Riusa run_window e snapshot/resume con metadata esatti, nuovo output
+train-v9g2; vietato riprendere g1 col nuovo schedule. Valutatore accetta
+--checkpoint v9g2 e verifica hash, schedule e replay normalizzato.
+31 test puri passati, compresi finestre a metà passaggio, metadati
+incrociati e checkpoint errati; verificato il metadata V9g.1 reale.
+PyTorch/transformers e pesi non disponibili qui. Test CPU reali e
+training da eseguire su WSL; vedere manuale. Target diagnostici
+>=80% full exact, >90% span/pref F1, <=4/26 falsi intenti eseguibili.
+Non sono criteri di promozione: test indipendenti e policy successivi.
+Se la testa preferenze resta insufficiente valutare loss pesata
+come esperimento separato, non aggiungere frasi. Nessuna modifica runtime.
 
 ## V9g.1 — Corpus normalizzato e trainer opt-in (17/12/2026)
 

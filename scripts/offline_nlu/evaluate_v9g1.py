@@ -7,7 +7,8 @@ from pathlib import Path
 
 from build_unified_v9 import convert, digest, jsonl, load, output, require
 from evaluate_v9d3 import CHECKPOINTS, CHALLENGE, LEGACY, legacy_groups
-from prepare_v9g1 import TRAIN_SHA, NORMALIZED_VAL_SHA, MOTO_SHA, normalized
+from prepare_v9g1 import NORMALIZED_VAL_SHA, MOTO_SHA, normalized
+from v9g_schedule import SPECS, verify_checkpoint_metadata
 from prepare_v9d1 import PILOT
 from audit_v9f import VALID
 
@@ -30,15 +31,14 @@ def suites(work, candidate):
 
 def checkpoint_identity(work,kind,file_hash,head_sha,v72_checkpoint):
     from v9f5_candidate import DIRECTORY, CHECKPOINT_12K, TRAIN_12K, verify
-    path=work/({'baseline':'train-v9d2-B','12k':DIRECTORY,'v9g1':'train-v9g1'}[kind])
+    path=work/({'baseline':'train-v9d2-B','12k':DIRECTORY,'v9g1':'train-v9g1','v9g2':'train-v9g2'}[kind])
     meta=json.loads((path/'metadata.json').read_text());report=json.loads((path/'training-report.json').read_text())
     require(report['metadata']==meta and report['variant']==meta['variant']=='B' and meta['source_checkpoint']==v72_checkpoint and meta['initial_head_sha256']==head_sha and meta['epochs']==3,'Checkpoint metadata mismatch')
     if kind=='12k':verify(path,report,meta,file_hash);expected=CHECKPOINT_12K
     elif kind=='baseline':
         expected=CHECKPOINTS['B'];require(meta['data_sha256']=={'train.jsonl':PILOT['train.jsonl'][0],'validation.jsonl':VALID[0]} and meta['experiment']=='v9d2-expanded-authored' and report['best_epoch']==3,'Baseline identity mismatch')
     else:
-        require(meta['data_sha256']=={'train.jsonl':TRAIN_SHA,'validation.jsonl':NORMALIZED_VAL_SHA} and meta['experiment']=='v9g1' and meta['budget']=='epochs' and meta['total_updates']==750 and meta['validation_updates']==[250,500,750] and meta['warmup_updates']==75 and meta['original_validation_sha256']==VALID[0] and meta['reduced_size']==4000,'V9g.1 identity mismatch')
-        require(report['best_epoch'] in (1,2,3) and report['best_update']==meta['validation_updates'][report['best_epoch']-1],'V9g.1 selection mismatch')
+        verify_checkpoint_metadata(kind,meta,report)
         expected=report['best_checkpoint_sha256']
     require(file_hash(path/'best.pt')==report['best_checkpoint_sha256']==expected,'Checkpoint hash mismatch')
     return path,meta,report,expected
@@ -51,7 +51,7 @@ def main():
     from preflight_motonlu_v9 import architecture,file_hash,V72_CHECKPOINT
     from train_motonlu_v9 import INITIAL_HEAD_SHA
     from evaluate_v9e1 import compare
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--work',type=Path,required=True);p.add_argument('--candidate-dir',type=Path,required=True);p.add_argument('--checkpoint',choices=('baseline','12k','v9g1'),required=True);p.add_argument('--threads',type=int,default=6);p.add_argument('--out',type=Path,required=True);p.add_argument('--selection-only',action='store_true',help='Only selection replay (no holdouts)')
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--work',type=Path,required=True);p.add_argument('--candidate-dir',type=Path,required=True);p.add_argument('--checkpoint',choices=('baseline','12k','v9g1','v9g2'),required=True);p.add_argument('--threads',type=int,default=6);p.add_argument('--out',type=Path,required=True);p.add_argument('--selection-only',action='store_true',help='Only selection replay (no holdouts)')
     a=p.parse_args();require(a.threads>=1 and not a.out.exists(),'Choose positive threads and fresh report path');torch.set_num_threads(a.threads)
     path,meta,report,expected=checkpoint_identity(a.work,a.checkpoint,file_hash,INITIAL_HEAD_SHA,V72_CHECKPOINT)
     raw,normal,moto=suites(a.work,a.candidate_dir)
@@ -65,7 +65,7 @@ def main():
         for name,rows in by_name.items():
             if a.selection_only and (view=='moto' or name!='selection'):continue
             res=compare(model,rows,tok);res.pop('decoder_seconds')
-            if name=='selection' and view==('normalized' if a.checkpoint=='v9g1' else 'original'):
+            if name=='selection' and view==('normalized' if a.checkpoint in SPECS else 'original'):
                 require(res['greedy']==report['validation'],'Selected checkpoint replay mismatch')
             results[view][name]=res
             print(json.dumps(dict(view=view,suite=name,count=len(rows),greedy=res['greedy']['known_full_exact'],viterbi=res['viterbi']['known_full_exact'],false_executable=res['greedy']['counters'].get('false_executable_intent',0))),flush=True)

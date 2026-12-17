@@ -1002,3 +1002,24 @@ replays each checkpoint with both original and derived normalized inputs;
 this is raw NLU, not guard or Android. Old invocation semantics preserved.
 No deployment or performance claim until real held-out, policy, ONNX and
 mobile checks pass. PyTorch smoke and training must run on WSL.
+
+## V9g.2 — Equal-update 4k ablation (17/12/2026)
+
+User diagnostic ZIP confirms g1 selected replay and g1 53.85% full exact
+on original/normalized validation195; V9f.4 12k 84.62% in both views.
+Preference TP 4/3/4 over three g1 stages despite growing entity F1.
+Keep the normalized corpus and all annotations/masks exactly pinned.
+
+Use `train --v9g2 --budget matched --variant B` with the existing
+candidate-v9g1 and a fresh train-v9g2 directory (manual for WSL).
+Identical B starting encoder, heads, batch, RNG, losses and LR peaks.
+Only schedule/budget changed: 332 warmup, 3327 optimizer calls, three
+selection stages at 1109/2218/3327. 13.308 data-pass equivalents
+(14 touched); best_epoch is the historical stage index in this mode.
+Reuse matched windows across data-pass boundaries and strict metadata
+resume. Never resume from g1; no changes to older schedule identities.
+evaluate_v9g1.py --checkpoint v9g2 checks normalized selection replay,
+checkpoint hash and exact schedule/initialization identity. For current
+diagnostic use --selection-only, do not tune on moto64 or legacy.
+31 pure tests pass locally; actual CPU PyTorch tests/training and
+device/policy checks remain pending. No changed runtime or promotion.
