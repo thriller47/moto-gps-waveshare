@@ -144,27 +144,32 @@ target_include_directories(motion_heading_fusion_tests PRIVATE
 target_compile_features(motion_heading_fusion_tests PRIVATE cxx_std_17)
 
 find_package(Threads REQUIRED)
-add_executable(phone_nav_bridge_tests
-  phone_nav_bridge_tests.cpp
-  esp32_host_stubs/phone_nav_bridge_platform_stubs.cpp
-  "${CMAKE_CURRENT_LIST_DIR}/../../platforms/esp32/main/phone_nav_bridge.cpp"
-  "${CMAKE_CURRENT_LIST_DIR}/../../shared/nav_presenter/src/moto_nav_presenter.cpp"
-)
-target_include_directories(phone_nav_bridge_tests PRIVATE
-  "${CMAKE_CURRENT_LIST_DIR}/esp32_host_stubs"
-  "${CMAKE_CURRENT_LIST_DIR}"
-  "${CMAKE_CURRENT_LIST_DIR}/../../platforms/esp32/main"
-  "${CMAKE_CURRENT_LIST_DIR}/../../shared/nav_presenter/include"
-  "${CMAKE_CURRENT_LIST_DIR}/../../shared/nav_ui/include"
-)
-target_link_libraries(phone_nav_bridge_tests PRIVATE
-  moto_ble_protocol
-  moto_nav_core
-  Threads::Threads
-)
-target_compile_features(phone_nav_bridge_tests PRIVATE cxx_std_17)
-# Exercise shadow receive/ACK and prove it cannot replace the legacy UI.
-target_compile_definitions(phone_nav_bridge_tests PRIVATE MOTO_ESP_RENDER_SHADOW=1)
+# Both configurations exercise the real bridge with lightweight platform stubs.
+foreach(bridge_target IN ITEMS phone_nav_bridge_tests phone_nav_bridge_live_tests)
+  add_executable(${bridge_target}
+    phone_nav_bridge_tests.cpp
+    esp32_host_stubs/phone_nav_bridge_platform_stubs.cpp
+    "${CMAKE_CURRENT_LIST_DIR}/../../platforms/esp32/main/phone_nav_bridge.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../../shared/nav_presenter/src/moto_nav_presenter.cpp"
+  )
+  target_include_directories(${bridge_target} PRIVATE
+    "${CMAKE_CURRENT_LIST_DIR}/esp32_host_stubs"
+    "${CMAKE_CURRENT_LIST_DIR}"
+    "${CMAKE_CURRENT_LIST_DIR}/../../platforms/esp32/main"
+    "${CMAKE_CURRENT_LIST_DIR}/../../shared/nav_presenter/include"
+    "${CMAKE_CURRENT_LIST_DIR}/../../shared/nav_ui/include"
+  )
+  target_link_libraries(${bridge_target} PRIVATE
+    moto_ble_protocol
+    moto_nav_core
+    Threads::Threads
+  )
+  target_compile_features(${bridge_target} PRIVATE cxx_std_17)
+  # Exercise shadow receive/ACK and prove it cannot replace the legacy UI.
+  target_compile_definitions(${bridge_target} PRIVATE MOTO_ESP_RENDER_SHADOW=1)
+endforeach()
+target_compile_definitions(phone_nav_bridge_live_tests PRIVATE MOTO_ESP_LIVE_PROTECTED=1)
+add_test(NAME phone_nav_bridge_live_tests COMMAND phone_nav_bridge_live_tests)
 
 add_test(NAME moto_perf_math_tests COMMAND moto_perf_math_tests)
 add_test(NAME nav_core_tests COMMAND nav_core_tests)

@@ -275,3 +275,12 @@ moto-android android-render-offload
 moto-esp32 android-render-offload COM4 -RenderShadow -LiveProtected
 ```
 TE OFF, 240MHz, automatic benchmark OFF, Android Offload Parity ON (stream switch), BASE + full capture. Test navigation start, route updates, reroute, stopping navigation, BLE disconnect/reconnect, toggle stream off/on; test alert/waypoint fallback if legitimately observable, otherwise leave pending. Compare events23/24, 19/20, queue age, FPS, heap; expect conservative envelope to reduce fast availability versus replay. Restore regular parity firmware via same command without -LiveProtected. No road authorization from replay or first build. valhalla unchanged.
+
+**E-INT2c.5g.5 — overlay ibridi LiveProtected (17/12/2026).** Superato collaudo 5g.4 secondo utente; offload 41,75%, 0 mismatch tra 2.037 audit e 12,54% fallback marker/alert. Nuova qualifica verifica ad ogni frame marker E6/Q3 ordinati e avviso corrispondente; proiezione esatta legacy per marker, alert e rotta quando l'alert è attivo (lo snap dipende dai pixel della rotta). Offload strade di contesto; rotta locale se non c'è alert. Audit integrale e envelope invariati, extent include overlay; mismatch o race sul contenuto/distanza oppure alert scaduto (>=2500 ms secondo guardia legacy) causano fallback. Protocollo, Android e clock invariati. Contatori 23/24/19 invariati: 24 unsupported ora conta mancata qualificazione, non semplice presenza; reason3 include race/alert scaduto. Nessuna stima garantita di recupero FPS/autonomia.
+
+Nuova prova: mantenere APK 5g.4, compilare/flashare solo ESP32 con:
+```powershell
+moto-esp32 android-render-offload COM4 -RenderShadow -LiveProtected
+```
+TE OFF, 240 MHz, bench automatico OFF, Offload Parity ON e BASE + export completo. A banco verificare avvio, tappe e destinazione, comparsa/aggiornamento/scomparsa avviso, rotta coincidente, nessun marker fantasma in ricalcolo, stop, toggle/disconnessione. Solo dopo esito positivo ripetere percorso confrontabile; controllare 23/24, 19/20 e assenza di mismatch (non confondere fast con audit), FPS minimi e heap. Se avvisi/tappe non osservati, collaudo relativo resta pendente. Nessun replay sintetico sostituisce la verifica BLE reale. Ripristino: stesso comando senza `-LiveProtected`. Build ESP-IDF, flash e collaudo nuovi non eseguiti.
+

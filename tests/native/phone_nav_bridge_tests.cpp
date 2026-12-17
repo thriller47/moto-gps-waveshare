@@ -767,7 +767,7 @@ void test_render_parity_trial_selects_matching_geometry_only() {
   phone.state=ConnectionState::Ready;
   CHECK(bridge.on_message(make_message(phone,2))==AckStatus::Ok);
   NavigationSnapshot n;
-  n.state=NavigationState::Navigating;
+  n.state=NavigationState::Navigating;n.network=NetworkState::Online;
   n.flags=NavigationHasDestination|NavigationHasFix|NavigationHasRouteView;
   n.route_token=4;n.route_generation=5;
   CHECK(bridge.on_message(make_message(n,3))==AckStatus::Ok);
@@ -782,7 +782,7 @@ void test_render_parity_trial_selects_matching_geometry_only() {
   CHECK(presenter.ui_state().route_point_count==2);
   CHECK(!bridge.parity_applied_for_test());
   MapScene map;
-  map.scene_revision=1;map.view_origin=geometry.view_origin;
+  map.scene_revision=1;map.radius_m=500;map.view_origin=geometry.view_origin;
   map.roads.push_back({MapRoadClass::Residential,{geometry.view_origin,{44001000,7000000}}});
   CHECK(bridge.on_message(make_message(map,14))==AckStatus::Ok);
   RenderScene s;s.identity={7,1,1,4,5};
@@ -799,8 +799,45 @@ void test_render_parity_trial_selects_matching_geometry_only() {
   CHECK(moto::test::phone_nav_bridge_apply_count()==before+1);
   CHECK(bridge.parity_applied_for_test());
 
-  s.identity.scene_revision=2;s.route[1].x=800; // same identity, false geometry
-  c.identity=s.identity;c.camera_serial=2;
+#if defined(MOTO_ESP_LIVE_PROTECTED)
+  // Actual message sequence: new legacy destination marker and active
+  // warning, then scene/camera. The alert can change without a route serial.
+  geometry.waypoint_markers={{0,{44001000,7000000}}};
+  CHECK(bridge.on_message(make_message(geometry,15))==AckStatus::Ok);
+  SpeedAlert alert{7,4,5,1,50,{44000500,7000000}};
+  CHECK(bridge.on_message(make_message(alert,16))==AckStatus::Ok);
+  pump(bridge);
+  CHECK(!bridge.parity_applied_for_test());
+  ++s.identity.scene_revision;
+  s.waypoints={{0,{0,-890}}};s.alerts={{0,-445}};
+  c.identity=s.identity;++c.camera_serial;
+  CHECK(bridge.on_message(make_message(s,17))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(c,18))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(n,19))==AckStatus::Ok);
+  pump(bridge);
+  CHECK(bridge.parity_applied_for_test());
+  CHECK(presenter.ui_state().has_speed_alert_marker);
+  CHECK(presenter.ui_state().waypoint_marker_count==1);
+  alert.distance_m=29;
+  CHECK(bridge.on_message(make_message(alert,20))==AckStatus::Ok);
+  pump(bridge);
+  CHECK(bridge.parity_applied_for_test());
+  CHECK(presenter.ui_state().speed_alert_distance_m==29);
+  alert.valid=0;alert.distance_m=0;alert.point={};
+  CHECK(bridge.on_message(make_message(alert,21))==AckStatus::Ok);
+  pump(bridge);
+  CHECK(!bridge.parity_applied_for_test());
+  CHECK(!presenter.ui_state().has_speed_alert);
+  ++s.identity.scene_revision;s.alerts.clear();
+  c.identity=s.identity;++c.camera_serial;
+  CHECK(bridge.on_message(make_message(s,22))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(c,23))==AckStatus::Ok);
+  CHECK(bridge.on_message(make_message(n,24))==AckStatus::Ok);
+  pump(bridge);
+  CHECK(bridge.parity_applied_for_test());
+#endif
+  ++s.identity.scene_revision;s.route[1].x=800; // same route identity, false geometry
+  c.identity=s.identity;++c.camera_serial;
   CHECK(bridge.on_message(make_message(s,10))==AckStatus::Ok);
   CHECK(bridge.on_message(make_message(c,11))==AckStatus::Ok);
   CHECK(bridge.on_message(make_message(n,12))==AckStatus::Ok);

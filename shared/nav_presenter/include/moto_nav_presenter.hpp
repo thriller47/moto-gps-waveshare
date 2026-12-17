@@ -33,6 +33,10 @@ class NavPresenter {
   // Do not advance the spatial zoom hysteresis a second time on fallback.
   void prepare_geometry_metadata(const NavSnapshot& snapshot);
   void project_current_geometry(const NavSnapshot& snapshot);
+  // Protected hybrid render after update_zoom_only: exact legacy overlays.
+  // Active speed alerts snap against the exact legacy route, which is also
+  // retained by the caller. No projection of expensive context roads.
+  void project_current_overlays(const NavSnapshot& snapshot);
   // Offload: map authoritative HUD only, without geographic fingerprint,
   // projection or local zoom policy. Caller supplies complete map geometry.
   void update_hud_only(const NavSnapshot& snapshot);

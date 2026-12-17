@@ -757,6 +757,13 @@ void NavPresenter::project_current_geometry(const NavSnapshot& snapshot) {
   project_road_context(snapshot, transform, ui_state_);
 }
 
+void NavPresenter::project_current_overlays(const NavSnapshot& snapshot) {
+  const MapTransform transform = map_transform(snapshot, applied_zoom_factor_);
+  if (snapshot.has_speed_alert) project_route_view(snapshot, transform, ui_state_);
+  project_waypoint_markers(snapshot, transform, ui_state_);
+  project_speed_alert(snapshot, transform, ui_state_);
+}
+
 const moto_ui_state_t& NavPresenter::ui_state() const { return ui_state_; }
 
 #ifndef MOTO_NAV_PRESENTER_HEADLESS

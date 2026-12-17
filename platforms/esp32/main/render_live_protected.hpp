@@ -5,7 +5,7 @@
 namespace moto::offload {
 // Experimental LIVE qualification relative to the independently received
 // legacy route and map windows. No authorization for a wider geographic
-// area, missing geometry, markers, 2.5D or a future unverified scene.
+// area, missing geometry, unverified overlays, 2.5D or a future scene.
 // Render-task owned; immutable view and serials are checked again at handoff.
 class LiveRenderProtection {
  public:
@@ -19,9 +19,64 @@ class LiveRenderProtection {
   bool audit_current(std::uint64_t now) const noexcept {
     return scene_ && now>=last_audit_ && now-last_audit_<500U;
   }
-  static bool supported(const nav::NavSnapshot& s,const ble::RenderScene& scene) noexcept {
-    return !s.has_speed_alert && !s.waypoint_marker_count &&
-        scene.alerts.empty() && scene.waypoints.empty();
+  // Independently verify the ordered, bounded overlays from the current
+  // legacy payloads. SpeedAlert is a separate message: do NOT memoize this
+  // check by route/map serial, even when the offload scene is unchanged.
+  static bool supported(const nav::NavSnapshot& s,const ble::RenderScene& scene,
+                        const LegacyMapBasis& basis) noexcept {
+    if (s.waypoint_marker_count>nav::kWaypointMarkerCapacity ||
+        s.waypoint_marker_count>MOTO_UI_WAYPOINT_MARKER_CAPACITY ||
+        scene.waypoints.size()!=s.waypoint_marker_count ||
+        scene.alerts.size()!=(s.has_speed_alert ? 1U : 0U)) return false;
+    if (!s.waypoint_marker_count && !s.has_speed_alert) return true;
+    const double east_scale=moto::render::kMetresPerDegree*
+        std::cos(basis.origin.latitude_e6/1e6*moto::render::kPi/180.0);
+    unsigned seen=0;
+    for (std::size_t i=0;i<scene.waypoints.size();++i) {
+      const auto& m=scene.waypoints[i];
+      if (m.index>=MOTO_UI_WAYPOINT_MARKER_CAPACITY ||
+          m.index!=s.waypoint_marker_indices[i] || (seen&(1U<<m.index)) ||
+          !same_quantized(basis.origin,s.waypoint_markers[i],m.point,east_scale)) return false;
+      seen|=1U<<m.index;
+    }
+    return !s.has_speed_alert || (s.speed_alert_distance_m<=550U &&
+        same_quantized(basis.origin,s.speed_alert_point,scene.alerts[0],east_scale));
+  }
+  // At handoff compare the actual content, not just route serials or a
+  // pending flag: SpeedAlert updates are asynchronous to RouteGeometry.
+  static bool same_overlays(const nav::NavSnapshot& a,const nav::NavSnapshot& b) noexcept {
+    if (a.waypoint_marker_count!=b.waypoint_marker_count ||
+        a.waypoint_marker_count>nav::kWaypointMarkerCapacity ||
+        a.has_speed_alert!=b.has_speed_alert) return false;
+    const auto same_point=[](const auto& p,const auto& q) {
+      return p.latitude_deg==q.latitude_deg && p.longitude_deg==q.longitude_deg;
+    };
+    for (std::size_t i=0;i<a.waypoint_marker_count;++i)
+      if (a.waypoint_marker_indices[i]!=b.waypoint_marker_indices[i] ||
+          !same_point(a.waypoint_markers[i],b.waypoint_markers[i])) return false;
+    return !a.has_speed_alert || (a.speed_alert_distance_m==b.speed_alert_distance_m &&
+        same_point(a.speed_alert_point,b.speed_alert_point));
+  }
+  // Pixel parity is audited against every primitive, but the live output
+  // retains exact legacy overlays. In particular alert snapping has discrete
+  // decisions (6 px threshold, closest segment); a subpixel bound alone
+  // cannot prove them stable between audits. Retain the matching legacy
+  // route as well, while still offloading the expensive context roads.
+  static void preserve_overlays(const moto_ui_state_t& legacy,moto_ui_state_t& out) noexcept {
+    out.waypoint_marker_count=legacy.waypoint_marker_count;
+    std::copy_n(legacy.waypoint_markers,legacy.waypoint_marker_count,out.waypoint_markers);
+    std::copy_n(legacy.waypoint_marker_indices,legacy.waypoint_marker_count,out.waypoint_marker_indices);
+    out.has_speed_alert=legacy.has_speed_alert;
+    out.has_speed_alert_marker=legacy.has_speed_alert_marker;
+    out.speed_alert_distance_m=legacy.speed_alert_distance_m;
+    out.speed_alert_marker=legacy.speed_alert_marker;
+    if (legacy.has_speed_alert) {
+      out.route_point_count=legacy.route_point_count;
+      std::copy_n(legacy.route_points,legacy.route_point_count,out.route_points);
+#if defined(__EMSCRIPTEN__) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT)
+      std::copy_n(legacy.web_route_points,legacy.route_point_count,out.web_route_points);
+#endif
+    }
   }
   // Conservative bound on the difference between the two 2D transforms:
   // 1/8 m point AND centre quantization, latitude-dependent east scale,
@@ -60,7 +115,7 @@ class LiveRenderProtection {
       clear();presenter.project_current_geometry(s);return r;
     };
     if (!view) return fallback(Result::NoView);
-    if (!supported(s,*view->scene)) return fallback(Result::Unsupported);
+    if (!supported(s,*view->scene,basis)) return fallback(Result::Unsupported);
     if (!probe.camera || probe.route!=RawRouteMatch::Match ||
         probe.status!=AlignedProbeStatus::Compared)
       return fallback(Result::Geometry);
@@ -69,7 +124,10 @@ class LiveRenderProtection {
     const bool changed=scene_!=view->scene || connection_!=view->connection_generation ||
         route_serial_!=route_serial || map_serial_!=map_serial ||
         basis_.revision!=basis.revision || basis_.origin.latitude_e6!=basis.origin.latitude_e6 ||
-        basis_.origin.longitude_e6!=basis.origin.longitude_e6 || zoom_active_!=zoom_active;
+        basis_.origin.longitude_e6!=basis.origin.longitude_e6 || zoom_active_!=zoom_active ||
+        alert_active_!=s.has_speed_alert || (s.has_speed_alert &&
+          (alert_point_.latitude_deg!=s.speed_alert_point.latitude_deg ||
+           alert_point_.longitude_deg!=s.speed_alert_point.longitude_deg));
     if (changed) {
       extent_=0;
       const auto count=[&](const auto& points) {
@@ -77,6 +135,9 @@ class LiveRenderProtection {
           extent_=std::max({extent_,std::abs(int(p.x)),std::abs(int(p.y))});
       };
       count(view->scene->route);count(view->scene->roads);
+      for (const auto& marker:view->scene->waypoints)
+        extent_=std::max({extent_,std::abs(int(marker.point.x)),std::abs(int(marker.point.y))});
+      count(view->scene->alerts);
     }
     if (!within_envelope(s,basis,c,presenter.applied_zoom_factor(),extent_))
       return fallback(Result::Envelope);
@@ -84,17 +145,22 @@ class LiveRenderProtection {
       presenter.project_current_geometry(s);
       audit_result=prepare_parity_trial(*view->scene,c,token,generation,presenter.ui_state(),out);
       if (audit_result!=ParityResult::Ok) {clear();return Result::AuditMismatch;}
+      preserve_overlays(presenter.ui_state(),out);
       scene_=view->scene;connection_=view->connection_generation;
       route_serial_=route_serial;map_serial_=map_serial;basis_=basis;
-      zoom_active_=zoom_active;last_audit_=now;
+      zoom_active_=zoom_active;alert_active_=s.has_speed_alert;
+      alert_point_=s.speed_alert_point;last_audit_=now;
       return Result::Audit;
     }
     // Coverage/progress here mean equality to the verified legacy windows,
-    // not completeness of the world map. Markers explicitly absent on both.
+    // not completeness of the world map. Raw overlays were checked above,
+    // independently on this frame; HUD and snap geometry stay authoritative.
     const LocalRenderProof proof{true,true,true,true,false};
     presenter.prepare_geometry_metadata(s);
+    if (s.waypoint_marker_count || s.has_speed_alert)
+      presenter.project_current_overlays(s);
     out=presenter.ui_state();
-    if (!project_local_2d(*view->scene,c,token,generation,proof,out))
+    if (!project_local_2d_with_legacy_overlays(*view->scene,c,token,generation,proof,out))
       return fallback(Result::Projection);
     out.route_geometry_signature=presenter.ui_state().route_geometry_signature;
     out.map_scene_revision=presenter.ui_state().map_scene_revision;
@@ -106,6 +172,7 @@ class LiveRenderProtection {
   std::uint64_t connection_=0,route_serial_=0,map_serial_=0,last_audit_=0;
   LegacyMapBasis basis_{};
   int extent_=0;
-  bool zoom_active_=false;
+  bool zoom_active_=false,alert_active_=false;
+  nav::Gcj02Point alert_point_{};
 };
 } // namespace moto::offload

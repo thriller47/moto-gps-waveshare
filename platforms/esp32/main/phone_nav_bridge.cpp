@@ -1900,7 +1900,7 @@ bool PhoneNavBridge::render_pending() {
       else if (!(snapshot_.state==moto::nav::NavState::Navigating &&
           snapshot_.has_destination && snapshot_.has_usable_fix && snapshot_.has_route_view &&
           !snapshot_.gnss_stale && !snapshot_.off_route && !snapshot_.route_request_in_flight &&
-          !snapshot_.has_speed_alert && !snapshot_.waypoint_marker_count)) handoff_reason=3;
+          Live::same_overlays(snapshot_,render_snapshot_))) handoff_reason=3;
       else if (snapshot_.route_id!=render_snapshot_.route_id ||
           snapshot_.route_generation!=render_snapshot_.route_generation) handoff_reason=4;
       else if (route_content_serial_!=render_route_content_serial_) handoff_reason=5;
@@ -1911,6 +1911,10 @@ bool PhoneNavBridge::render_pending() {
       else {
         trial_handoff_ms=monotonic_ms();
         handoff_reason=static_cast<int>(render_shadow_.current_status(*shadow_view,trial_handoff_ms));
+        if (!handoff_reason && snapshot_.has_speed_alert &&
+            (!speed_alert_received_ms_ || trial_handoff_ms<speed_alert_received_ms_ ||
+             trial_handoff_ms-speed_alert_received_ms_>=2500U))
+          handoff_reason=3;
         if (!handoff_reason && !live_protection_.audit_current(trial_handoff_ms))
           handoff_reason=10;
       }

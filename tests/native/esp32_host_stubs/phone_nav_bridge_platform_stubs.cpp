@@ -62,6 +62,7 @@ extern "C" bool board_port_lock(uint32_t) {
 
 extern "C" void board_port_unlock(void) { board_mutex.unlock(); }
 extern "C" bool board_port_boot_button_pressed(void) { return false; }
+extern "C" bool board_port_display_profile_auto_bench(void) { return false; }
 
 extern "C" void ota_manager_start_ap_server(void) {}
 extern "C" void ota_manager_stop_ap_server(void) {}

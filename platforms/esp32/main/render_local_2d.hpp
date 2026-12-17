@@ -126,21 +126,26 @@ inline bool project_local_geometry(const ble::RenderScene& s,
                              const ble::RenderCamera& c,
                              std::uint32_t live_token,
                              std::uint32_t live_generation,
-                             moto_ui_state_t& out) noexcept {
+                             moto_ui_state_t& out,bool preserve_legacy_overlays=false) noexcept {
   if (c.perspective_percent!=0 ||
       !valid_local_structure(s,c,live_token,live_generation,out)) return false;
+  if (preserve_legacy_overlays &&
+      (out.waypoint_marker_count!=s.waypoints.size() ||
+       (out.has_speed_alert && out.route_point_count!=s.route.size()))) return false;
   const LocalTransform2D transform(c);
   out.route_geometry_signature=local_scene_signature(s.identity);
   out.map_scene_revision=out.route_geometry_signature;
   out.maneuver_map_zoom_active=(c.flags&2U) ? 1U : 0U;
   out.heading_deg=static_cast<std::uint16_t>(((c.heading_cdeg+50U)/100U)%360U);
-  out.route_point_count=static_cast<std::uint8_t>(s.route.size());
-  for(std::size_t i=0;i<s.route.size();++i) {
-    const auto p=LocalTransform2D::bounded(transform.project(s.route[i]));
-    out.route_points[i]=LocalTransform2D::round(p);
+  if (!preserve_legacy_overlays || !out.has_speed_alert) {
+    out.route_point_count=static_cast<std::uint8_t>(s.route.size());
+    for(std::size_t i=0;i<s.route.size();++i) {
+      const auto p=LocalTransform2D::bounded(transform.project(s.route[i]));
+      out.route_points[i]=LocalTransform2D::round(p);
 #if defined(__EMSCRIPTEN__) || defined(MOTO_ESP_SUBPIXEL_EXPERIMENT)
-    out.web_route_points[i]={p.x,p.y};
+      out.web_route_points[i]={p.x,p.y};
 #endif
+    }
   }
   out.road_point_count=static_cast<std::uint8_t>(s.roads.size());
   for(std::size_t i=0;i<s.roads.size();++i) {
@@ -155,6 +160,7 @@ inline bool project_local_geometry(const ble::RenderScene& s,
     const auto& span=s.spans[i];
     out.road_polylines[i]={span.first,span.count,span.road_class};
   }
+  if (preserve_legacy_overlays) return true;
   out.waypoint_marker_count=static_cast<std::uint8_t>(s.waypoints.size());
   for(std::size_t i=0;i<s.waypoints.size();++i) {
     out.waypoint_markers[i]=LocalTransform2D::round(
@@ -192,6 +198,19 @@ inline bool project_local_2d(const ble::RenderScene& s,
                              moto_ui_state_t& out) noexcept {
   if (!valid_local_scene(s,c,live_token,live_generation,proof,out)) return false;
   return detail::project_local_geometry(s,c,live_token,live_generation,out);
+}
+
+// LiveProtected hybrid only: the caller independently verified overlays
+// and projected them using the authoritative legacy transform. Keep the
+// exact legacy route when it owns the alert snap; project context locally.
+inline bool project_local_2d_with_legacy_overlays(const ble::RenderScene& s,
+                             const ble::RenderCamera& c,
+                             std::uint32_t live_token,
+                             std::uint32_t live_generation,
+                             const LocalRenderProof& proof,
+                             moto_ui_state_t& out) noexcept {
+  if (!valid_local_scene(s,c,live_token,live_generation,proof,out)) return false;
+  return detail::project_local_geometry(s,c,live_token,live_generation,out,true);
 }
 
 // E-INT2 parity trial: compare ALL map primitives to the independently

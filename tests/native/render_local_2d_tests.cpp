@@ -160,7 +160,7 @@ void test_replay_protected() {
   using namespace moto::nav;
   using R=ReplayParityAdapter::ProtectedResult;
   NavSnapshot s{};
-  s.state=NavState::Navigating;s.network=NetworkState::Online;
+  s.state=NavState::Navigating;s.network=moto::nav::NetworkState::Online;
   s.has_destination=s.has_usable_fix=s.has_route_view=s.has_road_context=true;
   s.gnss_stale=false;s.route_id="ble-00000004";s.route_generation=5;
   s.map_scene_revision=1;s.route_view_origin={44.0,7.0};s.position={44.0,7.0};
@@ -256,7 +256,7 @@ void test_live_protected() {
   using namespace moto::nav;
   using R=LiveRenderProtection::Result;
   NavSnapshot s{};
-  s.state=NavState::Navigating;s.network=NetworkState::Online;
+  s.state=NavState::Navigating;s.network=moto::nav::NetworkState::Online;
   s.has_destination=s.has_usable_fix=s.has_route_view=s.has_road_context=true;
   s.gnss_stale=false;s.route_id="ble-00000004";s.route_generation=5;
   s.map_scene_revision=1;s.route_view_origin={44.0,7.0};s.position={44.0,7.0};
@@ -305,12 +305,92 @@ void test_live_protected() {
   CHECK(frame(1580,2)==R::Geometry && presenter.ui_state().route_point_count==2);
   s.route_view_points[1].latitude_deg-=0.0001;
   CHECK(frame(1596,3)==R::Audit);
+  // Replace rather than mutate the owned immutable scene. Marker identity
+  // includes destination=0, ordered stop index and quantized E6 position.
+  auto replace_scene=[&](RenderScene replacement) {
+    replacement.identity.scene_revision=view->scene->identity.scene_revision+1;
+    auto next=std::make_shared<const RenderScene>(std::move(replacement));
+    view->scene=next;view->camera.identity=next->identity;
+  };
+  s.waypoint_marker_count=2;
+  s.waypoint_marker_indices[0]=1;s.waypoint_marker_indices[1]=0;
+  s.waypoint_markers[0]={44.0002,7.0};s.waypoint_markers[1]={44.0004,7.0};
+  auto with_markers=*view->scene;
+  for(std::size_t i=0;i<2;++i)
+    with_markers.waypoints.push_back({s.waypoint_marker_indices[i],
+        *quantize_in_map_basis(basis.origin,s.waypoint_markers[i])});
+  replace_scene(with_markers);
+  CHECK(frame(1600,4)==R::Audit);
+  auto equal_overlays=[&]() {
+    oracle.update(s);
+    const auto& expected=oracle.ui_state();
+    CHECK(out.waypoint_marker_count==expected.waypoint_marker_count);
+    for(std::size_t i=0;i<out.waypoint_marker_count;++i) {
+      CHECK(out.waypoint_marker_indices[i]==expected.waypoint_marker_indices[i]);
+      CHECK(out.waypoint_markers[i].x==expected.waypoint_markers[i].x);
+      CHECK(out.waypoint_markers[i].y==expected.waypoint_markers[i].y);
+    }
+    CHECK(out.has_speed_alert==expected.has_speed_alert);
+    CHECK(out.has_speed_alert_marker==expected.has_speed_alert_marker);
+    CHECK(out.speed_alert_distance_m==expected.speed_alert_distance_m);
+    if(out.has_speed_alert) {
+      CHECK(out.speed_alert_marker.x==expected.speed_alert_marker.x);
+      CHECK(out.speed_alert_marker.y==expected.speed_alert_marker.y);
+      CHECK(out.route_point_count==expected.route_point_count);
+      for(std::size_t i=0;i<out.route_point_count;++i)
+        CHECK(out.route_points[i].x==expected.route_points[i].x &&
+            out.route_points[i].y==expected.route_points[i].y);
+    }
+  };
+  equal_overlays();
+  s.heading_deg=37.42F;
+  CHECK(frame(1608,4)==R::Fast);equal_overlays();
+  CHECK(presenter.ui_state().road_point_count==0 && out.road_point_count==2);
+  auto wrong=*view->scene;std::swap(wrong.waypoints[0],wrong.waypoints[1]);
+  replace_scene(wrong);
+  CHECK(frame(1616,4)==R::Unsupported);
+  replace_scene(with_markers);
+  s.has_speed_alert=true;s.speed_alert_distance_m=50;
+  s.speed_alert_point={44.0002,7.0};
+  CHECK(frame(1624,4)==R::Unsupported); // no alert in current scene
+  auto with_alert=*view->scene;
+  with_alert.alerts.push_back(*quantize_in_map_basis(basis.origin,s.speed_alert_point));
+  replace_scene(with_alert);
+  CHECK(frame(1632,4)==R::Audit);equal_overlays();
+  CHECK(out.has_speed_alert_marker);
+  const auto before=s;
+  s.speed_alert_distance_m=34;s.heading_deg=82.7F;
+  CHECK(!LiveRenderProtection::same_overlays(s,before)); // raced HUD distance
+  CHECK(frame(1640,4)==R::Fast);equal_overlays();
+  CHECK(presenter.ui_state().road_point_count==0 && out.road_point_count==2);
+  CHECK(LiveRenderProtection::same_overlays(s,s));
+  auto raced=s;raced.waypoint_markers[0].latitude_deg+=0.00001;
+  CHECK(!LiveRenderProtection::same_overlays(s,raced));
+  raced=s;raced.speed_alert_point.latitude_deg+=0.00001;
+  CHECK(!LiveRenderProtection::same_overlays(s,raced));
+  // Alert replacement can race without any route/map serial change.
+  s.speed_alert_point.latitude_deg+=0.0001;
+  CHECK(frame(1648,4)==R::Unsupported);
+  s.speed_alert_point=before.speed_alert_point;
+  CHECK(frame(1656,4)==R::Audit);equal_overlays();
+  s.speed_alert_distance_m=551;
+  CHECK(frame(1664,4)==R::Unsupported);
+  s.speed_alert_distance_m=34;
+  s.has_speed_alert=false;
+  CHECK(frame(1672,4)==R::Unsupported);
+  replace_scene(with_markers);
+  CHECK(frame(1680,4)==R::Audit);equal_overlays();
+  CHECK(frame(1688,4)==R::Fast);equal_overlays();
+  s.waypoint_marker_count=0;
+  CHECK(frame(1696,5)==R::Unsupported);
+  replace_scene(*scene);
+  CHECK(frame(1704,5)==R::Audit);equal_overlays();
   // A far extent at maximum scale can exceed the numerical safety budget.
   c.scale_q12=9332;
   CHECK(!LiveRenderProtection::within_envelope(s,basis,c,4.0,32767));
   view.reset();
-  CHECK(frame(1612,3)==R::NoView && presenter.ui_state().route_point_count==2);
-  CHECK(!live.audit_current(1612));
+  CHECK(frame(1712,5)==R::NoView && presenter.ui_state().route_point_count==2);
+  CHECK(!live.audit_current(1712));
 }
 
 int main() {
