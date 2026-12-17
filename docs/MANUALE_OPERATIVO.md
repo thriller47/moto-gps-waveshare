@@ -2,6 +2,65 @@
 
 **Aggiornato:** 17 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## BERTino V9g.2 — confronto congelato con originale e 12k (17/12/2026)
+
+Il training V9g.2 è concluso. Non riaddestrare né rigenerare corpus o
+training-report. I tre best.pt e relative metadata/tokenizer devono
+rimanere nelle rispettive cartelle train-v9d2-B, train-v9f4-12k-matched,
+train-v9g2. Il nuovo pin del modello 4k proviene dal report utente.
+Valutazione a pesi congelati: selection195, challenge45, 5279 positivi
+legacy (testo originale e copia normalizzata) e moto64 normalizzata.
+Greedy e Viterbi in ciascun report. Poi export di 72 scenari V9f.2
+normalizzati, 64 inferenze distinte e 8 coppie di stato per modello.
+Gli ZIP contengono emissioni e operandi, non pesi. Non selezionare
+nuovi checkpoint o soglie usando gli holdout.
+
+Da WSL nel worktree V9:
+
+```bash
+(
+set -e
+cd /mnt/c/MotoGPS/moto-gps-v9
+test "$(git branch --show-current)" = bertino-v9-unified
+git pull --ff-only origin bertino-v9-unified
+PY="$HOME/motonlu-bertino-env/bin/python"
+WORK="$HOME/motogps-build/MotoNLU/v9-unified"
+S=scripts/offline_nlu
+OUT=$(mktemp -d /mnt/c/MotoGPS/bertino-v9g2-confronto-XXXXXX)
+"$PY" -B "$S/test_v9g_policy.py"
+"$PY" -B "$S/test_v9g_schedule.py"
+for C in baseline 12k v9g2; do
+    "$PY" -B -u "$S/evaluate_v9g1.py" --work "$WORK" \
+      --candidate-dir "$WORK/candidate-v9g1" --checkpoint "$C" --threads 6 \
+      --out "$OUT/eval-$C.json"
+    "$PY" -B -u "$S/evaluate_v9e5.py" export --v9f2 \
+      --normalized-checkpoint "$C" --work "$WORK" --threads 6 \
+      --out "$OUT/policy-$C.zip"
+done
+"$PY" -B -m zipfile -c "${OUT}.zip" "$OUT"/*.json "$OUT"/policy-*.zip
+echo "Report: ${OUT}.zip"
+)
+```
+
+Condividere solo lo ZIP finale. Il replay Kotlin sarà eseguito
+dall'assistente sui bundle; nessun JDK/Kotlin richiesto per l'export.
+Facoltativamente, con JDK21, kotlinc e org.json disponibili, eseguire
+per ciascun C il comando seguente con OUT impostato alla cartella
+creata sopra:
+
+```bash
+python3 -B scripts/offline_nlu/evaluate_v9e5.py check --v9f2 \
+  --normalized-checkpoint "$C" --bundle "$OUT/policy-$C.zip" \
+  --json-jar /mnt/c/MotoGPS/json-20240303.jar \
+  --out "$OUT/guard-$C.json"
+```
+
+I test puri e il replay gold sintetico JVM sono verificati. L'export
+reale richiede i pesi sul PC WSL, non disponibili qui. Una preview
+non è un'esecuzione; falso intento raw, errore operandi, preview
+indesiderata e copertura sono metriche distinte. Non promuovere il
+modello soltanto per le metriche della validation di selezione.
+
 ## BERTino V9g.2 — stesse 4000 frasi, budget matched (17/12/2026)
 
 Usare WSL nel worktree V9 già usato per V9g.1. Non rigenerare il corpus,

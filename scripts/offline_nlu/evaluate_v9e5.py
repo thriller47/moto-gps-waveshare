@@ -82,7 +82,7 @@ def suite(personal_path=None, v9f2=False):
     return (ROOT/'v9e5_cases.txt').read_bytes(), (ROOT/'v9e3_cases.txt').read_bytes()
 
 
-def export(work, out, threads, personal_path=None, v9f2=False, reduced12k=False):
+def export(work, out, threads, personal_path=None, v9f2=False, reduced12k=False, normalized_checkpoint=None):
     if v9f2:
         from v9f2 import audit
         print(json.dumps(audit(work)))
@@ -95,22 +95,39 @@ def export(work, out, threads, personal_path=None, v9f2=False, reduced12k=False)
     from train_motonlu_v9 import INITIAL_HEAD_SHA
     from evaluate_v9 import decode_bio
     from v9_bio import viterbi
-    raw, old = suite(personal_path,v9f2); rows = cases(raw.decode(), personal_path is not None,v9f2)
+    from v9g_policy import SPECS, policy_rows, bundle_identity
+    raw, old = suite(personal_path,v9f2); rows = policy_rows(cases(raw.decode(),personal_path is not None,v9f2),normalized_checkpoint,v9f2,personal_path,reduced12k)
     require(threads > 0, 'Invalid threads'); torch.set_num_threads(threads)
     from v9f5_candidate import CHECKPOINT_12K, TRAIN_12K, DIRECTORY, verify
-    path=work/(DIRECTORY if reduced12k else 'train-v9d2-B')
-    meta=json.loads((path/'metadata.json').read_text()); report=json.loads((path/'training-report.json').read_text())
-    checkpoint=CHECKPOINT_12K if reduced12k else CHECKPOINT
-    train_sha=TRAIN_12K if reduced12k else FILES['train.jsonl'][0]
-    require(FILES['train.jsonl'][0]==TRAIN,'Frozen train pin drift')
-    require(report['metadata']==meta and meta['variant']=='B' and meta['source_checkpoint']==V72_CHECKPOINT
-        and meta['initial_head_sha256']==INITIAL_HEAD_SHA and report['best_epoch']==(2 if reduced12k else 3)
-        and meta['data_sha256']=={'train.jsonl':train_sha,'validation.jsonl':VALIDATION}
-        and file_hash(path/'best.pt')==report['best_checkpoint_sha256']==checkpoint,'Frozen B provenance mismatch')
-    if reduced12k: verify(path,report,meta,file_hash)
-    val=load((work/'validation-v9d1'/'validation.jsonl').read_bytes(),VALIDATION)
-    train=load((work/('reduced-v9f3/12000' if reduced12k else 'pilot-v9b1')/'train.jsonl').read_bytes(),train_sha)
-    require(len(val)==195 and len(train)==(12000 if reduced12k else 17729),'Unexpected frozen counts')
+    if normalized_checkpoint:
+        from evaluate_v9g1 import checkpoint_identity
+        from prepare_v9g1 import normalized
+        from v9f2 import disjoint
+        checkpoint,train_sha,val_sha,train_dir,val_dir=SPECS[normalized_checkpoint]
+        path,meta,report,actual=checkpoint_identity(work,normalized_checkpoint,file_hash,INITIAL_HEAD_SHA,V72_CHECKPOINT)
+        require(actual==checkpoint and meta['data_sha256']=={'train.jsonl':train_sha,'validation.jsonl':val_sha},
+                'Normalized model provenance mismatch')
+        train=[normalized(r) for r in load((work/train_dir/'train.jsonl').read_bytes(),train_sha)]
+        val=[normalized(r) for r in load((work/val_dir/'validation.jsonl').read_bytes(),val_sha)]
+        require(len(val)==195 and len(train)=={'baseline':17729,'12k':12000,'v9g2':4000}[normalized_checkpoint],
+                'Unexpected normalized corpus counts')
+        disjoint(rows,train,'normalized train')
+        disjoint(rows,val,'normalized validation')
+    else:
+        val_sha=VALIDATION
+        path=work/(DIRECTORY if reduced12k else 'train-v9d2-B')
+        meta=json.loads((path/'metadata.json').read_text()); report=json.loads((path/'training-report.json').read_text())
+        checkpoint=CHECKPOINT_12K if reduced12k else CHECKPOINT
+        train_sha=TRAIN_12K if reduced12k else FILES['train.jsonl'][0]
+        require(FILES['train.jsonl'][0]==TRAIN,'Frozen train pin drift')
+        require(report['metadata']==meta and meta['variant']=='B' and meta['source_checkpoint']==V72_CHECKPOINT
+            and meta['initial_head_sha256']==INITIAL_HEAD_SHA and report['best_epoch']==(2 if reduced12k else 3)
+            and meta['data_sha256']=={'train.jsonl':train_sha,'validation.jsonl':VALIDATION}
+            and file_hash(path/'best.pt')==report['best_checkpoint_sha256']==checkpoint,'Frozen B provenance mismatch')
+        if reduced12k: verify(path,report,meta,file_hash)
+        val=load((work/'validation-v9d1'/'validation.jsonl').read_bytes(),VALIDATION)
+        train=load((work/('reduced-v9f3/12000' if reduced12k else 'pilot-v9b1')/'train.jsonl').read_bytes(),train_sha)
+        require(len(val)==195 and len(train)==(12000 if reduced12k else 17729),'Unexpected frozen counts')
     known = {'train': {key(r['text']) for r in train}, 'validation': {key(r['text']) for r in val},
              'v9e3': {key(r['text']) for r in old_cases(old.decode())}}
     if personal_path is not None or v9f2:
@@ -145,8 +162,9 @@ def export(work, out, threads, personal_path=None, v9f2=False, reduced12k=False)
     for row in rows:
         pred,offsets,logits,path_labels=by_text[row['text']]; pred=dict(pred,id=row['id'])
         lines.append(fixture(row,pred,offsets,logits,path_labels,BIO)); records.append(dict(row=row,pred=pred))
-    payload=dict(source='frozen_model_export',checkpoint=checkpoint,train=train_sha,validation=VALIDATION,scenario_sha256=sha(raw),v9e3_sha256=sha(old),
+    payload=dict(source='frozen_model_export',checkpoint=checkpoint,train=train_sha,validation=val_sha,scenario_sha256=sha(raw),v9e3_sha256=sha(old),
                  overlaps=overlaps,unique_inferences=len(unique),gold_boundary_issues={r['id']:boundary_issues[r['text']] for r in rows if r['text'] in boundary_issues},records=records)
+    if normalized_checkpoint: payload.update(bundle_identity(normalized_checkpoint,rows))
     if v9f2:
         require(not overlaps and not boundary_issues, 'Holdout overlap or annotation boundary error')
     write_bundle(out,payload,lines)
@@ -160,17 +178,25 @@ def write_bundle(out,payload,lines):
         z.writestr('manifest.json',json.dumps({k:sha(v) for k,v in files.items()}))
 
 
-def load_bundle(bundle, allow_synthetic=False, personal_path=None, v9f2=False, reduced12k=False):
+def load_bundle(bundle, allow_synthetic=False, personal_path=None, v9f2=False, reduced12k=False, normalized_checkpoint=None):
     with zipfile.ZipFile(bundle) as z:
         require(sorted(z.namelist())==['fixtures.tsv','manifest.json','records.json'],'Unexpected ZIP members')
         files={k:z.read(k) for k in ('fixtures.tsv','records.json')}
         require(json.loads(z.read('manifest.json'))=={k:sha(v) for k,v in files.items()},'Bundle hash mismatch')
-    raw, old=suite(personal_path,v9f2); rows=cases(raw.decode(), personal_path is not None,v9f2); data=json.loads(files['records.json']); records=data['records']
+    from v9g_policy import SPECS, policy_rows, bundle_identity
+    raw, old=suite(personal_path,v9f2); rows=policy_rows(cases(raw.decode(),personal_path is not None,v9f2),normalized_checkpoint,v9f2,personal_path,reduced12k)
+    data=json.loads(files['records.json']); records=data['records']
     require(data['source']=='frozen_model_export' or allow_synthetic and data['source']=='synthetic_smoke','Not a real emission export')
     # Same frozen train pin as export; check mode needs no ML dependencies.
     from v9f5_candidate import CHECKPOINT_12K, TRAIN_12K
-    checkpoint,train = (CHECKPOINT_12K,TRAIN_12K) if reduced12k else (CHECKPOINT,TRAIN)
-    require(data['checkpoint']==checkpoint and data['train']==train and data['validation']==VALIDATION and data['scenario_sha256']==sha(raw) and data['v9e3_sha256']==sha(old) and data['unique_inferences']==len({r['text'] for r in rows}) and [r['row'] for r in records]==rows,'Bundle provenance mismatch')
+    if normalized_checkpoint:
+        checkpoint,train,val_sha,*_=SPECS[normalized_checkpoint]
+        require(all(data.get(k)==v for k,v in bundle_identity(normalized_checkpoint,rows).items()),'Normalized bundle identity mismatch')
+    else:
+        checkpoint,train = (CHECKPOINT_12K,TRAIN_12K) if reduced12k else (CHECKPOINT,TRAIN)
+        val_sha=VALIDATION
+        require('input_view' not in data and 'normalized_scenario_sha256' not in data,'Choose matching bundle input view')
+    require(data['checkpoint']==checkpoint and data['train']==train and data['validation']==val_sha and data['scenario_sha256']==sha(raw) and data['v9e3_sha256']==sha(old) and data['unique_inferences']==len({r['text'] for r in rows}) and [r['row'] for r in records]==rows,'Bundle provenance mismatch')
     lines=files['fixtures.tsv'].decode().splitlines(); require(len(lines)==len(rows),'Fixture count mismatch')
     prior_keys = {key(r['text']) for r in cases(suite()[0].decode())} if personal_path or v9f2 else set()
     by_text={}; old_keys={key(r['text']) for r in old_cases(old.decode())}; ids={r['id'] for r in rows}
@@ -252,10 +278,10 @@ def tally(rows, field):
     return {k:count[k] for k in ('count','mapped','unmappable','expected_disposition','preview','clarify','no_action','known_correct_preview','wrong_preview','unwanted_preview','lost_valid_coverage')}
 
 
-def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None,v9f1=False,v9f2=False,reduced12k=False):
+def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None,v9f1=False,v9f2=False,reduced12k=False,normalized_checkpoint=None):
     v9f1 = v9f1 or v9f2
     require(not out.exists(),'Output exists; choose a fresh report path')
-    data,lines=load_bundle(bundle,allow_synthetic,personal_path,v9f2,reduced12k); records=data['records']
+    data,lines=load_bundle(bundle,allow_synthetic,personal_path,v9f2,reduced12k,normalized_checkpoint); records=data['records']
     kotlinc,java=shutil.which('kotlinc'),shutil.which('java')
     require(kotlinc and java and json_jar.is_file(),'Check only: kotlinc, java and org.json JVM JAR required')
     main=ROOT.parents[1]/'platforms/android/app/src/main/java/com/motogps/android'; ai=main/'ai'; routing=main/'routing'; test=ROOT/'kotlin'
@@ -312,6 +338,10 @@ def check(bundle,out,json_jar,allow_synthetic=False,personal_path=None,v9f1=Fals
         from v9f2 import metrics
         result['v9f2']=metrics(clean)
         result['note']='V9f.2 authored holdout. State pairs share emissions. Known labels only. No STT or execution. Legacy projection cannot score corrections as exclusions. Synthetic fixtures test wiring only.'
+    if normalized_checkpoint:
+        result.update(checkpoint=data['checkpoint'],train=data['train'],validation=data['validation'],
+                      model=normalized_checkpoint,input_view=data['input_view'],
+                      normalized_scenario_sha256=data['normalized_scenario_sha256'])
     if reduced12k:
         result.update(checkpoint=data['checkpoint'],train=data['train'],model='v9f4-12k-matched')
     gate=result['clean_guard']; result['strict_no_wrong_preview_on_clean_suite']=bool(clean) and gate['wrong_preview']==gate['unwanted_preview']==0
@@ -326,10 +356,13 @@ if __name__=='__main__':
     b=sub.add_parser('check'); b.add_argument('--bundle',type=Path,required=True); b.add_argument('--out',type=Path,required=True); b.add_argument('--json-jar',type=Path,required=True)
     b.add_argument('--v9f1',action='store_true')
     for parser in (a,b):
-        parser.add_argument('--reduced12k',action='store_true')
+        model=parser.add_mutually_exclusive_group()
+        model.add_argument('--reduced12k',action='store_true')
+        model.add_argument('--normalized-checkpoint',choices=('baseline','12k','v9g2'),
+                           help='Compare frozen checkpoints on normalized V9f.2 text; requires --v9f2')
         choice=parser.add_mutually_exclusive_group()
         choice.add_argument('--v9f2',action='store_true',help='Frozen V9f.2 scenarios with V9f.1 policy')
         choice.add_argument('--personal', type=Path, help='Private V9e.7 UTF-8 annotation file')
     args=p.parse_args()
-    if args.mode=='export':export(args.work,args.out,args.threads,args.personal,args.v9f2,args.reduced12k)
-    else:check(args.bundle,args.out,args.json_jar,personal_path=args.personal,v9f1=args.v9f1,v9f2=args.v9f2,reduced12k=args.reduced12k)
+    if args.mode=='export':export(args.work,args.out,args.threads,args.personal,args.v9f2,args.reduced12k,args.normalized_checkpoint)
+    else:check(args.bundle,args.out,args.json_jar,personal_path=args.personal,v9f1=args.v9f1,v9f2=args.v9f2,reduced12k=args.reduced12k,normalized_checkpoint=args.normalized_checkpoint)

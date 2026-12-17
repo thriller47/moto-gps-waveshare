@@ -1023,3 +1023,19 @@ checkpoint hash and exact schedule/initialization identity. For current
 diagnostic use --selection-only, do not tune on moto64 or legacy.
 31 pure tests pass locally; actual CPU PyTorch tests/training and
 device/policy checks remain pending. No changed runtime or promotion.
+
+## V9g.2 — Frozen evaluation (17/12/2026)
+
+Received report: 162/195 full exact on selection, preference F1 96.67%,
+span F1 89.81%, 6/26 raw false executable intents. Best update 3327.
+Pin the received report and checkpoint via v9g2_candidate.py, do not
+train anew. Evaluate all three fixed checkpoints on original and
+normalized views, greedy and Viterbi, plus moto64 (manual commands).
+For policy, evaluate_v9e5.py export/check --v9f2
+--normalized-checkpoint baseline|12k|v9g2 uses the same fixed normalized
+72 scenarios (64 distinct, 8 state pairs); no runtime policy edits.
+Strict checkpoint/train/validation/view/annotation identity, original
+raw modes preserved, and normalized text/pattern disjointness checked.
+Real neural exports must run on WSL; local 34 pure tests and synthetic
+JVM gold 72/72 pass, not evidence of neural inference or mobile safety.
+Do not tune on any holdout. See operational manual.

@@ -2,21 +2,57 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**17/12/2026 — V9g.2, ablation a budget optimizer equivalente pronta.**
-Valhalla unica integrazione, ramo bertino-v9-unified (base 5bd1751).
-V9g.1 addestrato dall'utente, report e replay coerenti: 105/195
-riconoscimenti completi, F1 preferenze 22,86%, 10/26 intenti falsamente
-eseguibili (raw, non esecuzioni). Il 12k conserva 165/195 anche su STT
-normalizzato; mantenere i 4000 esempi e tutte le maschere invariati.
-Nuova modalità --v9g2 --budget matched: 3327 update, 332 warmup,
-selezione a 1109/2218/3327, V7.2 encoder e nuove teste V9 invariate.
-31/31 test Python senza torch, sintassi e hash corpus verificati;
-zero workflow push sul commit base, nuovo commit senza CI previsto.
-Non eseguiti training/smoke/optimizer PyTorch, export, build o hardware.
-V7.2 Android invariata; ultimo test strada positivo riportato 15/12.
-Prossimo passo — WSL: test optimizer/resume, training da zero in
-train-v9g2 e condividere ZIP con training-report e tre validation-stage.
-Nessuna promozione o tuning su moto64/legacy; rischio sovradattamento.
+**17/12/2026 — V9g.2 addestrato, confronto indipendente predisposto.**
+Valhalla unica integrazione; ramo bertino-v9-unified (base 7b02cc0).
+Report ricevuto e verificato: 162/195 full exact, 177/195 intent,
+span F1 89,81%, preferenze F1 96,67%, 6/26 falsi intenti eseguibili
+(raw, non esecuzione). Miglior stadio 3327, 2897,49 s optimizer.
+Checkpoint V9g.2 pin 9683491e... e report 00338fad...; nessun altro
+training. Confronto tre checkpoint B/12k/g2 su stessi originali e
+normalizzati: 195 selection, 45 challenge, 5279 positivi legacy, moto64.
+Nuovo export policy V9f.2 normalizzato: 72 scenari, 64 testi, 8 coppie
+di stato, stessi pin e V9f.1 Kotlin, nessun cambio runtime.
+34/34 test Python puri, smoke JVM gold normalizzato 72/72 (36 preview
+corrette, 28 chiarimenti, 8 no-action, zero preview errate/indesiderate).
+Smoke sintetico, non inferenza. Pesi/torch assenti qui; utenti WSL
+eseguono il confronto reale. Nessun CI o build Android in questa fase;
+V7.2 Android invariata, ultimo test strada positivo riportato 15/12.
+Prossimo passo: pull e comando manuale WSL, condividere ZIP di 3
+report testuali + 3 bundle emissioni, replay Kotlin qui. No tuning
+sui holdout, nessuna promozione prima di verifica end-to-end.
+
+## V9g.2 — Risultato matched e valutazione congelata (17/12/2026)
+
+ZIP utente SHA256 1c380f9c7ade2983f3cb20460b97c7758f2ca52a96733e3e3af53c32a289448c;
+training-report 00338fad734d339079dc402a51a4f2a59ef0fee67a5feefa2ad0b8347cc84;
+best.pt 9683491e435bf3a76f9f93bba4af8617ded142459464082ddf7a788d6c728ef7.
+Metadata/stadio e uguaglianza con validation-epoch-3 verificati dal
+report, non dai pesi (non presenti). A 1109/2218/3327 update full exact
+154/161/162, intent 174/179/177, span F1 86,03/87,91/89,81%,
+pref F1 89,29/96,67/96,67%, falsi intenti 4/6/6 su 26.
+Rispetto a g1 105/195 -> 162/195 con identico 4k; preferenze
+TP 4 -> 29/30. Budget/schedule molto rilevanti; non prova generalizzazione.
+Rispetto a 12k su normalizzato 165/195, 3 in meno. Target span >90%
+e <=4/26 falsi intenti non raggiunti: non promuovere.
+
+v9g2_candidate.py congela report e selected checkpoint; evaluate_v9g1.py
+continua confronto originale/normalizzato con greedy/Viterbi e moto64.
+Nuovo --normalized-checkpoint {baseline,12k,v9g2} su evaluate_v9e5.py
+export/check solo con --v9f2; usa una copia normalizzata con span
+rimappati, conserva originale, state pairs e aspettative; digest
+d6f0c0fe4a74058daae9c8b42eb5d0284efdf5c4ace20503d401e5104e1a4e55.
+Pin modello, corpus, annotazioni e view verificati; modalità storiche
+raw intatte. Audit originale V9f.2 e disjoint normalizzato testo/struttura
+contro tutti e tre i train e le validation verificati sui corpus ricostruiti.
+34 test puri passati, incluse firme e rifiuto bundle sintetici come reali.
+Compilato e riprodotto V9Pipeline con guard e legacy originali, JDK21
+e kotlinc: gold sintetico normalizzato 72/72, 36 preview corrette,
+0 errate, 0 indesiderate. Anche smoke raw V9e.5 regressione passato:
+la preview indesiderata iniettata viene rilevata. Non dimostra
+comportamento modello reale.
+Non modificare guard, soglie, loss, dataset, pesi; prima confrontare
+emissioni reali, separando qualità testo, operandi/preview e copertura.
+Nessuna misura ONNX o Android in questa fase.
 
 ## V9g.2 — Verifica diagnostica e confronto matched (17/12/2026)
 

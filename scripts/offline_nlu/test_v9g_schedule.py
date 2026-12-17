@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from evaluate_v9g1 import checkpoint_identity
 from prepare_v9g1 import TRAIN_SHA, NORMALIZED_VAL_SHA
@@ -94,7 +95,14 @@ class NormalizedScheduleTest(unittest.TestCase):
                             best_checkpoint_sha256=digest(path/'best.pt'))
                 (path/'metadata.json').write_text(json.dumps(meta))
                 (path/'training-report.json').write_text(json.dumps(report))
-                self.assertEqual(checkpoint_identity(work,exp,digest,'heads','v72')[0],path)
+                if exp=='v9g2':
+                    # The synthetic checkpoint must never pass the real frozen pin.
+                    with self.assertRaises(ValueError):
+                        checkpoint_identity(work,exp,digest,'heads','v72')
+                    with patch('v9g2_candidate.REPORT',digest(path/'training-report.json')), patch('v9g2_candidate.CHECKPOINT',digest(path/'best.pt')):
+                        self.assertEqual(checkpoint_identity(work,exp,digest,'heads','v72')[0],path)
+                else:
+                    self.assertEqual(checkpoint_identity(work,exp,digest,'heads','v72')[0],path)
             path=work/'train-v9g2'
             (path/'best.pt').write_bytes(b'wrong')
             with self.assertRaises(ValueError): checkpoint_identity(work,'v9g2',digest,'heads','v72')

@@ -40,6 +40,9 @@ def checkpoint_identity(work,kind,file_hash,head_sha,v72_checkpoint):
     else:
         verify_checkpoint_metadata(kind,meta,report)
         expected=report['best_checkpoint_sha256']
+        if kind=='v9g2':
+            from v9g2_candidate import verify
+            verify(path,report,meta,file_hash)
     require(file_hash(path/'best.pt')==report['best_checkpoint_sha256']==expected,'Checkpoint hash mismatch')
     return path,meta,report,expected
 
