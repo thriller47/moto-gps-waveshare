@@ -1,4 +1,4 @@
-# MotoMap Next — MN05c / MN06 / MN05d / MN07a Android (18/12/2026)
+# MotoMap Next — MN05c / MN06 / MN05d / MN07a / MN07b/c Android (18/12/2026)
 
 **Laboratorio: non sostituisce le mappe correnti.** Nessuna modifica ESP32, BLE, routing attivo, renderer o MapLibre. Ramo `motomap-next` da `android-render-offload@41c379ba01cd921225f4c27c3da303014b326bff` per confrontare lo stesso renderer; `valhalla` resta l'unica integrazione stabile. Il nome è scelto per il comando esistente del launcher e non è fra i trigger push di Project Build. Non fare merge o CI finché autorizzati.
 
@@ -179,6 +179,28 @@ Premere **MN07a · A/B testo vs binario**; al termine:
 ~~~
 
 Un solo JSON. 12 finestre, prima coppia separata e 20 coppie warm alternate; stesso GraphReader/SQLite/worker, ordine bilanciato per finestra. Non è cold OS, non interroga V4 durante il confronto (parità V4 precedente, oracle PBF per entrambe). Report per trasporto: full p50/p95/max, scan+JNI, parsing iniziale, membership SQLite, graph merge (include decode lazy/clipping/string keys), replacement (include query SQL/clip e decode), decode sottofase, byte payload e differenze accoppiate. PSS intero processo condiviso; byte wire non indica heap. Gate: 12/12 oracle entrambe, 12/12 raw, tutte le 240 coppie warm esatte, stessa membership/conteggi; misurare p95 e paired delta prima di proseguire con allocazioni/cache/replay. Obiettivo 15 ms a 1500 m è aspirazione da misurare, non promessa del solo JNI.
+
+## 6 — MN07b/c: fusione geometrica A/B
+
+MN07a collaudato sul Samsung (report utente): 12/12 oracle/raw, 240 coppie stabili esatte; 227/240 binario più rapido, riduzione mediana p95 19,6%, byte trasferiti -35,3%. Cuneo 1500 49,22 ms e dense 1500 42,24 ms binario. Il nuovo confronto usa binario in entrambe le braccia, stessi reader, database, query e membership; chiavi strutturate e clipping senza array nella variante. Risultato strutturato, controllo canonico fuori timer con costo di conversione riportato esplicitamente; riferimento stringhe confrontato per set esatto, conteggi, oracle e stabilità. Timing residuo SQL/other include preparazione, cursor/blob/attributi e overhead, non puro tempo SQLite; geometry include decode+clipping+add. Non è un confronto di heap isolato né live/routing concorrente.
+
+**Non ricopiare o rigenerare mappe. Non aggiornare ESP32.** Da PowerShell, checkout pulito:
+~~~powershell
+moto-android motomap-next
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+$serial = "R5CXA3SF4QT"
+$dev = "C:\MotoGPS\MotoMap-Next-MN05c-MN06\device"
+$remote = "/sdcard/Android/data/com.motogps.android/files/motomap-next"
+& $adb -s $serial shell am force-stop com.motogps.android
+& $adb -s $serial shell am start -n com.motogps.android/com.motogps.android.map.next.Mn06Activity
+~~~
+
+A banco, modalità aereo e navigazione non attiva, scegliere **MN07b/c · A/B chiavi strutturate**. A fine test:
+~~~powershell
+& $adb -s $serial pull "$remote/mn07bc-android-report.json" "$dev\mn07bc-android-report.json"
+~~~
+
+Gate: 12/12 oracle e raw, 240/240 coppie esatte, stessa membership/conteggi, confrontare p95 e delta accoppiato. Obiettivo auspicato ≥15% p95 urbano contro MN07a nella stessa sessione; verificare anche query+canonicalizzazione, perché l'oracle usa stringhe ma il futuro provider live non deve serializzarle. Nessuna modifica al wrapper o ai dati. Test sintetici JVM con stub passati; APK e test reale pendenti. Solo dopo valutare cache MN07d/replay/movimento/concorrenza routing.
 
 ## Verifiche svolte / da svolgere
 

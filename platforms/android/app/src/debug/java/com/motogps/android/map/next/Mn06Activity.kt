@@ -26,28 +26,32 @@ class Mn06Activity : Activity() {
     private lateinit var run: Button
     private lateinit var reference: Button
     private lateinit var binary: Button
+    private lateinit var structured: Button
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(24,32,24,24) }
+        structured=Button(this).apply { text="MN07b/c · A/B chiavi strutturate" }
         binary=Button(this).apply { text="MN07a · A/B testo vs binario" }
         run=Button(this).apply { text="MN05d · Confronto formato compatto" }
         reference=Button(this).apply { text="MN06 · Riferimento MN05c" }
         status=TextView(this).apply { text="Solo a banco. Verifica SHA-256, 12 finestre, 20 ripetizioni.\nNon modifica le mappe in uso." }
-        root.addView(binary);root.addView(run);root.addView(reference);root.addView(ScrollView(this).apply { addView(status) })
+        root.addView(structured);root.addView(binary);root.addView(run);root.addView(reference);root.addView(ScrollView(this).apply { addView(status) })
         setContentView(root)
+        structured.setOnClickListener { start(MnFormat.COMPACT,true,true) }
         binary.setOnClickListener { start(MnFormat.COMPACT,true) }
         run.setOnClickListener { start(MnFormat.COMPACT) }
         reference.setOnClickListener { start(MnFormat.GRID) }
     }
-    private fun start(format: MnFormat, paired: Boolean=false) {
+    private fun start(format: MnFormat, paired: Boolean=false, optimized: Boolean=false) {
+        structured.isEnabled=false
         binary.isEnabled=false
         run.isEnabled=false
         reference.isEnabled=false
         status.text=""
         worker.submit {
-            try { test(format,paired) }
+            try { test(format,paired,optimized) }
             catch(t: Throwable){ say("\nERRORE: "+t.javaClass.simpleName+": "+t.message) }
-            finally{runOnUiThread { if(!isDestroyed){binary.isEnabled=true;run.isEnabled=true;reference.isEnabled=true} }}
+            finally{runOnUiThread { if(!isDestroyed){structured.isEnabled=true;binary.isEnabled=true;run.isEnabled=true;reference.isEnabled=true} }}
         }
     }
     private fun say(text: String){runOnUiThread { if(!isDestroyed)status.append(text+"\n") }}
@@ -65,13 +69,13 @@ class Mn06Activity : Activity() {
         fun p(q: Double)=sorted[(ceil(q*sorted.size).toInt()-1).coerceIn(sorted.indices)]
         return JSONObject().put("samples",JSONArray(values)).put("p50",p(.50)).put("p95",p(.95)).put("max",sorted.last())
     }
-    private fun test(format: MnFormat, paired: Boolean) {
+    private fun test(format: MnFormat, paired: Boolean, optimized: Boolean) {
         check(BuildConfig.MN06_ENABLED) { "MN06 non incluso nel rollback Valhalla ufficiale" }
         check(Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a") { "MN06 diagnostica disponibile solo su ARM64" }
         val ext=checkNotNull(getExternalFilesDir(null))
         val root=File(ext,"motomap-next")
         check(root.isDirectory) { "Directory di prova mancante: motomap-next" }
-        val reportName=if(paired) "mn07a-android-report.json" else format.reportName
+        val reportName=if(optimized) "mn07bc-android-report.json" else if(paired) "mn07a-android-report.json" else format.reportName
         val previous=File(root,reportName)
         if(previous.exists()) {
             val archive=File(root,reportName.removeSuffix(".json")+".previous-${System.currentTimeMillis()}.json")
@@ -106,7 +110,8 @@ class Mn06Activity : Activity() {
             require(format==MnFormat.COMPACT && spec.getString("db_sha256")==MN07_COMPACT_SHA) {
                 "MN07a richiede lo stesso MN05d del benchmark precedente."
             }
-            compareTransports(root,tar,delta,spec,oracle,hashMs,reportName)
+            if(optimized) compareGeometry(root,tar,delta,spec,oracle,hashMs,reportName)
+            else compareTransports(root,tar,delta,spec,oracle,hashMs,reportName)
             return
         }
         val repository=HybridMapRepository(applicationContext)
@@ -193,9 +198,12 @@ class Mn06Activity : Activity() {
         val replacement=ArrayList<Double>()
         val decode=ArrayList<Double>()
         val bytes=ArrayList<Double>()
-        fun add(x: MnResult,elapsed: Double) {
+        val sqlOther=ArrayList<Double>()
+        val geometry=ArrayList<Double>()
+        fun add(x: MnResult<*>,elapsed: Double) {
             full.add(elapsed);native.add(x.nativeMs);parse.add(x.parseMs);member.add(x.membershipMs)
             graph.add(x.graphMergeMs);replacement.add(x.replacementMs);decode.add(x.decodeMs);bytes.add(x.wireBytes.toDouble())
+            sqlOther.add(x.replacementSqlOtherMs);geometry.add(x.replacementGeometryMs)
         }
     }
     private fun summarize(s: TransportSamples,first: Double): JSONObject =
@@ -230,16 +238,16 @@ class Mn06Activity : Activity() {
                 var stableText=true;var stableBinary=true;var samePairs=true
                 var referenceCounts=emptyList<Int>()
                 val differences=ArrayList<Double>()
-                fun counts(x: MnResult)=listOf(x.graphRecords,x.replacementWays,x.suppressedRecords,x.excludedRecords)
+                fun counts(x: MnResult<*>)=listOf(x.graphRecords,x.replacementWays,x.suppressedRecords,x.excludedRecords)
                 for(rep in 0..20) {
                     check(!Thread.currentThread().isInterrupted)
-                    fun measure(t: MnTransport): Pair<MnResult,Double> {
+                    fun measure(t: MnTransport): Pair<MnResult<String>,Double> {
                         val start=System.nanoTime()
                         val x=provider.query(box,t)
                         return x to (System.nanoTime()-start)/1e6
                     }
-                    val t: Pair<MnResult,Double>
-                    val b: Pair<MnResult,Double>
+                    val t: Pair<MnResult<String>,Double>
+                    val b: Pair<MnResult<String>,Double>
                     if((rep+i)%2==0){t=measure(MnTransport.TEXT);b=measure(MnTransport.BINARY)}
                     else{b=measure(MnTransport.BINARY);t=measure(MnTransport.TEXT)}
                     val tx=t.first;val bx=b.first
@@ -295,6 +303,103 @@ class Mn06Activity : Activity() {
         val tmp=File(root,reportName+".partial")
         tmp.writeText(report.toString(2));check(tmp.renameTo(File(root,reportName)))
         say("Fine MN07a: $passed/${oracle.length()} oracle + A/B + raw OK. Report: $reportName.")
+    }
+    private fun compareGeometry(root: File,tar: File,delta: File,spec: JSONObject,oracle: JSONArray,
+                                hashMs: Double,reportName: String) {
+        val pss0=Debug.getPss()
+        val openStart=System.nanoTime()
+        var openMs=0.0
+        val results=JSONArray()
+        var passed=0
+        var exactWarmPairs=0
+        var rawPassed=0
+        Mn06Provider.open(tar,delta,MnFormat.COMPACT).use { provider ->
+            openMs=(System.nanoTime()-openStart)/1e6
+            for(i in 0 until oracle.length()) {
+                val win=oracle.getJSONObject(i);val q=win.getJSONArray("box")
+                val box=MnBox(q.getInt(0),q.getInt(1),q.getInt(2),q.getInt(3))
+                val name=win.getString("name")
+                val baseline=TransportSamples();val optimized=TransportSamples()
+                val differences=ArrayList<Double>();val canonicalMs=ArrayList<Double>()
+                val withStringsMs=ArrayList<Double>()
+                var firstA=0.0;var firstB=0.0
+                var keysA=emptySet<String>();var keysB=emptySet<String>()
+                var stableA=true;var stableB=true;var samePairs=true
+                var exactPairs=0
+                var referenceCounts=emptyList<Int>()
+                fun counts(x: MnResult<*>)=listOf(x.graphRecords,x.replacementWays,x.suppressedRecords,x.excludedRecords,x.wireBytes)
+                for(rep in 0..20) {
+                    check(!Thread.currentThread().isInterrupted)
+                    fun old(): Pair<MnResult<String>,Double> {
+                        val t=System.nanoTime();val x=provider.query(box,MnTransport.BINARY,true)
+                        return x to (System.nanoTime()-t)/1e6
+                    }
+                    fun new(): Pair<MnResult<MnSegmentKey>,Double> {
+                        val t=System.nanoTime();val x=provider.queryStructured(box)
+                        return x to (System.nanoTime()-t)/1e6
+                    }
+                    val a: Pair<MnResult<String>,Double>
+                    val b: Pair<MnResult<MnSegmentKey>,Double>
+                    if((rep+i)%2==0){a=old();b=new()}else{b=new();a=old()}
+                    // Outside both query timers: materialize the diagnostic representation,
+                    // report its cost separately. Never let a hash collision prove equality.
+                    val t=System.nanoTime()
+                    val strings=canonicalKeys(b.first.keys)
+                    val convert=(System.nanoTime()-t)/1e6
+                    val exact=a.first.keys==strings && b.first.keys.size==strings.size && counts(a.first)==counts(b.first)
+                    samePairs=samePairs && exact
+                    if(rep==0) {
+                        keysA=a.first.keys;keysB=strings;referenceCounts=counts(a.first)
+                        firstA=a.second;firstB=b.second
+                    } else {
+                        if(exact) { exactPairs++;exactWarmPairs++ }
+                        stableA=stableA && keysA==a.first.keys && referenceCounts==counts(a.first)
+                        stableB=stableB && keysB==strings && referenceCounts==counts(b.first)
+                        baseline.add(a.first,a.second);optimized.add(b.first,b.second)
+                        differences.add(b.second-a.second)
+                        canonicalMs.add(convert);withStringsMs.add(b.second+convert)
+                    }
+                }
+                val wire=provider.auditWire(box)
+                if(wire.exact)rawPassed++
+                val expected=win.getString("sha256");val count=win.getInt("count")
+                val hashA=digest(keysA);val hashB=digest(keysB)
+                val oracleA=stableA && keysA.size==count && hashA==expected
+                val oracleB=stableB && keysB.size==count && hashB==expected
+                val ok=oracleA && oracleB && samePairs && wire.exact
+                if(ok)passed++
+                fun profile(samples: TransportSamples,first: Double)=summarize(samples,first)
+                    .put("warm_replacement_sql_other_ms",stats(samples.sqlOther))
+                    .put("warm_replacement_geometry_ms",stats(samples.geometry))
+                results.put(JSONObject().put("name",name).put("oracle_count",count).put("oracle_sha256",expected)
+                    .put("baseline_count",keysA.size).put("structured_count",keysB.size)
+                    .put("baseline_sha256",hashA).put("structured_sha256",hashB)
+                    .put("baseline_oracle_pass",oracleA).put("structured_oracle_pass",oracleB)
+                    .put("oracle_pass",ok).put("baseline_repeat_stable",stableA).put("structured_repeat_stable",stableB)
+                    .put("all_pairs_exact",samePairs).put("exact_warm_pairs",exactPairs).put("raw_wire_exact",wire.exact)
+                    .put("graph_records",referenceCounts[0]).put("replacement_ways",referenceCounts[1])
+                    .put("suppressed_graph_records",referenceCounts[2]).put("excluded_graph_records",referenceCounts[3])
+                    .put("baseline",profile(baseline,firstA)).put("structured",profile(optimized,firstB))
+                    .put("warm_paired_structured_minus_baseline_ms",stats(differences))
+                    .put("warm_structured_canonicalization_ms",stats(canonicalMs))
+                    .put("warm_structured_query_plus_canonicalization_ms",stats(withStringsMs))
+                    .put("process_pss_kib",Debug.getPss()))
+                say("$name: "+(if(ok)"OK" else "MISMATCH")+"; p95 MN07a/strutturato "+
+                    "%.2f/%.2f ms".format(stats(baseline.full).getDouble("p95"),stats(optimized.full).getDouble("p95")))
+            }
+        }
+        val report=JSONObject().put("schema","mn07bc-shadow-ab-1").put("complete",true)
+            .put("archive_schema",MnFormat.COMPACT.schema).put("db_sha256",spec.getString("db_sha256"))
+            .put("tar_sha256",Mn06Provider.TAR).put("pbf_sha256",Mn06Provider.PBF).put("wire_format","mn07-le-v1")
+            .put("oracle_passed",passed).put("oracle_total",oracle.length()).put("raw_wire_passed",rawPassed)
+            .put("warm_pairs_per_window",20).put("exact_warm_pairs",exactWarmPairs)
+            .put("tar_bytes",tar.length()).put("delta_bytes",delta.length())
+            .put("hash_ms",hashMs).put("reader_open_ms",openMs).put("process_pss_before_kib",pss0)
+            .put("process_pss_after_kib",Debug.getPss()).put("windows",results)
+            .put("limitations","Shared binary reader/cache and profiling in both arms. First pair not OS-cold. Structured output differs in representation; canonical conversion outside query timing, separately reported. SQL/other residual includes query setup, cursor/blob/attrs, bookkeeping and timers; geometry includes decode and add. PSS whole process; no live, energy or routing concurrency test.")
+        val tmp=File(root,reportName+".partial")
+        tmp.writeText(report.toString(2));check(tmp.renameTo(File(root,reportName)))
+        say("Fine MN07b/c: $passed/${oracle.length()} oracle, $exactWarmPairs/${oracle.length()*20} coppie warm. Report: $reportName.")
     }
     override fun onDestroy(){worker.shutdownNow();super.onDestroy()}
 }

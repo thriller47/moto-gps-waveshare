@@ -74,11 +74,12 @@ internal fun v4Keys(roads: List<MapRoadSegment>, box: MnBox): Set<String> {
     }
     return out
 }
-internal data class MnResult(val keys: Set<String>,val graphRecords: Int,val replacementWays: Int,
+internal data class MnResult<K>(val keys: Set<K>,val graphRecords: Int,val replacementWays: Int,
                              val suppressedRecords: Int,val excludedRecords: Int,
                              val nativeMs: Double,val mergeMs: Double,val decodeMs: Double,
                              val parseMs: Double,val membershipMs: Double,val graphMergeMs: Double,
-                             val replacementMs: Double,val wireBytes: Int)
+                             val replacementMs: Double,val wireBytes: Int,
+                             val replacementSqlOtherMs: Double,val replacementGeometryMs: Double)
 internal data class MnWireAudit(val exact: Boolean,val textBytes: Int,val binaryBytes: Int)
 
 /** Debug-only shadow provider. Returns exact segment keys, not live navigation roads. */
@@ -113,7 +114,15 @@ internal class Mn06Provider private constructor(
         val binary=reader.readBinary(box)
         return MnWireAudit(text==mnBinaryToText(binary),text.length,binary.size)
     }
-    fun query(box: MnBox, transport: MnTransport = MnTransport.TEXT): MnResult {
+    fun query(box: MnBox, transport: MnTransport = MnTransport.TEXT,
+              profile: Boolean = false): MnResult<String> =
+        queryInternal(box,transport,profile,::addSegments)
+
+    fun queryStructured(box: MnBox): MnResult<MnSegmentKey> =
+        queryInternal(box,MnTransport.BINARY,true,::addStructuredSegments)
+
+    private fun <K> queryInternal(box: MnBox, transport: MnTransport, profile: Boolean,
+        add: (MutableSet<K>, Long, List<MnPoint>, MnAttrs, MnBox) -> Unit): MnResult<K> {
         val t0=System.nanoTime()
         val raw: List<MnRawRecord>
         val wireBytes: Int
@@ -145,13 +154,13 @@ internal class Mn06Provider private constructor(
             }
         }
         val tMembership=System.nanoTime()
-        val out=HashSet<String>()
+        val out=HashSet<K>()
         var excluded=0;var suppressed=0;var replaced=0
         for (r in raw) {
             val a=attrs[r.way]
             if(a==null){excluded++;continue}
             if(a.replaces){suppressed++;continue}
-            addSegments(out,r.way,r.points(),a,box)
+            add(out,r.way,r.points(),a,box)
         }
         val tGraph=System.nanoTime()
         val cells=gridCells(box)
@@ -166,6 +175,7 @@ internal class Mn06Provider private constructor(
         val args=cells.orEmpty().map { it.toString() }+
             listOf(box.e.toString(),box.w.toString(),box.n.toString(),box.s.toString())
         var decodeNs=0L
+        var geometryNs=0L
         db.rawQuery(sql,args.toTypedArray()).use { c ->
             while(c.moveToNext()){
                 val way=c.getLong(0)
@@ -175,14 +185,17 @@ internal class Mn06Provider private constructor(
                 val decodeStart=System.nanoTime()
                 val pts=if(compact) decodeMn05d(bytes) else decodeMn05c(bytes)
                 decodeNs+=System.nanoTime()-decodeStart
-                addSegments(out,way,pts,a,box);replaced++
+                add(out,way,pts,a,box)
+                if(profile) geometryNs+=System.nanoTime()-decodeStart
+                replaced++
             }
         }
         val done=System.nanoTime()
         return MnResult(out,raw.size,replaced,suppressed,excluded,
             (t1-t0)/1e6,(done-t1)/1e6,decodeNs/1e6,
             (tParsed-t1)/1e6,(tMembership-tParsed)/1e6,(tGraph-tMembership)/1e6,
-            (done-tGraph)/1e6,wireBytes)
+            (done-tGraph)/1e6,wireBytes,
+            if(profile) (done-tGraph-geometryNs)/1e6 else 0.0,geometryNs/1e6)
     }
     override fun close(){try{reader.close()}finally{db.close()}}
 }

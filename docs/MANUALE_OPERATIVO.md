@@ -2,7 +2,11 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
-## MotoMap Next — MN07a Android (18/12/2026)
+## MotoMap Next — MN07b/c Android (18/12/2026)
+
+MN07a positivo sul Samsung (12/12 oracle/raw e 240 coppie esatte). MN07b/c conserva il binario e le mappe già installate; ottimizza solo la fusione debug Kotlin. Usare `moto-android motomap-next`, stesso comando ADB di avvio della Mn06Activity, selezionare **MN07b/c · A/B chiavi strutturate** e recuperare `mn07bc-android-report.json`. [Comandi completi](MOTOMAP_NEXT.md#6--mn07bc-fusione-geometrica-ab). Nessun aggiornamento ESP32, rigenerazione mappe o sostituzione routing. APK e test telefono nuovi pendenti.
+
+## MotoMap Next — MN07a Android (18/12/2026, storico)
 
 Solo laboratorio debug, ramo `motomap-next`. MN05d sul Samsung: 12/12 oracle, 240 ripetizioni, delta 330 MiB. MN07a usa lo stesso DB/TAR, senza ricopiare dati o rigenerare PBF. Dopo checkout pulito usare `moto-android motomap-next` (o `-BuildOnly`): il task ricostruisce incrementalmente il wrapper ARM64 con il nuovo simbolo JNI, controlla ABI/ELF, non cambia AAR frozen o x86_64/release. Non cancellare l'albero WSL/Gradle. A banco: force-stop, avvio Mn06Activity via ADB, selezionare **MN07a · A/B testo vs binario**; recuperare `mn07a-android-report.json`. Vecchi pulsanti e report separati. Comandi completi e criteri in [MOTOMAP_NEXT.md, sezione 5](MOTOMAP_NEXT.md#5--mn07a-trasporto-binario-ab). Non sostituire TAR routing, non cancellare MotoMap v4, niente ESP32. Nuovo APK e test Samsung pendenti.
 
