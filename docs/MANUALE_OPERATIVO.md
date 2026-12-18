@@ -2,6 +2,10 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## MotoMap Next — MN06 Android (18/12/2026)
+
+Solo laboratorio debug, ramo `motomap-next`. Dopo aver salvato eventuale patch locale precedente e verificato checkout pulito, usare `moto-android motomap-next` oppure `-BuildOnly`. Gradle prepara il wrapper ARM64 con JNI MN06 in una build Linux WSL separata, riusando package vcpkg esistenti al pin, NDK r29 verificato; non modifica AAR congelato o launcher. La prima build può richiedere ricompilazione dell'engine. Non disinstallare l'app in caso di firma incompatibile, non sostituire TAR routing né rimuovere MotoMap v4. Dati di prova separati, schermata ADB e report: [MOTOMAP_NEXT.md](MOTOMAP_NEXT.md). Procedura sperimentale, NDK/Gradle reali e Samsung ancora da verificare.
+
 ## Aggiornamento launcher Shadow — `android-render-offload` (11/12/2026)
 
 Il launcher globale è installato fuori dal checkout: per aggiungere `-RenderShadow` occorre aggiornare sia lo script locale sia il blocco del profilo PowerShell. Chiudere eventuali build/monitor in corso; da PowerShell Windows, checkout pulito:

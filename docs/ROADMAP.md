@@ -4,6 +4,13 @@
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
 
+## MotoMap Next — MN05c/MN06 laboratorio (18/12/2026)
+
+- [x] MN05c Italia V7: 4.106.642 way verificate (report utente), 2.024.101 sostitutive, SQLite 719,3 MiB; troppo grande per il formato finale, riferimento conservativo.
+- [ ] MN06 debug: integrazione dei tre JNI nello stesso wrapper, nuova build CMake isolata con package vcpkg esistenti, repack ARM64 del frozen AAR senza alterare la distribuzione frozen; task Gradle automatico. Implementato, test sintetici OK, compilazione NDK/AGP e test Samsung pendenti. Gate 12/12 PBF oracle, stabilità e misure memoria/tempi. V4/routing/BLE/ESP32 invariati.
+- [ ] MN05d: comprimere/suddividere supplemento geometrico e attributi/ID senza accettare connettività dalla sola prossimità. Misurare risparmio reale.
+- [ ] Dopo verifica statica: replay, rotonde, layer, SpeedPack/limiti, ricalcolo concorrente, copertura e fallback prima di collegare alle scene live. MapLibre successivo. [Procedura](MOTOMAP_NEXT.md).
+
 ## P0 — Android render offload: collaudo D e fase E (priorità corrente)
 
 Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](../PROJECT_STATE.md#priorità-corrente--android-render-offload-e-autonomia-esp32-08122026) e [ANDROID_RENDER_OFFLOAD.md](ANDROID_RENDER_OFFLOAD.md). Caselle di implementazione non implicano collaudo.

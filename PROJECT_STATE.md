@@ -2,6 +2,14 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**18/12/2026 — MotoMap Next, laboratorio MN06.** Integrazione: `valhalla` invariata (`38232c7` verificato); esperimento renderer `android-render-offload` @ `41c379ba` invariato (handoff precedente sotto). Ramo sperimentale `motomap-next` da tale commit, eccezione motivata dal confronto sullo stesso Android offload e dal comando richiesto `moto-android motomap-next`. Nessun merge, CI o cambio ESP32/BLE/scene live.
+
+MN05c generato dall'utente: 4.106.642 way verificate, 2.024.101 sostitutive, SQLite 754.241.536 byte (719,3 MiB), 12 finestre oracle; 25 cm non prova topologica. Troppo grande come formato finale, usarlo solo come riferimento; MN05d pianificato. Primo tentativo MN06 a .so separata bloccato in vcpkg detect_compiler (causa primaria non identificata). Nuovo MN06 **debug**: un unico wrapper Valhalla ARM64 con i tre JNI aggiuntivi, GraphReader separato/cache privata, AAR locale derivato dal frozen con sola JNI ARM64 sostituita, x86_64 frozen e release invariata. Gradle richiama WSL con NDK Linux r29 in build tree isolato, package vcpkg già installati senza manifest-install. Gate pin/dipendenze/JNI/ELF e confronto byte nell'APK. Launcher invariato; nessun nuovo artefatto nativo pubblicato.
+
+Verifiche locali: 4 test Python generatori + 3 test sintetici repack OK, Kotlin con stub JVM/digest OK, syntax bash OK; **NDK/AGP reali, build APK, test Samsung, CI e concorrenza routing NON verificati**. Prossimo passo: `moto-android motomap-next` (dopo aver salvato eventuale patch locale precedente), poi copiare solo dati di prova e 12/12 oracle a banco. [Procedura e limiti](docs/MOTOMAP_NEXT.md). Non cancellare MotoMap v4 o sostituire TAR routing; niente promozione prima di test dinamici e copertura.
+
+## Handoff precedente — renderer 5g.5 (17/12/2026)
+
 **17/12/2026.** Integrazione: `valhalla` invariata (`38232c7` verificato). Esperimento: `android-render-offload`, E-INT2c.5g.5 (base `3476d8a`). Collaudo 5g.4 del 17/12 confermato dall'utente («tutto ok»): 11.238/26.918 frame offload (41,75%, precedente 33,00%); 2.037 audit OK, zero mismatch, 6 drop camera (prima 47), 2.772 record ESP contigui, nessuna sovrascrittura. Fallback marker/alert 3.375 (12,54%); minimo nel tratto denso 19,76 FPS, non A/B controllato. Nessuna prova controllata di autonomia.
 
 Ultima modifica 5g.5: qualificazione ibrida LiveProtected di marker/alert tramite verifica indipendente Q3/E6, ordine/indici, stato e handoff; overlay esatti legacy e, con alert, anche rotta legacy per mantenere l'aggancio. Contesto strade offload, audit completo ogni 500 ms e al cambio, stesso envelope <0,49 px (include marker/alert), fallback integrale su mismatch. Nessun cambio Android, protocollo, clock 240 MHz, predizione, soglie, rendering stabile. Tre suite C++ host mirate passate (render local 2D e bridge in modalità normale/live); ESP-IDF, CI e nuovo collaudo hardware non eseguiti.

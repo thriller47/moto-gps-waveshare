@@ -1,3 +1,6 @@
+import java.util.zip.ZipFile
+import org.gradle.api.tasks.PathSensitivity
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
@@ -7,6 +10,74 @@ plugins {
 val motoValhallaNext = !(providers.gradleProperty("motoValhallaOfficial")
     .orNull?.toBooleanStrict() ?: false)
 val motoValhallaMobileVersion = if (motoValhallaNext) "0.6.6-moto-abbd278e" else "0.6.6"
+
+// MN06 is debug-only. Rebuild the same pinned wrapper once in an isolated
+// Linux CMake tree, then derive a local AAR from the verified frozen artifact.
+// A generated file dependency is builtBy the task; the existing launcher
+// can continue using testDebugUnitTest and assembleDebug without new flags.
+val mn06Repo = rootProject.file("../..")
+val mn06NativeDir = mn06Repo.resolve("scripts/diagnostics/motomap_next/native")
+val mn06Aar = layout.buildDirectory.file("mn06/valhalla-mobile-mn06.aar")
+val mn06Manifest = layout.buildDirectory.file("mn06/valhalla-mobile-mn06.json")
+val mn06FrozenDir = mn06Repo.resolve(
+    "third_party/valhalla-next/maven/io/github/rallista/valhalla-mobile/0.6.6-moto-abbd278e")
+val prepareMn06Wrapper = tasks.register<Exec>("prepareMn06Wrapper") {
+    description = "Build the pinned ARM64 Valhalla wrapper with debug MN06 JNI"
+    group = "build"
+    // Use absolute source files, not paths relative to app/.
+    inputs.files(fileTree(mn06NativeDir) { include("*.cpp", "*.cmake", "*.py", "*.sh") })
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(mn06FrozenDir.resolve("valhalla-mobile-0.6.6-moto-abbd278e.aar"),
+        mn06FrozenDir.resolve("valhalla-mobile-0.6.6-moto-abbd278e.pom"))
+    inputs.property("wrapperRoot", providers.environmentVariable("MOTO_MN06_WRAPPER_ROOT").orElse(""))
+    inputs.property("ndkOverride", providers.environmentVariable("MOTO_MN06_NDK").orElse(""))
+    outputs.files(mn06Aar, mn06Manifest)
+    workingDir(mn06Repo)
+    val script = "scripts/diagnostics/motomap_next/native/prepare_mn06_wrapper.sh"
+    val out = mn06Aar.get().asFile.relativeTo(mn06Repo).invariantSeparatorsPath
+    if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+        val forwarded = listOf("MOTO_MN06_WRAPPER_ROOT", "MOTO_MN06_NDK")
+            .filter { !System.getenv(it).isNullOrBlank() }
+        val wslEnv = (System.getenv("WSLENV") ?: "").split(':').filter { it.isNotBlank() }
+        val additions = forwarded.filter { name -> wslEnv.none { it.substringBefore('/') == name } }
+        if (additions.isNotEmpty()) environment("WSLENV", (wslEnv + additions.map { "$it/u" }).joinToString(":"))
+        commandLine("wsl.exe", "--cd", mn06Repo.absolutePath, "bash", script, out)
+    } else {
+        commandLine("bash", script, out)
+    }
+}
+val mn06DebugDependency = files(mn06Aar).builtBy(prepareMn06Wrapper)
+
+// The frozen AAR's native hashes remain checked in settings.gradle.kts.
+// Check that the generated wrapper is what the debug APK actually ships;
+// the x86_64 entry must be the unchanged frozen fallback, no extra MN06 .so.
+if (motoValhallaNext) {
+    tasks.matching { it.name == "preDebugBuild" || it.name == "preDebugUnitTestBuild" }
+        .configureEach { dependsOn(prepareMn06Wrapper) }
+    tasks.matching { it.name == "assembleDebug" }.configureEach {
+        doLast {
+            val archive = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk").get().asFile
+            ZipFile(mn06Aar.get().asFile).use { aar ->
+                ZipFile(archive).use { apk ->
+                    for (abi in listOf("arm64-v8a", "x86_64")) {
+                        val input = aar.getEntry("jni/$abi/libvalhalla-wrapper.so")
+                            ?: error("MN06 AAR missing $abi")
+                        val output = apk.getEntry("lib/$abi/libvalhalla-wrapper.so")
+                            ?: error("MN06 APK missing $abi")
+                        check(aar.getInputStream(input).use { it.readBytes() }.contentEquals(
+                            apk.getInputStream(output).use { it.readBytes() })) {
+                            "MN06 APK wrapper differs from the checked AAR: $abi"
+                        }
+                    }
+                    check(apk.entries().asSequence().none {
+                        it.name.endsWith("/libmotomap-mn06.so")
+                    }) { "Old standalone MN06 library must not be packaged" }
+                }
+            }
+        }
+    }
+}
+
 
 // The CI run number is monotonically increasing across builds in this repo.
 // Keep the applicationId unchanged so Android sees a regular app update.
@@ -77,6 +148,9 @@ android {
 
     buildTypes {
         getByName("debug") {
+            // MN06 JNI is built only for ARM64; keep x86_64 frozen for normal
+            // debug navigation. The diagnostic rejects non-ARM64 explicitly.
+            buildConfigField("boolean", "MN06_ENABLED", motoValhallaNext.toString())
             // Keep using the familiar debug artifact, but sign it with the
             // same private key on every CI run once the secrets are configured.
             if (persistentSigning) {
@@ -124,7 +198,21 @@ dependencies {
     implementation("org.json:json:20231013")
     implementation("org.osmdroid:osmdroid-android:6.1.18")
     // Newer upstream prebuilt wrapper (NDK 29 build); must pass APK ELF audit.
-    implementation("io.github.rallista:valhalla-mobile:$motoValhallaMobileVersion")
+    if (motoValhallaNext) {
+        releaseImplementation("io.github.rallista:valhalla-mobile:$motoValhallaMobileVersion")
+        debugImplementation(mn06DebugDependency)
+        // Exact dependencies of the frozen wrapper POM (file AAR has no POM
+        // metadata). Do not downgrade its selected runtime dependencies.
+        debugImplementation("org.jetbrains.kotlin:kotlin-stdlib:2.2.10")
+        debugRuntimeOnly("androidx.core:core-ktx:1.13.1")
+        debugRuntimeOnly("com.squareup.moshi:moshi-kotlin:1.15.1")
+        debugRuntimeOnly("com.squareup.moshi:moshi-adapters:1.15.1")
+        debugRuntimeOnly("io.github.rallista:valhalla-models:0.6.0")
+        debugRuntimeOnly("io.github.rallista:valhalla-models-config:0.6.0")
+        debugRuntimeOnly("com.stadiamaps:osrm-openapi:0.0.10")
+    } else {
+        implementation("io.github.rallista:valhalla-mobile:$motoValhallaMobileVersion")
+    }
     implementation("io.github.rallista:valhalla-models:0.5.2")
     implementation("io.github.rallista:valhalla-models-config:0.5.2")
     implementation("com.stadiamaps:osrm-openapi:0.0.10")
@@ -140,3 +228,4 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }
+
