@@ -7,8 +7,9 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 ## MotoMap Next — MN05c/MN06 laboratorio (18/12/2026)
 
 - [x] MN05c Italia V7: 4.106.642 way verificate (report utente), 2.024.101 sostitutive, SQLite 719,3 MiB; troppo grande per il formato finale, riferimento conservativo.
-- [ ] MN06 debug: integrazione dei tre JNI nello stesso wrapper, nuova build CMake isolata con package vcpkg esistenti, repack ARM64 del frozen AAR senza alterare la distribuzione frozen; task Gradle automatico. Implementato, test sintetici OK, build APK precedente riuscita secondo l'utente; test Samsung bloccato da rtree_i32. Correzione MN06-grid implementata: conversione senza rigenerazione, B-tree ordinario; nuovo APK, conversione nazionale e prova Samsung pendenti. Gate 12/12 PBF oracle, stabilità e misure memoria/tempi. V4/routing/BLE/ESP32 invariati.
-- [ ] MN05d: comprimere/suddividere supplemento geometrico e attributi/ID senza accettare connettività dalla sola prossimità. Misurare risparmio reale.
+- [x] MN06 debug: wrapper ARM64 integrato, grid SQLite standard. Samsung (report utente) 12/12 oracle, 240 ripetizioni esatte, 15.560 segmenti sommati, zero differenze V4. Delta 635,7 MiB, prima query più rapida ma warm p95 Next peggiore in tutte le finestre; nessuna prova live.
+- [ ] MN05d: compattazione lossless E6/ID delta-varint, attributi 18 bit, indice e regole membership invariati; generatore e reader debug implementati, 10 test Python e parity Kotlin 203 vettori OK. Conversione nazionale e nuovo APK/benchmark da eseguire. Confrontare byte, p95 e decode con grid; non promuovere prima di parità completa.
+- [ ] Dopo MN05d: isolare costo parsing JNI testuale/chiavi e cache delle geometrie in ulteriori esperimenti, mantenendo oracle esatto.
 - [ ] Dopo verifica statica: replay, rotonde, layer, SpeedPack/limiti, ricalcolo concorrente, copertura e fallback prima di collegare alle scene live. MapLibre successivo. [Procedura](MOTOMAP_NEXT.md).
 
 ## P0 — Android render offload: collaudo D e fase E (priorità corrente)

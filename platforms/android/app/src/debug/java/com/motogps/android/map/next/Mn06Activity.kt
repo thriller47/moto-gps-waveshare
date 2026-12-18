@@ -22,21 +22,26 @@ class Mn06Activity : Activity() {
     private val worker=Executors.newSingleThreadExecutor()
     private lateinit var status: TextView
     private lateinit var run: Button
+    private lateinit var reference: Button
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(24,32,24,24) }
-        run=Button(this).apply { text="MN06 · Esegui confronto offline" }
+        run=Button(this).apply { text="MN05d · Confronto formato compatto" }
+        reference=Button(this).apply { text="MN06 · Riferimento MN05c" }
         status=TextView(this).apply { text="Solo a banco. Verifica SHA-256, 12 finestre, 20 ripetizioni.\nNon modifica le mappe in uso." }
-        root.addView(run);root.addView(ScrollView(this).apply { addView(status) })
+        root.addView(run);root.addView(reference);root.addView(ScrollView(this).apply { addView(status) })
         setContentView(root)
-        run.setOnClickListener {
-            run.isEnabled=false
-            status.text=""
-            worker.submit {
-                try { test() }
-                catch(t: Throwable){ say("\nERRORE: "+t.javaClass.simpleName+": "+t.message) }
-                finally{runOnUiThread { if(!isDestroyed)run.isEnabled=true }}
-            }
+        run.setOnClickListener { start(MnFormat.COMPACT) }
+        reference.setOnClickListener { start(MnFormat.GRID) }
+    }
+    private fun start(format: MnFormat) {
+        run.isEnabled=false
+        reference.isEnabled=false
+        status.text=""
+        worker.submit {
+            try { test(format) }
+            catch(t: Throwable){ say("\nERRORE: "+t.javaClass.simpleName+": "+t.message) }
+            finally{runOnUiThread { if(!isDestroyed){run.isEnabled=true;reference.isEnabled=true} }}
         }
     }
     private fun say(text: String){runOnUiThread { if(!isDestroyed)status.append(text+"\n") }}
@@ -54,26 +59,32 @@ class Mn06Activity : Activity() {
         fun p(q: Double)=sorted[(ceil(q*sorted.size).toInt()-1).coerceIn(sorted.indices)]
         return JSONObject().put("samples",JSONArray(values)).put("p50",p(.50)).put("p95",p(.95)).put("max",sorted.last())
     }
-    private fun test() {
+    private fun test(format: MnFormat) {
         check(BuildConfig.MN06_ENABLED) { "MN06 non incluso nel rollback Valhalla ufficiale" }
         check(Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a") { "MN06 diagnostica disponibile solo su ARM64" }
         val ext=checkNotNull(getExternalFilesDir(null))
         val root=File(ext,"motomap-next")
         check(root.isDirectory) { "Directory di prova mancante: motomap-next" }
-        val previous=File(root,"mn06-report.json")
+        val previous=File(root,format.reportName)
         if(previous.exists()) {
-            val archive=File(root,"mn06-report.previous-${System.currentTimeMillis()}.json")
+            val archive=File(root,format.reportName.removeSuffix(".json")+".previous-${System.currentTimeMillis()}.json")
             check(previous.renameTo(archive)) { "Impossibile archiviare il precedente report" }
         }
-        val delta=File(root,"italy-v7.mn05c.sqlite")
-        val spec=JSONObject(File(root,"mn05c-report.json").readText())
-        require(spec.optString("schema")==Mn06Provider.SCHEMA &&
+        val delta=File(root,format.dbName)
+        val spec=JSONObject(File(root,format.specName).readText())
+        require(spec.optString("schema")==format.schema &&
                 spec.optString("spatial_index")==Mn06Provider.INDEX) {
-            "Delta RTree non compatibile: convertire in WSL con migrate_grid.py e copiare SQLite + report."
+            "Delta non compatibile con il formato scelto. Copiare database e report corrispondenti."
         }
         require(spec.getBoolean("complete") &&
                 spec.getString("engine")==Mn06Provider.PIN && spec.getString("tar_sha256")==Mn06Provider.TAR &&
                 spec.getString("pbf_sha256")==Mn06Provider.PBF && spec.getInt("rows_verified")==4106642)
+        if(format==MnFormat.COMPACT) {
+            require(spec.optString("geometry_encoding")==MN05D_GEOMETRY && spec.optString("attrs_encoding")==MN05D_ATTRS &&
+                spec.optString("source_grid_sha256")==MN05D_BASELINE && spec.getInt("compact_rows_verified")==4106642 &&
+                spec.getInt("compact_oracle_windows")==12) { "MN05d non verificato o provenienza errata" }
+        }
+        say("Formato: "+format.schema)
         require(delta.length()==spec.getLong("db_bytes"))
         val trialTar=File(root,"valhalla_tiles.tar")
         val tar=if(trialTar.isFile)trialTar else File(ext,"routing/valhalla_tiles.tar")
@@ -90,7 +101,7 @@ class Mn06Activity : Activity() {
         val results=JSONArray()
         var passed=0
         var openMs=0.0
-        Mn06Provider.open(tar,delta).use { provider ->
+        Mn06Provider.open(tar,delta,format).use { provider ->
             openMs=(System.nanoTime()-openStart)/1e6
             for(i in 0 until oracle.length()) {
                 check(!Thread.currentThread().isInterrupted)
@@ -98,7 +109,7 @@ class Mn06Activity : Activity() {
                 val box=MnBox(q.getInt(0),q.getInt(1),q.getInt(2),q.getInt(3))
                 val name=win.getString("name")
                 repository.clearTileCache()
-                val native=ArrayList<Double>();val merge=ArrayList<Double>();val full=ArrayList<Double>();val legacy=ArrayList<Double>()
+                val native=ArrayList<Double>();val merge=ArrayList<Double>();val decode=ArrayList<Double>();val full=ArrayList<Double>();val legacy=ArrayList<Double>()
                 var nextKeys=emptySet<String>();var legacyKeys=emptySet<String>()
                 var firstNext=0.0;var firstLegacy=0.0
                 var graph=0;var replacements=0;var suppressed=0;var excluded=0
@@ -109,7 +120,7 @@ class Mn06Activity : Activity() {
                     fun next(){
                         val t=System.nanoTime();val x=provider.query(box);val elapsed=(System.nanoTime()-t)/1e6
                         if(rep==0){nextKeys=x.keys;firstNext=elapsed;graph=x.graphRecords;replacements=x.replacementWays;suppressed=x.suppressedRecords;excluded=x.excludedRecords}
-                        else{stable=stable && nextKeys==x.keys;native.add(x.nativeMs);merge.add(x.mergeMs);full.add(elapsed)}
+                        else{stable=stable && nextKeys==x.keys;native.add(x.nativeMs);merge.add(x.mergeMs);decode.add(x.decodeMs);full.add(elapsed)}
                     }
                     fun old(){
                         val t=System.nanoTime()
@@ -132,7 +143,7 @@ class Mn06Activity : Activity() {
                     .put("only_v4_examples",JSONArray(missingV4.sorted().take(10))).put("only_next_examples",JSONArray(extraV4.sorted().take(10)))
                     .put("first_next_ms",firstNext).put("first_v4_ms",firstLegacy)
                     .put("warm_next_ms",stats(full)).put("warm_v4_ms",stats(legacy))
-                    .put("warm_native_ms",stats(native)).put("warm_merge_ms",stats(merge))
+                    .put("warm_native_ms",stats(native)).put("warm_merge_ms",stats(merge)).put("warm_delta_decode_ms",stats(decode))
                     .put("graph_records",graph).put("replacement_ways",replacements)
                     .put("suppressed_graph_records",suppressed).put("excluded_graph_records",excluded)
                     .put("process_pss_kib",Debug.getPss())
@@ -142,15 +153,20 @@ class Mn06Activity : Activity() {
                     "%.2f/%.2f ms".format(stats(full).getDouble("p95"),stats(legacy).getDouble("p95")))
             }
         }
-        val report=JSONObject().put("schema","mn06-shadow-1").put("complete",true)
+        val report=JSONObject().put("schema",if(format==MnFormat.COMPACT) "mn05d-shadow-1" else "mn06-shadow-1")
+            .put("archive_schema",format.schema)
+            .put("geometry_encoding",if(format==MnFormat.COMPACT) MN05D_GEOMETRY else "e6-id-fixed16")
+            .put("attrs_encoding",if(format==MnFormat.COMPACT) MN05D_ATTRS else "sqlite-columns")
+            .put("source_grid_sha256",if(format==MnFormat.COMPACT) MN05D_BASELINE else spec.getString("db_sha256"))
+            .put("pbf_sha256",Mn06Provider.PBF).put("complete",true)
             .put("wrapper_mode","integrated-arm64").put("oracle_passed",passed).put("oracle_total",oracle.length()).put("tar_sha256",Mn06Provider.TAR)
             .put("spatial_index",Mn06Provider.INDEX).put("db_sha256",spec.getString("db_sha256")).put("data_bytes",tar.length()+delta.length())
             .put("tar_bytes",tar.length()).put("delta_bytes",delta.length())
             .put("hash_ms",hashMs).put("reader_open_ms",openMs).put("process_pss_before_kib",pss0)
             .put("process_pss_after_kib",Debug.getPss()).put("windows",results)
             .put("limitations","No OS-cache reset, no live route/BLE; installed v4 may come from different extract. PSS is whole process, not isolated delta.")
-        val out=File(root,"mn06-report.json")
-        val tmp=File(root,"mn06-report.json.partial")
+        val out=File(root,format.reportName)
+        val tmp=File(root,format.reportName+".partial")
         tmp.writeText(report.toString(2));check(tmp.renameTo(out))
         say("Fine: $passed/${oracle.length()} oracle OK. Report: ${out.name}.")
     }

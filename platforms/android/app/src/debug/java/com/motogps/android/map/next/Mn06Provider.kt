@@ -3,8 +3,6 @@ package com.motogps.android.map.next
 import android.database.sqlite.SQLiteDatabase
 import com.motogps.android.map.MapRoadSegment
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.security.MessageDigest
 import kotlin.math.max
 import kotlin.math.min
@@ -78,29 +76,33 @@ internal fun v4Keys(roads: List<MapRoadSegment>, box: MnBox): Set<String> {
 }
 internal data class MnResult(val keys: Set<String>,val graphRecords: Int,val replacementWays: Int,
                              val suppressedRecords: Int,val excludedRecords: Int,
-                             val nativeMs: Double,val mergeMs: Double)
+                             val nativeMs: Double,val mergeMs: Double,val decodeMs: Double)
 private data class Raw(val way: Long,val ids: String,val coordinates: List<String>)
 
 /** Debug-only shadow provider. Returns exact segment keys, not live navigation roads. */
 internal class Mn06Provider private constructor(
     private val reader: Mn06Native,
-    private val db: SQLiteDatabase
+    private val db: SQLiteDatabase,
+    private val format: MnFormat
 ): AutoCloseable {
     companion object {
         const val PIN="abbd278e78696df3ddb40388db770369ba7d7d19"
         const val TAR="a2fbde33657af3c79998cca0bf635d35a66342f50c84f4bcd6e711260db7a0ed"
         const val PBF="3ef9eef64d95d1190f85b6ab457c15b38003a75113ab9adad483c95e4f27ade4"
-        const val SCHEMA="mn05c-exact-grid-1"
         const val INDEX="grid-e6-20000-v1"
-        fun open(tar: File, delta: File): Mn06Provider {
+        fun open(tar: File, delta: File, format: MnFormat): Mn06Provider {
             val db=SQLiteDatabase.openDatabase(delta.absolutePath,null,SQLiteDatabase.OPEN_READONLY)
             try {
-                check(db.version == 2) { "Serve il delta MN05c convertito con migrate_grid.py" }
+                check(db.version == format.version) { "Versione database diversa dal formato selezionato" }
                 val meta=mutableMapOf<String,String>()
                 db.rawQuery("SELECT key,value FROM meta",null).use { c -> while(c.moveToNext()) meta[c.getString(0)]=c.getString(1) }
-                check(meta["schema"]==SCHEMA && meta["spatial_index"]==INDEX && meta["complete"]=="1" && meta["engine"]==PIN &&
-                      meta["tar_sha256"]==TAR && meta["pbf_sha256"]==PBF) { "Wrong or incomplete MN05c archive" }
-                return Mn06Provider(Mn06Native(tar.absolutePath),db)
+                check(meta["schema"]==format.schema && meta["spatial_index"]==INDEX && meta["complete"]=="1" && meta["engine"]==PIN &&
+                      meta["tar_sha256"]==TAR && meta["pbf_sha256"]==PBF) { "Wrong or incomplete Next archive" }
+                if(format==MnFormat.COMPACT) {
+                    check(meta["geometry_encoding"]==MN05D_GEOMETRY && meta["attrs_encoding"]==MN05D_ATTRS &&
+                          meta["source_grid_sha256"]==MN05D_BASELINE) { "Wrong MN05d encoding or source" }
+                }
+                return Mn06Provider(Mn06Native(tar.absolutePath),db,format)
             } catch(t: Throwable) { db.close();throw t }
         }
     }
@@ -113,15 +115,17 @@ internal class Mn06Provider private constructor(
             Raw(f[0].toLong(),f[1],f.subList(2,f.size))
         }.toList()
         val attrs=HashMap<Long,MnAttrs>()
+        val compact=format==MnFormat.COMPACT
         // Membership is global by way, NOT limited to the spatial query.
         // This is essential: a replaced graph record is never an additive road.
         for (ids in raw.map { it.way }.distinct().chunked(400)) {
             if (ids.isEmpty()) continue
-            val sql="SELECT way,cls,speed,known,layer,junction,geom IS NOT NULL FROM ways WHERE way IN ("+
+            val attrColumns=if(compact) "attrs" else "cls,speed,known,layer,junction"
+            val sql="SELECT way,$attrColumns,geom IS NOT NULL FROM ways WHERE way IN ("+
                 ids.joinToString(",") { "?" }+")"
             db.rawQuery(sql,ids.map { it.toString() }.toTypedArray()).use { c ->
-                while(c.moveToNext()) attrs[c.getLong(0)]=MnAttrs(c.getInt(1),c.getInt(2),c.getInt(3)==1,
-                    c.getInt(4),c.getInt(5),c.getInt(6)==1)
+                while(c.moveToNext()) attrs[c.getLong(0)]=if(compact) unpackMnAttrs(c.getInt(1),c.getInt(2)==1)
+                    else MnAttrs(c.getInt(1),c.getInt(2),c.getInt(3)==1,c.getInt(4),c.getInt(5),c.getInt(6)==1)
             }
         }
         val out=HashSet<String>()
@@ -138,7 +142,8 @@ internal class Mn06Provider private constructor(
             addSegments(out,r.way,pts,a,box)
         }
         val cells=gridCells(box)
-        val columns="SELECT w.way,w.cls,w.speed,w.known,w.layer,w.junction,w.geom"
+        val columns=if(compact) "SELECT w.way,w.attrs,w.geom"
+            else "SELECT w.way,w.cls,w.speed,w.known,w.layer,w.junction,w.geom"
         // Giant windows deliberately fall back to the exact bbox scan, never truncate.
         val source=if(cells==null) "$columns FROM spatial s JOIN ways w ON w.way=s.way"
             else "WITH candidate(way) AS (SELECT way FROM spatial_grid WHERE cell IN ("+
@@ -147,19 +152,21 @@ internal class Mn06Provider private constructor(
         val sql="$source WHERE s.minX<=? AND s.maxX>=? AND s.minY<=? AND s.maxY>=?"
         val args=cells.orEmpty().map { it.toString() }+
             listOf(box.e.toString(),box.w.toString(),box.n.toString(),box.s.toString())
+        var decodeNs=0L
         db.rawQuery(sql,args.toTypedArray()).use { c ->
             while(c.moveToNext()){
                 val way=c.getLong(0)
-                val a=MnAttrs(c.getInt(1),c.getInt(2),c.getInt(3)==1,c.getInt(4),c.getInt(5),true)
-                val bytes=c.getBlob(6);require(bytes.size in 32..2400000 && bytes.size%16==0)
-                val b=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-                val pts=ArrayList<MnPoint>(bytes.size/16)
-                while(b.hasRemaining()) pts.add(MnPoint(b.int,b.int,b.long))
+                val a=if(compact) unpackMnAttrs(c.getInt(1),true)
+                    else MnAttrs(c.getInt(1),c.getInt(2),c.getInt(3)==1,c.getInt(4),c.getInt(5),true)
+                val bytes=c.getBlob(if(compact) 2 else 6)
+                val decodeStart=System.nanoTime()
+                val pts=if(compact) decodeMn05d(bytes) else decodeMn05c(bytes)
+                decodeNs+=System.nanoTime()-decodeStart
                 addSegments(out,way,pts,a,box);replaced++
             }
         }
         return MnResult(out,raw.size,replaced,suppressed,excluded,
-            (t1-t0)/1e6,(System.nanoTime()-t1)/1e6)
+            (t1-t0)/1e6,(System.nanoTime()-t1)/1e6,decodeNs/1e6)
     }
     override fun close(){try{reader.close()}finally{db.close()}}
 }
