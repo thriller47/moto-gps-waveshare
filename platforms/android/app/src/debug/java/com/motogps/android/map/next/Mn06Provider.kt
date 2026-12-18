@@ -118,11 +118,12 @@ internal class Mn06Provider private constructor(
               profile: Boolean = false): MnResult<String> =
         queryInternal(box,transport,profile,::addSegments)
 
-    fun queryStructured(box: MnBox): MnResult<MnSegmentKey> =
-        queryInternal(box,MnTransport.BINARY,true,::addStructuredSegments)
+    fun queryStructured(box: MnBox, membershipCache: MnMembershipCache? = null): MnResult<MnSegmentKey> =
+        queryInternal(box,MnTransport.BINARY,true,::addStructuredSegments,membershipCache)
 
     private fun <K> queryInternal(box: MnBox, transport: MnTransport, profile: Boolean,
-        add: (MutableSet<K>, Long, List<MnPoint>, MnAttrs, MnBox) -> Unit): MnResult<K> {
+        add: (MutableSet<K>, Long, List<MnPoint>, MnAttrs, MnBox) -> Unit,
+        membershipCache: MnMembershipCache? = null): MnResult<K> {
         val t0=System.nanoTime()
         val raw: List<MnRawRecord>
         val wireBytes: Int
@@ -143,7 +144,10 @@ internal class Mn06Provider private constructor(
         val compact=format==MnFormat.COMPACT
         // Membership is global by way, NOT limited to the spatial query.
         // This is essential: a replaced graph record is never an additive road.
-        for (ids in raw.map { it.way }.distinct().chunked(400)) {
+        val distinctWays=raw.map { it.way }.distinct()
+        val unresolved=if(membershipCache==null) distinctWays
+            else distinctWays.filterNot { membershipCache.resolve(it,attrs) }
+        for (ids in unresolved.chunked(400)) {
             if (ids.isEmpty()) continue
             val attrColumns=if(compact) "attrs" else "cls,speed,known,layer,junction"
             val sql="SELECT way,$attrColumns,geom IS NOT NULL FROM ways WHERE way IN ("+
@@ -152,6 +156,7 @@ internal class Mn06Provider private constructor(
                 while(c.moveToNext()) attrs[c.getLong(0)]=if(compact) unpackMnAttrs(c.getInt(1),c.getInt(2)==1)
                     else MnAttrs(c.getInt(1),c.getInt(2),c.getInt(3)==1,c.getInt(4),c.getInt(5),c.getInt(6)==1)
             }
+            if(membershipCache!=null) for(way in ids) membershipCache.remember(way,attrs[way])
         }
         val tMembership=System.nanoTime()
         val out=HashSet<K>()

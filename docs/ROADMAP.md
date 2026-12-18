@@ -10,8 +10,8 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 - [x] MN06 debug: wrapper ARM64 integrato, grid SQLite standard. Samsung (report utente) 12/12 oracle, 240 ripetizioni esatte, 15.560 segmenti sommati, zero differenze V4. Delta 635,7 MiB, prima query più rapida ma warm p95 Next peggiore in tutte le finestre; nessuna prova live.
 - [x] MN05d: conversione nazionale e benchmark Samsung, 330,0 MiB (-48,1% dal grid), 12/12 oracle, 240 ripetizioni, zero differenze v4. Warm p95 mediana relativa +1,2%, Sestriere 1500 +17,8% da ripetere. No live.
 - [x] MN07a: Samsung (report utente), 12/12 oracle/raw, 240/240 coppie esatte, binario più rapido 227/240, -19,6% mediana p95 relativo, -35,3% byte wire. Nessuna prova live.
-- [ ] MN07b/c: implementato A/B binario/stringa vs chiavi strutturate e clipping scalare; test sintetici JVM passati, APK e report Samsung pendenti.
-- [ ] MN07d: cache geometrie e benchmark con posizione in movimento, una modifica alla volta e oracle esatto.
+- [x] MN07b/c: collaudato sul Samsung, 12/12 oracle/raw, 240/240 coppie; Cuneo 1500 -56,3%, denso 1500 -54,6% p95 nello stesso A/B.
+- [ ] MN07d: implementato A/B cache finestra/strisce + membership LRU, 480 coppie sintetiche sul Samsung da eseguire; 120 coppie host OK. Gate parità e p95 inclusi refill/salti.
 - [ ] Dopo verifica statica: replay, rotonde, layer, SpeedPack/limiti, ricalcolo concorrente, copertura e fallback prima di collegare alle scene live. MapLibre successivo. [Procedura](MOTOMAP_NEXT.md).
 
 ## P0 — Android render offload: collaudo D e fase E (priorità corrente)

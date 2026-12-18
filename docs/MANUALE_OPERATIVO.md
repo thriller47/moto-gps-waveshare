@@ -2,9 +2,13 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
-## MotoMap Next — MN07b/c Android (18/12/2026)
+## MotoMap Next — MN07d Android (18/12/2026)
 
-MN07a positivo sul Samsung (12/12 oracle/raw e 240 coppie esatte). MN07b/c conserva il binario e le mappe già installate; ottimizza solo la fusione debug Kotlin. Usare `moto-android motomap-next`, stesso comando ADB di avvio della Mn06Activity, selezionare **MN07b/c · A/B chiavi strutturate** e recuperare `mn07bc-android-report.json`. [Comandi completi](MOTOMAP_NEXT.md#6--mn07bc-fusione-geometrica-ab). Nessun aggiornamento ESP32, rigenerazione mappe o sostituzione routing. APK e test telefono nuovi pendenti.
+MN07b/c collaudato su Samsung; MN07d prova cache geometrica e membership durante 480 spostamenti sintetici. Usare `moto-android motomap-next`, avviare Mn06Activity via ADB, selezionare **MN07d · A/B cache in movimento**, recuperare `C:\MotoGPS\mn07d-android-report.json`. [Comandi e gate](MOTOMAP_NEXT.md#7--mn07d-cache-in-movimento-ab). Nessun aggiornamento mappe/JNI/ESP32. Test reale MN07d pendente.
+
+## MotoMap Next — MN07b/c Android (18/12/2026, storico)
+
+MN07a positivo sul Samsung (12/12 oracle/raw e 240 coppie esatte). MN07b/c conserva il binario e le mappe già installate; ottimizza solo la fusione debug Kotlin. Usare `moto-android motomap-next`, stesso comando ADB di avvio della Mn06Activity, selezionare **MN07b/c · A/B chiavi strutturate** e recuperare `mn07bc-android-report.json`. [Comandi completi](MOTOMAP_NEXT.md#6--mn07bc-fusione-geometrica-ab). Nessun aggiornamento ESP32, rigenerazione mappe o sostituzione routing. Test telefono successivamente positivo (12/12 oracle/raw, 240/240 esatte).
 
 ## MotoMap Next — MN07a Android (18/12/2026, storico)
 

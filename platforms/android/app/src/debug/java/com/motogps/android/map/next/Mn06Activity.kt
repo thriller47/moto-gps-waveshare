@@ -27,31 +27,35 @@ class Mn06Activity : Activity() {
     private lateinit var reference: Button
     private lateinit var binary: Button
     private lateinit var structured: Button
+    private lateinit var motion: Button
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(24,32,24,24) }
+        motion=Button(this).apply { text="MN07d · A/B cache in movimento" }
         structured=Button(this).apply { text="MN07b/c · A/B chiavi strutturate" }
         binary=Button(this).apply { text="MN07a · A/B testo vs binario" }
         run=Button(this).apply { text="MN05d · Confronto formato compatto" }
         reference=Button(this).apply { text="MN06 · Riferimento MN05c" }
         status=TextView(this).apply { text="Solo a banco. Verifica SHA-256, 12 finestre, 20 ripetizioni.\nNon modifica le mappe in uso." }
-        root.addView(structured);root.addView(binary);root.addView(run);root.addView(reference);root.addView(ScrollView(this).apply { addView(status) })
+        root.addView(motion);root.addView(structured);root.addView(binary);root.addView(run);root.addView(reference);root.addView(ScrollView(this).apply { addView(status) })
         setContentView(root)
+        motion.setOnClickListener { start(MnFormat.COMPACT,true,true,true) }
         structured.setOnClickListener { start(MnFormat.COMPACT,true,true) }
         binary.setOnClickListener { start(MnFormat.COMPACT,true) }
         run.setOnClickListener { start(MnFormat.COMPACT) }
         reference.setOnClickListener { start(MnFormat.GRID) }
     }
-    private fun start(format: MnFormat, paired: Boolean=false, optimized: Boolean=false) {
+    private fun start(format: MnFormat, paired: Boolean=false, optimized: Boolean=false, moving: Boolean=false) {
+        motion.isEnabled=false
         structured.isEnabled=false
         binary.isEnabled=false
         run.isEnabled=false
         reference.isEnabled=false
         status.text=""
         worker.submit {
-            try { test(format,paired,optimized) }
+            try { test(format,paired,optimized,moving) }
             catch(t: Throwable){ say("\nERRORE: "+t.javaClass.simpleName+": "+t.message) }
-            finally{runOnUiThread { if(!isDestroyed){structured.isEnabled=true;binary.isEnabled=true;run.isEnabled=true;reference.isEnabled=true} }}
+            finally{runOnUiThread { if(!isDestroyed){motion.isEnabled=true;structured.isEnabled=true;binary.isEnabled=true;run.isEnabled=true;reference.isEnabled=true} }}
         }
     }
     private fun say(text: String){runOnUiThread { if(!isDestroyed)status.append(text+"\n") }}
@@ -69,13 +73,13 @@ class Mn06Activity : Activity() {
         fun p(q: Double)=sorted[(ceil(q*sorted.size).toInt()-1).coerceIn(sorted.indices)]
         return JSONObject().put("samples",JSONArray(values)).put("p50",p(.50)).put("p95",p(.95)).put("max",sorted.last())
     }
-    private fun test(format: MnFormat, paired: Boolean, optimized: Boolean) {
+    private fun test(format: MnFormat, paired: Boolean, optimized: Boolean, moving: Boolean) {
         check(BuildConfig.MN06_ENABLED) { "MN06 non incluso nel rollback Valhalla ufficiale" }
         check(Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a") { "MN06 diagnostica disponibile solo su ARM64" }
         val ext=checkNotNull(getExternalFilesDir(null))
         val root=File(ext,"motomap-next")
         check(root.isDirectory) { "Directory di prova mancante: motomap-next" }
-        val reportName=if(optimized) "mn07bc-android-report.json" else if(paired) "mn07a-android-report.json" else format.reportName
+        val reportName=if(moving) "mn07d-android-report.json" else if(optimized) "mn07bc-android-report.json" else if(paired) "mn07a-android-report.json" else format.reportName
         val previous=File(root,reportName)
         if(previous.exists()) {
             val archive=File(root,reportName.removeSuffix(".json")+".previous-${System.currentTimeMillis()}.json")
@@ -110,7 +114,8 @@ class Mn06Activity : Activity() {
             require(format==MnFormat.COMPACT && spec.getString("db_sha256")==MN07_COMPACT_SHA) {
                 "MN07a richiede lo stesso MN05d del benchmark precedente."
             }
-            if(optimized) compareGeometry(root,tar,delta,spec,oracle,hashMs,reportName)
+            if(moving) compareMotion(root,tar,delta,spec,oracle,hashMs,reportName)
+            else if(optimized) compareGeometry(root,tar,delta,spec,oracle,hashMs,reportName)
             else compareTransports(root,tar,delta,spec,oracle,hashMs,reportName)
             return
         }
@@ -400,6 +405,125 @@ class Mn06Activity : Activity() {
         val tmp=File(root,reportName+".partial")
         tmp.writeText(report.toString(2));check(tmp.renameTo(File(root,reportName)))
         say("Fine MN07b/c: $passed/${oracle.length()} oracle, $exactWarmPairs/${oracle.length()*20} coppie warm. Report: $reportName.")
+    }
+    private fun compareMotion(root: File,tar: File,delta: File,spec: JSONObject,oracle: JSONArray,
+                              hashMs: Double,reportName: String) {
+        val pss0=Debug.getPss()
+        val openStart=System.nanoTime()
+        var openMs=0.0
+        val results=JSONArray()
+        var oraclePassed=0;var exactTotal=0;var pairTotal=0
+        var rawPassed=0;var loadsTotal=0;var peakKeys=0;var hitTotal=0
+        var baselineWireTotal=0L;var cacheWireTotal=0L
+        Mn06Provider.open(tar,delta,MnFormat.COMPACT).use { provider ->
+            openMs=(System.nanoTime()-openStart)/1e6
+            for(i in 0 until oracle.length()) {
+                check(!Thread.currentThread().isInterrupted)
+                val win=oracle.getJSONObject(i);val q=win.getJSONArray("box")
+                val box=MnBox(q.getInt(0),q.getInt(1),q.getInt(2),q.getInt(3))
+                val name=win.getString("name")
+                val expected=win.getString("sha256");val count=win.getInt("count")
+                val membership=MnMembershipCache()
+                val cache=MnMotionCache({ region ->
+                    val x=provider.queryStructured(region,membership)
+                    MnMotionLoad(x.keys,x.wireBytes,x.nativeMs,x.membershipMs)
+                })
+                val steps=motionSteps(box)
+                val rows=JSONArray()
+                val baseline=ArrayList<Double>();val cached=ArrayList<Double>();val differences=ArrayList<Double>()
+                val hitTimes=ArrayList<Double>();val loadTimes=ArrayList<Double>()
+                val modes=linkedMapOf<String,Int>()
+                var exact=0;var anchorOk=true;var anchorChecks=0
+                var sources=0;var maxKeys=0;var maxAttrs=0
+                var baseWire=0L;var cacheWire=0L
+                for((j,step) in steps.withIndex()) {
+                    check(!Thread.currentThread().isInterrupted)
+                    fun direct(): Pair<MnResult<MnSegmentKey>,Double> {
+                        val t=System.nanoTime();val x=provider.queryStructured(step.box)
+                        return x to (System.nanoTime()-t)/1e6
+                    }
+                    fun increment(): Pair<MnMotionResult,Double> {
+                        val t=System.nanoTime();val x=cache.query(step.box)
+                        return x to (System.nanoTime()-t)/1e6
+                    }
+                    val a: Pair<MnResult<MnSegmentKey>,Double>
+                    val b: Pair<MnMotionResult,Double>
+                    if((i+j)%2==0){a=direct();b=increment()}else{b=increment();a=direct()}
+                    val ax=a.first;val bx=b.first
+                    val same=ax.keys==bx.keys
+                    if(same)exact++
+                    if(step.box==box) {
+                        anchorChecks++
+                        anchorOk=anchorOk && ax.keys.size==count && bx.keys.size==count &&
+                            digest(canonicalKeys(ax.keys))==expected && digest(canonicalKeys(bx.keys))==expected
+                    }
+                    baseline.add(a.second);cached.add(b.second);differences.add(b.second-a.second)
+                    if(bx.loads==0)hitTimes.add(b.second)else loadTimes.add(b.second)
+                    modes[bx.mode]=(modes[bx.mode]?:0)+1
+                    sources+=bx.loads;maxKeys=maxOf(maxKeys,bx.retainedKeys);maxAttrs=maxOf(maxAttrs,membership.size)
+                    baseWire+=ax.wireBytes;cacheWire+=bx.wireBytes
+                    val r=JSONObject().put("step",j).put("phase",step.name)
+                        .put("box",JSONArray(listOf(step.box.w,step.box.s,step.box.e,step.box.n)))
+                        .put("mode",bx.mode).put("baseline_ms",a.second).put("cached_ms",b.second)
+                        .put("baseline_native_ms",ax.nativeMs).put("cached_native_ms",bx.nativeMs)
+                        .put("baseline_membership_ms",ax.membershipMs).put("cached_membership_ms",bx.membershipMs)
+                        .put("baseline_wire_bytes",ax.wireBytes).put("cached_wire_bytes",bx.wireBytes)
+                        .put("source_queries",bx.loads).put("retained_keys",bx.retainedKeys)
+                        .put("membership_entries",membership.size).put("baseline_count",ax.keys.size)
+                        .put("cached_count",bx.keys.size).put("exact",same)
+                    if(!same) {
+                        val missing=ax.keys-bx.keys;val extra=bx.keys-ax.keys
+                        r.put("missing_count",missing.size).put("extra_count",extra.size)
+                            .put("missing_examples",JSONArray(missing.take(5).map { it.canonicalLine() }))
+                            .put("extra_examples",JSONArray(extra.take(5).map { it.canonicalLine() }))
+                    }
+                    rows.put(r)
+                }
+                val wire=provider.auditWire(box)
+                if(wire.exact)rawPassed++
+                val ok=anchorChecks>=3 && anchorOk && exact==steps.size && wire.exact
+                if(ok)oraclePassed++
+                exactTotal+=exact;pairTotal+=steps.size;loadsTotal+=sources;hitTotal+=hitTimes.size
+                peakKeys=maxOf(peakKeys,maxKeys);baselineWireTotal+=baseWire;cacheWireTotal+=cacheWire
+                val modeCounts=JSONObject();for((k,v) in modes)modeCounts.put(k,v)
+                val row=JSONObject().put("name",name).put("oracle_count",count).put("oracle_sha256",expected)
+                    .put("oracle_pass",ok).put("anchor_oracle_pass",anchorOk).put("anchor_checks",anchorChecks)
+                    .put("raw_wire_exact",wire.exact).put("exact_pairs",exact).put("total_pairs",steps.size)
+                    .put("mode_counts",modeCounts).put("baseline_source_queries",steps.size).put("cached_source_queries",sources)
+                    .put("baseline_wire_bytes",baseWire).put("cached_wire_bytes",cacheWire)
+                    .put("retained_keys_peak",maxKeys).put("membership_entries_peak",maxAttrs)
+                    .put("membership_hits",membership.hits).put("membership_misses",membership.misses)
+                    .put("membership_evictions",membership.evictions)
+                    .put("first_baseline_ms",baseline.first()).put("first_cached_ms",cached.first())
+                    .put("all_baseline_ms",stats(baseline)).put("all_cached_ms",stats(cached))
+                    .put("moving_baseline_ms",stats(baseline.drop(1))).put("moving_cached_ms",stats(cached.drop(1)))
+                    .put("all_paired_cached_minus_baseline_ms",stats(differences))
+                    .put("baseline_total_ms",baseline.sum()).put("cached_total_ms",cached.sum())
+                    .put("process_pss_kib",Debug.getPss()).put("steps",rows)
+                if(hitTimes.isNotEmpty())row.put("cache_hit_ms",stats(hitTimes))
+                if(loadTimes.isNotEmpty())row.put("cache_load_ms",stats(loadTimes))
+                results.put(row)
+                say("$name: $exact/${steps.size} coppie; "+(if(ok)"OK" else "MISMATCH")+
+                    "; $sources query cache; p95 integrale/cache "+
+                    "%.2f/%.2f ms".format(stats(baseline).getDouble("p95"),stats(cached).getDouble("p95")))
+            }
+        }
+        val report=JSONObject().put("schema","mn07d-motion-ab-1").put("complete",true)
+            .put("archive_schema",MnFormat.COMPACT.schema).put("db_sha256",spec.getString("db_sha256"))
+            .put("tar_sha256",Mn06Provider.TAR).put("pbf_sha256",Mn06Provider.PBF).put("wire_format","mn07-le-v1")
+            .put("oracle_passed",oraclePassed).put("oracle_total",oracle.length()).put("raw_wire_passed",rawPassed)
+            .put("exact_pairs",exactTotal).put("total_pairs",pairTotal).put("cache_hit_steps",hitTotal)
+            .put("cached_source_queries",loadsTotal).put("baseline_source_queries",pairTotal)
+            .put("baseline_wire_bytes",baselineWireTotal).put("cached_wire_bytes",cacheWireTotal)
+            .put("retained_keys_peak",peakKeys).put("retained_keys_cap",MN07D_MAX_KEYS)
+            .put("pad_x_e6",MN07D_PAD_X).put("pad_y_e6",MN07D_PAD_Y).put("membership_cap",8192)
+            .put("tar_bytes",tar.length()).put("delta_bytes",delta.length())
+            .put("hash_ms",hashMs).put("reader_open_ms",openMs).put("process_pss_before_kib",pss0)
+            .put("process_pss_after_kib",Debug.getPss()).put("windows",results)
+            .put("limitations","Synthetic translations/zoom/jump, not GPS replay. Cache and membership reset per window; same immutable reader/SQLite used by alternating arms, not OS-cold or independent memory. All misses, initial fill and jumps included. Direct comparison is MN07b/c structured keys; original PBF oracle only at anchor; shifted windows compare direct, not independent OSM ground truth. Cache mismatches counted, never hidden by parity fallback. No live, routing concurrency, energy or FPS test.")
+        val tmp=File(root,reportName+".partial")
+        tmp.writeText(report.toString(2));check(tmp.renameTo(File(root,reportName)))
+        say("Fine MN07d: $oraclePassed/${oracle.length()} finestre, $exactTotal/$pairTotal coppie; report $reportName.")
     }
     override fun onDestroy(){worker.shutdownNow();super.onDestroy()}
 }

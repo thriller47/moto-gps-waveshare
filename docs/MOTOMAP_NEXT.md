@@ -1,4 +1,4 @@
-# MotoMap Next — MN05c / MN06 / MN05d / MN07a / MN07b/c Android (18/12/2026)
+# MotoMap Next — MN05c / MN06 / MN05d / MN07a / MN07b/c / MN07d Android (18/12/2026)
 
 **Laboratorio: non sostituisce le mappe correnti.** Nessuna modifica ESP32, BLE, routing attivo, renderer o MapLibre. Ramo `motomap-next` da `android-render-offload@41c379ba01cd921225f4c27c3da303014b326bff` per confrontare lo stesso renderer; `valhalla` resta l'unica integrazione stabile. Il nome è scelto per il comando esistente del launcher e non è fra i trigger push di Project Build. Non fare merge o CI finché autorizzati.
 
@@ -201,6 +201,25 @@ A banco, modalità aereo e navigazione non attiva, scegliere **MN07b/c · A/B ch
 ~~~
 
 Gate: 12/12 oracle e raw, 240/240 coppie esatte, stessa membership/conteggi, confrontare p95 e delta accoppiato. Obiettivo auspicato ≥15% p95 urbano contro MN07a nella stessa sessione; verificare anche query+canonicalizzazione, perché l'oracle usa stringhe ma il futuro provider live non deve serializzarle. Nessuna modifica al wrapper o ai dati. Test sintetici JVM con stub passati; APK e test reale pendenti. Solo dopo valutare cache MN07d/replay/movimento/concorrenza routing.
+
+## 7 — MN07d: cache in movimento A/B
+
+MN07b/c collaudato sul Samsung: 12/12 oracle/raw, 240/240 esatte; Cuneo 1500 52,80→23,05 ms, zona densa 43,14→19,59 ms. MN07d confronta il provider strutturato integrale con cache a finestra: margine 2500 E6 lon/1800 E6 lat (circa 200 m in Italia), recupero sole strisce scoperte con halo 1 E6, max 50.000 chiavi trattenute, LRU membership 8.192 way (anche assenti). I limiti sono sui dati conservati e non garantiscono picco heap. Cache separata per ogni scenario e stesso reader/DB; niente cache persistente, import o JNI nuovi.
+
+**Solo banco, nessuna rigenerazione mappe né ESP32.** Da PowerShell:
+~~~powershell
+moto-android motomap-next
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+$serial = "R5CXA3SF4QT"
+$remote = "/sdcard/Android/data/com.motogps.android/files/motomap-next"
+& $adb -s $serial shell am force-stop com.motogps.android
+& $adb -s $serial shell am start -n com.motogps.android/com.motogps.android.map.next.Mn06Activity
+~~~
+Selezionare **MN07d · A/B cache in movimento**, modalità aereo e navigazione ferma. Attendere il riepilogo, poi:
+~~~powershell
+& $adb -s $serial pull "$remote/mn07d-android-report.json" "C:\MotoGPS\mn07d-android-report.json"
+~~~
+Inviare il JSON. 12 scenari, 40 passi ciascuno (480 coppie), spostamento sintetico, cambio direzione/zoom, salto e rientro. Il primo carico, i miss e i salti entrano tutti nelle misure; confronto set strutturati senza conversione diagnostica nel timer. Anchor originale/ritorno/sosta confrontati anche con digest PBF; gli altri passi hanno come riferimento la query integrale, non ground truth OSM indipendente. Gate: 480/480 coppie esatte, 12/12 finestre e raw anchor; misurare tempo totale, p95/max con e senza hit, query sorgente, byte, cap e PSS (processo intero condiviso). Un buon p50 non basta se i refill hanno picchi inaccettabili. Se i bin nativi non sono monotoni o il provider fallisce su finestre espanse, analizzare prima di qualsiasi uso live. Prova synth JVM passata; benchmark Android, replay reale e concorrenza routing pendenti.
 
 ## Verifiche svolte / da svolgere
 
