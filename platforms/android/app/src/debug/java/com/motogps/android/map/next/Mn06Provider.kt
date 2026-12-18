@@ -10,6 +10,17 @@ import kotlin.math.max
 import kotlin.math.min
 
 internal data class MnBox(val w: Int, val s: Int, val e: Int, val n: Int)
+// The integer grid is only a candidate index; clipping and IDs stay exact.
+internal fun gridCells(box: MnBox, cap: Int = 400): List<Int>? {
+    require(box.w in -180000000..box.e && box.e <= 180000000 &&
+            box.s in -90000000..box.n && box.n <= 90000000)
+    val x0 = (box.w + 180000000) / 20000
+    val x1 = (box.e + 180000000) / 20000
+    val y0 = (box.s + 90000000) / 20000
+    val y1 = (box.n + 90000000) / 20000
+    if ((x1-x0+1).toLong() * (y1-y0+1) > cap) return null
+    return (x0..x1).flatMap { x -> (y0..y1).map { y -> x*9001+y } }
+}
 internal data class MnPoint(val x: Int, val y: Int, val id: Long): Comparable<MnPoint> {
     init { require(x in -180000000..180000000 && y in -90000000..90000000 && id > 0) }
     override fun compareTo(other: MnPoint): Int =
@@ -79,13 +90,15 @@ internal class Mn06Provider private constructor(
         const val PIN="abbd278e78696df3ddb40388db770369ba7d7d19"
         const val TAR="a2fbde33657af3c79998cca0bf635d35a66342f50c84f4bcd6e711260db7a0ed"
         const val PBF="3ef9eef64d95d1190f85b6ab457c15b38003a75113ab9adad483c95e4f27ade4"
+        const val SCHEMA="mn05c-exact-grid-1"
+        const val INDEX="grid-e6-20000-v1"
         fun open(tar: File, delta: File): Mn06Provider {
             val db=SQLiteDatabase.openDatabase(delta.absolutePath,null,SQLiteDatabase.OPEN_READONLY)
             try {
-                check(db.version == 1)
+                check(db.version == 2) { "Serve il delta MN05c convertito con migrate_grid.py" }
                 val meta=mutableMapOf<String,String>()
                 db.rawQuery("SELECT key,value FROM meta",null).use { c -> while(c.moveToNext()) meta[c.getString(0)]=c.getString(1) }
-                check(meta["schema"]=="mn05c-exact-1" && meta["complete"]=="1" && meta["engine"]==PIN &&
+                check(meta["schema"]==SCHEMA && meta["spatial_index"]==INDEX && meta["complete"]=="1" && meta["engine"]==PIN &&
                       meta["tar_sha256"]==TAR && meta["pbf_sha256"]==PBF) { "Wrong or incomplete MN05c archive" }
                 return Mn06Provider(Mn06Native(tar.absolutePath),db)
             } catch(t: Throwable) { db.close();throw t }
@@ -100,7 +113,7 @@ internal class Mn06Provider private constructor(
             Raw(f[0].toLong(),f[1],f.subList(2,f.size))
         }.toList()
         val attrs=HashMap<Long,MnAttrs>()
-        // Membership is global by way, NOT limited to the RTree query.
+        // Membership is global by way, NOT limited to the spatial query.
         // This is essential: a replaced graph record is never an additive road.
         for (ids in raw.map { it.way }.distinct().chunked(400)) {
             if (ids.isEmpty()) continue
@@ -124,10 +137,17 @@ internal class Mn06Provider private constructor(
             }
             addSegments(out,r.way,pts,a,box)
         }
-        val sql="""SELECT w.way,w.cls,w.speed,w.known,w.layer,w.junction,w.geom
-            FROM spatial s JOIN ways w ON w.way=s.way
-            WHERE s.minX<=? AND s.maxX>=? AND s.minY<=? AND s.maxY>=?"""
-        db.rawQuery(sql,arrayOf(box.e.toString(),box.w.toString(),box.n.toString(),box.s.toString())).use { c ->
+        val cells=gridCells(box)
+        val columns="SELECT w.way,w.cls,w.speed,w.known,w.layer,w.junction,w.geom"
+        // Giant windows deliberately fall back to the exact bbox scan, never truncate.
+        val source=if(cells==null) "$columns FROM spatial s JOIN ways w ON w.way=s.way"
+            else "WITH candidate(way) AS (SELECT way FROM spatial_grid WHERE cell IN ("+
+                cells.joinToString(",") { "?" }+") UNION SELECT way FROM spatial_large) "+
+                "$columns FROM candidate c JOIN spatial s ON s.way=c.way JOIN ways w ON w.way=s.way"
+        val sql="$source WHERE s.minX<=? AND s.maxX>=? AND s.minY<=? AND s.maxY>=?"
+        val args=cells.orEmpty().map { it.toString() }+
+            listOf(box.e.toString(),box.w.toString(),box.n.toString(),box.s.toString())
+        db.rawQuery(sql,args.toTypedArray()).use { c ->
             while(c.moveToNext()){
                 val way=c.getLong(0)
                 val a=MnAttrs(c.getInt(1),c.getInt(2),c.getInt(3)==1,c.getInt(4),c.getInt(5),true)

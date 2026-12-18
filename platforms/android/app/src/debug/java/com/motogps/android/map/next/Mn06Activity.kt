@@ -67,7 +67,11 @@ class Mn06Activity : Activity() {
         }
         val delta=File(root,"italy-v7.mn05c.sqlite")
         val spec=JSONObject(File(root,"mn05c-report.json").readText())
-        require(spec.getString("schema")=="mn05c-exact-1" && spec.getBoolean("complete") &&
+        require(spec.optString("schema")==Mn06Provider.SCHEMA &&
+                spec.optString("spatial_index")==Mn06Provider.INDEX) {
+            "Delta RTree non compatibile: convertire in WSL con migrate_grid.py e copiare SQLite + report."
+        }
+        require(spec.getBoolean("complete") &&
                 spec.getString("engine")==Mn06Provider.PIN && spec.getString("tar_sha256")==Mn06Provider.TAR &&
                 spec.getString("pbf_sha256")==Mn06Provider.PBF && spec.getInt("rows_verified")==4106642)
         require(delta.length()==spec.getLong("db_bytes"))
@@ -140,7 +144,7 @@ class Mn06Activity : Activity() {
         }
         val report=JSONObject().put("schema","mn06-shadow-1").put("complete",true)
             .put("wrapper_mode","integrated-arm64").put("oracle_passed",passed).put("oracle_total",oracle.length()).put("tar_sha256",Mn06Provider.TAR)
-            .put("db_sha256",spec.getString("db_sha256")).put("data_bytes",tar.length()+delta.length())
+            .put("spatial_index",Mn06Provider.INDEX).put("db_sha256",spec.getString("db_sha256")).put("data_bytes",tar.length()+delta.length())
             .put("tar_bytes",tar.length()).put("delta_bytes",delta.length())
             .put("hash_ms",hashMs).put("reader_open_ms",openMs).put("process_pss_before_kib",pss0)
             .put("process_pss_after_kib",Debug.getPss()).put("windows",results)

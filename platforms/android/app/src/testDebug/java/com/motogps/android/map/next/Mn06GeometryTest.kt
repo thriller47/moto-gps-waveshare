@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class Mn06GeometryTest {
+    @Test fun exactGridBoundaries() {
+        assertEquals(listOf(0), gridCells(MnBox(-180000000,-90000000,-180000000,-90000000)))
+        assertEquals(listOf(0,1,9001,9002),gridCells(MnBox(-179980001,-89980001,-179980000,-89980000)))
+        assertEquals(listOf(18000*9001+9000),gridCells(MnBox(180000000,90000000,180000000,90000000)))
+        assertNull(gridCells(MnBox(-180000000,-90000000,180000000,90000000)))
+    }
     @Test fun exactOracleDigest() {
         val a=MnPoint(10,20,1);val b=MnPoint(11,20,2)
         val attrs=MnAttrs(3,50,false,0,2,true)

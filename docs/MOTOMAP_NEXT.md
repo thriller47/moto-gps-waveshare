@@ -6,7 +6,7 @@
 
 Italia V7, stesso PBF e TAR: 4.106.642 way persistite e ricontrollate; 2.082.541 esatte riusabili dal grafo; 2.024.101 sostitutive (450.732 ID non allineati, 1.549.746 differenze, 23.623 assenti). SQLite 754.241.536 byte (719,3 MiB), 28.094.534 punti sostitutivi. I 619.656 segmenti non coperti a 25 cm riguardano 436.634 way, ma questo non certifica la topologia. Il criterio esatto è troppo costoso come formato definitivo: conservare questo archivio come riferimento e progettare MN05d dopo il primo risultato Android. Report utente `mn05c-report.json`, complete=true, 12 finestre oracle.
 
-**Non rigenerare il database o Valhalla V7. Non rimuovere MotoMap v4.** La prima prova confronta le adiacenze E6/ID, classe, layer, junction e limite canonico dello stesso PBF; non dimostra equivalenza delle scene live o del matching. Il flag known nel database distingue il limite esplicito dal fallback.
+**Non rigenerare il PBF o Valhalla V7. Non rimuovere MotoMap v4.** Conservare il database MN05c originale e convertirne una copia come sotto. La prima prova confronta le adiacenze E6/ID, classe, layer, junction e limite canonico dello stesso PBF; non dimostra equivalenza delle scene live o del matching. Il flag known nel database distingue il limite esplicito dal fallback.
 
 ## Cambio rispetto allo ZIP precedente
 
@@ -40,17 +40,24 @@ Artefatti locali: platforms/android/app/build/mn06/valhalla-mobile-mn06.aar e .j
 
 ## 2 — Dati separati (solo dopo build positiva)
 
-Da WSL, scegliere la cartella MN05c già generata (sostituire il nome esatto):
+**Correzione MN06-grid (18/12/2026):** l'utente conferma build APK riuscita, ma il Samsung segnala `SQLiteException: no such module: rtree_i32`. Il database originale usa una virtual table SQLite non disponibile nella runtime del test. Non aggiungiamo un'altra libreria SQLite: convertiamo in WSL il delta verificato in un database ordinario, schema `mn05c-exact-grid-1`, griglia E6 da 20.000 unità, indice B-tree `(cell,way)`, fallback separato per bbox oltre 64 celle. La query usa anche il filtro bbox e il clipping E6 originali; per finestre oltre 400 celle usa scansione bbox esatta. Nessuna modifica alle geometrie, alla topologia o al wrapper JNI. La dimensione e le prestazioni del nuovo archivio sono ancora da misurare sull'Italia/Samsung.
+
+Da WSL dopo aggiornamento del checkout Windows con il launcher, convertire l'archivio MN05c già generato. Il comando cerca il report originale con hash noto tra le cartelle direttamente sotto `~/motogps-build`; in alternativa passare come primo argomento la cartella MN05c originale esatta. Non riscrive l'originale; richiede spazio per la nuova copia e verifica hash, righe/byte, bounds, 12 finestre bbox e integrità. Attendere READY prima di copiare:
+
 ~~~bash
-OUT="$HOME/motogps-build/MN05c-YYYYMMDD-HHMMSS"
+cd /mnt/c/MotoGPS/moto-gps-waveshare
+GRID="$HOME/motogps-build/MN05c-grid-$(date +%Y%m%d-%H%M%S)"
 DEV=/mnt/c/MotoGPS/MotoMap-Next-MN05c-MN06/device
-mkdir -p "$DEV"
-test -s "$OUT/mn05c-report.json" && test -s "$OUT/italy-v7.mn05c.sqlite"
-cp "$OUT/italy-v7.mn05c.sqlite" "$OUT/mn05c-report.json" "$DEV/"
-cp "$HOME/motogps-build/ValhallaItaliaV7/valhalla_tiles.tar" "$DEV/"
+python3 scripts/diagnostics/motomap_next/mn05c/migrate_grid.py "$HOME/motogps-build" "$GRID" &&
+  mkdir -p "$DEV" &&
+  cp "$GRID/italy-v7.mn05c.sqlite" "$GRID/mn05c-report.json" "$DEV/"
 ~~~
 
-Serve circa 2,59 GiB aggiuntivi sul telefono. Se esattamente il TAR V7 (hash nel report) è già in routing, si può omettere la copia TAR sperimentale; non sostituire mai routing/valhalla_tiles.tar per questa prova.
+Copiare anche il TAR V7 in `$DEV` **solo se non è già sul telefono** nella cartella di prova o se il TAR esatto non è già in routing. Non sostituire mai routing/valhalla_tiles.tar. Verificare spazio libero per la nuova dimensione riportata da migrate_grid.py e il TAR di circa 1,9 GiB se necessario.
+
+~~~bash
+cp "$HOME/motogps-build/ValhallaItaliaV7/valhalla_tiles.tar" "$DEV/"
+~~~
 
 Da PowerShell dopo installazione e una normale apertura dell'app:
 ~~~powershell
@@ -58,9 +65,11 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"  # se SDK custom: 
 $serial = "R5CXA3SF4QT"
 $dev = "C:\MotoGPS\MotoMap-Next-MN05c-MN06\device"
 $remote = "/sdcard/Android/data/com.motogps.android/files/motomap-next"
+& $adb -s $serial shell am force-stop com.motogps.android
 & $adb -s $serial shell mkdir -p $remote
 & $adb -s $serial push "$dev\italy-v7.mn05c.sqlite" "$remote/"
 & $adb -s $serial push "$dev\mn05c-report.json" "$remote/"
+# Solo se TAR V7 non già disponibile sul telefono:
 & $adb -s $serial push "$dev\valhalla_tiles.tar" "$remote/"
 ~~~
 
@@ -81,6 +90,6 @@ Inviare il JSON e se necessario il log; non inviare TAR o DB. Gate 12/12 oracle 
 
 - 4 test Python generatori/sorgente oracle e 3 test sintetici di repack/bocciatura pin e perdita JNI: OK in ambiente locale. I test ELF/JNI del packaging simulano gli output degli strumenti, non audit di un binario reale.
 - Kotlin debug compilato su JVM **con stub**, clipping/dedup/digest test sintetico OK; test Gradle/AGP reali non eseguiti. Bash syntax check OK.
-- Primo APK NDK/Gradle non ancora prodotto; vcpkg locale, CMake e APK reali da verificare sul PC. Nessun CI, firmware flash o test Samsung; nessuna promozione.
+- APK precedente compilato/installato secondo l'utente, prova Samsung bloccata dal modulo RTree. Conversione grid: 2 test aggiuntivi Python, 104 finestre sintetiche di confronto e test limiti/ID; Kotlin con stub e sintesi geometria/griglia. Conversione nazionale e nuovo APK non ancora verificati, nessun CI, firmware flash o promozione.
 
 Dati © OpenStreetMap contributors (ODbL): https://www.openstreetmap.org/copyright. Licenze/provenance della distribuzione frozen rimangono asset; prima della distribuzione della variante verificare dipendenze effettive e avvisi. Solo sperimentazione debug.
