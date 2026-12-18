@@ -8,8 +8,9 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 
 - [x] MN05c Italia V7: 4.106.642 way verificate (report utente), 2.024.101 sostitutive, SQLite 719,3 MiB; troppo grande per il formato finale, riferimento conservativo.
 - [x] MN06 debug: wrapper ARM64 integrato, grid SQLite standard. Samsung (report utente) 12/12 oracle, 240 ripetizioni esatte, 15.560 segmenti sommati, zero differenze V4. Delta 635,7 MiB, prima query più rapida ma warm p95 Next peggiore in tutte le finestre; nessuna prova live.
-- [ ] MN05d: compattazione lossless E6/ID delta-varint, attributi 18 bit, indice e regole membership invariati; generatore e reader debug implementati, 10 test Python e parity Kotlin 203 vettori OK. Conversione nazionale e nuovo APK/benchmark da eseguire. Confrontare byte, p95 e decode con grid; non promuovere prima di parità completa.
-- [ ] Dopo MN05d: isolare costo parsing JNI testuale/chiavi e cache delle geometrie in ulteriori esperimenti, mantenendo oracle esatto.
+- [x] MN05d: conversione nazionale e benchmark Samsung, 330,0 MiB (-48,1% dal grid), 12/12 oracle, 240 ripetizioni, zero differenze v4. Warm p95 mediana relativa +1,2%, Sestriere 1500 +17,8% da ripetere. No live.
+- [ ] MN07a: JNI binario LE e A/B alternato sullo stesso MN05d, audit raw incluse vie soppresse, split tempi JNI/parsing/SQL membership/fusione/supplemento. Host writer e 203 vettori C++→Kotlin OK; NDK/AGP/Samsung pendenti.
+- [ ] MN07b/c/d: in base al profiling, riduzione delle allocazioni e delle chiavi temporanee; cache geometrie e benchmark con posizione in movimento, una modifica alla volta e oracle esatto.
 - [ ] Dopo verifica statica: replay, rotonde, layer, SpeedPack/limiti, ricalcolo concorrente, copertura e fallback prima di collegare alle scene live. MapLibre successivo. [Procedura](MOTOMAP_NEXT.md).
 
 ## P0 — Android render offload: collaudo D e fase E (priorità corrente)

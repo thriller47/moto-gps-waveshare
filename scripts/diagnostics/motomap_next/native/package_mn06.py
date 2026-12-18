@@ -20,7 +20,7 @@ ARM = "jni/arm64-v8a/libvalhalla-wrapper.so"
 X86 = "jni/x86_64/libvalhalla-wrapper.so"
 MORE_JNI = {
     "Java_com_motogps_android_map_next_Mn06Native_" + name
-    for name in ("openReader", "readWindow", "closeReader")
+    for name in ("openReader", "readWindow", "readWindowBinary", "closeReader")
 }
 WRAPPER = "d03c3f51925f9e0211013a6e90a69dd216654810"
 ENGINE = "abbd278e78696df3ddb40388db770369ba7d7d19"
@@ -105,7 +105,7 @@ def pack(base, pom, native, bin_dir, out):
                 "vcpkg": VCPKG, "ndk": NDK, "base_aar_sha256": BASE_AAR_SHA,
                 "arm64_sha256": sha(data), "x86_64_sha256": BASE_X86_SHA,
                 "aar_sha256": sha(stage.read_bytes()), "native_audit": checks,
-                "mn06_abi": "arm64-v8a"}
+                "mn06_abi": "arm64-v8a", "mn07_wire": "mn07-le-v1"}
         # Manifest is the last publication. Gradle also tracks both outputs.
         stage.replace(out)
         manifest = out.with_suffix(".json")

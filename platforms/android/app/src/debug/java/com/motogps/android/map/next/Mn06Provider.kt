@@ -76,8 +76,10 @@ internal fun v4Keys(roads: List<MapRoadSegment>, box: MnBox): Set<String> {
 }
 internal data class MnResult(val keys: Set<String>,val graphRecords: Int,val replacementWays: Int,
                              val suppressedRecords: Int,val excludedRecords: Int,
-                             val nativeMs: Double,val mergeMs: Double,val decodeMs: Double)
-private data class Raw(val way: Long,val ids: String,val coordinates: List<String>)
+                             val nativeMs: Double,val mergeMs: Double,val decodeMs: Double,
+                             val parseMs: Double,val membershipMs: Double,val graphMergeMs: Double,
+                             val replacementMs: Double,val wireBytes: Int)
+internal data class MnWireAudit(val exact: Boolean,val textBytes: Int,val binaryBytes: Int)
 
 /** Debug-only shadow provider. Returns exact segment keys, not live navigation roads. */
 internal class Mn06Provider private constructor(
@@ -106,14 +108,28 @@ internal class Mn06Provider private constructor(
             } catch(t: Throwable) { db.close();throw t }
         }
     }
-    fun query(box: MnBox): MnResult {
+    fun auditWire(box: MnBox): MnWireAudit {
+        val text=reader.read(box)
+        val binary=reader.readBinary(box)
+        return MnWireAudit(text==mnBinaryToText(binary),text.length,binary.size)
+    }
+    fun query(box: MnBox, transport: MnTransport = MnTransport.TEXT): MnResult {
         val t0=System.nanoTime()
-        val native=reader.read(box)
-        val t1=System.nanoTime()
-        val raw=native.lineSequence().filter { it.isNotEmpty() }.map { line ->
-            val f=line.split('\t');require(f.size>=4)
-            Raw(f[0].toLong(),f[1],f.subList(2,f.size))
-        }.toList()
+        val raw: List<MnRawRecord>
+        val wireBytes: Int
+        val t1: Long
+        if(transport==MnTransport.BINARY) {
+            val binary=reader.readBinary(box)
+            t1=System.nanoTime()
+            wireBytes=binary.size
+            raw=parseMnBinary(binary)
+        } else {
+            val text=reader.read(box)
+            t1=System.nanoTime()
+            wireBytes=text.length // native text contains ASCII only
+            raw=parseMnText(text)
+        }
+        val tParsed=System.nanoTime()
         val attrs=HashMap<Long,MnAttrs>()
         val compact=format==MnFormat.COMPACT
         // Membership is global by way, NOT limited to the spatial query.
@@ -128,19 +144,16 @@ internal class Mn06Provider private constructor(
                     else MnAttrs(c.getInt(1),c.getInt(2),c.getInt(3)==1,c.getInt(4),c.getInt(5),c.getInt(6)==1)
             }
         }
+        val tMembership=System.nanoTime()
         val out=HashSet<String>()
         var excluded=0;var suppressed=0;var replaced=0
         for (r in raw) {
             val a=attrs[r.way]
             if(a==null){excluded++;continue}
             if(a.replaces){suppressed++;continue}
-            val ids=r.ids.split(',').filter { it.isNotEmpty() }.map { it.toLong() }
-            check(ids.size==r.coordinates.size) { "Unexpected unaligned graph node IDs" }
-            val pts=r.coordinates.mapIndexed { i,s ->
-                val xy=s.split(',');require(xy.size==2);MnPoint(xy[0].toInt(),xy[1].toInt(),ids[i])
-            }
-            addSegments(out,r.way,pts,a,box)
+            addSegments(out,r.way,r.points(),a,box)
         }
+        val tGraph=System.nanoTime()
         val cells=gridCells(box)
         val columns=if(compact) "SELECT w.way,w.attrs,w.geom"
             else "SELECT w.way,w.cls,w.speed,w.known,w.layer,w.junction,w.geom"
@@ -165,8 +178,11 @@ internal class Mn06Provider private constructor(
                 addSegments(out,way,pts,a,box);replaced++
             }
         }
+        val done=System.nanoTime()
         return MnResult(out,raw.size,replaced,suppressed,excluded,
-            (t1-t0)/1e6,(System.nanoTime()-t1)/1e6,decodeNs/1e6)
+            (t1-t0)/1e6,(done-t1)/1e6,decodeNs/1e6,
+            (tParsed-t1)/1e6,(tMembership-tParsed)/1e6,(tGraph-tMembership)/1e6,
+            (done-tGraph)/1e6,wireBytes)
     }
     override fun close(){try{reader.close()}finally{db.close()}}
 }

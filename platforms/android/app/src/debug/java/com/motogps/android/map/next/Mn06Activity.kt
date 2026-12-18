@@ -17,31 +17,37 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 import kotlin.math.ceil
 
+private const val MN07_COMPACT_SHA="5deea9567028added7884db3574689c2017f9823a5ac57312a49736fc8f141f3"
+
 /** Laboratory only, run at the bench without an active navigation session. */
 class Mn06Activity : Activity() {
     private val worker=Executors.newSingleThreadExecutor()
     private lateinit var status: TextView
     private lateinit var run: Button
     private lateinit var reference: Button
+    private lateinit var binary: Button
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(24,32,24,24) }
+        binary=Button(this).apply { text="MN07a · A/B testo vs binario" }
         run=Button(this).apply { text="MN05d · Confronto formato compatto" }
         reference=Button(this).apply { text="MN06 · Riferimento MN05c" }
         status=TextView(this).apply { text="Solo a banco. Verifica SHA-256, 12 finestre, 20 ripetizioni.\nNon modifica le mappe in uso." }
-        root.addView(run);root.addView(reference);root.addView(ScrollView(this).apply { addView(status) })
+        root.addView(binary);root.addView(run);root.addView(reference);root.addView(ScrollView(this).apply { addView(status) })
         setContentView(root)
+        binary.setOnClickListener { start(MnFormat.COMPACT,true) }
         run.setOnClickListener { start(MnFormat.COMPACT) }
         reference.setOnClickListener { start(MnFormat.GRID) }
     }
-    private fun start(format: MnFormat) {
+    private fun start(format: MnFormat, paired: Boolean=false) {
+        binary.isEnabled=false
         run.isEnabled=false
         reference.isEnabled=false
         status.text=""
         worker.submit {
-            try { test(format) }
+            try { test(format,paired) }
             catch(t: Throwable){ say("\nERRORE: "+t.javaClass.simpleName+": "+t.message) }
-            finally{runOnUiThread { if(!isDestroyed){run.isEnabled=true;reference.isEnabled=true} }}
+            finally{runOnUiThread { if(!isDestroyed){binary.isEnabled=true;run.isEnabled=true;reference.isEnabled=true} }}
         }
     }
     private fun say(text: String){runOnUiThread { if(!isDestroyed)status.append(text+"\n") }}
@@ -59,15 +65,16 @@ class Mn06Activity : Activity() {
         fun p(q: Double)=sorted[(ceil(q*sorted.size).toInt()-1).coerceIn(sorted.indices)]
         return JSONObject().put("samples",JSONArray(values)).put("p50",p(.50)).put("p95",p(.95)).put("max",sorted.last())
     }
-    private fun test(format: MnFormat) {
+    private fun test(format: MnFormat, paired: Boolean) {
         check(BuildConfig.MN06_ENABLED) { "MN06 non incluso nel rollback Valhalla ufficiale" }
         check(Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a") { "MN06 diagnostica disponibile solo su ARM64" }
         val ext=checkNotNull(getExternalFilesDir(null))
         val root=File(ext,"motomap-next")
         check(root.isDirectory) { "Directory di prova mancante: motomap-next" }
-        val previous=File(root,format.reportName)
+        val reportName=if(paired) "mn07a-android-report.json" else format.reportName
+        val previous=File(root,reportName)
         if(previous.exists()) {
-            val archive=File(root,format.reportName.removeSuffix(".json")+".previous-${System.currentTimeMillis()}.json")
+            val archive=File(root,reportName.removeSuffix(".json")+".previous-${System.currentTimeMillis()}.json")
             check(previous.renameTo(archive)) { "Impossibile archiviare il precedente report" }
         }
         val delta=File(root,format.dbName)
@@ -95,6 +102,13 @@ class Mn06Activity : Activity() {
         val hashMs=(System.nanoTime()-hashStart)/1e6
         val oracle=spec.getJSONArray("oracle")
         require(oracle.length()==12)
+        if(paired) {
+            require(format==MnFormat.COMPACT && spec.getString("db_sha256")==MN07_COMPACT_SHA) {
+                "MN07a richiede lo stesso MN05d del benchmark precedente."
+            }
+            compareTransports(root,tar,delta,spec,oracle,hashMs,reportName)
+            return
+        }
         val repository=HybridMapRepository(applicationContext)
         val pss0=Debug.getPss()
         val openStart=System.nanoTime()
@@ -169,6 +183,118 @@ class Mn06Activity : Activity() {
         val tmp=File(root,format.reportName+".partial")
         tmp.writeText(report.toString(2));check(tmp.renameTo(out))
         say("Fine: $passed/${oracle.length()} oracle OK. Report: ${out.name}.")
+    }
+    private class TransportSamples {
+        val full=ArrayList<Double>()
+        val native=ArrayList<Double>()
+        val parse=ArrayList<Double>()
+        val member=ArrayList<Double>()
+        val graph=ArrayList<Double>()
+        val replacement=ArrayList<Double>()
+        val decode=ArrayList<Double>()
+        val bytes=ArrayList<Double>()
+        fun add(x: MnResult,elapsed: Double) {
+            full.add(elapsed);native.add(x.nativeMs);parse.add(x.parseMs);member.add(x.membershipMs)
+            graph.add(x.graphMergeMs);replacement.add(x.replacementMs);decode.add(x.decodeMs);bytes.add(x.wireBytes.toDouble())
+        }
+    }
+    private fun summarize(s: TransportSamples,first: Double): JSONObject =
+        JSONObject().put("first_query_ms",first).put("warm_full_ms",stats(s.full))
+            .put("warm_native_ms",stats(s.native)).put("warm_parse_ms",stats(s.parse))
+            .put("warm_membership_ms",stats(s.member)).put("warm_graph_merge_ms",stats(s.graph))
+            .put("warm_replacement_ms",stats(s.replacement)).put("warm_delta_decode_ms",stats(s.decode))
+            .put("wire_bytes",stats(s.bytes))
+
+    // Same database, reader and worker for both transports; alternate order.
+    // Avoid the V4 tile cache and compare both outputs with the original oracle.
+    private fun compareTransports(root: File,tar: File,delta: File,spec: JSONObject,oracle: JSONArray,
+                                  hashMs: Double,reportName: String) {
+        val pss0=Debug.getPss()
+        val openStart=System.nanoTime()
+        var openMs=0.0
+        val results=JSONArray()
+        var passed=0
+        var rawPassed=0
+        var textPassed=0
+        var binaryPassed=0
+        Mn06Provider.open(tar,delta,MnFormat.COMPACT).use { provider ->
+            openMs=(System.nanoTime()-openStart)/1e6
+            for(i in 0 until oracle.length()) {
+                check(!Thread.currentThread().isInterrupted)
+                val win=oracle.getJSONObject(i);val q=win.getJSONArray("box")
+                val box=MnBox(q.getInt(0),q.getInt(1),q.getInt(2),q.getInt(3))
+                val name=win.getString("name")
+                val textSamples=TransportSamples();val binarySamples=TransportSamples()
+                var firstText=0.0;var firstBinary=0.0
+                var textKeys=emptySet<String>();var binaryKeys=emptySet<String>()
+                var stableText=true;var stableBinary=true;var samePairs=true
+                var referenceCounts=emptyList<Int>()
+                val differences=ArrayList<Double>()
+                fun counts(x: MnResult)=listOf(x.graphRecords,x.replacementWays,x.suppressedRecords,x.excludedRecords)
+                for(rep in 0..20) {
+                    check(!Thread.currentThread().isInterrupted)
+                    fun measure(t: MnTransport): Pair<MnResult,Double> {
+                        val start=System.nanoTime()
+                        val x=provider.query(box,t)
+                        return x to (System.nanoTime()-start)/1e6
+                    }
+                    val t: Pair<MnResult,Double>
+                    val b: Pair<MnResult,Double>
+                    if((rep+i)%2==0){t=measure(MnTransport.TEXT);b=measure(MnTransport.BINARY)}
+                    else{b=measure(MnTransport.BINARY);t=measure(MnTransport.TEXT)}
+                    val tx=t.first;val bx=b.first
+                    samePairs=samePairs && tx.keys==bx.keys && counts(tx)==counts(bx)
+                    if(rep==0) {
+                        textKeys=tx.keys;binaryKeys=bx.keys;firstText=t.second;firstBinary=b.second
+                        referenceCounts=counts(tx)
+                    } else {
+                        stableText=stableText && textKeys==tx.keys && referenceCounts==counts(tx)
+                        stableBinary=stableBinary && binaryKeys==bx.keys
+                        textSamples.add(tx,t.second);binarySamples.add(bx,b.second)
+                        differences.add(b.second-t.second)
+                    }
+                }
+                // Outside timing: compare every raw graph record, even those replaced/excluded.
+                val wire=provider.auditWire(box)
+                if(wire.exact)rawPassed++
+                val textHash=digest(textKeys);val binaryHash=digest(binaryKeys)
+                val expected=win.getString("sha256");val expectedCount=win.getInt("count")
+                val textOk=stableText && textHash==expected && textKeys.size==expectedCount
+                val binaryOk=stableBinary && binaryHash==expected && binaryKeys.size==expectedCount
+                if(textOk)textPassed++
+                if(binaryOk)binaryPassed++
+                val ok=textOk && binaryOk && samePairs && wire.exact
+                if(ok)passed++
+                val textStats=summarize(textSamples,firstText);val binaryStats=summarize(binarySamples,firstBinary)
+                val row=JSONObject().put("name",name).put("oracle_count",expectedCount).put("oracle_sha256",expected)
+                    .put("text_count",textKeys.size).put("binary_count",binaryKeys.size)
+                    .put("text_sha256",textHash).put("binary_sha256",binaryHash)
+                    .put("text_oracle_pass",textOk).put("binary_oracle_pass",binaryOk).put("oracle_pass",ok)
+                    .put("text_repeat_stable",stableText).put("binary_repeat_stable",stableBinary)
+                    .put("all_pairs_exact",samePairs).put("raw_wire_exact",wire.exact)
+                    .put("raw_text_bytes",wire.textBytes).put("raw_binary_bytes",wire.binaryBytes)
+                    .put("graph_records",referenceCounts[0]).put("replacement_ways",referenceCounts[1])
+                    .put("suppressed_graph_records",referenceCounts[2]).put("excluded_graph_records",referenceCounts[3])
+                    .put("text",textStats).put("binary",binaryStats)
+                    .put("warm_paired_binary_minus_text_ms",stats(differences))
+                    .put("process_pss_kib",Debug.getPss())
+                results.put(row)
+                say("$name: "+(if(ok)"OK" else "MISMATCH")+"; p95 testo/binario "+
+                    "%.2f/%.2f ms".format(stats(textSamples.full).getDouble("p95"),stats(binarySamples.full).getDouble("p95")))
+            }
+        }
+        val report=JSONObject().put("schema","mn07a-shadow-ab-1").put("complete",true)
+            .put("archive_schema",MnFormat.COMPACT.schema).put("db_sha256",spec.getString("db_sha256"))
+            .put("tar_sha256",Mn06Provider.TAR).put("pbf_sha256",Mn06Provider.PBF)
+            .put("wire_format","mn07-le-v1").put("oracle_passed",passed).put("oracle_total",oracle.length())
+            .put("text_oracle_passed",textPassed).put("binary_oracle_passed",binaryPassed).put("raw_wire_passed",rawPassed)
+            .put("warm_pairs_per_window",20).put("tar_bytes",tar.length()).put("delta_bytes",delta.length())
+            .put("hash_ms",hashMs).put("reader_open_ms",openMs).put("process_pss_before_kib",pss0)
+            .put("process_pss_after_kib",Debug.getPss()).put("windows",results)
+            .put("limitations","Shared reader/cache; first pair is ordered, not OS-cold. PSS whole process for both arms. No V4 query, routing concurrency, live or energy test. Raw wire audit outside timing.")
+        val tmp=File(root,reportName+".partial")
+        tmp.writeText(report.toString(2));check(tmp.renameTo(File(root,reportName)))
+        say("Fine MN07a: $passed/${oracle.length()} oracle + A/B + raw OK. Report: $reportName.")
     }
     override fun onDestroy(){worker.shutdownNow();super.onDestroy()}
 }

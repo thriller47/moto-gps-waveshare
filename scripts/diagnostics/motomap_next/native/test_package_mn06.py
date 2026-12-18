@@ -41,6 +41,19 @@ class PackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unexpected frozen AAR"):
                 p.pack(base, pom, native, folder, folder / "bad.aar")
 
+    def test_reject_missing_binary_jni(self):
+        missing = "Java_com_motogps_android_map_next_Mn06Native_readWindowBinary"
+        self.assertIn(missing, p.MORE_JNI)
+        before = {"Java_old"}
+        after = before | (p.MORE_JNI - {missing})
+        with patch.object(p, "run", side_effect=lambda tool, flag, path:
+            "Machine: AArch64" if flag == "-h" else
+            " LOAD 0x0 0x0 0x0 0x100 0x100 R E 0x4000" if flag == "-lW" else
+            "(SONAME) Library soname: [libvalhalla-wrapper.so]"), \
+            patch.object(p, "jni", side_effect=[before, after]):
+            with self.assertRaisesRegex(ValueError, "MN06 JNI entry points missing"):
+                p.audit_native(Path("/llvm"), Path("/old"), Path("/new"))
+
     def test_reject_abi_loss(self):
         native = Path("/new")
         old = Path("/old")

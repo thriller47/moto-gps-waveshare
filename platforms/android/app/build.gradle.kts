@@ -25,7 +25,7 @@ val prepareMn06Wrapper = tasks.register<Exec>("prepareMn06Wrapper") {
     description = "Build the pinned ARM64 Valhalla wrapper with debug MN06 JNI"
     group = "build"
     // Use absolute source files, not paths relative to app/.
-    inputs.files(fileTree(mn06NativeDir) { include("*.cpp", "*.cmake", "*.py", "*.sh") })
+    inputs.files(fileTree(mn06NativeDir) { include("*.cpp", "*.h", "*.cmake", "*.py", "*.sh") })
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(mn06FrozenDir.resolve("valhalla-mobile-0.6.6-moto-abbd278e.aar"),
         mn06FrozenDir.resolve("valhalla-mobile-0.6.6-moto-abbd278e.pom"))

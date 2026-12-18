@@ -9,6 +9,10 @@ internal class Mn06Native(tarPath: String) : AutoCloseable {
         check(handle != 0L)
         return readWindow(handle, box.w, box.s, box.e, box.n)
     }
+    fun readBinary(box: MnBox): ByteArray {
+        check(handle != 0L)
+        return readWindowBinary(handle, box.w, box.s, box.e, box.n)
+    }
     override fun close() {
         if (handle != 0L) {
             val old = handle
@@ -18,5 +22,6 @@ internal class Mn06Native(tarPath: String) : AutoCloseable {
     }
     private external fun openReader(path: String): Long
     private external fun readWindow(handle: Long, w: Int, s: Int, e: Int, n: Int): String
+    private external fun readWindowBinary(handle: Long, w: Int, s: Int, e: Int, n: Int): ByteArray
     private external fun closeReader(handle: Long)
 }

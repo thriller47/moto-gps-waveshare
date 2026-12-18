@@ -1,6 +1,7 @@
 // Debug-only, independent Valhalla 3.9.3 graph reader.
 // No use of the routing actor, no network, no modification of graph tiles.
 #include <jni.h>
+#include "mn07_wire.h"
 #include <valhalla/baldr/graphreader.h>
 #include <boost/property_tree/ptree.hpp>
 #include <algorithm>
@@ -30,7 +31,8 @@ static boost::property_tree::ptree config(const std::string& path){
   c.put("tile_url","");c.put("max_cache_size",U(32)*1024*1024);c.put("use_simple_mem_cache",true);c.put("global_synchronized_cache",false);
   return c;
 }
-static std::string query(GraphReader& reader, Box q){
+template <class Emit>
+static void visit(GraphReader& reader, Box q, Emit&& emit){
   if(q.w>=q.e||q.s>=q.n||q.w<=-180000000||q.e>=180000000||q.s<=-90000000||q.n>=90000000||
      int64_t(q.e)-q.w>250000||int64_t(q.n)-q.s>250000)
     throw std::runtime_error("MN06 invalid/window too large");
@@ -50,7 +52,7 @@ static std::string query(GraphReader& reader, Box q){
           if(ids.size()>150000)throw std::runtime_error("MN06 bin reference cap");}
       }
   }
-  std::set<std::pair<U,U>> seen;std::ostringstream out;
+  std::set<std::pair<U,U>> seen;
   size_t points=0,records=0;
   for(U v:ids){
     GraphId id(v);auto tile=reader.GetGraphTile(id);
@@ -69,12 +71,23 @@ static std::string query(GraphReader& reader, Box q){
     bool intersects=false;for(size_t i=1;i<xy.size();i++)if(hit(xy[i-1],xy[i],q)){intersects=true;break;}
     if(!intersects)continue;
     points+=xy.size();if(points>150000||++records>50000)throw std::runtime_error("MN06 decoded result cap");
-    out<<way<<'\t';for(auto n:info.osm_node_ids())out<<n<<',';
-    for(auto p:xy)out<<'\t'<<p.x<<','<<p.y;
-    out<<'\n';
+    emit(way,info.osm_node_ids(),xy);
   }
   if(reader.OverCommitted())reader.Clear();
+}
+static std::string query(GraphReader& reader, Box q){
+  std::ostringstream out;
+  visit(reader,q,[&](U way,const auto& node_ids,const auto& xy){
+    out<<way<<'\t';for(auto n:node_ids)out<<n<<',';
+    for(auto p:xy)out<<'\t'<<p.x<<','<<p.y;
+    out<<'\n';
+  });
   return out.str();
+}
+static std::vector<uint8_t> query_binary(GraphReader& reader, Box q){
+  mn07::WireWriter out;
+  visit(reader,q,[&](U way,const auto& node_ids,const auto& xy){out.append(way,node_ids,xy);});
+  return std::move(out).finish();
 }
 static void fail(JNIEnv* env,const char* msg){auto cls=env->FindClass("java/lang/IllegalStateException");if(cls)env->ThrowNew(cls,msg);}
 extern "C" JNIEXPORT jlong JNICALL Java_com_motogps_android_map_next_Mn06Native_openReader(JNIEnv* env,jobject,jstring path){
@@ -91,6 +104,17 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_motogps_android_map_next_Mn06Nativ
       auto result=query(*reinterpret_cast<GraphReader*>(handle),{w,s,e,n});
       return env->NewStringUTF(result.c_str());
   }catch(const std::exception& ex){fail(env,ex.what());return nullptr;}catch(...){fail(env,"MN06 query failed");return nullptr;}
+}
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_motogps_android_map_next_Mn06Native_readWindowBinary(JNIEnv* env,jobject,jlong handle,jint w,jint s,jint e,jint n){
+  try{if(!handle)throw std::runtime_error("Closed reader");
+      auto result=query_binary(*reinterpret_cast<GraphReader*>(handle),{w,s,e,n});
+      if(result.size()>mn07::kMaxBytes)throw std::runtime_error("MN07 binary size cap");
+      const auto length=static_cast<jsize>(result.size());
+      auto array=env->NewByteArray(length);
+      if(!array)return nullptr;
+      env->SetByteArrayRegion(array,0,length,reinterpret_cast<const jbyte*>(result.data()));
+      return env->ExceptionCheck()?nullptr:array;
+  }catch(const std::exception& ex){fail(env,ex.what());return nullptr;}catch(...){fail(env,"MN07 binary query failed");return nullptr;}
 }
 extern "C" JNIEXPORT void JNICALL Java_com_motogps_android_map_next_Mn06Native_closeReader(JNIEnv*,jobject,jlong handle){
   delete reinterpret_cast<GraphReader*>(handle);

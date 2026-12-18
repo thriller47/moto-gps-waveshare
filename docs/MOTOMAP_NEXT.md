@@ -1,4 +1,4 @@
-# MotoMap Next — MN05c / MN06 / MN05d Android (18/12/2026)
+# MotoMap Next — MN05c / MN06 / MN05d / MN07a Android (18/12/2026)
 
 **Laboratorio: non sostituisce le mappe correnti.** Nessuna modifica ESP32, BLE, routing attivo, renderer o MapLibre. Ramo `motomap-next` da `android-render-offload@41c379ba01cd921225f4c27c3da303014b326bff` per confrontare lo stesso renderer; `valhalla` resta l'unica integrazione stabile. Il nome è scelto per il comando esistente del launcher e non è fra i trigger push di Project Build. Non fare merge o CI finché autorizzati.
 
@@ -90,6 +90,8 @@ Inviare il JSON e se necessario il log; non inviare TAR o DB. Gate 12/12 oracle 
 
 ## 4 — MN05d lossless: confronto sul Samsung
 
+**Procedura di riferimento già eseguita; per MN07a andare alla sezione 5.**
+
 ### Baseline misurata (report utente, APK grid 2b97f895)
 
 - 12/12 hash oracle identici, 15.560 segmenti sommati (non unici), 240/240 query warm stabili, zero differenze V4. motorway-250 vuota: non prova geometrie in quella finestra.
@@ -140,11 +142,50 @@ Premere **MN05d · Confronto formato compatto**. Se termina, recuperare:
 
 Inviare `mn05d-report.json` (conversione, byte geometry/DB e verifica completa) e `mn05d-android-report.json` (benchmark). Per controllo rigoroso ripetere a temperatura/stato del telefono comparabili dopo force-stop/avvio, scegliendo **MN06 · Riferimento MN05c**, che salva separatamente `mn06-report.json`. Entrambi registrano 20 ripetizioni e `warm_delta_decode_ms` per misurare soltanto la decodifica dei blob sostitutivi dopo getBlob. Non si azzera la cache OS; PSS intero processo, non consumo energetico. Gate: 12/12 oracle e ripetibilità, differenze V4 motivate, riduzione byte installati, confronto warm p95 e decode; se regressione materiale ripetere A/B prima di promuovere. Prima di collegare alle scene live serviranno replay e test di ricalcolo concorrente. JNI binario/cache restano esperimenti successivi.
 
+## 5 — MN07a: trasporto binario A/B
+
+### Baseline misurata MN05d (report utente, APK 8948445)
+
+- 12/12 oracle e 240/240 warm stabili, 15.560 segmenti sommati, zero differenze V4. Verifica nazionale 4.106.642 way, 28.094.534 punti, compattazione 115,33 s.
+- Delta 346.046.464 byte (330,0 MiB; -48,1% dal grid, -54,1% dal RTree); TAR + delta 2.373.586.944 byte (2,21 GiB). Blob geometrie 449.512.544 → 180.802.294 byte (-59,8%).
+- Warm p95 mediana dei rapporti +1,2% vs grid, 11/12 finestre entro ±10%; Sestriere 1500 +17,8% da ripetere. Cuneo 1500 67,51 ms, dense 1500 55,21 ms. Max p95 delta-decode 1,14 ms, non costo incrementale vs grid. Picco PSS campionato 187,2 MiB vs 185,9; nessuna prova di riduzione RAM/autonomia.
+- Input fissato: SHA-256 MN05d `5deea9567028added7884db3574689c2017f9823a5ac57312a49736fc8f141f3`, stesso TAR V7 e oracle.
+
+### Implementazione isolata
+
+Il reader usa lo stesso scan Valhalla per testo/binario, nuovo JNI `readWindowBinary` restituisce un ByteArray, non un puntatore nativo. Wire `mn07-le-v1`: 4 byte magic MN07 + u32 count; ogni record u64 way, u32 count ID, u32 count punti, gli ID u64 e coppie E6 i32 x/y. LE esplicito, non ABI di struct; cap 50k record, 150k punti, 300k ID e 4.400.008 byte, errore su header troncati, conteggi oltre cap o bytes extra. Il parser conserva offset e decodifica punti solo dopo la membership, così ID disallineati nei record sostituiti non bloccano la query. Attributi, indice, clipping, chiavi esatte e compressione rimangono invariati. Raw audit una volta/finestra dopo le misure confronta testo originale con quello ricostruito dal binario, anche per vie scartate. Il nuovo simbolo JNI è obbligatorio per l'AAR ARM64 debug; controllo ELF 16 KiB, dipendenze, JNI originali e x86_64 frozen invariati. Nessun cambio al protocollo ESP32 o routing.
+
+### Procedura sul PC/telefono (nessuna conversione dati)
+
+PowerShell, checkout pulito:
+~~~powershell
+moto-android motomap-next
+~~~
+
+Il task nativo si aggiorna automaticamente, riusa l'albero CMake/vcpkg già disponibile; non cancellare cache. Può ricompilare/rilinkare il wrapper. MN05d, report e TAR sono già presenti sul telefono. A banco, navigazione non attiva e modalità aereo; niente ESP32.
+
+~~~powershell
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+$serial = "R5CXA3SF4QT"
+$dev = "C:\MotoGPS\MotoMap-Next-MN05c-MN06\device"
+$remote = "/sdcard/Android/data/com.motogps.android/files/motomap-next"
+& $adb -s $serial shell am force-stop com.motogps.android
+& $adb -s $serial shell am start -n com.motogps.android/com.motogps.android.map.next.Mn06Activity
+~~~
+
+Premere **MN07a · A/B testo vs binario**; al termine:
+~~~powershell
+& $adb -s $serial pull "$remote/mn07a-android-report.json" "$dev\mn07a-android-report.json"
+~~~
+
+Un solo JSON. 12 finestre, prima coppia separata e 20 coppie warm alternate; stesso GraphReader/SQLite/worker, ordine bilanciato per finestra. Non è cold OS, non interroga V4 durante il confronto (parità V4 precedente, oracle PBF per entrambe). Report per trasporto: full p50/p95/max, scan+JNI, parsing iniziale, membership SQLite, graph merge (include decode lazy/clipping/string keys), replacement (include query SQL/clip e decode), decode sottofase, byte payload e differenze accoppiate. PSS intero processo condiviso; byte wire non indica heap. Gate: 12/12 oracle entrambe, 12/12 raw, tutte le 240 coppie warm esatte, stessa membership/conteggi; misurare p95 e paired delta prima di proseguire con allocazioni/cache/replay. Obiettivo 15 ms a 1500 m è aspirazione da misurare, non promessa del solo JNI.
+
 ## Verifiche svolte / da svolgere
 
 - 4 test Python generatori/sorgente oracle e 3 test sintetici di repack/bocciatura pin e perdita JNI: OK in ambiente locale. I test ELF/JNI del packaging simulano gli output degli strumenti, non audit di un binario reale.
 - Kotlin debug compilato su JVM **con stub**, clipping/dedup/digest test sintetico OK; test Gradle/AGP reali non eseguiti. Bash syntax check OK.
 - APK precedente compilato/installato secondo l'utente; primo test RTree fallito, successivo grid nazionale e benchmark Samsung positivi (sezione 4).
-- MN05d: 10 test Python (4 nuovi + 6 precedenti inclusi conversione grid/persistenza), compilazione Kotlin con stub JVM, 203 vettori Python→Kotlin compresi ID Long.MAX_VALUE, input malformati e digest precedente OK. Non eseguiti build APK reali, conversione nazionale MN05d, nuovo test Samsung o CI; nessun firmware flash o promozione.
+- MN05d: 10 test Python (4 nuovi + 6 precedenti inclusi conversione grid/persistenza), compilazione Kotlin con stub JVM, 203 vettori Python→Kotlin compresi ID Long.MAX_VALUE, input malformati e digest precedente OK. Conversione nazionale MN05d e test Samsung successivamente positivi (sezione 5), report utente.
+- MN07a: writer C++ host con -Wall -Wextra -Werror, 203 vettori C++→Kotlin (287 record allineati), malformati/digest OK, compilazione Kotlin con stub, 10 test Python dati e 4 packaging sintetici OK. NDK/AGP/APK/Samsung/CI reali non eseguiti; nessun firmware flash o promozione.
 
 Dati © OpenStreetMap contributors (ODbL): https://www.openstreetmap.org/copyright. Licenze/provenance della distribuzione frozen rimangono asset; prima della distribuzione della variante verificare dipendenze effettive e avvisi. Solo sperimentazione debug.

@@ -8,7 +8,7 @@ function(mn06_extend_wrapper)
     message(FATAL_ERROR "MN06 requires the wrapper's static Valhalla target")
   endif()
   # Keep the original target, links, JNI entry points and visibility policy.
-  # The additional translation unit has JNIEXPORT on its three entry points.
+  # The additional translation unit has JNIEXPORT on its four entry points.
   target_sources(valhalla-wrapper PRIVATE "${MN06_SOURCE}/mn06.cpp")
   target_compile_features(valhalla-wrapper PRIVATE cxx_std_20)
   set_target_properties(valhalla-wrapper PROPERTIES
