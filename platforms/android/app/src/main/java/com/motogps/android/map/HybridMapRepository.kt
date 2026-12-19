@@ -2,6 +2,7 @@ package com.motogps.android.map
 
 import android.content.Context
 import android.util.Log
+import com.motogps.android.map.next.Mn08Shadow
 import com.motogps.android.jni.GeoPointE6
 import java.io.File
 import java.util.zip.ZipFile
@@ -114,8 +115,10 @@ class HybridMapRepository(
         queryMinLatE6: Int,
         queryMinLonE6: Int,
         queryMaxLatE6: Int,
-        queryMaxLonE6: Int
+        queryMaxLonE6: Int,
+        shadowSource: String? = null
     ): List<MapRoadSegment> {
+        val shadowStart = if (shadowSource != null && Mn08Shadow.ready) System.nanoTime() else null
         val results = mutableListOf<MapRoadSegment>()
         val mapFiles = mapsDir.listFiles { _, name ->
             name.endsWith(".motomap") && !name.startsWith("ofm_trial_")
@@ -224,6 +227,10 @@ class HybridMapRepository(
             } catch (e: Exception) {
                 Log.e("HybridMapRepository", "Error reading file ${file.name}: ${e.message}")
             }
+        }
+        if (shadowStart != null && shadowSource != null) {
+            Mn08Shadow.offer(shadowSource, queryMinLonE6, queryMinLatE6,
+                queryMaxLonE6, queryMaxLatE6, results, (System.nanoTime() - shadowStart) / 1e6)
         }
         return results
     }

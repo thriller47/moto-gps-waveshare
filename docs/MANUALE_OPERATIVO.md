@@ -2,7 +2,11 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
-## MotoMap Next — MN07d.1 Android (19/12/2026)
+## MotoMap Next — MN08a shadow Android (19/12/2026)
+
+MN07d.1 collaudato: 480/480 triple esatte, 12/12 oracle/raw. MN08a osserva le query reali senza usare Next per disegnare o navigare. Solo debug ARM64 con marker esplicito, disabilitato di default. `moto-android motomap-next`, mantenere mappe esistenti, attendere preflight da fermo, provare a banco e recuperare `mn08-shadow.jsonl` + diagnostica; rimuovere marker e force-stop a fine prova. [Comandi e criteri](MOTOMAP_NEXT.md#9--mn08a-shadow-live). Nessun firmware o rigenerazione. Build/dispositivo MN08a pendenti.
+
+## MotoMap Next — MN07d.1 Android (19/12/2026, storico)
 
 MN07d collaudato sul Samsung: 480/480 esatte, tempo totale -69,4%, hit 80,8%, ma p95 peggiora in 11/12 finestre. MN07d.1 confronta 3 strategie sugli stessi 480 passi; nuovo refill singolo quando servirebbero almeno due strisce. Usare `moto-android motomap-next`, avviare Mn06Activity via ADB, selezionare **MN07d.1 · A/B/C cache adattiva**, recuperare `C:\MotoGPS\mn07d1-android-report.json`. [Comandi e gate](MOTOMAP_NEXT.md#8--mn07d1-cache-adattiva-abc). Nessun aggiornamento mappe/JNI/ESP32. Test reale MN07d.1 pendente.
 

@@ -1616,7 +1616,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         queryMinLatE6 = (center.latitudeE6 - latDelta).coerceAtLeast(-90000000),
                         queryMinLonE6 = (center.longitudeE6 - lonDelta).coerceAtLeast(-180000000),
                         queryMaxLatE6 = (center.latitudeE6 + latDelta).coerceAtMost(90000000),
-                        queryMaxLonE6 = (center.longitudeE6 + lonDelta).coerceAtMost(180000000)
+                        queryMaxLonE6 = (center.longitudeE6 + lonDelta).coerceAtMost(180000000),
+                        shadowSource = "android"
                     ).filter { it.roadClass in 0..3 && it.points.size >= 2 }
                 }
                 if (session != navigationSessionId || !androidCameraActive() ||
@@ -3420,7 +3421,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     queryMinLatE6 = latE6 - deltaE6,
                     queryMinLonE6 = lonE6 - deltaE6,
                     queryMaxLatE6 = latE6 + deltaE6,
-                    queryMaxLonE6 = lonE6 + deltaE6
+                    queryMaxLonE6 = lonE6 + deltaE6,
+                    shadowSource = "ble_context"
                 )
 
                 // Publish already cached vector geometry immediately; fetching a
