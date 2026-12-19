@@ -74,6 +74,19 @@ fun MotoChatInfoDialog(onDismiss: () -> Unit) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Moto Chat GPS · Info", style = MaterialTheme.typography.titleMedium)
                         Text(
+                            if (com.motogps.android.BuildConfig.DEBUG &&
+                                com.motogps.android.BuildConfig.VALHALLA_STREET_HINT)
+                                "motomap-next · MN08a shadow · C7b.3"
+                            else "motomap-next · C7b.3",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MotoChatColors.TextMuted
+                        )
+                        Text(
+                            "Versione " + com.motogps.android.BuildConfig.VERSION_NAME,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MotoChatColors.TextMuted
+                        )
+                        Text(
                             "Navigazione libera con tecnologie aperte",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MotoChatColors.TextMuted

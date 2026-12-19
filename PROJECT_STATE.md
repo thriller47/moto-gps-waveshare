@@ -2,6 +2,51 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**19/12/2026 — APK sperimentale unico MotoMap Next + C7b.3.**
+Integrazione: `valhalla` resta l'unica stabile; branch sperimentale
+`motomap-next` base `980a071b`, sostituisce le prove APK separate di
+BERTino C7. Port selettivo confermato dall'utente, non merge di V9.
+C7b.2: build, installazione e frasi ripetute con esito positivo riferiti
+dall'utente; C7b.3 aggiunge alias rapido/breve e relative etichette.
+Integrazione: SI4/itinerari attivi, SmartStop, C7b.3 selezionabile e
+V7.2 predefinito con bundle originale invariato; nessun asset/training
+V8/V9 acquisito. MN08a resta shadow debug opt-in/off di default;
+entrambi gli hook `android`/`ble_context` e l'ordine geometria prima
+dello snapshot BLE sono preservati esattamente nella fusione a tre vie
+da `63fe77f8`. Nessun cambio a mappe, JNI, renderer, BLE o firmware.
+Identificazione APK in Informazioni, menu C7b.3 e suffisso debug
+MN08a-C7b3; MN08a non dichiarato nella release/rollback ufficiale.
+Verifica host: 128/128 decisioni C6/C7/B2 identiche, 67 check C7/priority
+e 8 SQL sintetici; portati nel progetto test Gradle e replay congelati
+per la prossima build; eseguiti anche i corpi dei nuovi test sul JVM
+host con contratti estratti e stub di annotazione JUnit. Nessuna build Android/strada della versione unita
+qui, nessuna CI. **Prossimo:** `moto-android motomap-next` sul PC,
+verifica titolo Info, C7/V7.2 e soste a banco con marker MN08 spento;
+poi collaudo shadow separato e diagnostica. Vecchia worktree C7
+conservata come rollback, nessun branch cancellato.
+
+## Port C7b.3 — perimetro e criteri (19/12/2026)
+
+C7b.3 deterministico Kotlin, base originaria `9e5d501` più patch
+C7b/C7b.1/C7b.2/C7b.3, non modello CRF addestrato. I V9Bio/V9Guard,
+gli script e corpus di addestramento V8/V9 non fanno parte del port.
+Le dipendenze SI4 includono editor itinerari, metadati leg ordinati
+Valhalla per la valutazione del delta, controllo budget e planner
+SmartStop, ricerche offline e conferme UI. C7 non attiva la navigazione
+senza sosta verificata; default implicito 5 min/2 km, limiti espliciti
+rispettati, ricerca caffè solo cafe/bar. Preferenze esplicite del viaggio
+non persistenti, profilo predefinito impostabile prima di cercare, anche
+a voce con conferma; autostrade è preferenza di costing e non divieto.
+Località nuda solo Photon esatto univoco. Sosta in luogo nominato
+bloccata in C7; non introdurre fallback silenzioso.
+Il precedente collaudo C7b.2 non dimostra parità sul dispositivo
+della versione unificata. Il replay B2 è mirato e non holdout; i
+benchmark originali C6/C7 rimangono congelati, copiati come test.
+MN08 shadow resta separato, non inferire vantaggi FPS/energia dal replay
+NLU. Nessun aggiornamento firmware/MotoPack necessario per questo port.
+
+## Handoff precedente — MotoMap Next MN08a (19/12/2026)
+
 **19/12/2026 — MotoMap Next, laboratorio MN08a shadow.** Integrazione: `valhalla` resta l'unica stabile; esperimenti `android-render-offload` e `motomap-next`. Nessun merge, CI o cambio ESP32/BLE/scene live.
 
 MN06-grid @ `2b97f895` e MN05d @ `8948445` **collaudati a banco sul Samsung** (report utente). Entrambi 12/12 oracle digest identici, 15.560 segmenti sommati nelle finestre, 240/240 warm stabili, zero differenze V4. MN05d: 4.106.642 way/attributi/byte esatti verificati, 28.094.534 punti; 346.046.464 byte (330,0 MiB), -48,1% dal grid 635,7 MiB, -54,1% dal RTree 719,3 MiB. TAR + delta 2,21 GiB. Geometry bytes -59,8%, conversione 115,33 s. Warm p95 vs grid: mediana relativa +1,2%, 11/12 entro ±10%, Sestriere 1500 +17,8% da ripetere; Cuneo 1500 67,51 ms, denso 1500 55,21 ms. Max p95 della sola decode sostitutiva 1,14 ms (non delta vs grid), PSS peak campionato 187,2 vs 185,9 MiB. Nessuna prova live, ricalcolo concorrente, autonomia o copertura nazionale funzionale.

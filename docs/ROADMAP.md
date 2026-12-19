@@ -4,6 +4,20 @@
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
 
+## APK Android unificato — MN08a + C7b.3 (19/12/2026)
+
+- [x] Port selettivo C7b.3 e dipendenze SI4, asset V7.2 invariati,
+  hook MN08 e ordine BLE preservati; tag versione nell'APK.
+- [x] Verifiche host: 128 decisioni congelate, 67 contratti/priority,
+  8 SQL sintetici; test Gradle importati senza esecuzione Android qui.
+- [ ] `moto-android motomap-next`: unica build locale, Info versione,
+  V7.2 e C7, profilo memoria Rapido/Breve/Touring, soste caffè/ristoro/
+  benzina, rimozione sosta, modifica itinerario attivo e annullamento.
+- [ ] MN08 off predefinito; separatamente verifica marker ON,
+  preflight, entrambi source, benchmark/replay e ricalcolo concorrente.
+- Nessun merge in valhalla, promozione, nuovo training, CI o eliminazione
+  branch; mantenere rollback C7b.2/C7b.3 e MN08a precedente.
+
 ## MotoMap Next — MN05c/MN06 laboratorio (18/12/2026)
 
 - [x] MN05c Italia V7: 4.106.642 way verificate (report utente), 2.024.101 sostitutive, SQLite 719,3 MiB; troppo grande per il formato finale, riferimento conservativo.

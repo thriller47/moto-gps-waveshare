@@ -32,7 +32,9 @@ fun FullNavigationOffload(
     freeMode: Boolean = false,
     nextWaypointToSkip: PlaceSearchResult? = null,
     isLoading: Boolean = false,
-    onSkipNextWaypoint: () -> Unit = {}
+    onSkipNextWaypoint: () -> Unit = {},
+    onEditItinerary: () -> Unit = {},
+    itineraryBusy: Boolean = false
 ) {
     val view = LocalView.current
     DisposableEffect(view) {
@@ -135,11 +137,22 @@ fun FullNavigationOffload(
                         }
                     }
                 }
-                if (!freeMode && !hasArrived && nextWaypointToSkip != null) {
-                    OutlinedButton(onClick = { confirmSkip = true },
-                        enabled = !isLoading && snapshot?.routeRequestInFlight != true,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text("Salta tappa")
+                if (!freeMode && !hasArrived) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OutlinedButton(onClick = onEditItinerary,
+                            enabled = !isLoading && !itineraryBusy,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text("Tappe")
+                        }
+                        if (nextWaypointToSkip != null) {
+                            OutlinedButton(onClick = { confirmSkip = true },
+                                enabled = !isLoading && !itineraryBusy && snapshot?.routeRequestInFlight != true,
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                                contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                Text("Salta tappa")
+                            }
+                        }
                     }
                 }
                 if (freeMode) {

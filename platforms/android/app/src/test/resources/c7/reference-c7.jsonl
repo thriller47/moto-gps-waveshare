@@ -1,0 +1,24 @@
+{"reason":"explicit_full_syntax","query_spans":[{"start":16,"end":24,"role":"DESTINATION","text":"sanfront"}],"ms":1.245326,"draft":{"destination":"sanfront","preferences":{"curvy_level":"high"},"waypoints":[],"kind":"new_route"},"id":"c7-001","status":"draft"}
+{"reason":"explicit_full_syntax","query_spans":[{"start":17,"end":41,"role":"DESTINATION","text":"via mazzini 14 a fossano"}],"ms":1.100026,"draft":{"destination":"via mazzini 14 a fossano","preferences":{},"waypoints":[],"kind":"new_route"},"id":"c7-002","status":"draft"}
+{"reason":"explicit_full_syntax","query_spans":[{"start":11,"end":20,"role":"DESTINATION","text":"entracque"}],"ms":0.930691,"draft":{"destination":"entracque","preferences":{"avoid_highways":true},"waypoints":[],"kind":"new_route"},"id":"c7-003","status":"draft"}
+{"reason":"explicit_full_syntax","query_spans":[{"start":10,"end":18,"role":"DESTINATION","text":"chianale"},{"start":31,"end":39,"role":"WAYPOINT","text":"sampeyre"},{"start":46,"end":59,"role":"WAYPOINT","text":"pontechianale"}],"ms":1.324685,"draft":{"destination":"chianale","preferences":{},"waypoints":["sampeyre","pontechianale"],"kind":"new_route"},"id":"c7-004","status":"draft"}
+{"reason":"explicit_full_syntax","query_spans":[],"ms":0.367683,"draft":{"target_unit":"minutes","preferences":{},"waypoints":[],"kind":"round_trip","target":75},"id":"c7-005","status":"draft"}
+{"reason":"explicit_full_syntax","query_spans":[],"ms":0.300443,"draft":{"target_unit":"minutes","preferences":{},"waypoints":[],"kind":"round_trip","target":225},"id":"c7-006","status":"draft"}
+{"reason":"explicit_full_syntax","query_spans":[],"ms":0.349747,"draft":{"target_unit":"minutes","preferences":{},"waypoints":[],"kind":"round_trip","target":135},"id":"c7-007","status":"draft"}
+{"reason":"explicit_full_syntax","query_spans":[],"ms":0.670479,"draft":{"budget_explicit":[],"kind":"smart_stop","timing":"time","max_extra_minutes":10,"max_extra_km":10,"category":"coffee","value":75},"id":"c7-008","status":"draft"}
+{"reason":"dangling_connector","query_spans":[],"ms":0.486853,"draft":null,"id":"c7-009","status":"clarify"}
+{"reason":"explicit_full_syntax","query_spans":[],"ms":0.687986,"draft":{"budget_explicit":["km","minutes"],"kind":"smart_stop","timing":"time","max_extra_minutes":9,"max_extra_km":3,"category":"food","value":33},"id":"c7-010","status":"draft"}
+{"reason":"explicit_full_syntax","query_spans":[],"ms":0.376797,"draft":{"budget_explicit":[],"kind":"smart_stop","timing":"soon","max_extra_minutes":10,"max_extra_km":10,"category":"viewpoint","value":0},"id":"c7-011","status":"draft"}
+{"reason":"explicit_full_syntax","query_spans":[{"start":19,"end":25,"role":"DESTINATION","text":"canale"}],"ms":0.632893,"draft":{"category":"hotel","destination":"canale","kind":"service_at_destination"},"id":"c7-012","status":"draft"}
+{"reason":"explicit_full_syntax","query_spans":[],"ms":0.254453,"draft":{"category":"fuel","kind":"nearby_service"},"id":"c7-013","status":"draft"}
+{"reason":"explicit_full_syntax","query_spans":[{"start":21,"end":29,"role":"WAYPOINT","text":"roasenda"}],"ms":0.700885,"draft":{"kind":"add_place","place":"roasenda"},"id":"c7-014","status":"draft"}
+{"reason":"explicit_full_syntax","query_spans":[{"start":26,"end":33,"role":"DESTINATION","text":"valmala"}],"ms":1.104684,"draft":{"destination":"valmala","kind":"replace_destination"},"id":"c7-015","status":"draft"}
+{"reason":"explicit_route_anchor_required","query_spans":[],"ms":0.534385,"draft":null,"id":"c7-016","status":"clarify"}
+{"reason":"query_contains_residual_command","query_spans":[],"ms":0.512843,"draft":null,"id":"c7-017","status":"clarify"}
+{"reason":"loop_target_or_waypoints","query_spans":[],"ms":0.52501,"draft":null,"id":"c7-018","status":"clarify"}
+{"reason":"editable_route_required","query_spans":[],"ms":1.159136,"draft":null,"id":"c7-019","status":"clarify"}
+{"reason":"explicit_route_anchor_required","query_spans":[],"ms":1.851839,"draft":null,"id":"c7-020","status":"clarify"}
+{"reason":"duplicate_or_conflicting_preference","query_spans":[],"ms":0.452852,"draft":null,"id":"c7-021","status":"clarify"}
+{"reason":"explicit_route_anchor_required","query_spans":[],"ms":4.858467,"draft":null,"id":"c7-022","status":"clarify"}
+{"reason":"explicit_route_anchor_required","query_spans":[],"ms":0.422346,"draft":null,"id":"c7-023","status":"clarify"}
+{"reason":"ambiguous_query_conjunction","query_spans":[],"ms":0.520984,"draft":null,"id":"c7-024","status":"clarify"}

@@ -12,6 +12,12 @@ import com.motogps.android.ai.AiPoiSelection
 import com.motogps.android.ai.AiPlaceValidation
 import com.motogps.android.ai.AiRouteComparison
 import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.ai.C7AndroidBridge
+import com.motogps.android.ai.C7Runtime
+import com.motogps.android.ai.C7RouteContext
+import com.motogps.android.ai.NluMapped
+import com.motogps.android.ai.ContextualNlu
+import com.motogps.android.ai.ContextualRouteCommand
 import com.motogps.android.ai.MotoNluEngine
 import com.motogps.android.ai.MotoAiRouteMapper
 import com.motogps.android.ai.MotoAiRouteParser
@@ -53,6 +59,9 @@ enum class AiVoicePhase {
 }
 
 data class MotoAiTestUiState(
+    val c7Enabled: Boolean = false,
+    val c7RouteContext: C7RouteContext? = null,
+    val c7ProfileChange: com.motogps.android.ai.C7ProfileChange? = null,
     val modelState: AiModelState = AiModelState.Idle,
     val voicePhase: AiVoicePhase = AiVoicePhase.IDLE,
     val modelInstalled: Boolean = false,
@@ -72,6 +81,7 @@ data class MotoAiTestUiState(
     val inferenceDurationMs: Long? = null,
     val jsonValid: Boolean? = null,
     val parsedIntent: AiRouteIntent? = null,
+    val contextualCommand: ContextualRouteCommand? = null,
     val placeValidation: AiPlaceValidation = AiPlaceValidation.Pending,
     val dnaSelection: AiDnaSelection? = null,
     val poiSelection: AiPoiSelection? = null,
@@ -116,7 +126,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     @Volatile
     private var currentCenterLocation: Pair<Double, Double>? = null
 
-    private val _uiState = MutableStateFlow(MotoAiTestUiState())
+    private val enginePrefs = appContext.getSharedPreferences("motonlu_engine", Context.MODE_PRIVATE)
+    private val _uiState = MutableStateFlow(MotoAiTestUiState(c7Enabled = enginePrefs.getBoolean("c7_enabled", false)))
     val uiState: StateFlow<MotoAiTestUiState> = _uiState.asStateFlow()
 
     init {
@@ -168,10 +179,27 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
+    fun setC7Enabled(enabled: Boolean) {
+        val s = _uiState.value
+        if (s.c7Enabled == enabled || s.isRecordingAudio || s.isGenerating ||
+            voiceFlowJob?.isActive == true || generationJob?.isActive == true ||
+            dnaPreviewJob?.isActive == true || weatherCheckJob?.isActive == true) return
+        enginePrefs.edit().putBoolean("c7_enabled", enabled).apply()
+        _uiState.value = MotoAiTestUiState(c7Enabled = enabled)
+        refreshModelAvailability()
+    }
+
     private suspend fun refreshModelAvailabilityAsync(): AiModelState {
+        val c7 = _uiState.value.c7Enabled
+        if (c7) {
+            _uiState.update { it.copy(modelState=AiModelState.Ready, initState=AiEngineInitState.READY,
+                modelInstalled=true, modelSizeMb=0L, statusMessage="C7 sperimentale · parser locale") }
+            return AiModelState.Ready
+        }
         val bytes = withContext(Dispatchers.IO) {
             if (MotoNluEngine.available(appContext)) MotoNluEngine.bytes(appContext) else 0L
         }
+        if (_uiState.value.c7Enabled != c7) return AiModelState.Ready
         val present = bytes > 0L
         val availability = if (present) AiModelState.Ready else AiModelState.NotDownloaded
         _uiState.update { it.copy(
@@ -223,7 +251,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         streamedOutput = "",
                         inferenceDurationMs = null,
                         jsonValid = null,
-                        parsedIntent = null,
+                        parsedIntent = null, c7RouteContext = null, c7ProfileChange = null,
                         placeValidation = AiPlaceValidation.Pending,
                         dnaSelection = null,
                         poiSelection = null,
@@ -293,8 +321,11 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     /** Start Android speech recognition only when the bundled NLU is available. */
-    fun startVoiceSheetFlow(forceRetryInit: Boolean = false) {
+    fun startVoiceSheetFlow(forceRetryInit: Boolean = false, contextual: Boolean = false) {
         val previousVoiceJobs = cancelActiveWorkForNewRecording()
+        // Clear any previous confirmed interpretation before a new sheet can render it.
+        _uiState.update { it.copy(parsedIntent = null, c7RouteContext = null, c7ProfileChange = null, contextualCommand = null,
+            voicePhase = AiVoicePhase.IDLE, errorMessage = null, parseError = null) }
 
         voiceFlowJob = viewModelScope.launch {
             joinPreviousVoiceJobs(previousVoiceJobs)
@@ -312,7 +343,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     streamedOutput = "",
                     inferenceDurationMs = null,
                     jsonValid = null,
-                    parsedIntent = null,
+                    parsedIntent = null, c7RouteContext = null, c7ProfileChange = null,
+                    contextualCommand = null,
                     placeValidation = AiPlaceValidation.Pending,
                     dnaSelection = null,
                     poiSelection = null,
@@ -357,7 +389,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 return@launch
             }
 
-            recordAndProcessVoiceInternal()
+            recordAndProcessVoiceInternal(contextual)
         }
     }
 
@@ -392,6 +424,9 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             }
             it.copy(
                 voicePhase = resetPhase,
+                contextualCommand = null,
+                c7RouteContext = null, c7ProfileChange = null,
+                parsedIntent = if (it.c7Enabled) null else it.parsedIntent,
                 isRecordingAudio = false,
                 recordingSeconds = 0,
                 livePartialTranscript = "",
@@ -429,7 +464,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     streamedOutput = "",
                     inferenceDurationMs = null,
                     jsonValid = null,
-                    parsedIntent = null,
+                    parsedIntent = null, c7RouteContext = null, c7ProfileChange = null,
+                    contextualCommand = null,
                     placeValidation = AiPlaceValidation.Pending,
                     dnaSelection = null,
                     poiSelection = null,
@@ -488,7 +524,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             )
         }
 
-    private suspend fun recordAndProcessVoiceInternal() {
+    private suspend fun recordAndProcessVoiceInternal(contextual: Boolean = false) {
         if (!speechRecognizer.isAvailable()) {
             _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isRecordingAudio=false,recordingSeconds=0,
                 errorMessage="Dettatura Android non disponibile. Usa il comando testuale nella schermata diagnostica.",
@@ -533,7 +569,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     sttHypotheses=sttHypotheses,rawSttTranscript=primaryHypothesis,recognizedText=primaryHypothesis)
             }
             if (!currentCoroutineContextActive()) return
-            executeNlu(primaryHypothesis, true)
+            executeNlu(primaryHypothesis, true, contextual)
         } catch (e: CancellationException) {
             activeSpeechStt = false
             _uiState.update {
@@ -694,7 +730,9 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         val validation = withContext(Dispatchers.IO) {
             AiPipelineTrace.measure("AI_VALIDATE","stops=${intent.waypoints.size}") {
                 MotoAiRouteMapper.validateExplicitPlaces(intent, center) { query, bias ->
-                    OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+                    val pinned = _uiState.value.c7RouteContext?.takeIf { it.intent == intent }?.bareTarget
+                    if (pinned != null && query == intent.destination) listOf(pinned)
+                    else OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
                 }
             }
         }
@@ -721,7 +759,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 intent.touristCategories.isNotEmpty()
             )
         val needsPoi = intent.hasRouteTarget && intent.poiCategory != null
-        val needsComparison = intent.supportsHighwayComparison && center != null
+        val needsComparison = intent.supportsHighwayComparison && center != null &&
+            !_uiState.value.c7Enabled
 
         if (!needsDna && !needsPoi && !needsComparison) {
             _uiState.update { state ->
@@ -881,19 +920,70 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
-    private suspend fun executeNlu(text: String, isAudio: Boolean) {
+    private suspend fun executeNlu(text: String, isAudio: Boolean, contextual: Boolean = false) {
+        val c7 = _uiState.value.c7Enabled
         _uiState.update { it.copy(voicePhase=AiVoicePhase.PLANNING,isGenerating=true,lastInputWasAudio=isAudio,
-            recognizedText=text,rawSttTranscript=if(isAudio)text else null,parsedIntent=null,placeValidation=AiPlaceValidation.Pending,
+            recognizedText=text,rawSttTranscript=if(isAudio)text else null,parsedIntent=null,c7RouteContext=null,c7ProfileChange=null,contextualCommand=null,
+            placeValidation=AiPlaceValidation.Pending,
             dnaSelection=null,poiSelection=null,routeComparison=null,nluReview=emptyList(),streamedOutput="",
             jsonValid=null,parseError=null,errorMessage=null,weatherBriefing=null,weatherCompactSummary=null,weatherError=null,
-            statusMessage="BERTino interpreta la richiesta...") }
+            statusMessage=if(c7) "C7 interpreta la richiesta..." else "BERTino interpreta la richiesta...") }
         val trace=AiPipelineTrace.newRequest(if(isAudio) "voice" else "ai_text")
         val started=System.nanoTime()
         try {
-            val mapped=withContext(Dispatchers.IO+AiPipelineTrace.context(trace,"nlu")) {
-                AiPipelineTrace.measure("AI_NLU") { nlu.infer(text) }
+            if (contextual) {
+                // Explicit editor context: never reinterpret an unsupported
+                // edit as a fresh V7.2 navigation request.
+                val command = if(c7) C7Runtime.contextual(C7AndroidBridge.proposal(C7Runtime.normalizedInput(text),true))
+                    else ContextualNlu.parse(text)
+                val elapsed = (System.nanoTime() - started) / 1_000_000L
+                _uiState.update { it.copy(
+                    contextualCommand = command, voicePhase = AiVoicePhase.READY,
+                    isGenerating = false, jsonValid = true, inferenceDurationMs = elapsed,
+                    statusMessage = "Comando contestuale · verifica prima di confermare",
+                    streamedOutput = JSONObject().put("engine", if(c7) "C7" else "SI4 contextual grammar")
+                        .put("transcript", text).put("command", command.summary()).toString(2)
+                ) }
+                return
             }
-            val intent=mapped.intent.copy(rawSttTranscript=if(isAudio)text else null)
+            if (c7) {
+                val change = com.motogps.android.ai.C7ProfilePolicy.parse(text)
+                if (change != null) {
+                    _uiState.update { it.copy(c7ProfileChange=change,voicePhase=AiVoicePhase.READY,
+                        isGenerating=false,jsonValid=true,statusMessage="Conferma il nuovo profilo predefinito",
+                        streamedOutput=JSONObject().put("engine","C7").put("profile_change",change.summary()).toString(2)) }
+                    return
+                }
+            }
+            var explicitPreferences: Set<String> = emptySet()
+            var requiredStop: SmartStopRequest? = null
+            var bareTarget: PlaceSearchResult? = null
+            val mapped=withContext(Dispatchers.IO+AiPipelineTrace.context(trace,"nlu")) {
+                AiPipelineTrace.measure("AI_NLU") {
+                    if (!c7) nlu.infer(text) else {
+                        val candidate = when(val proposal = C7AndroidBridge.proposal(C7Runtime.normalizedInput(text),false)) {
+                            is C7AndroidBridge.Proposal.Route -> { explicitPreferences=proposal.explicitPreferences; proposal.intent }
+                            is C7AndroidBridge.Proposal.RouteWithStop -> {
+                                explicitPreferences=proposal.explicitPreferences
+                                requiredStop = C7Runtime.stop(proposal.pendingStop)
+                                proposal.baseIntent
+                            }
+                            is C7AndroidBridge.Proposal.BareLocality -> {
+                                bareTarget = OfflinePhotonPlaceSearch.exactC7Locality(appContext,proposal.query)
+                                require(bareTarget != null) { "Località non univoca nell'indice offline: indica la destinazione completa." }
+                                AiRouteIntent(destination=proposal.query,avoidHighways=false,curvyLevel=com.motogps.android.ai.CurvyLevel.LOW,
+                                    isRoundTrip=false,maxDurationMin=null,transcript=text)
+                            }
+                            is C7AndroidBridge.Proposal.Clarify -> throw IllegalArgumentException("Comando C7 da chiarire: " + proposal.reason)
+                            else -> throw IllegalArgumentException("Apri prima un itinerario da modificare")
+                        }
+                        NluMapped(candidate, emptyList())
+                    }
+                }
+            }
+            val intent=mapped.intent.copy(rawSttTranscript=if(isAudio)text else null,
+                transcript=if(c7) text else mapped.intent.transcript)
+            val c7Context = if(c7) C7RouteContext(intent,requiredStop,bareTarget,explicitPreferences) else null
             AiPipelineTrace.attach(intent,trace)
             if(intent.noAction) {
                 _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isGenerating=false,jsonValid=true,
@@ -902,7 +992,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             }
             val elapsed=(System.nanoTime()-started)/1_000_000L
             val debug=JSONObject().apply {
-                put("engine","BERTino V7.2")
+                put("engine",if(c7) "C7" else "BERTino V7.2")
+                requiredStop?.let { put("required_stop", ContextualRouteCommand.FindStop(it).summary()) }
                 put("transcript",text)
                 put("destination",intent.destination ?: JSONObject.NULL)
                 put("waypoints",JSONArray(intent.waypoints))
@@ -928,14 +1019,14 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 }
             }.toString(2)
             _uiState.update { it.copy(voicePhase=AiVoicePhase.DNA_SEARCHING,isGenerating=false,jsonValid=true,
-                parsedIntent=intent,inferenceDurationMs=elapsed,nluReview=mapped.review,
-                streamedOutput=debug,statusMessage="BERTino · $elapsed ms · verifica anteprima") }
+                parsedIntent=intent,c7RouteContext=c7Context,inferenceDurationMs=elapsed,nluReview=mapped.review,
+                streamedOutput=debug,statusMessage="${if(c7) "C7" else "BERTino"} · $elapsed ms · verifica anteprima") }
             refreshPreviewEnrichmentAsync(intent)
         } catch(e: CancellationException) {
-            _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.IDLE,parsedIntent=null) }
+            _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.IDLE,parsedIntent=null,c7RouteContext=null,c7ProfileChange=null) }
             throw e
         } catch(t: Throwable) {
-            _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.ERROR,parsedIntent=null,jsonValid=false,
+            _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.ERROR,parsedIntent=null,c7RouteContext=null,c7ProfileChange=null,jsonValid=false,
                 errorMessage=t.message ?: "Errore motore BERTino",statusMessage="Errore NLU: nessun percorso avviato") }
         }
     }
@@ -952,6 +1043,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 isSearchingPoi = false,
                 isComparingRoutes = false,
                 placeValidation = AiPlaceValidation.Pending,
+                c7RouteContext = null, c7ProfileChange = null,
+                parsedIntent = if (it.c7Enabled) null else it.parsedIntent,
                 statusMessage = "Generazione annullata"
             )
         }

@@ -103,6 +103,9 @@ fun MotoAiTestScreen(
     onSelectPoiCandidate: (Int) -> Unit = {},
     onSelectRouteComparison: (Int) -> Unit = {},
     onCheckWeather: () -> Unit = {},
+    c7EffectivePreferences: com.motogps.android.routing.RoutePreferences? = null,
+    canSaveC7Profile: Boolean = false,
+    onSaveC7Profile: (com.motogps.android.ai.C7ProfileChange) -> Unit = {},
     onApplyRouteIntent: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?, RouteComparisonOption?) -> Unit = { _, _, _, _ -> },
     onOpenOfflineMaps: () -> Unit,
     onRefreshModel: () -> Unit,
@@ -246,7 +249,7 @@ fun MotoAiTestScreen(
                                 color = MotoChatColors.Green
                             )
                             Text(
-                                if (state.modelInstalled) "${state.modelSizeMb} MB" else "ASSENTE",
+                                if (state.c7Enabled) "C7 · senza modello" else if (state.modelInstalled) "${state.modelSizeMb} MB" else "ASSENTE",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (state.modelInstalled) MotoChatColors.Green
                                 else MotoChatColors.Warning
@@ -572,6 +575,11 @@ fun MotoAiTestScreen(
                     }
                 }
 
+                state.c7ProfileChange?.let { change ->
+                    Text(change.summary(), style = MaterialTheme.typography.titleMedium)
+                    Button(onClick = { onSaveC7Profile(change) }, enabled = canSaveC7Profile && !isNavigating,
+                        modifier = Modifier.fillMaxWidth()) { Text("Salva profilo predefinito") }
+                }
                 // 4. Readable Dark Touring summary card + direct Map launch CTA (shared components)
                 val parsedIntent = state.parsedIntent
                 if (parsedIntent != null && !state.isGenerating) {
@@ -608,13 +616,22 @@ fun MotoAiTestScreen(
                                     style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Text)
                             }
 
+                            state.c7RouteContext?.bareTarget?.let {
+                                Text("Località da confermare: " + it.name + " · " + it.displayArea,
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                            state.c7RouteContext?.requiredStop?.let {
+                                Text("Sosta richiesta: " + com.motogps.android.ai.ContextualRouteCommand.FindStop(it).summary(),
+                                    color = MotoChatColors.Green, style = MaterialTheme.typography.bodyMedium)
+                            }
                             AiDnaStopsBlock(
                                 parsedIntent = parsedIntent,
                                 dnaSelection = dnaSelection,
                                 isSelectingDna = state.isSelectingDna,
                                 selectedServicePoi = selectedServicePoi,
                                 poiSelection = state.poiSelection,
-                                overrideAvoidHighways = selectedComparisonOption?.avoidHighways
+                                overrideAvoidHighways = selectedComparisonOption?.avoidHighways,
+                                effectiveProfile = c7EffectivePreferences
                             )
 
                             AiPoiSelectionSection(
@@ -692,7 +709,7 @@ fun MotoAiTestScreen(
                                 Icon(Icons.Default.Place, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "Calcola percorso sulla mappa",
+                                    if(state.c7RouteContext?.requiredStop != null) "Calcola percorso e cerca sosta" else "Calcola percorso sulla mappa",
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
@@ -825,7 +842,7 @@ fun MotoAiTestScreen(
                     SelectionContainer {
                         Text(state.recognizedText.orEmpty().ifBlank { "Non disponibile" })
                     }
-                    Text("Interpretazione BERTino", style = MaterialTheme.typography.labelMedium,
+                    Text(if(state.c7Enabled) "Interpretazione C7" else "Interpretazione BERTino", style = MaterialTheme.typography.labelMedium,
                         color = MotoChatColors.Green)
                     SelectionContainer {
                         Text(formattedJson.ifBlank { "Nessun output" },

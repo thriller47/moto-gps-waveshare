@@ -1,0 +1,24 @@
+{"id": "c7-001", "text": "vorrei andare a sanfront con molte curve", "editable": false, "expected": {"kind": "new_route", "destination": "sanfront", "waypoints": [], "preferences": {"curvy_level": "high"}}}
+{"id": "c7-002", "text": "vorrei andare in via mazzini 14 a fossano", "editable": false, "expected": {"kind": "new_route", "destination": "via mazzini 14 a fossano", "waypoints": [], "preferences": {}}}
+{"id": "c7-003", "text": "portami ad entracque escludendo le autostrade", "editable": false, "expected": {"kind": "new_route", "destination": "entracque", "waypoints": [], "preferences": {"avoid_highways": true}}}
+{"id": "c7-004", "text": "andiamo a chianale passando da sampeyre e poi pontechianale", "editable": false, "expected": {"kind": "new_route", "destination": "chianale", "waypoints": ["sampeyre", "pontechianale"], "preferences": {}}}
+{"id": "c7-005", "text": "fammi un giro ad anello di un ora e un quarto", "editable": false, "expected": {"kind": "round_trip", "target_unit": "minutes", "target": 75, "waypoints": [], "preferences": {}}}
+{"id": "c7-006", "text": "proponimi un circuito di tre ore e tre quarti", "editable": false, "expected": {"kind": "round_trip", "target_unit": "minutes", "target": 225, "waypoints": [], "preferences": {}}}
+{"id": "c7-007", "text": "vorrei un anello di due ore e un quarto di ora", "editable": false, "expected": {"kind": "round_trip", "target_unit": "minutes", "target": 135, "waypoints": [], "preferences": {}}}
+{"id": "c7-008", "text": "aggiungi una sosta per un caffè tra un ora e un quarto", "editable": true, "expected": {"kind": "smart_stop", "category": "coffee", "timing": "time", "value": 75, "max_extra_minutes": 10, "max_extra_km": 10, "budget_explicit": []}}
+{"id": "c7-009", "text": "inserisci una fermata per benzina fra tre quarti d ora", "editable": true, "expected": {"kind": "smart_stop", "category": "fuel", "timing": "time", "value": 45, "max_extra_minutes": 10, "max_extra_km": 10, "budget_explicit": []}}
+{"id": "c7-010", "text": "fermiamoci per pranzo tra 33 minuti con deviazione massima di 9 minuti e 3 km", "editable": true, "expected": {"kind": "smart_stop", "category": "food", "timing": "time", "value": 33, "max_extra_minutes": 9, "max_extra_km": 3, "budget_explicit": ["km", "minutes"]}}
+{"id": "c7-011", "text": "facciamo una pausa per un belvedere subito", "editable": true, "expected": {"kind": "smart_stop", "category": "viewpoint", "timing": "soon", "value": 0, "max_extra_minutes": 10, "max_extra_km": 10, "budget_explicit": []}}
+{"id": "c7-012", "text": "cerca un albergo a canale", "editable": false, "expected": {"kind": "service_at_destination", "category": "hotel", "destination": "canale"}}
+{"id": "c7-013", "text": "cerca un distributore nei dintorni", "editable": false, "expected": {"kind": "nearby_service", "category": "fuel"}}
+{"id": "c7-014", "text": "inserisci come tappa roasenda", "editable": true, "expected": {"kind": "add_place", "place": "roasenda"}}
+{"id": "c7-015", "text": "cambia la destinazione in valmala", "editable": true, "expected": {"kind": "replace_destination", "destination": "valmala"}}
+{"id": "c7-016", "text": "non vorrei andare a paesana", "editable": false, "expected": null}
+{"id": "c7-017", "text": "vorrei andare a melle oppure a valle mala", "editable": false, "expected": null}
+{"id": "c7-018", "text": "giro ad anello di nove ore e tre quarti", "editable": false, "expected": null}
+{"id": "c7-019", "text": "aggiungi una sosta per un espresso tra un ora e un quarto", "editable": false, "expected": null}
+{"id": "c7-020", "text": "fermiamoci per benzina tra 20 km massimo 3 km e 9 km", "editable": true, "expected": null}
+{"id": "c7-021", "text": "portami a demonte evitando l autostrada usa pure autostrada", "editable": false, "expected": null}
+{"id": "c7-022", "text": "cerca un bar e un distributore", "editable": false, "expected": null}
+{"id": "c7-023", "text": "sposta la terza tappa verso il basso", "editable": true, "expected": null}
+{"id": "c7-024", "text": "andiamo a casteldelfino e torna indietro", "editable": false, "expected": null}

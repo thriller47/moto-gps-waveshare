@@ -214,7 +214,8 @@ internal fun AiDnaStopsBlock(
     isSelectingDna: Boolean,
     selectedServicePoi: PlaceSearchResult? = null,
     poiSelection: AiPoiSelection? = null,
-    overrideAvoidHighways: Boolean? = null
+    overrideAvoidHighways: Boolean? = null,
+    effectiveProfile: com.motogps.android.routing.RoutePreferences? = null
 ) {
     val effectiveStopLocation = if ((parsedIntent.isIntermediatePoiStop && !parsedIntent.destination.isNullOrBlank()) ||
         parsedIntent.isRoundTripPoiStop
@@ -351,19 +352,22 @@ internal fun AiDnaStopsBlock(
             else -> "Destinazione diretta"
         }
     )
+    if (effectiveProfile != null) {
+        AiIntentSummaryRow(label="Profilo viaggio",value=com.motogps.android.ai.C7ProfilePolicy.label(effectiveProfile.style))
+    }
     AiIntentSummaryRow(
         label = "Livello Curve",
-        value = if (parsedIntent.preferHairpins) {
+        value = if (effectiveProfile != null) effectiveProfile.curveLevel.toString() else if (parsedIntent.preferHairpins) {
             "${parsedIntent.curvyLevel.labelIt} · Tornanti"
         } else {
             parsedIntent.curvyLevel.labelIt
         },
         valueColor = MotoChatColors.Green
     )
-    val effectiveAvoidHighways = overrideAvoidHighways ?: parsedIntent.avoidHighways
+    val effectiveAvoidHighways = effectiveProfile?.let { it.avoidHighways || it.style == com.motogps.android.routing.RouteStyle.SECONDARY } ?: overrideAvoidHighways ?: parsedIntent.avoidHighways
     AiIntentSummaryRow(
         label = "Autostrade",
-        value = if (effectiveAvoidHighways) "No (evitate)" else "Sì (consentite)",
+        value = if (effectiveAvoidHighways) (if (effectiveProfile != null) "Da evitare (preferenza)" else "No (evitate)") else "Sì (consentite)",
         valueColor = if (effectiveAvoidHighways) MotoChatColors.Warning else MotoChatColors.Green
     )
     if(parsedIntent.targetDistanceKm!=null) {
@@ -868,7 +872,12 @@ fun MotoAiVoiceSheet(
     onCheckWeather: () -> Unit,
     onOpenOfflineMaps: () -> Unit,
     onStartRoute: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?, RouteComparisonOption?) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    c7EffectivePreferences: com.motogps.android.routing.RoutePreferences? = null,
+    canSaveC7Profile: Boolean = false,
+    onSaveC7Profile: (com.motogps.android.ai.C7ProfileChange) -> Unit = {},
+    contextualMode: Boolean = false,
+    onContextualCommand: (com.motogps.android.ai.ContextualRouteCommand) -> Unit = {}
 ) {
     val latestOnCancel by rememberUpdatedState(onCancelVoiceOrInference)
     val latestHasActiveSession by rememberUpdatedState(
@@ -915,7 +924,7 @@ fun MotoAiVoiceSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "COMANDI VOCALI · BERTINO V7.2",
+                    if (contextualMode) "BERTINO · COMANDI ITINERARIO (SI4)" else "COMANDI VOCALI · BERTINO V7.2",
                     style = MaterialTheme.typography.labelSmall,
                     color = MotoChatColors.Green
                 )
@@ -942,7 +951,8 @@ fun MotoAiVoiceSheet(
                 }
             }
 
-            val parsedIntent = state.parsedIntent
+            val parsedIntent = state.parsedIntent.takeUnless { contextualMode }
+            val contextualCommand = state.contextualCommand.takeIf { contextualMode && state.voicePhase == AiVoicePhase.READY }
             if (parsedIntent != null && state.nluReview.isNotEmpty()) {
                 Text("Verifica preferenze: " + state.nluReview.joinToString(" · "),
                     color = MotoChatColors.Warning, style = MaterialTheme.typography.bodySmall)
@@ -1132,9 +1142,9 @@ fun MotoAiVoiceSheet(
                     state.voicePhase == AiVoicePhase.PLANNING ||
                     state.isGenerating -> {
                     val progressLabel = if (state.voicePhase == AiVoicePhase.WAITING_FOR_MODEL) {
-                        "Avvio BERTino..."
+                        if(state.c7Enabled) "Avvio C7..." else "Avvio BERTino..."
                     } else {
-                        "BERTino interpreta il comando..."
+                        if(state.c7Enabled) "C7 interpreta il comando..." else "BERTino interpreta il comando..."
                     }
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -1236,6 +1246,42 @@ fun MotoAiVoiceSheet(
                                 )
                             ) {
                                 Text("Riprova", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+
+                state.c7ProfileChange != null && !contextualMode -> {
+                    val change = state.c7ProfileChange
+                    Text(change.summary(), style = MaterialTheme.typography.titleMedium)
+                    Text("Modifica i prossimi itinerari. Non avvia la navigazione.")
+                    Button(onClick = { onSaveC7Profile(change) },
+                        enabled = canSaveC7Profile && !isNavigating,
+                        modifier = Modifier.fillMaxWidth()) { Text("Salva profilo") }
+                    OutlinedButton(onClick = onRetryVoice, modifier = Modifier.fillMaxWidth()) { Text("Riprova") }
+                }
+                contextualCommand != null -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MotoChatColors.SurfaceRaised,
+                        border = BorderStroke(1.dp, MotoChatColors.Outline)
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("TESTO RICONOSCIUTO", style = MaterialTheme.typography.labelSmall,
+                                color = MotoChatColors.Green)
+                            Text(state.recognizedText.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                            Text("COMANDO INTERPRETATO", style = MaterialTheme.typography.labelSmall,
+                                color = MotoChatColors.Green)
+                            Text(contextualCommand.summary(), style = MaterialTheme.typography.titleMedium)
+                            Text("Il comando opera sulle tappe dell'editor. Non avvia un nuovo viaggio.",
+                                style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)
+                            Button(onClick = { onContextualCommand(contextualCommand) },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                Text("Conferma comando")
+                            }
+                            OutlinedButton(onClick = onRetryVoice, modifier = Modifier.fillMaxWidth()) {
+                                Text("Riprova")
                             }
                         }
                     }
@@ -1366,13 +1412,22 @@ fun MotoAiVoiceSheet(
                                     color = MotoChatColors.Green, trackColor = MotoChatColors.Surface)
                             }
 
+                            state.c7RouteContext?.bareTarget?.let {
+                                Text("Località da confermare: " + it.name + " · " + it.displayArea,
+                                    style = MaterialTheme.typography.bodyMedium)
+                            }
+                            state.c7RouteContext?.requiredStop?.let {
+                                Text("Sosta richiesta: " + com.motogps.android.ai.ContextualRouteCommand.FindStop(it).summary(),
+                                    color = MotoChatColors.Green, style = MaterialTheme.typography.bodyMedium)
+                            }
                             AiDnaStopsBlock(
                                 parsedIntent = parsedIntent,
                                 dnaSelection = state.dnaSelection,
                                 isSelectingDna = state.isSelectingDna,
                                 selectedServicePoi = selectedServicePoi,
                                 poiSelection = state.poiSelection,
-                                overrideAvoidHighways = selectedComparisonOption?.avoidHighways
+                                overrideAvoidHighways = selectedComparisonOption?.avoidHighways,
+                                effectiveProfile = c7EffectivePreferences
                             )
 
                             AiPoiSelectionSection(
@@ -1449,7 +1504,7 @@ fun MotoAiVoiceSheet(
                             ) {
                                 Icon(Icons.Default.Place, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("Avvia percorso", style = MaterialTheme.typography.labelLarge)
+                                Text(if(state.c7RouteContext?.requiredStop != null) "Calcola percorso e cerca sosta" else "Avvia percorso", style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }

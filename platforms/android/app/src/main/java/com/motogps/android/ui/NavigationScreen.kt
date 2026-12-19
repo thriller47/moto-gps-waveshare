@@ -62,6 +62,7 @@ import com.motogps.android.R
 import androidx.core.content.ContextCompat
 import com.motogps.android.ai.AiDnaSelection
 import com.motogps.android.ai.AiRouteIntent
+import com.motogps.android.ai.ContextualRouteCommand
 import com.motogps.android.ai.RouteComparisonOption
 import com.motogps.android.map.SavedMapInfo
 import com.motogps.android.routing.RoutePreferences
@@ -104,6 +105,34 @@ import org.osmdroid.views.overlay.Polyline
 // Numbered stop markers are drawn separately from the route geometry.
 // They do not affect Valhalla waypoints or the ESP32 BLE payload.
 private val waypointIconCache = HashMap<Int, Bitmap>()
+private val choiceIconCache = HashMap<Pair<Int, Boolean>, Bitmap>()
+
+data class ItineraryChoicePin(
+    val number: Int, val place: PlaceSearchResult, val selected: Boolean = false
+)
+
+private fun choiceMarkerIcon(map: MapView, number: Int, selected: Boolean): BitmapDrawable {
+    val bitmap = choiceIconCache.getOrPut(number to selected) {
+        val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (selected) Color.rgb(255, 190, 75) else Color.rgb(38, 110, 179)
+        }
+        canvas.drawCircle(32f, 32f, 27f, paint)
+        paint.color = Color.WHITE
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f
+        canvas.drawCircle(32f, 32f, 27f, paint)
+        paint.style = Paint.Style.FILL
+        paint.color = if (selected) Color.rgb(22, 25, 27) else Color.WHITE
+        paint.textAlign = Paint.Align.CENTER
+        paint.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        paint.textSize = 28f
+        canvas.drawText(number.toString(), 32f, 42f, paint)
+        bmp
+    }
+    return BitmapDrawable(map.resources, bitmap)
+}
 private val speedPackIconCache = HashMap<SpeedPackWayStatus, Bitmap>()
 
 private fun speedPackMarkerIcon(map: MapView, status: SpeedPackWayStatus): BitmapDrawable {
@@ -231,7 +260,11 @@ fun RouteMapView(
     zoneFocus: RoadDnaZoneFocus? = null,
     modifier: Modifier = Modifier,
     speedPackMarkers: List<SpeedPackPreviewMarker> = emptyList(),
-    accessFocusPoints: List<GeoPoint> = emptyList()
+    accessFocusPoints: List<GeoPoint> = emptyList(),
+    waypointNumberOffset: Int = 0,
+    choicePins: List<ItineraryChoicePin> = emptyList(),
+    onChoicePinClick: ((Int) -> Unit)? = null,
+    comparisonRoute: List<GeoPoint> = emptyList()
 ) {
     // Route-fitting is deliberately one-shot per route ID, not per recomposition.\n    // The AndroidView.update callback runs on unrelated Compose changes (GPS,
     // dialog state, theme). Fit the whole route only when its identity changes.
@@ -273,6 +306,14 @@ fun RouteMapView(
                 })
                 viewPoints.addAll(geoPoints)
             }
+            // Optional proposal geometry from Valhalla, not a straight-line connector.
+            if (comparisonRoute.size >= 2) {
+                mapView.overlays.add(Polyline().apply {
+                    setPoints(comparisonRoute)
+                    outlinePaint.color = Color.rgb(255, 184, 66)
+                    outlinePaint.strokeWidth = 8f
+                })
+            }
             // Draw the actual executed circle, not the GPS/route center.
             // This visual overlay does not modify map fit or routing.
             zoneFocus?.let { area ->
@@ -310,8 +351,8 @@ fun RouteMapView(
                 val via = GeoPoint(stop.latitude, stop.longitude)
                 mapView.overlays.add(Marker(mapView).apply {
                     position = via
-                    title = "Tappa ${index + 1}: ${stop.name}"
-                    icon = waypointMarkerIcon(mapView, index + 1)
+                    title = "Tappa ${index + 1 + waypointNumberOffset}: ${stop.name}"
+                    icon = waypointMarkerIcon(mapView, index + 1 + waypointNumberOffset)
                     setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 })
                 if (geoPoints.size < 2) viewPoints.add(via)
@@ -402,6 +443,24 @@ fun RouteMapView(
                             (if (record.candidateDetails.isNotBlank()) "\n" + record.candidateDetails else "")
                         icon = speedPackMarkerIcon(mapView,record.status)
                         setAnchor(Marker.ANCHOR_CENTER,Marker.ANCHOR_CENTER)
+                    })
+                }
+            }
+            // Draw selectable proposals last, above existing route/stop markers.
+            choicePins.sortedBy { it.selected }.forEach { pin ->
+                val place = pin.place
+                if (place.latitude in -90.0..90.0 && place.longitude in -180.0..180.0) {
+                    val point = GeoPoint(place.latitude, place.longitude)
+                    viewPoints.add(point)
+                    mapView.overlays.add(Marker(mapView).apply {
+                        position = point
+                        title = "${pin.number}. ${place.name}"
+                        icon = choiceMarkerIcon(mapView, pin.number, pin.selected)
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        setOnMarkerClickListener { _, _ ->
+                            onChoicePinClick?.invoke(pin.number)
+                            true
+                        }
                     })
                 }
             }
@@ -886,7 +945,10 @@ private fun NavigationOverflowMenuItems(
     onOpenRoadDnaKeys: () -> Unit,
     onOpenDiagnostics: () -> Unit,
     onExportDiagnostics: () -> Unit,
-    onOpenInfo: () -> Unit
+    onOpenInfo: () -> Unit,
+    c7Enabled: Boolean,
+    canSwitchNlu: Boolean,
+    onNluModeChange: (Boolean) -> Unit
 ) {
     DropdownMenuItem(text = { Text("☕ Pausa caffè") },
         onClick = { onDismissMenu(); onOpenCoffee() })
@@ -894,6 +956,10 @@ private fun NavigationOverflowMenuItems(
         onClick = { onDismissMenu(); onOpenOfflineMaps() })
     DropdownMenuItem(text = { Text("AI Routing locale (Test)") },
         onClick = { onDismissMenu(); onOpenAiTest() })
+    DropdownMenuItem(text = { Text(if(c7Enabled) "✓ C7b.3 sperimentale" else "C7b.3 sperimentale") },
+        enabled = canSwitchNlu && !c7Enabled, onClick = { onDismissMenu(); onNluModeChange(true) })
+    DropdownMenuItem(text = { Text(if(!c7Enabled) "✓ BERTino V7.2" else "BERTino V7.2") },
+        enabled = canSwitchNlu && c7Enabled, onClick = { onDismissMenu(); onNluModeChange(false) })
     DropdownMenuItem(text = { Text("API Road DNA") },
         onClick = { onDismissMenu(); onOpenRoadDnaKeys() })
     DropdownMenuItem(text = { Text("Diagnostica e replay GPS") },
@@ -923,6 +989,21 @@ fun NavigationScreen(
     onPauseTour: () -> Unit = {},
     nextWaypointToSkip: PlaceSearchResult? = null,
     onSkipNextWaypoint: () -> Unit = {},
+    activeRouteOverview: com.motogps.android.viewmodel.ActiveRouteOverview? = null,
+    activeItineraryDraft: com.motogps.android.viewmodel.ActiveItineraryDraft? = null,
+    activeItineraryBusy: Boolean = false,
+    activeItineraryError: String? = null,
+    onOpenActiveItinerary: () -> Unit = {},
+    onCloseActiveItinerary: () -> Unit = {},
+    onAddActiveWaypoint: (PlaceSearchResult) -> Unit = {},
+    onRemoveActiveWaypoint: (Int) -> Unit = {},
+    onMoveActiveWaypoint: (Int, Int) -> Unit = { _, _ -> },
+    onReplaceActiveDestination: (PlaceSearchResult) -> Unit = {},
+    onApplyActiveItinerary: () -> Unit = {},
+    smartStops: com.motogps.android.viewmodel.SmartStopUiState = com.motogps.android.viewmodel.SmartStopUiState(),
+    onSmartStopSearch: (com.motogps.android.viewmodel.SmartStopRequest) -> Unit = {},
+    onSmartStopSelect: (com.motogps.android.viewmodel.SmartStopCandidate) -> Unit = {},
+    onSmartStopCancel: () -> Unit = {},
     onPreviewResumeTour: () -> Unit = {},
     onDiscardPausedTour: () -> Unit = {},
     circularMandatoryStops: List<PlaceSearchResult> = emptyList(),
@@ -982,6 +1063,7 @@ fun NavigationScreen(
     onSearchRouteAccesses: () -> Unit = {},
     onConfirmRouteAccess: (Boolean, RoadDnaOnlinePoi?) -> Unit = { _, _ -> },
     routePreferences: RoutePreferences = RoutePreferences(),
+    defaultRoutePreferences: RoutePreferences = routePreferences,
     onRoutePreferencesChange: (RoutePreferences) -> Unit = {},
     isNavigating: Boolean = false,
     hasArrived: Boolean = false,
@@ -1050,10 +1132,12 @@ fun NavigationScreen(
     onRenderModeRequested: (Int) -> Unit = {},
     onUnifiedDiagnosticModeChange: (Int) -> Unit = {},
     aiTestUiState: MotoAiTestUiState = MotoAiTestUiState(),
-    onAiStartVoiceSheet: () -> Unit = {},
+    c7RequiredStop: com.motogps.android.viewmodel.SmartStopRequest? = null,
+    onAiNluModeChange: (Boolean) -> Unit = {},
+    onAiStartVoiceSheet: (Boolean) -> Unit = { _ -> },
     onAiStopVoiceRecording: () -> Unit = {},
     onAiDismissVoiceSheet: () -> Unit = {},
-    onAiRetryVoiceModelInit: () -> Unit = {},
+    onAiRetryVoiceModelInit: (Boolean) -> Unit = { _ -> },
     onAiSelectPoiCandidate: (Int) -> Unit = {},
     onAiSelectRouteComparison: (Int) -> Unit = {},
     onAiInitialize: () -> Unit = {},
@@ -1066,7 +1150,7 @@ fun NavigationScreen(
     onAiCancelVoice: () -> Unit = {},
     onAiAudioPermissionDenied: () -> Unit = {},
     onAiCheckWeather: () -> Unit = {},
-    onAiApplyRouteIntent: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?, RouteComparisonOption?) -> Unit = { _, _, _, _ -> }
+    onAiApplyRouteIntent: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?, RouteComparisonOption?, com.motogps.android.ai.C7RouteContext?) -> Unit = { _, _, _, _, _ -> }
 ) {
     var showRoadDnaDialog by remember { mutableStateOf(false) }
     var showRoadDnaResults by remember { mutableStateOf(false) }
@@ -2881,9 +2965,36 @@ fun NavigationScreen(
     var showInfoDialog by remember { mutableStateOf(false) }
     var showRoutePreferencesDialog by remember { mutableStateOf(false) }
     var showWaypointsSheet by remember { mutableStateOf(false) }
+    val c7StopPending = !com.motogps.android.ai.C7Runtime.satisfied(c7RequiredStop,routeWaypoints)
+    LaunchedEffect(c7StopPending,routePreview,routeOptions.isNotEmpty()) {
+        if (c7StopPending && routePreview != null && routeOptions.isNotEmpty() && !isNavigating)
+            showWaypointsSheet = true
+    }
     var showAiTestDialog by remember { mutableStateOf(false) }
     var showAiVoiceSheet by remember { mutableStateOf(false) }
     var voiceSheetNeedsPermission by remember { mutableStateOf(false) }
+    // Pin the editor state at voice entry. A result cannot affect a different
+    // draft or a subsequently selected itinerary.
+    var contextVoiceAnchor by remember {
+        mutableStateOf<Triple<com.motogps.android.viewmodel.ActiveItineraryDraft?, PlaceSearchResult, List<PlaceSearchResult>>?>(null)
+    }
+    val editorAnchor: Triple<com.motogps.android.viewmodel.ActiveItineraryDraft?, PlaceSearchResult, List<PlaceSearchResult>>? =
+        if (isNavigating && !hasArrived && activeItineraryDraft != null)
+            Triple(activeItineraryDraft, activeItineraryDraft.destination, activeItineraryDraft.pending)
+        else if (!isNavigating && routePreview != null && showWaypointsSheet)
+            Triple(null, routePreview, routeWaypoints.toList())
+        else null
+    var voiceCommandSerial by remember { mutableLongStateOf(0L) }
+    var editorVoiceCommand by remember { mutableStateOf<Pair<Long, ContextualRouteCommand>?>(null) }
+    var editorVoiceCommandAnchor by remember {
+        mutableStateOf<Triple<com.motogps.android.viewmodel.ActiveItineraryDraft?, PlaceSearchResult, List<PlaceSearchResult>>?>(null)
+    }
+    LaunchedEffect(editorAnchor) {
+        if (editorVoiceCommandAnchor != editorAnchor) {
+            editorVoiceCommand = null
+            editorVoiceCommandAnchor = null
+        }
+    }
 
     var centerOnLocationTrigger by remember { mutableStateOf(0) }
     var activeMapView by remember { mutableStateOf<MapView?>(null) }
@@ -2900,7 +3011,7 @@ fun NavigationScreen(
         if (granted) {
             voiceSheetNeedsPermission = false
             showAiVoiceSheet = true
-            onAiStartVoiceSheet()
+            onAiStartVoiceSheet(contextVoiceAnchor != null)
         } else {
             voiceSheetNeedsPermission = true
             showAiVoiceSheet = true
@@ -2908,9 +3019,28 @@ fun NavigationScreen(
         }
     }
 
-    LaunchedEffect(isNavigating) {
-        if (isNavigating && showAiVoiceSheet) {
+    fun openContextVoice() {
+        val anchor = editorAnchor ?: return
+        if (isLoading || activeItineraryBusy) return
+        contextVoiceAnchor = anchor
+        editorVoiceCommand = null
+        onSmartStopCancel()
+        focusManager.clearFocus()
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            voiceSheetNeedsPermission = false
+            showAiVoiceSheet = true
+            onAiStartVoiceSheet(true)
+        } else aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    LaunchedEffect(isNavigating, editorAnchor, showAiVoiceSheet) {
+        if (showAiVoiceSheet && ((contextVoiceAnchor == null && isNavigating) ||
+                (contextVoiceAnchor != null && contextVoiceAnchor != editorAnchor))) {
             showAiVoiceSheet = false
+            contextVoiceAnchor = null
+            editorVoiceCommand = null
             onAiDismissVoiceSheet()
         }
     }
@@ -2921,7 +3051,11 @@ fun NavigationScreen(
         }
     }
 
-    if (routePreview != null && !isNavigating && showWaypointsSheet) {
+    if (routePreview != null && !isNavigating && showWaypointsSheet && !showAiVoiceSheet) {
+        val option = routeOptions.getOrNull(selectedRouteIndex)
+        val planningPoints = remember(option, routePreview) {
+            if (option != null) extractGeoPoints(option, null, routePreview) else emptyList()
+        }
         RouteWaypointsSheet(
             waypoints = routeWaypoints,
             searchResults = waypointSearchResults,
@@ -2931,16 +3065,58 @@ fun NavigationScreen(
             onAdd = onAddWaypoint,
             onRemove = onRemoveWaypoint,
             onMove = onMoveWaypoint,
-            onDismiss = { showWaypointsSheet = false }
+            onDismiss = { onSmartStopCancel(); showWaypointsSheet = false },
+            activeBusy = isLoading,
+            planningPoints = planningPoints,
+            planningDestination = routePreview,
+            lockedStop = c7RequiredStop.takeIf { c7StopPending },
+            currentLocation = currentLocation,
+            nightMode = nightMapEnabled,
+            smartStops = smartStops,
+            onSmartStopSearch = onSmartStopSearch,
+            onSmartStopSelect = onSmartStopSelect,
+            onSmartStopCancel = onSmartStopCancel,
+            onOpenContextVoice = { openContextVoice() },
+            voiceCommand = editorVoiceCommand.takeIf { editorVoiceCommandAnchor == editorAnchor },
+            onVoiceCommandConsumed = { editorVoiceCommand = null; editorVoiceCommandAnchor = null }
+        )
+    }
+
+    if (isNavigating && !hasArrived && activeItineraryDraft != null && !showAiVoiceSheet) {
+        RouteWaypointsSheet(
+            waypoints = activeItineraryDraft.pending,
+            searchResults = waypointSearchResults,
+            searching = waypointSearching,
+            error = waypointSearchError,
+            onSearch = onSearchWaypoint,
+            onAdd = onAddActiveWaypoint,
+            onRemove = onRemoveActiveWaypoint,
+            onMove = onMoveActiveWaypoint,
+            onDismiss = onCloseActiveItinerary,
+            activeDraft = activeItineraryDraft,
+            activeBusy = activeItineraryBusy,
+            activeError = activeItineraryError,
+            onApply = onApplyActiveItinerary,
+            onReplaceDestination = onReplaceActiveDestination,
+            routePoints = activeRouteOverview?.points.orEmpty(),
+            currentLocation = currentLocation,
+            nightMode = nightMapEnabled,
+            smartStops = smartStops,
+            onSmartStopSearch = onSmartStopSearch,
+            onSmartStopSelect = onSmartStopSelect,
+            onSmartStopCancel = onSmartStopCancel,
+            onOpenContextVoice = { openContextVoice() },
+            voiceCommand = editorVoiceCommand.takeIf { editorVoiceCommandAnchor == editorAnchor },
+            onVoiceCommandConsumed = { editorVoiceCommand = null; editorVoiceCommandAnchor = null }
         )
     }
 
     val wideRouteOptions = androidx.compose.ui.platform.LocalConfiguration.current.let {
         it.screenWidthDp > it.screenHeightDp && it.screenWidthDp >= 480
     }
-    if (routePreview != null && !isNavigating && showRoutePreferencesDialog && !wideRouteOptions) {
+    if (!isNavigating && showRoutePreferencesDialog && (routePreview == null || !wideRouteOptions)) {
         RoutePreferencesDialog(
-            preferences = routePreferences,
+            preferences = if (routePreview == null) defaultRoutePreferences else routePreferences,
             onChange = onRoutePreferencesChange,
             onDismiss = { showRoutePreferencesDialog = false }
         )
@@ -3264,6 +3440,9 @@ fun NavigationScreen(
         )
     }
 
+    val c7EffectivePreferences = aiTestUiState.c7RouteContext?.let {
+        com.motogps.android.ai.C7ProfilePolicy.forRoute(defaultRoutePreferences,it.intent,it.explicitPreferences)
+    }
     if (showAiTestDialog) {
         MotoAiTestScreen(
             state = aiTestUiState,
@@ -3279,9 +3458,20 @@ fun NavigationScreen(
             onSelectPoiCandidate = onAiSelectPoiCandidate,
             onSelectRouteComparison = onAiSelectRouteComparison,
             onCheckWeather = onAiCheckWeather,
+            c7EffectivePreferences = c7EffectivePreferences,
+            canSaveC7Profile = routePreview == null && !isNavigating && !isLoading,
+            onSaveC7Profile = { change ->
+                if (routePreview == null && !isNavigating && !isLoading) {
+                    onRoutePreferencesChange(change.applyTo(defaultRoutePreferences))
+                    onAiResetSession()
+                    showAiTestDialog = false
+                }
+            },
             onApplyRouteIntent = { intent, preselectedDna, selectedServicePoi, selectedComparisonOption ->
                 showAiTestDialog = false
-                onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi, selectedComparisonOption)
+                val c7 = aiTestUiState.c7RouteContext?.takeIf { it.intent == intent }
+                if (!aiTestUiState.c7Enabled || c7 != null)
+                    onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi, selectedComparisonOption,c7)
             },
             onOpenOfflineMaps = {
                 onAiCancelVoice()
@@ -3296,7 +3486,7 @@ fun NavigationScreen(
         )
     }
 
-    if (showAiVoiceSheet && !isNavigating) {
+    if (showAiVoiceSheet && (!isNavigating || contextVoiceAnchor != null)) {
         MotoAiVoiceSheet(
             state = aiTestUiState,
             isNavigating = isNavigating,
@@ -3311,7 +3501,7 @@ fun NavigationScreen(
                 ) == PackageManager.PERMISSION_GRANTED
                 if (granted) {
                     voiceSheetNeedsPermission = false
-                    onAiStartVoiceSheet()
+                    onAiStartVoiceSheet(contextVoiceAnchor != null)
                 } else {
                     aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
@@ -3323,7 +3513,7 @@ fun NavigationScreen(
                 ) == PackageManager.PERMISSION_GRANTED
                 if (granted) {
                     voiceSheetNeedsPermission = false
-                    onAiRetryVoiceModelInit()
+                    onAiRetryVoiceModelInit(contextVoiceAnchor != null)
                 } else {
                     aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
@@ -3332,6 +3522,7 @@ fun NavigationScreen(
             onCancelVoiceOrInference = {
                 onAiDismissVoiceSheet()
                 showAiVoiceSheet = false
+                contextVoiceAnchor = null
             },
             onSelectPoiCandidate = onAiSelectPoiCandidate,
             onSelectRouteComparison = onAiSelectRouteComparison,
@@ -3339,16 +3530,41 @@ fun NavigationScreen(
             onOpenOfflineMaps = {
                 onAiDismissVoiceSheet()
                 showAiVoiceSheet = false
+                contextVoiceAnchor = null
                 showOfflineDialog = true
             },
             onStartRoute = { intent, preselectedDna, selectedServicePoi, selectedComparisonOption ->
+                val normal = contextVoiceAnchor == null
                 showAiVoiceSheet = false
+                contextVoiceAnchor = null
                 onAiDismissVoiceSheet()
-                onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi, selectedComparisonOption)
+                val c7 = aiTestUiState.c7RouteContext?.takeIf { it.intent == intent }
+                if (normal && (!aiTestUiState.c7Enabled || c7 != null))
+                    onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi, selectedComparisonOption,c7)
             },
             onDismiss = {
                 onAiDismissVoiceSheet()
                 showAiVoiceSheet = false
+                contextVoiceAnchor = null
+            },
+            c7EffectivePreferences = c7EffectivePreferences,
+            canSaveC7Profile = routePreview == null && !isNavigating && !isLoading && contextVoiceAnchor == null,
+            onSaveC7Profile = { change ->
+                if (routePreview == null && !isNavigating && !isLoading && contextVoiceAnchor == null) {
+                    onRoutePreferencesChange(change.applyTo(defaultRoutePreferences))
+                    onAiDismissVoiceSheet()
+                    showAiVoiceSheet = false
+                }
+            },
+            contextualMode = contextVoiceAnchor != null,
+            onContextualCommand = { command ->
+                if (contextVoiceAnchor != null && contextVoiceAnchor == editorAnchor) {
+                    editorVoiceCommandAnchor = editorAnchor
+                    editorVoiceCommand = ++voiceCommandSerial to command
+                }
+                onAiDismissVoiceSheet()
+                showAiVoiceSheet = false
+                contextVoiceAnchor = null
             }
         )
     }
@@ -3386,7 +3602,9 @@ fun NavigationScreen(
             onStop = onStopNavigation,
             nextWaypointToSkip = nextWaypointToSkip,
             isLoading = isLoading,
-            onSkipNextWaypoint = onSkipNextWaypoint
+            onSkipNextWaypoint = onSkipNextWaypoint,
+            onEditItinerary = onOpenActiveItinerary,
+            itineraryBusy = activeItineraryBusy
         )
         return
     }
@@ -3458,7 +3676,11 @@ fun NavigationScreen(
                                     onOpenRoadDnaKeys = { showRoadDnaKeysDialog = true },
                                     onOpenDiagnostics = { showDiagnosticsDialog = true },
                                     onExportDiagnostics = onExportDiagnostics,
-                                    onOpenInfo = { showInfoDialog = true }
+                                    onOpenInfo = { showInfoDialog = true },
+                                    c7Enabled = aiTestUiState.c7Enabled,
+                                    canSwitchNlu = !isNavigating && !isLoading && routePreview == null &&
+                                        !aiTestUiState.isGenerating && !aiTestUiState.isRecordingAudio,
+                                    onNluModeChange = onAiNluModeChange
                                 )
                             }
                         }
@@ -3505,7 +3727,11 @@ fun NavigationScreen(
                                     onOpenRoadDnaKeys = { showRoadDnaKeysDialog = true },
                                     onOpenDiagnostics = { showDiagnosticsDialog = true },
                                     onExportDiagnostics = onExportDiagnostics,
-                                    onOpenInfo = { showInfoDialog = true }
+                                    onOpenInfo = { showInfoDialog = true },
+                                    c7Enabled = aiTestUiState.c7Enabled,
+                                    canSwitchNlu = !isNavigating && !isLoading && routePreview == null &&
+                                        !aiTestUiState.isGenerating && !aiTestUiState.isRecordingAudio,
+                                    onNluModeChange = onAiNluModeChange
                                 )
                             }
                         }
@@ -3518,10 +3744,14 @@ fun NavigationScreen(
             if (routePreview != null) {
                 val selectedRoute = routeOptions.getOrNull(selectedRouteIndex)
                 // Extract route vertices only when the selected route changes, not on every 5 Hz GPS tick.
-                val fallbackOrigin = if (selectedRoute == null) currentLocation else null
-                val geoPoints = remember(selectedRoute, routePreview, fallbackOrigin) {
-                    extractGeoPoints(selectedRoute, fallbackOrigin, routePreview)
+                val fallbackOrigin = if (selectedRoute == null && !isNavigating) currentLocation else null
+                val activePoints = activeRouteOverview?.points
+                val geoPoints = remember(selectedRoute, routePreview, fallbackOrigin, isNavigating, activePoints) {
+                    if (isNavigating) activePoints.orEmpty().map {
+                        GeoPoint(it.latitudeE6 / 1e6, it.longitudeE6 / 1e6)
+                    } else extractGeoPoints(selectedRoute, fallbackOrigin, routePreview)
                 }
+                var overviewFit by remember(isNavigating) { mutableIntStateOf(0) }
 
                 val previewMap: @Composable (Modifier) -> Unit = { layoutModifier ->
                 Card(
@@ -3533,17 +3763,17 @@ fun NavigationScreen(
                         .clipToBounds()
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
-                    if (isNavigating && localRenderFrame != null) {
-                        LiveRenderOffload(localRenderFrame, Modifier.fillMaxSize())
-                    } else RouteMapView(
+                    RouteMapView(
                         nightMode = nightMapEnabled,
                         geoPoints = geoPoints,
-                        routeFitKey = selectedRoute?.let { it.id + ":" + it.rawRouteJson.optString("route_id") }
+                        routeFitKey = if (isNavigating)
+                            "active:${activeRouteOverview?.routeToken}:${activeRouteOverview?.routeGeneration}:$overviewFit"
+                        else selectedRoute?.let { it.id + ":" + it.rawRouteJson.optString("route_id") }
                             ?: routeAccessIssue?.let { issue ->
                                 "access:${issue.target.latitude}:${issue.target.longitude}:" +
                                     "${issue.roadCandidate}:${roadDnaAreaAccesses.hashCode()}"
                             } ?: "preview-without-route",
-                        accessFocusPoints = routeAccessIssue?.let { issue ->
+                        accessFocusPoints = if (isNavigating) emptyList() else routeAccessIssue?.let { issue ->
                             buildList {
                                 add(GeoPoint(issue.target.latitude, issue.target.longitude))
                                 issue.roadCandidate?.let { add(GeoPoint(it.latitude, it.longitude)) }
@@ -3553,10 +3783,13 @@ fun NavigationScreen(
                             }
                         }.orEmpty(),
                         currentLocation = currentLocation,
-                        destinationLocation = Pair(routePreview.latitude, routePreview.longitude),
-                        waypoints = routeWaypoints,
-                        roadsideProposal = routeAccessIssue?.roadCandidate,
-                        areaAccesses = if (routeAccessIssue != null) roadDnaAreaAccesses else emptyList(),
+                        destinationLocation = if (isNavigating) activeRouteOverview?.destination?.let {
+                            it.latitude to it.longitude
+                        } else Pair(routePreview.latitude, routePreview.longitude),
+                        waypoints = if (isNavigating) activeRouteOverview?.pending.orEmpty() else routeWaypoints,
+                        waypointNumberOffset = if (isNavigating) activeRouteOverview?.completedCount ?: 0 else 0,
+                        roadsideProposal = if (isNavigating) null else routeAccessIssue?.roadCandidate,
+                        areaAccesses = if (!isNavigating && routeAccessIssue != null) roadDnaAreaAccesses else emptyList(),
                         onWaypointLongPress = if (!isNavigating) { lat, lon ->
                             onAddWaypoint(PlaceSearchResult(
                                 "Tappa sulla mappa",
@@ -3565,6 +3798,14 @@ fun NavigationScreen(
                         } else null,
                         modifier = Modifier.fillMaxSize()
                     )
+                    if (isNavigating && !hasArrived) {
+                        OutlinedButton(onClick = { overviewFit++ },
+                            enabled = geoPoints.size >= 2,
+                            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = MotoChatColors.Surface)) {
+                            Text("Mostra tutto")
+                        }
+                    }
                     if (hasArrived) {
                         Surface(
                             modifier = Modifier.align(Alignment.TopCenter)
@@ -3615,6 +3856,14 @@ fun NavigationScreen(
                             Button(onClick = { showFullNavigation = true },
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                                 Text("Navigazione a schermo intero")
+                            }
+                        }
+                        if (!hasArrived) {
+                            OutlinedButton(onClick = onOpenActiveItinerary,
+                                enabled = !isLoading && !activeItineraryBusy,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                                    .heightIn(min = 48.dp)) {
+                                Text("Modifica itinerario")
                             }
                         }
                         if (!hasArrived && nextWaypointToSkip != null) {
@@ -3676,7 +3925,7 @@ fun NavigationScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("VARIANTI DI PERCORSO",
+                            Text(if (isNavigating) "ITINERARIO ATTIVO" else "VARIANTI DI PERCORSO",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MotoChatColors.TextMuted)
                             Text(
@@ -3691,7 +3940,20 @@ fun NavigationScreen(
                         }
                     }
 
-                    if (isLoading) {
+                    if (isNavigating) {
+                        Text("Destinazione: ${activeRouteOverview?.destination?.name ?: routePreview.name}",
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            style = MaterialTheme.typography.bodyMedium)
+                        activeRouteOverview?.let { overview ->
+                            Text("Percorso dall'ultimo calcolo: " +
+                                String.format(java.util.Locale.ITALY, "%.1f km", overview.totalDistanceM / 1000.0),
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        nextWaypointToSkip?.let { next ->
+                            Text("Prossima tappa: ${next.name}", modifier = Modifier.padding(horizontal = 16.dp))
+                        }
+                    } else if (isLoading) {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator()
                         }
@@ -3938,6 +4200,14 @@ fun NavigationScreen(
                                 style = MaterialTheme.typography.titleMedium)
                         }
                     } else {
+                        if (c7StopPending) {
+                            Text("Sosta C7 richiesta: selezionala prima di avviare.",
+                                modifier = Modifier.padding(horizontal = 16.dp))
+                            OutlinedButton(onClick = { showWaypointsSheet = true },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                                Text("Cerca sosta richiesta")
+                            }
+                        }
                         Button(
                             onClick = {
                                 val missingTiles = onCorridorTileCount()
@@ -3952,7 +4222,7 @@ fun NavigationScreen(
                                     corridorConfirmation = missingTiles
                                 }
                             },
-                            enabled = selectedRoute != null && geoPoints.size >= 2 && !isLoading,
+                            enabled = selectedRoute != null && geoPoints.size >= 2 && !isLoading && !c7StopPending,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -3980,6 +4250,11 @@ fun NavigationScreen(
                 )
             } else {
                 val homeControls: @Composable () -> Unit = {
+                OutlinedButton(onClick = { showRoutePreferencesDialog = true },
+                    enabled = !isNavigating && !isLoading,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Text("Profilo di guida · " + com.motogps.android.ai.C7ProfilePolicy.label(defaultRoutePreferences.style))
+                }
                 OutlinedButton(
                     onClick = {
                         showRoadDnaDialog = false
@@ -4061,6 +4336,7 @@ fun NavigationScreen(
                         AiVoiceSearchButton(
                             modelState = aiTestUiState.modelState,
                             onClick = {
+                                contextVoiceAnchor = null
                                 focusManager.clearFocus()
                                 val granted = ContextCompat.checkSelfPermission(
                                     context,
@@ -4069,7 +4345,7 @@ fun NavigationScreen(
                                 if (granted) {
                                     voiceSheetNeedsPermission = false
                                     showAiVoiceSheet = true
-                                    onAiStartVoiceSheet()
+                                    onAiStartVoiceSheet(false)
                                 } else {
                                     aiMicPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }

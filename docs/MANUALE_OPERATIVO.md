@@ -2,6 +2,31 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
+## APK Android unificato — MN08a + C7b.3 (19/12/2026)
+
+Usare soltanto il launcher globale ordinario dalla finestra PowerShell
+normale (non il wrapper temporaneo della vecchia worktree C7):
+
+~~~powershell
+moto-android motomap-next
+~~~
+
+Conservare il checkout C:\MotoGPS\moto-gps-c7b e i suoi pacchetti
+come rollback, non applicare lì altre patch né usare -LocalRepo
+per questa versione. Aggiornamento APK conserva dati, MotoPack e
+impostazioni; installare senza disinstallare. Nessun flash ESP32.
+Menu ⋮ → Informazioni e licenze: motomap-next · MN08a shadow · C7b.3,
+versione debug con suffisso -MN08a-C7b3 per wrapper Next. Il suffisso
+identifica l'APK, non significa che l'osservatore sia attivo.
+Menu ⋮ → C7b.3 sperimentale o BERTino V7.2, scelta già memorizzata
+rimane valida. Selezionare profilo di guida in home prima della ricerca;
+in C7: "imposta profilo rapido", "imposta profilo breve", "imposta
+profilo touring" (confermare Salva profilo). Con marker MN08 spento,
+provare da fermo rotte e soste, limiti, rimozione/annullamento, memoria
+e ritorno V7.2. Successivamente riprendere la procedura MN08a separata
+sotto. La build/validazione Android della combinazione è ancora da
+eseguire; i replay Kotlin non attestano un itinerario geografico.
+
 ## MotoMap Next — MN08a shadow Android (19/12/2026)
 
 MN07d.1 collaudato: 480/480 triple esatte, 12/12 oracle/raw. MN08a osserva le query reali senza usare Next per disegnare o navigare. Solo debug ARM64 con marker esplicito, disabilitato di default. `moto-android motomap-next`, mantenere mappe esistenti, attendere preflight da fermo, provare a banco e recuperare `mn08-shadow.jsonl` + diagnostica; rimuovere marker e force-stop a fine prova. [Comandi e criteri](MOTOMAP_NEXT.md#9--mn08a-shadow-live). Nessun firmware o rigenerazione. Build/dispositivo MN08a pendenti.

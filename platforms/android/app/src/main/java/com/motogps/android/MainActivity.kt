@@ -402,6 +402,11 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val circularMandatoryStops = viewModel.circularMandatoryStops.collectAsState().value
             val savedCircularTours = viewModel.savedCircularTours.collectAsState().value
             val nextWaypointToSkip = viewModel.nextWaypointToSkip.collectAsState().value
+            val activeRouteOverview = viewModel.activeRouteOverview.collectAsState().value
+            val activeItineraryDraft = viewModel.activeItineraryDraft.collectAsState().value
+            val activeItineraryBusy = viewModel.activeItineraryBusy.collectAsState().value
+            val activeItineraryError = viewModel.activeItineraryError.collectAsState().value
+            val smartStops = viewModel.smartStops.collectAsState().value
             val waypointSearchResults = viewModel.waypointSearchResults.collectAsState().value
             val waypointSearching = viewModel.waypointSearching.collectAsState().value
             val waypointSearchError = viewModel.waypointSearchError.collectAsState().value
@@ -409,6 +414,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val routePreviewError = viewModel.routePreviewError.collectAsState().value
             val routeAccessIssue = viewModel.routeAccessIssue.collectAsState().value
             val routePreferences = viewModel.routePreferences.collectAsState().value
+            val defaultRoutePreferences = viewModel.defaultRoutePreferences.collectAsState().value
             val selectedRouteIndex = viewModel.selectedRouteIndex.collectAsState().value
             val previewElevation = viewModel.routePreviewElevation.collectAsState().value
             val previewElevationLoading =
@@ -511,10 +517,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     },
                     onUnifiedDiagnosticModeChange = { mode -> setCompleteDiagnosticMode(mode) },
                     aiTestUiState = aiTestUiState,
-                    onAiStartVoiceSheet = { aiTestViewModel.startVoiceSheetFlow() },
+                    c7RequiredStop = viewModel.c7RequiredStop.collectAsState().value,
+                    onAiNluModeChange = { aiTestViewModel.setC7Enabled(it) },
+                    onAiStartVoiceSheet = { contextual -> aiTestViewModel.startVoiceSheetFlow(contextual = contextual) },
                     onAiStopVoiceRecording = { aiTestViewModel.stopVoiceRecordingAndProcess() },
                     onAiDismissVoiceSheet = { aiTestViewModel.dismissVoiceSheet() },
-                    onAiRetryVoiceModelInit = { aiTestViewModel.startVoiceSheetFlow(forceRetryInit = true) },
+                    onAiRetryVoiceModelInit = { contextual ->
+                        aiTestViewModel.startVoiceSheetFlow(forceRetryInit = true, contextual = contextual)
+                    },
                     onAiSelectPoiCandidate = { index -> aiTestViewModel.selectServicePoi(index) },
                     onAiSelectRouteComparison = { index -> aiTestViewModel.selectRouteComparisonOption(index) },
                     onAiInitialize = { aiTestViewModel.initializeModel() },
@@ -527,8 +537,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onAiCancelVoice = { aiTestViewModel.cancelAudioRecording() },
                     onAiAudioPermissionDenied = { aiTestViewModel.onAudioPermissionDenied() },
                     onAiCheckWeather = { aiTestViewModel.checkRouteWeatherManual() },
-                    onAiApplyRouteIntent = { intent, preselectedDna, selectedServicePoi, selectedComparisonOption ->
-                        viewModel.applyAiRouteIntent(this@MainActivity, intent, preselectedDna, selectedServicePoi, selectedComparisonOption)
+                    onAiApplyRouteIntent = { intent, preselectedDna, selectedServicePoi, selectedComparisonOption, c7 ->
+                        viewModel.applyAiRouteIntent(this@MainActivity, intent, preselectedDna, selectedServicePoi, selectedComparisonOption,c7)
                     },
                     onSearch = { query ->
                         viewModel.searchDestination(query)
@@ -567,6 +577,21 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onMoveCircularMandatoryStop = { idx, dir -> viewModel.moveCircularMandatoryStop(idx, dir) },
                     nextWaypointToSkip = nextWaypointToSkip,
                     onSkipNextWaypoint = { viewModel.skipNextWaypoint() },
+                    activeRouteOverview = activeRouteOverview,
+                    activeItineraryDraft = activeItineraryDraft,
+                    activeItineraryBusy = activeItineraryBusy,
+                    activeItineraryError = activeItineraryError,
+                    onOpenActiveItinerary = { viewModel.openActiveItinerary() },
+                    onCloseActiveItinerary = { viewModel.closeActiveItinerary() },
+                    onAddActiveWaypoint = { viewModel.addActiveWaypoint(it) },
+                    onRemoveActiveWaypoint = { viewModel.removeActiveWaypoint(it) },
+                    onMoveActiveWaypoint = { index, direction -> viewModel.moveActiveWaypoint(index, direction) },
+                    onReplaceActiveDestination = { viewModel.replaceActiveDestination(it) },
+                    onApplyActiveItinerary = { viewModel.applyActiveItinerary() },
+                    smartStops = smartStops,
+                    onSmartStopSearch = { viewModel.searchSmartStops(it) },
+                    onSmartStopSelect = { viewModel.selectSmartStop(it) },
+                    onSmartStopCancel = { viewModel.cancelSmartStops() },
                     waypointSearchResults = waypointSearchResults,
                     waypointSearching = waypointSearching,
                     waypointSearchError = waypointSearchError,
@@ -584,6 +609,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         viewModel.confirmRouteAccess(roadside, access)
                     },
                     routePreferences = routePreferences,
+                    defaultRoutePreferences = defaultRoutePreferences,
                     onRoutePreferencesChange = {
                         viewModel.updateRoutePreferences(this@MainActivity, it)
                     },

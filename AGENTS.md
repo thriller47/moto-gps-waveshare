@@ -44,6 +44,12 @@ These instructions apply to the repository unless a more specific AGENTS.md exis
 - Preserve existing arrival distance, gray context roads and agreed display layout unless explicitly requested otherwise.
 - Never claim a build, test, device flash or on-road validation passed unless actually executed.
 
+## BERTino corpus and evaluation discipline
+- Design the corpus for actual motorcycle navigation: concise natural STT commands, address/place variation, useful preferences and context. Do not inflate it with discursive fillers, unsupported compound operations or artificial repetitions of a template. Retain functional exclusions and representative non-executable examples; do not strip all negation.
+- Normalize text as Android `NluText.normalize` before deduplication and tokenization, remap and validate all spans, retain accents and observed number forms; do not modify older frozen artifacts. Preserve intent/role/preference supervision masks when selecting existing rows.
+- Freeze independent test suites first and screen text/masked patterns for leakage. Keep real user regressions out of training. Never add examples just to fix individual holdout errors, never select checkpoint or thresholds using holdouts. Author only targeted, reviewed replacements for demonstrated coverage gaps; document provenance and keep old benchmarks intact.
+- Report model-selection validation, independent text/semantic policy evaluation, and actual Android/STT measurements separately. Smaller training corpus does not guarantee faster inference. Do not promote experimental weights without explicit approval and relevant verification.
+
 ## End of every coding session
 Update `PROJECT_STATE.md` in the same change whenever implementation state, decisions, bugs or next steps change. Record:
 - Date, branch, commit/PR reference.

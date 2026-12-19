@@ -176,7 +176,8 @@ internal object OfflinePoiCategorySearch {
         centerLon: Double,
         radiiKm: List<Double> = listOf(15.0, 30.0),
         limit: Int = 4,
-        centerLabel: String? = null
+        centerLabel: String? = null,
+        allowedSubtypes: Set<String> = emptySet()
     ): ExactCategoryQueryResult {
         val canonicalCategory = MotoAiRouteParser.normalizePoiCategory(category)
             ?: return ExactCategoryQueryResult(indexAvailable = false, radiusKmUsed = 0.0, candidates = emptyList())
@@ -192,10 +193,16 @@ internal object OfflinePoiCategorySearch {
 
         // Uses poi_places schema: (osm_type, osm_id, category, subtype, name, brand, lat, lon)
         // indexed by poi_category_lat_lon(category, lat, lon).
+        // Filter before LIMIT and deduplication: unwanted subtypes must not
+        // exhaust the shortlist. Empty allowlist preserves all existing callers.
+        val subtypeArgs = allowedSubtypes.sorted()
+        val subtypeClause = if (subtypeArgs.isEmpty()) "" else
+            "AND subtype IN (" + subtypeArgs.joinToString(",") { "?" } + ")"
         val sql = """
             SELECT osm_type, osm_id, category, subtype, name, brand, lat, lon
               FROM poi_places
              WHERE category = ?
+               $subtypeClause
                AND lat BETWEEN ? AND ?
                AND lon BETWEEN ? AND ?
              ORDER BY (lat - ?) * (lat - ?) +
@@ -213,8 +220,7 @@ internal object OfflinePoiCategorySearch {
                     val deltaLat = radiusKm / 111.2
                     val lonScale = cos(Math.toRadians(centerLat)).coerceAtLeast(0.05)
                     val deltaLon = radiusKm / (111.2 * lonScale)
-                    val args = arrayOf(
-                        canonicalCategory,
+                    val args = arrayOf(canonicalCategory, *subtypeArgs.toTypedArray(),
                         (centerLat - deltaLat).toString(),
                         (centerLat + deltaLat).toString(),
                         (centerLon - deltaLon).toString(),

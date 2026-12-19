@@ -298,6 +298,32 @@ internal object OfflinePhotonPlaceSearch {
     }
 
     /** An installed index always takes priority over the remote Photon service. */
+    /** Bare C7 names must be unique whole settlement names in the local index.
+     * Never choose by GPS bias, fuzzy ranking, or online fallback. */
+    internal fun exactC7Locality(context: Context, query: String): PlaceSearchResult? {
+        val normalized = PhotonOfflineRanking.normalize(query)
+        val match = tokenize(query)
+        if (match.isBlank() || PhotonOfflineRanking.isRoadQuery(normalized)) return null
+        val rows = ArrayList<PhotonOfflineRanking.Candidate>()
+        withReadOnlyDb(context) { db ->
+            readCandidates(db, """
+                SELECT p.name,p.street,p.house,c.name,r.name,p.postcode,
+                       p.kind,p.importance,p.lat,p.lon
+                  FROM places_fts JOIN places p ON p.id=places_fts.docid
+                  JOIN cities c ON c.id=p.city_id JOIN regions r ON r.id=p.region_id
+                 WHERE places_fts MATCH ?
+                   AND lower(p.kind) IN ('city','town','municipality','village','locality','hamlet')
+                 LIMIT 20001
+            """.trimIndent(), arrayOf(match), null, rows)
+        }
+        if (rows.size >= 20001) return null
+        val exact = rows.filter {
+            PhotonOfflineRanking.normalize(it.name) == normalized &&
+                it.lat in -90.0..90.0 && it.lon in -180.0..180.0
+        }.distinctBy { listOf(it.name,it.city,it.region,it.lat,it.lon) }
+        return toPlaceSearchResults(exact).singleOrNull()
+    }
+
     fun search(context: Context, query: String, gps: Pair<Double, Double>?,
                cancellationSignal: CancellationSignal? = null): List<PlaceSearchResult> {
         val target = file(context)

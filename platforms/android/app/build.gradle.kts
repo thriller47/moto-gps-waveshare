@@ -151,6 +151,7 @@ android {
             // MN06 JNI is built only for ARM64; keep x86_64 frozen for normal
             // debug navigation. The diagnostic rejects non-ARM64 explicitly.
             buildConfigField("boolean", "MN06_ENABLED", motoValhallaNext.toString())
+            versionNameSuffix = if (motoValhallaNext) "-MN08a-C7b3" else "-C7b3"
             // Keep using the familiar debug artifact, but sign it with the
             // same private key on every CI run once the secrets are configured.
             if (persistentSigning) {

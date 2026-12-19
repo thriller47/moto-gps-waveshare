@@ -82,7 +82,9 @@ data class PlaceSearchResult(
     val photonScope: String = "",
     val photonStreetAddress: Boolean = false,
     // Canonical Photon road metadata only; never inferred from the displayed address.
-    val photonStreetHint: String? = null
+    val photonStreetHint: String? = null,
+    // Temporary constraint on a proposed stop; stripped after successful navigation commit.
+    val smartStopRequest: SmartStopRequest? = null
 ) {
     val distanceLabel: String
         get() = distanceMeters?.takeIf { it.isFinite() && it >= 0 }?.let {
@@ -181,6 +183,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             _errorMessage.value = "Attendi un fix GPS per partire dalla posizione attuale"
             return
         }
+        if (c7DefaultBeforeTrip != null || _c7RequiredStop.value != null) clearRoutePreview()
         circularRequestedKm = tour.desiredKm
         circularOrientationDegrees = tour.orientationDegrees
         _circularMandatoryStops.value = tour.mandatory.toList()
@@ -250,6 +253,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             _errorMessage.value = "Attendi un fix GPS valido per riprendere il tour"
             return
         }
+        if (c7DefaultBeforeTrip != null || _c7RequiredStop.value != null) clearRoutePreview()
         _routePreferences.value = checkpoint.preferences
         resumeOriginSession = checkpoint
         _routeWaypoints.value = checkpoint.pendingStops
@@ -269,6 +273,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
+    private val _c7RequiredStop = MutableStateFlow<SmartStopRequest?>(null)
+    val c7RequiredStop: StateFlow<SmartStopRequest?> = _c7RequiredStop
     private val _routeWaypoints = MutableStateFlow<List<PlaceSearchResult>>(emptyList())
     val routeWaypoints: StateFlow<List<PlaceSearchResult>> = _routeWaypoints
     private val _circularMandatoryStops = MutableStateFlow<List<PlaceSearchResult>>(emptyList())
@@ -343,6 +349,466 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     private fun publishPendingWaypoint() {
         _nextWaypointToSkip.value = activeWaypoints.getOrNull(nextWaypointIndex)
+    }
+
+    private val _activeRouteOverview = MutableStateFlow<ActiveRouteOverview?>(null)
+    val activeRouteOverview: StateFlow<ActiveRouteOverview?> = _activeRouteOverview
+
+    private fun publishActiveRouteOverview() {
+        val route = currentGeometry
+        val snapshot = currentSnapshot
+        val destination = activeDestination
+        if (!_isNavigating.value || route == null || snapshot == null || destination == null ||
+            route.routeToken != snapshot.routeToken || route.routeGeneration != snapshot.routeGeneration) {
+            _activeRouteOverview.value = null
+            return
+        }
+        val pending = activeWaypoints.drop(nextWaypointIndex).mapIndexed { i, stop ->
+            markerPlace(stop, activeStreetStops[nextWaypointIndex + i])
+        }
+        _activeRouteOverview.value = ActiveRouteOverview(
+            route.routeToken, route.routeGeneration, route.points, pending,
+            nextWaypointIndex, markerPlace(destination, activeStreetDestination),
+            snapshot.totalDistanceM
+        )
+    }
+
+    private val _activeItineraryDraft = MutableStateFlow<ActiveItineraryDraft?>(null)
+    val activeItineraryDraft: StateFlow<ActiveItineraryDraft?> = _activeItineraryDraft
+    private val _activeItineraryBusy = MutableStateFlow(false)
+    val activeItineraryBusy: StateFlow<Boolean> = _activeItineraryBusy
+    private val _activeItineraryError = MutableStateFlow<String?>(null)
+    val activeItineraryError: StateFlow<String?> = _activeItineraryError
+
+    private val _smartStops = MutableStateFlow(SmartStopUiState())
+    val smartStops: StateFlow<SmartStopUiState> = _smartStops
+    private var smartStopJob: Job? = null
+    private var smartStopSerial = 0L
+    private data class SmartStopCapture(
+        val draft: ActiveItineraryDraft?,
+        val geometry: MotoBLERouteGeometry?,
+        val option: RouteOption?,
+        val destination: PlaceSearchResult,
+        val pending: List<PlaceSearchResult>,
+        val origin: Pair<Double, Double>,
+        val originOverride: Pair<Double, Double>?,
+        val preferences: RoutePreferences,
+        val bearing: Float?,
+        val request: SmartStopRequest
+    ) {
+        val navigating: Boolean get() = draft != null
+    }
+    private var smartStopCapture: SmartStopCapture? = null
+
+    private fun clearSmartStops() {
+        ++smartStopSerial
+        smartStopJob?.cancel()
+        smartStopJob = null
+        smartStopCapture = null
+        _smartStops.value = SmartStopUiState()
+    }
+
+    private fun smartStopOriginCurrent(origin: Pair<Double, Double>): Boolean {
+        val here = currentLocation.value
+        return !NavigationFixFreshness.isStaleWithSkewTolerance(hasFirstFix,
+            SystemClock.elapsedRealtime() - lastFixElapsedMs) &&
+            calculateDistanceMeters(origin.first, origin.second, here.first, here.second) <= 60.0
+    }
+
+    private fun smartStopCurrent(c: SmartStopCapture, committingPreview: Boolean = false): Boolean {
+        if (_routePreferences.value != c.preferences ||
+            (!committingPreview && _isLoading.value) || _isNavigating.value != c.navigating) return false
+        val draft = c.draft
+        return if (draft != null) {
+            _activeItineraryDraft.value == draft && activeItinerary() == draft.base &&
+                currentGeometry === c.geometry && !_activeItineraryBusy.value && !rerouteInProgress &&
+                smartStopOriginCurrent(c.origin)
+        } else {
+            _routePreview.value == c.destination && _routeWaypoints.value == c.pending &&
+                _routeOptions.value.getOrNull(_selectedRouteIndex.value) === c.option &&
+                previewOriginOverride == c.originOverride &&
+                (c.originOverride != null || smartStopOriginCurrent(c.origin))
+        }
+    }
+
+    // Both the reference and the proposal use the same offline actor, origin,
+    // departure hint and preferences. Never silently fall back online when
+    // accepting a constrained stop.
+    private fun offlineSmartRoute(
+        context: Context, origin: Pair<Double, Double>, destination: PlaceSearchResult,
+        stops: List<PlaceSearchResult>, preferences: RoutePreferences,
+        isReroute: Boolean, bearing: Float?
+    ): JSONObject {
+        fun calculate(strict: Boolean): JSONObject =
+            OfflineValhallaRouter.route(context, origin.first, origin.second,
+                destination.latitude, destination.longitude, isReroute = isReroute,
+                travelBearingDegrees = bearing, preferences = preferences,
+                waypoints = stops.map { it.latitude to it.longitude },
+                strictBearing = strict,
+                streetHints = stops.map { it.photonStreetHint } + destination.photonStreetHint)
+                ?: throw IllegalStateException("Percorso offline non disponibile")
+        val initial = calculate(false)
+        val direction = if (isReroute && bearing != null)
+            RerouteDepartureDirection.inspect(initial, origin.first, origin.second, bearing)
+            else null
+        if (direction?.isOpposite == true && bearing != null) {
+            val retry = try { calculate(true) } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { null }
+            val retryDirection = retry?.let {
+                RerouteDepartureDirection.inspect(it, origin.first, origin.second, bearing)
+            }
+            if (retryDirection != null && RerouteDepartureDirection.preferRetry(direction, retryDirection))
+                return requireNotNull(retry)
+        }
+        return initial
+    }
+
+    private fun checkedSmartRoute(
+        origin: Pair<Double, Double>, destination: PlaceSearchResult,
+        stops: List<PlaceSearchResult>, preferences: RoutePreferences,
+        isReroute: Boolean, bearing: Float?
+    ): JSONObject {
+        val context = appContext ?: navigationMapsContext
+            ?: throw IllegalStateException("Contesto Android non disponibile")
+        require(OfflineValhallaRouter.hasTiles(context)) { "Serve il grafo Valhalla offline" }
+        val checked = try {
+            SmartStopBudget.verified(stops,
+                calculate = { offlineSmartRoute(context, origin, destination, it, preferences, isReroute, bearing) },
+                read = { response, legs -> SmartStopRoute.fromJson(response.getJSONObject("route"), legs) },
+                onValidated = { candidate, request ->
+                    DiagnosticLog.event("SMART_STOP",
+                        "phase=budget_ok index=${candidate.insertAt} extra_m=${candidate.extraDistanceM} " +
+                            "extra_s=${candidate.extraSeconds} max_m=${request.maxExtraKm * 1000} " +
+                            "max_s=${request.maxExtraMinutes * 60} arrival_m=${candidate.arrivalDistanceM} " +
+                            "arrival_s=${candidate.arrivalSeconds}")
+                })
+        } catch (e: ValhallaAccessMismatch) {
+            // Do not substitute an unverified roadside point for a constrained stop.
+            throw IllegalStateException("Accesso non verificato per l'itinerario con sosta intelligente: ${e.message}", e)
+        }
+        DiagnosticLog.event("SMART_STOP", "phase=commit_validated stops=${stops.count { it.smartStopRequest != null }}")
+        return checked
+    }
+
+    fun cancelSmartStops() = clearSmartStops()
+
+    fun searchSmartStops(request: SmartStopRequest) {
+        val required = _c7RequiredStop.value
+        if (!com.motogps.android.ai.C7Runtime.satisfied(required,_routeWaypoints.value) && request != required) {
+            _errorMessage.value = "Rispetta la sosta richiesta da C7 oppure annulla l'anteprima."
+            return
+        }
+        clearSmartStops()
+        val navigating = _isNavigating.value
+        val draft = if (navigating) _activeItineraryDraft.value ?: return else null
+        val geometry = if (navigating) currentGeometry ?: return else null
+        val option = if (!navigating) _routeOptions.value.getOrNull(_selectedRouteIndex.value) else null
+        if (!navigating && option == null) {
+            _smartStops.value = SmartStopUiState(error = "Calcola prima un itinerario valido")
+            return
+        }
+        val destination = draft?.destination ?: _routePreview.value ?: return
+        val pending = draft?.pending ?: _routeWaypoints.value.toList()
+        val originOverride = if (navigating) null else previewOriginOverride
+        val context = appContext ?: navigationMapsContext
+        if (context == null || !OfflineValhallaRouter.hasTiles(context)) {
+            _smartStops.value = SmartStopUiState(error = "Serve il grafo Valhalla offline")
+            return
+        }
+        try {
+            request.validate()
+            require(draft?.canAdd ?: (pending.size < ValhallaRouteLocations.MAX_STOPS)) {
+                "Non ci sono posti liberi per nuove tappe"
+            }
+            require(draft == null || activeItinerary() == draft.base) { "L'itinerario è cambiato: riapri la modifica" }
+            require(!destination.requiresRoadAccess && pending.none { it.requiresRoadAccess }) {
+                "Scegli prima accessi stradali validi per tutte le tappe"
+            }
+        } catch (e: IllegalArgumentException) {
+            _smartStops.value = SmartStopUiState(error = e.message)
+            return
+        }
+        val capture = SmartStopCapture(draft, geometry, option, destination, pending,
+            originOverride ?: currentLocation.value, originOverride, _routePreferences.value,
+            if (navigating && lastGpsSpeedMs >= 3f &&
+                SystemClock.elapsedRealtime() - lastReliableGpsBearingMs in 0L..5_000L)
+                lastReliableGpsBearing else null, request)
+        if (!smartStopCurrent(capture)) {
+            _smartStops.value = SmartStopUiState(error = "Attendi un fix GPS valido e la fine del ricalcolo")
+            return
+        }
+        val serial = smartStopSerial
+        _smartStops.value = SmartStopUiState(loading = true, request = request)
+        smartStopJob = viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    SmartStopPlanner.search(request, destination, pending,
+                        route = { stops ->
+                            val response = offlineSmartRoute(context, capture.origin, destination,
+                                stops, capture.preferences, capture.navigating, capture.bearing)
+                            SmartStopRoute.fromJson(response.getJSONObject("route"), stops.size + 1)
+                        },
+                        lookup = { kind, center, radius ->
+                            if (kind == SmartStopKind.VIEWPOINT) {
+                                require(OfflineTouristPlaceSearch.file(context).isFile) {
+                                    "Indice Tourist Road DNA non installato"
+                                }
+                                RoadDnaAnalysis.nearby(context, center.first, center.second, radius, "panorami")
+                                    .filter { it.category == "belvedere" && it.exactLocation && !it.approximateArea }
+                                    .map { PlaceSearchResult(it.name, "Belvedere", "Road DNA",
+                                        it.latitude, it.longitude) }
+                            } else {
+                                val kinds = when (kind) {
+                                    SmartStopKind.FUEL -> listOf("fuel")
+                                    SmartStopKind.COFFEE -> listOf("cafe", "bar")
+                                    SmartStopKind.FOOD -> listOf("restaurant")
+                                    SmartStopKind.VIEWPOINT -> emptyList()
+                                }
+                                kinds.flatMap { category ->
+                                    val found = OfflinePoiCategorySearch.searchExactCategory(context,
+                                        category, center.first, center.second,
+                                        radiiKm = listOf(radius.toDouble()), limit = 30,
+                                        allowedSubtypes = if (kind == SmartStopKind.COFFEE)
+                                            setOf("cafe", "bar") else emptySet())
+                                    require(found.indexAvailable) { "Indice servizi Photon non installato o non leggibile" }
+                                    found.candidates
+                                }
+                            }
+                        })
+                }
+                if (serial != smartStopSerial) return@launch
+                require(smartStopCurrent(capture)) { "Posizione o itinerario cambiati: ripeti la ricerca da fermo" }
+                smartStopCapture = capture
+                _smartStops.value = SmartStopUiState(result = result, request = request)
+                DiagnosticLog.event("SMART_STOP",
+                    "phase=ready kind=${request.kind} timing=${request.timing} discovered=${result.discovered} tested=${result.tested} accepted=${result.candidates.size}")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (serial == smartStopSerial) {
+                    _smartStops.value = SmartStopUiState(error = e.message ?: "Ricerca sosta non riuscita", request = request)
+                    DiagnosticLog.event("SMART_STOP", "phase=failed type=${e.javaClass.simpleName}")
+                }
+            }
+        }
+    }
+
+    fun selectSmartStop(candidate: SmartStopCandidate) {
+        val capture = smartStopCapture ?: return
+        if (_smartStops.value.result?.candidates?.contains(candidate) != true) return
+        if (!smartStopCurrent(capture)) {
+            clearSmartStops()
+            _smartStops.value = SmartStopUiState(error = "La proposta non è più attuale: ripeti la ricerca")
+            return
+        }
+        val place = candidate.place.copy(smartStopRequest = capture.request)
+        if (capture.navigating) {
+            // Keep the request on the draft until its authoritative commit.
+            editActiveItinerary { it.add(place, candidate.insertAt) }
+            searchWaypoint("")
+        } else {
+            // Planning accepts the selected proposal only after a new
+            // offline check. The previous preview remains visible on failure.
+            val pending = capture.pending.toMutableList().apply { add(candidate.insertAt, place) }.toList()
+            clearSmartStops()
+            val commitSerial = smartStopSerial
+            routePreviewJob?.cancel()
+            _isLoading.value = true
+            routePreviewJob = viewModelScope.launch {
+                try {
+                    val response = withContext(Dispatchers.IO) {
+                        checkedSmartRoute(capture.origin, capture.destination, pending,
+                            capture.preferences, false, null)
+                    }
+                    require(commitSerial == smartStopSerial && smartStopCurrent(capture, committingPreview = true)) {
+                        "Posizione o itinerario cambiati: ripeti la ricerca"
+                    }
+                    val option = routeOptionFromResponse(capture.destination, response)
+                        .copy(aiMaxDurationMin = capture.option?.aiMaxDurationMin)
+                    invalidateRoadDna()
+                    resetRoutePreviewElevation()
+                    _routeAccessIssue.value = null
+                    _routePreviewError.value = null
+                    _errorMessage.value = null
+                    _routeWaypoints.value = pending
+                    _routeOptions.value = listOf(option)
+                    _selectedRouteIndex.value = 0
+                    _routingSource.value = "Valhalla offline"
+                    searchWaypoint("")
+                    DiagnosticLog.event("SMART_STOP", "phase=planning_applied stops=${pending.size}")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (commitSerial == smartStopSerial)
+                        _smartStops.value = SmartStopUiState(error = e.message ?: "Sosta non applicata")
+                } finally {
+                    // Other preview jobs own their loading state after cancellation.
+                    if (commitSerial == smartStopSerial) _isLoading.value = false
+                }
+            }
+        }
+    }
+
+    private fun activeItinerary(): ActiveItinerary? {
+        if (!_isNavigating.value || _hasArrived.value) return null
+        val destination = activeDestination ?: return null
+        return ActiveItinerary(navigationSessionId.toLong(), destination,
+            activeWaypoints.take(nextWaypointIndex), activeWaypoints.drop(nextWaypointIndex))
+    }
+
+    fun openActiveItinerary() {
+        if (_isLoading.value || _activeItineraryBusy.value) return
+        val base = activeItinerary() ?: return
+        clearSmartStops()
+        searchWaypoint("")
+        _activeItineraryError.value = null
+        _activeItineraryDraft.value = ActiveItineraryDraft(base)
+    }
+
+    fun closeActiveItinerary() {
+        if (_activeItineraryBusy.value) return
+        clearActiveItineraryEditor()
+    }
+
+    private fun clearActiveItineraryEditor() {
+        clearSmartStops()
+        _activeItineraryDraft.value = null
+        _activeItineraryBusy.value = false
+        _activeItineraryError.value = null
+        searchWaypoint("")
+    }
+
+    private fun editActiveItinerary(edit: (ActiveItineraryDraft) -> ActiveItineraryDraft) {
+        if (_activeItineraryBusy.value) return
+        val draft = _activeItineraryDraft.value ?: return
+        try {
+            require(activeItinerary() == draft.base) { "L'itinerario è cambiato: riapri la modifica" }
+            val revised = edit(draft)
+            clearSmartStops()
+            _activeItineraryDraft.value = revised
+            _activeItineraryError.value = null
+        } catch (e: IllegalArgumentException) {
+            _activeItineraryError.value = e.message
+        }
+    }
+
+    fun addActiveWaypoint(place: PlaceSearchResult) {
+        editActiveItinerary { it.add(place) }
+        searchWaypoint("")
+    }
+    fun removeActiveWaypoint(index: Int) = editActiveItinerary { it.remove(index) }
+    fun moveActiveWaypoint(index: Int, direction: Int) = editActiveItinerary { it.move(index, direction) }
+    fun replaceActiveDestination(place: PlaceSearchResult) {
+        editActiveItinerary { it.replaceDestination(place) }
+        searchWaypoint("")
+    }
+
+    /** Single routing transaction for manual, future smart-stop and NLU callers.
+     *  Never replace the active route on failed/stale calculation. */
+    fun applyActiveItinerary() {
+        val draft = _activeItineraryDraft.value ?: return
+        if (_activeItineraryBusy.value || _isLoading.value || rerouteInProgress) {
+            _activeItineraryError.value = "Attendi la conclusione del ricalcolo in corso"
+            return
+        }
+        try {
+            draft.validateAgainst(activeItinerary())
+            require(!NavigationFixFreshness.isStaleWithSkewTolerance(hasFirstFix,
+                SystemClock.elapsedRealtime() - lastFixElapsedMs)) { "Attendi un fix GPS valido" }
+        } catch (e: IllegalArgumentException) {
+            _activeItineraryError.value = e.message
+            return
+        }
+        clearSmartStops()
+        val sessionId = navigationSessionId
+        val oldGeometry = currentGeometry
+        val preferences = _routePreferences.value
+        val requestOrigin = currentLocation.value
+        // Keep old route guidance and SpeedPack active while calculating an
+        // optional edit. The editor's own busy gate serializes reroutes.
+        _activeItineraryBusy.value = true
+        _activeItineraryError.value = null
+        DiagnosticLog.event("ACTIVE_ITINERARY", "phase=request pending=${draft.pending.size}")
+        rerouteJob?.cancel()
+        rerouteJob = viewModelScope.launch {
+            var committed = false
+            try {
+                val plan = withContext(Dispatchers.IO) {
+                    performRoutingWithGeometry(draft.destination, isReroute = true,
+                        pendingOverride = draft.pending, transactionalEdit = true,
+                        checkedOrigin = requestOrigin, checkedPreferences = preferences)
+                }
+                if (sessionId != navigationSessionId) return@launch
+                draft.validateAgainst(activeItinerary())
+                require(currentGeometry === oldGeometry && _routePreferences.value == preferences) {
+                    "Il percorso è cambiato durante il calcolo"
+                }
+                val (lat, lon) = currentLocation.value
+                require(!NavigationFixFreshness.isStaleWithSkewTolerance(hasFirstFix,
+                    SystemClock.elapsedRealtime() - lastFixElapsedMs) &&
+                    calculateDistanceMeters(requestOrigin.first, requestOrigin.second, lat, lon) <= 60.0) {
+                    "Posizione cambiata durante il calcolo: riprova da fermo"
+                }
+                val geometry = requireNotNull(plan.geometry)
+                // Persist the completed prefix and edited future stops before
+                // replacing a resumable circular tour. Never convert its return destination.
+                if (draft.base.destination.displayArea == "Tour circolare") {
+                    val context = appContext ?: navigationMapsContext
+                        ?: throw IllegalStateException("Contesto Android non disponibile")
+                    val checkpoint = TourSession(draft.destination,
+                        draft.revised.map { it.copy(smartStopRequest = null) }, draft.base.completed.size,
+                        preferences, lat, lon, System.currentTimeMillis(), paused = false)
+                    TourSessionStore.write(context.applicationContext, checkpoint)
+                    _pausedTour.value = checkpoint
+                    lastTourCheckpointMillis = SystemClock.elapsedRealtime()
+                }
+                // Main-thread commit, no suspension between authoritative assignments.
+                activeDestination = draft.destination
+                activeWaypoints = draft.revised.map { it.copy(smartStopRequest = null) }
+                nextWaypointIndex = draft.base.completed.size
+                _routePreview.value = draft.destination
+                _routeWaypoints.value = activeWaypoints
+                arrivalDetector.reset()
+                updateStreetTargets(plan.streetTargets)
+                publishPendingWaypoint()
+                waypointNoticeIndex = 0
+                waypointNoticeTotal = 0
+                waypointNoticeStartedMs = 0L
+                currentSnapshot = plan.snapshot
+                currentGeometry = geometry
+                turnPlan = plan.turnPlan
+                lastRoutingProvider = plan.provider
+                _routingSource.value = plan.provider
+                committed = true
+                routeDistanceGuard.reset()
+                routeProgressMatcher.reset(geometry.points)
+                analyseSpeedPackRoute(geometry)
+                routeProgressStallPolicy.onRouteChanged()
+                offRouteFixCount = 0
+                offRouteFirstFixMs = 0L
+                currentSnapshot = updateManeuverAndDistance(lat, lon) ?: plan.snapshot
+                rerouteStability.accepted(SystemClock.elapsedRealtime(), lat, lon)
+                sendNearbyRouteGeometry(geometry)
+                sendNavigationSnapshotWithStops(requireNotNull(currentSnapshot))
+                DiagnosticLog.event("ACTIVE_ITINERARY", "phase=success pending=${draft.pending.size}")
+                clearActiveItineraryEditor()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (sessionId == navigationSessionId) {
+                    if (committed) {
+                        clearActiveItineraryEditor()
+                        _errorMessage.value = "Itinerario modificato; errore di aggiornamento: ${e.message}"
+                    } else {
+                        _activeItineraryError.value = e.message ?: "Modifica non riuscita"
+                    }
+                    DiagnosticLog.event("ACTIVE_ITINERARY",
+                        "phase=${if (committed) "publish_error" else "failed"} type=${e.javaClass.simpleName}")
+                }
+            } finally {
+                if (sessionId == navigationSessionId) _activeItineraryBusy.value = false
+            }
+        }
     }
     // Short-lived display-only notice; does not change route progress or maneuvers.
     private var waypointNoticeIndex = 0
@@ -422,6 +888,20 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
 
     private val _routePreferences = MutableStateFlow(RoutePreferences())
+    private val _defaultRoutePreferences = MutableStateFlow(RoutePreferences())
+    val defaultRoutePreferences: StateFlow<RoutePreferences> = _defaultRoutePreferences
+    // C7 overrides are in-memory and scoped to the current itinerary.
+    private var c7DefaultBeforeTrip: RoutePreferences? = null
+    private fun restoreC7Default() {
+        c7DefaultBeforeTrip?.let { _routePreferences.value = it }
+        c7DefaultBeforeTrip = null
+    }
+    private fun applyTripPreferences(context: Context, preferences: RoutePreferences, c7: Boolean) {
+        if (c7) {
+            if (c7DefaultBeforeTrip == null) c7DefaultBeforeTrip = _defaultRoutePreferences.value
+            _routePreferences.value = preferences
+        } else persistRoutePreferences(context,preferences)
+    }
     val routePreferences: StateFlow<RoutePreferences> = _routePreferences
     private var routePreviewJob: Job? = null
 
@@ -438,15 +918,21 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             saved.getBoolean("avoid_ferries", false),
             saved.getInt("curve_level", 0).coerceIn(0, 3)
         )
+        _defaultRoutePreferences.value = _routePreferences.value
     }
 
     fun updateRoutePreferences(context: Context, preferences: RoutePreferences) {
-        if (_isNavigating.value || _routePreferences.value == preferences) return
-        persistRoutePreferences(context, preferences)
+        if (_isNavigating.value || (_isLoading.value && _routePreview.value == null)) return
+        if (_routePreview.value == null) restoreC7Default()
+        if (_routePreferences.value == preferences &&
+            (_routePreview.value != null || _defaultRoutePreferences.value == preferences)) return
+        if (c7DefaultBeforeTrip != null) _routePreferences.value = preferences
+        else persistRoutePreferences(context, preferences)
         _routePreview.value?.let { previewRoute(it) }
     }
 
     private fun persistRoutePreferences(context: Context, preferences: RoutePreferences) {
+        _defaultRoutePreferences.value = preferences
         _routePreferences.value = preferences
         context.applicationContext.getSharedPreferences(
             "moto_route_preferences", Context.MODE_PRIVATE).edit()
@@ -1694,6 +2180,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private var lastWindowGapDiagnosticMs = 0L
 
     private fun sendNearbyRouteGeometry(route: MotoBLERouteGeometry) {
+        // This is the complete committed geometry, NOT the 24-point BLE window.
+        // StateFlow coalesces equal overview values during routine window refresh.
+        publishActiveRouteOverview()
         val (lat, lon) = currentLocation.value
         val window = RouteGeometryWindow.around(
             route, lat, lon, routeProgressMatcher.matchedProgressMeters())
@@ -1817,6 +2306,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private var activeSearchSignal: CancellationSignal? = null
 
     fun searchDestination(query: String) {
+        if (query.isNotBlank() && (_c7RequiredStop.value != null || c7DefaultBeforeTrip != null)) clearRoutePreview()
+        if (query.isNotBlank() && _routePreview.value == null && !_isNavigating.value) _routePreferences.value = _defaultRoutePreferences.value
+        clearSmartStops()
         _routeAccessIssue.value = null
         clearRoadDnaAreaAccesses()
         destinationSearchJob?.cancel()
@@ -1874,8 +2366,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     /** Plan a circular tour while preserving all user-selected obligatory POIs.
      * Valhalla still calculates the real road route and can reject impossible legs.
      */
-    fun previewCircularTour(distanceKm: Int, orientationDegrees: Int = 0) =
+    fun previewCircularTour(distanceKm: Int, orientationDegrees: Int = 0) {
+        if (!_isNavigating.value && !_isLoading.value && (_c7RequiredStop.value != null || c7DefaultBeforeTrip != null)) clearRoutePreview()
         previewCircularTourInternal(distanceKm, orientationDegrees, null)
+    }
 
     private fun previewCircularTourInternal(distanceKm: Int, orientationDegrees: Int, maxDurationMin: Int?) {
         if (_isNavigating.value || _isLoading.value) return
@@ -1922,8 +2416,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     /** Bounded, offline-only multi-loop search. Ordinary routing is unchanged. */
-    fun previewRoadDnaExplorer(distanceKm: Int, orientationDegrees: Int, profile: ExplorerProfile, useRoadIndex: Boolean = false) =
+    fun previewRoadDnaExplorer(distanceKm: Int, orientationDegrees: Int, profile: ExplorerProfile, useRoadIndex: Boolean = false) {
+        if (!_isNavigating.value && !_isLoading.value && (_c7RequiredStop.value != null || c7DefaultBeforeTrip != null)) clearRoutePreview()
         previewRoadDnaExplorerInternal(distanceKm, orientationDegrees, profile, useRoadIndex, null)
+    }
 
     private fun previewRoadDnaExplorerInternal(distanceKm: Int, orientationDegrees: Int, profile: ExplorerProfile,
                                                useRoadIndex: Boolean, maxDurationMin: Int?) {
@@ -2139,7 +2635,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         intent: AiRouteIntent,
         preselectedDna: AiDnaSelection? = null,
         selectedServicePoi: PlaceSearchResult? = null,
-        selectedComparisonOption: RouteComparisonOption? = null
+        selectedComparisonOption: RouteComparisonOption? = null,
+        c7: com.motogps.android.ai.C7RouteContext? = null
     ) {
         val trace=AiPipelineTrace.forIntent(intent) ?: AiPipelineTrace.newRequest("ai_apply")
         AiPipelineTrace.scoped(trace,"apply") {
@@ -2148,14 +2645,22 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             _errorMessage.value = "Termina prima la navigazione attiva per avviare un percorso AI"
             return
         }
-        val effectiveIntent = selectedComparisonOption?.let {
+        val effectiveIntent = selectedComparisonOption?.takeIf { c7 == null }?.let {
             intent.copy(avoidHighways = it.avoidHighways)
         } ?: intent
-        val mappedAction = MotoAiRouteMapper.map(effectiveIntent, _routePreferences.value).getOrElse { error ->
+        val base = if (c7 != null) _defaultRoutePreferences.value else c7DefaultBeforeTrip ?: _routePreferences.value
+        val mappedAction = MotoAiRouteMapper.map(effectiveIntent, base).getOrElse { error ->
             _errorMessage.value = error.message ?: "Parametri percorso AI non validi"
             return
         }
-        val action = if (selectedComparisonOption != null &&
+        val action = if (c7 != null) {
+            val preferences = com.motogps.android.ai.C7ProfilePolicy.forRoute(base,effectiveIntent,c7.explicitPreferences)
+            when (mappedAction) {
+                is MappedAiRouteAction.DestinationRoutePlan -> mappedAction.copy(preferences=preferences)
+                is MappedAiRouteAction.ServicePoiDestinationPlan -> mappedAction.copy(preferences=preferences)
+                is MappedAiRouteAction.CircularTourPlan -> mappedAction.copy(preferences=preferences)
+            }
+        } else if (selectedComparisonOption != null &&
             mappedAction is MappedAiRouteAction.DestinationRoutePlan
         ) {
             mappedAction.copy(
@@ -2169,15 +2674,21 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             mappedAction
         }
 
+        if (c7 != null && (c7.intent != intent ||
+                (c7.requiredStop != null && (action !is MappedAiRouteAction.DestinationRoutePlan ||
+                    !OfflineValhallaRouter.hasTiles(context.applicationContext))))) {
+            _errorMessage.value = "Proposta C7 non valida o grafo Valhalla offline assente"
+            return
+        }
         destinationSearchJob?.cancel()
         activeSearchSignal?.cancel()
         activeSearchSignal = null
         routePreviewJob?.cancel()
         _isLoading.value = false
 
+        if (_c7RequiredStop.value != null || c7DefaultBeforeTrip != null) clearRoutePreview()
         when (action) {
             is MappedAiRouteAction.CircularTourPlan -> {
-                persistRoutePreferences(context, action.preferences)
                 _searchResults.value = emptyList()
                 val offlineReady = OfflineValhallaRouter.hasTiles(context.applicationContext)
                 val needsDna = preselectedDna != null ||
@@ -2187,6 +2698,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     action.curvyLevel != CurvyLevel.LOW
                 val needsPoi = intent.poiCategory != null || selectedServicePoi != null
                 if (action.waypointQueries.isEmpty() && !needsDna && !needsPoi) {
+                    applyTripPreferences(context,action.preferences,c7 != null)
                     _circularMandatoryStops.value = emptyList()
                     DiagnosticLog.event(
                         "AI_ROUTE_INTENT",
@@ -2198,6 +2710,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         orientationDegrees = action.orientationDegrees,
                         maxDurationMin = intent.maxDurationMin
                     )
+                    if (c7 != null && _routePreview.value == null) restoreC7Default()
                     return
                 }
 
@@ -2206,6 +2719,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     return
                 }
                 clearRoutePreview()
+                applyTripPreferences(context,action.preferences,c7 != null)
                 DiagnosticLog.event(
                     "AI_ROUTE_INTENT",
                     "type=round_trip stops=${action.waypointQueries.size} km=${action.distanceKm} curvy=${action.curvyLevel} avoid_hw=${action.preferences.avoidHighways} dna=$needsDna poi=${intent.poiCategory ?: "none"}"
@@ -2369,6 +2883,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         }
                     } finally {
                         if (activeSearchSignal === signal) {
+                            if (c7 != null && _routePreview.value == null) restoreC7Default()
                             _isLoading.value = false
                             activeSearchSignal = null
                         }
@@ -2377,8 +2892,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             }
 
             is MappedAiRouteAction.DestinationRoutePlan -> {
-                persistRoutePreferences(context, action.preferences)
                 clearRoutePreview()
+                applyTripPreferences(context,action.preferences,c7 != null)
+                _c7RequiredStop.value = c7?.requiredStop
                 val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(effectiveIntent)
                 val intermediatePoiStop = effectiveIntent.isIntermediatePoiStop
                 DiagnosticLog.event(
@@ -2410,7 +2926,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 plan = planForResolution,
                                 initialBias = AiPipelineTrace.confirmationBias(initialBias)
                             ) { query, bias ->
-                                searchPhotonPlaces(query, signal, bias)
+                                val pinned = c7?.bareTarget
+                                if (pinned != null && query == intent.destination) listOf(pinned)
+                                else searchPhotonPlaces(query, signal, bias)
                             }
                             val resolvedDest = planResult.getOrNull()?.destination
                             val dna = resolvedDest?.let { dest ->
@@ -2504,6 +3022,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         }
                     } finally {
                         if (activeSearchSignal === signal) {
+                            if (c7 != null && _routePreview.value == null) restoreC7Default()
                             _isLoading.value = false
                             activeSearchSignal = null
                         }
@@ -2516,8 +3035,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     _errorMessage.value = "Attendi un fix GPS valido per cercare nelle vicinanze"
                     return
                 }
-                persistRoutePreferences(context, action.preferences)
                 clearRoutePreview()
+                applyTripPreferences(context,action.preferences,c7 != null)
                 DiagnosticLog.event(
                     "AI_ROUTE_INTENT",
                     "type=poi_destination category=${action.poiCategory} stops=${action.waypointQueries.size} curvy=${action.preferences.curveLevel} avoid_hw=${action.preferences.avoidHighways}"
@@ -2600,6 +3119,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         }
                     } finally {
                         if (activeSearchSignal === signal) {
+                            if (c7 != null && _routePreview.value == null) restoreC7Default()
                             _isLoading.value = false
                             activeSearchSignal = null
                         }
@@ -2669,6 +3189,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     private fun previewRouteInternal(place: PlaceSearchResult, maxDurationMin: Int?) {
+        clearSmartStops()
         invalidateRoadDna()
         _routeAccessIssue.value = null
         resetRoutePreviewElevation()
@@ -2693,6 +3214,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             return
         }
 
+        val required = _c7RequiredStop.value
         routePreviewJob = viewModelScope.launch(AiPipelineTrace.inherited("route")) {
             _isLoading.value = true
             try {
@@ -2727,6 +3249,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             } finally {
                 _isLoading.value = false
             }
+            if (required != null && required == _c7RequiredStop.value &&
+                _routePreview.value == place && _routeOptions.value.isNotEmpty() &&
+                !com.motogps.android.ai.C7Runtime.satisfied(required,_routeWaypoints.value)) {
+                searchSmartStops(required)
+            }
         }
     }
 
@@ -2735,12 +3262,23 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             invalidateRoadDna()
             resetRoutePreviewElevation()
             if (_isLoading.value || _isNavigating.value || _isDownloadingMap.value) return
+            clearSmartStops()
             _routeOptions.value[index].explorerStops?.let { _routeWaypoints.value = it.toList() }
             _selectedRouteIndex.value = index
         }
     }
 
     fun clearRoutePreview() {
+        if (c7DefaultBeforeTrip != null || _c7RequiredStop.value != null) {
+            destinationSearchJob?.cancel()
+            activeSearchSignal?.cancel()
+            destinationSearchJob = null
+            activeSearchSignal = null
+            _isLoading.value = false
+        }
+        restoreC7Default()
+        _c7RequiredStop.value = null
+        clearSmartStops()
         invalidateRoadDna()
         _routeAccessIssue.value = null
         resetRoutePreviewElevation()
@@ -2767,10 +3305,15 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         val snapshot: MotoBLENavigationSnapshot,
         val geometry: MotoBLERouteGeometry?,
         val turnPlan: ValhallaTurnGuidance.Plan,
-        val streetTargets: Map<Int, Pair<Double, Double>>
+        val streetTargets: Map<Int, Pair<Double, Double>>,
+        val provider: String
     )
 
     fun startNavigation(place: PlaceSearchResult) {
+        if (!com.motogps.android.ai.C7Runtime.satisfied(_c7RequiredStop.value,_routeWaypoints.value)) {
+            _errorMessage.value = "Seleziona prima una sosta C7 verificata oppure annulla l'anteprima."
+            return
+        }
         if (!hasFirstFix) {
             _errorMessage.value = "Attendi un segnale GPS valido prima di navigare"
             return
@@ -2780,6 +3323,15 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             return
         }
         if (_isLoading.value || _isNavigating.value) return
+        clearSmartStops()
+        val requestedStops = _routeWaypoints.value.toList()
+        val checkedStart = requestedStops.any { it.smartStopRequest != null }
+        val requestedOrigin = currentLocation.value
+        val requestedPreferences = _routePreferences.value
+        if (checkedStart && !smartStopOriginCurrent(requestedOrigin)) {
+            _errorMessage.value = "Attendi un fix GPS valido per verificare le soste"
+            return
+        }
         stopFreeNavigation()
 
         aiBleConfirmationText = null
@@ -2809,17 +3361,29 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
             try {
                 val (snapshot, geometry, guidance, streetTargets) = withContext(Dispatchers.IO) {
-                    performRoutingWithGeometry(place)
+                    if (checkedStart) performRoutingWithGeometry(place,
+                        pendingOverride = requestedStops, transactionalEdit = true,
+                        checkedOrigin = requestedOrigin, checkedPreferences = requestedPreferences)
+                    else performRoutingWithGeometry(place)
                 }
                 if (sessionId != navigationSessionId) return@launch
+                if (checkedStart) {
+                    require(_routePreview.value == place && _routeWaypoints.value == requestedStops &&
+                        _routePreferences.value == requestedPreferences && smartStopOriginCurrent(requestedOrigin)) {
+                        "Posizione o itinerario cambiati: ripeti la verifica da fermo"
+                    }
+                    lastRoutingProvider = "valhalla-local"
+                }
 
                 activeDestination = place
                 val resumed = resumeOriginSession
+                val committedStops = if (checkedStart) requestedStops.map { it.copy(smartStopRequest = null) }
+                    else _routeWaypoints.value.toList()
                 activeWaypoints = if (resumed != null &&
                     resumed.destination.latitude == place.latitude &&
                     resumed.destination.longitude == place.longitude) {
-                    resumed.stops.take(resumed.completedStops) + _routeWaypoints.value
-                } else _routeWaypoints.value.toList()
+                    resumed.stops.take(resumed.completedStops) + committedStops
+                } else committedStops
                 nextWaypointIndex = if (resumed != null &&
                     resumed.destination.latitude == place.latitude &&
                     resumed.destination.longitude == place.longitude)
@@ -2835,6 +3399,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     // Ordinary navigation must not silently erase a paused tour.
                     DiagnosticLog.event("TOUR_CHECKPOINT", "preserved_during_other_route")
                 }
+                if (checkedStart) _routeWaypoints.value = committedStops
+                _c7RequiredStop.value = null
                 waypointNoticeIndex = 0
                 waypointNoticeTotal = 0
                 waypointNoticeStartedMs = 0L
@@ -3001,6 +3567,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 _hasArrived.value = false
                 arrivalDetector.reset()
                 activeDestination = null
+                _activeRouteOverview.value = null
                 _routePreviewError.value = e.message ?: "Navigazione Valhalla non disponibile"
                 _errorMessage.value = "Errore durante la navigazione: ${e.message}"
             } finally {
@@ -3016,7 +3583,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
      */
     fun skipNextWaypoint() {
         if (!_isNavigating.value || _hasArrived.value ||
-            _isLoading.value || rerouteInProgress) return
+            _isLoading.value || rerouteInProgress || _activeItineraryBusy.value) return
         val destination = activeDestination ?: return
         val index = nextWaypointIndex
         val skip = WaypointSkipPlan.create(activeWaypoints, index) ?: return
@@ -3025,6 +3592,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         rerouteInProgress = true
         _isLoading.value = true
         val sessionId = navigationSessionId
+        clearSmartStops()
         DiagnosticLog.event("WAYPOINT_SKIP", "phase=request remaining=${remaining.size}")
         rerouteJob?.cancel()
         rerouteJob = viewModelScope.launch {
@@ -3102,6 +3670,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         _hasArrived.value = false
         arrivalDetector.reset()
         navigationSessionId++
+        clearActiveItineraryEditor()
         _isLoading.value = false
         _isNavigating.value = false
         navigationJob?.cancel()
@@ -3122,6 +3691,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         _routingSource.value = null
         currentSnapshot = null
         currentGeometry = null
+        _activeRouteOverview.value = null
         resetAndroidRoadContext()
         _localRenderFrame.value = null
         analyseSpeedPackRoute(null)
@@ -3164,6 +3734,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         )
         sendNavigationSnapshotWithStops(stopSnapshot)
 
+        restoreC7Default()
         _routePreview.value = null
         _routeOptions.value = emptyList()
         _selectedRouteIndex.value = 0
@@ -3337,7 +3908,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 latitude, longitude)
             if (reachedIndex != nextWaypointIndex) {
                 nextWaypointIndex = reachedIndex
+                clearSmartStops()
                 publishPendingWaypoint()
+                publishActiveRouteOverview()
                 waypointNoticeIndex = nextWaypointIndex
                 waypointNoticeTotal = activeWaypoints.size
                 waypointNoticeStartedMs = SystemClock.elapsedRealtime()
@@ -3364,6 +3937,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     activeWaypoints.size - nextWaypointIndex,
                     SystemClock.elapsedRealtime())) {
                 _hasArrived.value = true
+                clearActiveItineraryEditor()
                 analyseSpeedPackRoute(null)
                 offRouteFixCount = 0
                 rerouteJob?.cancel()
@@ -4048,7 +4622,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private fun checkOffRouteAndRecalculate(latitude: Double, longitude: Double) {
         val dest = activeDestination ?: return
         val points = currentGeometry?.points ?: return
-        if (points.size < 2 || rerouteInProgress) return
+        if (points.size < 2 || rerouteInProgress || _activeItineraryBusy.value) return
 
         // Do not mistake distance to the destination for distance to the route.
         var distanceFromRoute = Double.POSITIVE_INFINITY
@@ -4122,6 +4696,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             (appContext ?: navigationMapsContext)?.let { !OfflineValhallaRouter.hasTiles(it) } == true
         val cooldownMs = if (usesOnline) 15_000L else 8_000L
         if (now - lastRecalculationTime < cooldownMs) return
+        clearSmartStops()
         DiagnosticLog.event("REROUTE",
             "trigger off_route_m=${distanceFromRoute.toInt()} reverse=$reverseCourse " +
                 "stalled=$stalledOnRoute speed_mps=$lastGpsSpeedMs " +
@@ -4273,7 +4848,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         if (!hasFirstFix && previewOriginOverride == null)
             throw IllegalStateException("Attendi un fix GPS valido prima del calcolo")
         val (lat, lon) = previewOriginOverride ?: currentLocation.value
-        val response = resolveRoute(lat, lon, place)
+        val stops = _routeWaypoints.value.toList()
+        val response = if (stops.any { it.smartStopRequest != null })
+            checkedSmartRoute(lat to lon, place, stops, _routePreferences.value, false, null)
+        else resolveRoute(lat, lon, place, waypoints = stops)
+        return listOf(routeOptionFromResponse(place, response))
+    }
+
+    private fun routeOptionFromResponse(place: PlaceSearchResult, response: JSONObject): RouteOption {
         val route = response.getJSONObject("route")
         val maneuvers = route.optJSONArray("maneuvers")
         val instructions = (0 until (maneuvers?.length() ?: 0)).map { i ->
@@ -4282,20 +4864,23 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         val displayName = if (place.displayArea == "Tour circolare")
             "Tour circolare · distanza effettiva"
         else "Percorso Valhalla"
-        return listOf(RouteOption(
+        return RouteOption(
             "valhalla-0",
             displayName,
             route.getLong("total_distance_m"), route.getLong("estimated_duration_s"),
-            instructions, route))
+            instructions, route)
     }
 
     private fun performRoutingWithGeometry(
         place: PlaceSearchResult, isReroute: Boolean = false,
-        pendingOverride: List<PlaceSearchResult>? = null
+        pendingOverride: List<PlaceSearchResult>? = null,
+        transactionalEdit: Boolean = false,
+        checkedOrigin: Pair<Double, Double>? = null,
+        checkedPreferences: RoutePreferences? = null
     ): PlannedNavigation {
         if (!hasFirstFix)
             throw IllegalStateException("Fix GPS assente: impossibile navigare")
-        val (originLat, originLon) = currentLocation.value
+        val (originLat, originLon) = checkedOrigin ?: currentLocation.value
         // A moving route departure needs the same road-direction hint as a
         // reroute. Do not substitute the phone's magnetic compass at rest.
         val bearing = if (lastGpsSpeedMs >= 3f &&
@@ -4303,12 +4888,15 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             lastReliableGpsBearing else null
         val pending = pendingOverride ?: if (isReroute)
             activeWaypoints.drop(nextWaypointIndex) else _routeWaypoints.value
-        val initial = resolveRoute(originLat, originLon, place, isReroute, bearing, pending)
+        val constrained = pending.any { it.smartStopRequest != null }
+        val initial = if (constrained) checkedSmartRoute(originLat to originLon, place, pending,
+            checkedPreferences ?: _routePreferences.value, isReroute, bearing)
+        else resolveRoute(originLat, originLon, place, isReroute, bearing, pending)
         // Only inspect an *actual* moving reroute. Route geometry can legitimately
         // lead backwards when a mandatory stop is behind the rider, so this is
         // a bounded candidate retry, never a forced waypoint skip or fabricated
         // green segment.
-        val initialDirection = if (isReroute && bearing != null)
+        val initialDirection = if (!constrained && isReroute && bearing != null)
             RerouteDepartureDirection.inspect(initial, originLat, originLon, bearing)
         else null
         val result = if (initialDirection?.isOpposite == true) {
@@ -4353,18 +4941,20 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         } else {
             initial
         }
-        lastRoutingProvider = result.optJSONObject("route")
+        val provider = result.optJSONObject("route")
             ?.optString("provider", "Valhalla") ?: "Valhalla"
         val (snapshot, geometry) = parseMotoRouteResponse(
-            result, originLat, originLon, place)
+            result, originLat, originLon, place, requireExplicitGeometry = transactionalEdit || constrained)
+        if (!transactionalEdit) lastRoutingProvider = provider
         return PlannedNavigation(
             snapshot, geometry,
             ValhallaTurnGuidance.fromRoute(result.getJSONObject("route")),
-            StreetHintRouting.readTargets(result.getJSONObject("route"), pending.size + 1))
+            StreetHintRouting.readTargets(result.getJSONObject("route"), pending.size + 1), provider)
     }
 
     private fun parseMotoRouteResponse(
-        jsonObject: JSONObject, originLat: Double, originLon: Double, place: PlaceSearchResult
+        jsonObject: JSONObject, originLat: Double, originLon: Double, place: PlaceSearchResult,
+        requireExplicitGeometry: Boolean = false
     ): Pair<MotoBLENavigationSnapshot, MotoBLERouteGeometry?> {
     val protocolVersion = jsonObject.optInt("protocol_version", 1)
     if (protocolVersion != 1) {
@@ -4415,6 +5005,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
+    if (requireExplicitGeometry) {
+        require(totalDistanceM > 0 && pointsE6.size >= 2 &&
+            pointsE6.any { it != pointsE6.first() } &&
+            pointsE6.all { it.latitudeE6 in -90_000_000..90_000_000 &&
+                it.longitudeE6 in -180_000_000..180_000_000 }) {
+            "Valhalla non ha restituito una geometria stradale valida"
+        }
+    }
     if (pointsE6.isEmpty()) {
         pointsE6.add(GeoPointE6((originLat * 1e6).roundToInt(), (originLon * 1e6).roundToInt()))
         pointsE6.add(GeoPointE6((place.latitude * 1e6).roundToInt(), (place.longitude * 1e6).roundToInt()))
