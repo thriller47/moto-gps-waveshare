@@ -69,7 +69,8 @@ internal data class MnMotionResult(val keys: Set<MnSegmentKey>,val mode: String,
  * parity is still required: the native bin search has not been proved monotonic. */
 internal class MnMotionCache(
     private val load: (MnBox)->MnMotionLoad,
-    private val maxKeys: Int=MN07D_MAX_KEYS
+    private val maxKeys: Int=MN07D_MAX_KEYS,
+    private val adaptive: Boolean=false
 ) {
     init { require(maxKeys>0) }
     private var coverage: MnBox?=null
@@ -96,8 +97,13 @@ internal class MnMotionCache(
         }
         val target=expand(box,MN07D_PAD_X,MN07D_PAD_Y) ?: return bypass("bypass_bounds")
         val halo=expand(target,HALO,HALO) ?: return bypass("bypass_bounds")
-        val reuse=old!=null && overlap(target,old)!=null
-        val strips=if(reuse) uncoveredStrips(target,checkNotNull(old)) else listOf(target)
+        val overlaps=old!=null && overlap(target,old)!=null
+        val uncovered=if(overlaps) uncoveredStrips(target,checkNotNull(old)) else listOf(target)
+        // Each native query costs a bin scan + JNI even for a small strip.
+        // On multi-strip refresh, rebuild the padded target in one query.
+        val fullRefill=adaptive && overlaps && uncovered.size>=2
+        val reuse=overlaps && !fullRefill
+        val strips=if(fullRefill) listOf(target) else uncovered
         val next=HashSet<MnSegmentKey>()
         if(reuse) for(k in retained) {
             if(hitScalar(k.a,k.b,halo)) next.add(k)
@@ -114,7 +120,7 @@ internal class MnMotionCache(
         }
         coverage=target;retained=next
         return result(retained.filterTo(HashSet()) { hitScalar(it.a,it.b,box) },
-            if(old==null) "initial" else if(reuse) "incremental" else "jump")
+            if(old==null) "initial" else if(fullRefill) "adaptive_refill" else if(reuse) "incremental" else "jump")
     }
 }
 
@@ -142,3 +148,15 @@ internal fun motionSteps(base: MnBox): List<MnMotionStep> {
     check(steps.size==40)
     return steps
 }
+
+/** Balance all six ABC orders across the 12 x 40 paired steps, without
+ * restarting either cache between positions. */
+internal fun motionArmOrder(window: Int, step: Int): List<Int> =
+    when((window+step)%6) {
+        0 -> listOf(0,1,2)
+        1 -> listOf(0,2,1)
+        2 -> listOf(1,0,2)
+        3 -> listOf(1,2,0)
+        4 -> listOf(2,0,1)
+        else -> listOf(2,1,0)
+    }

@@ -2,9 +2,13 @@
 
 **Aggiornato:** 6 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Branch stabile:** valhalla (display consolidato, PR #82 integrata).
 
-## MotoMap Next — MN07d Android (18/12/2026)
+## MotoMap Next — MN07d.1 Android (19/12/2026)
 
-MN07b/c collaudato su Samsung; MN07d prova cache geometrica e membership durante 480 spostamenti sintetici. Usare `moto-android motomap-next`, avviare Mn06Activity via ADB, selezionare **MN07d · A/B cache in movimento**, recuperare `C:\MotoGPS\mn07d-android-report.json`. [Comandi e gate](MOTOMAP_NEXT.md#7--mn07d-cache-in-movimento-ab). Nessun aggiornamento mappe/JNI/ESP32. Test reale MN07d pendente.
+MN07d collaudato sul Samsung: 480/480 esatte, tempo totale -69,4%, hit 80,8%, ma p95 peggiora in 11/12 finestre. MN07d.1 confronta 3 strategie sugli stessi 480 passi; nuovo refill singolo quando servirebbero almeno due strisce. Usare `moto-android motomap-next`, avviare Mn06Activity via ADB, selezionare **MN07d.1 · A/B/C cache adattiva**, recuperare `C:\MotoGPS\mn07d1-android-report.json`. [Comandi e gate](MOTOMAP_NEXT.md#8--mn07d1-cache-adattiva-abc). Nessun aggiornamento mappe/JNI/ESP32. Test reale MN07d.1 pendente.
+
+## MotoMap Next — MN07d Android (18/12/2026, storico)
+
+MN07b/c collaudato su Samsung; MN07d prova cache geometrica e membership durante 480 spostamenti sintetici. Usare `moto-android motomap-next`, avviare Mn06Activity via ADB, selezionare **MN07d · A/B cache in movimento**, recuperare `C:\MotoGPS\mn07d-android-report.json`. [Comandi e gate](MOTOMAP_NEXT.md#7--mn07d-cache-in-movimento-ab). Nessun aggiornamento mappe/JNI/ESP32. Test MN07d successivamente positivo per parità e tempo totale; p95 da perfezionare.
 
 ## MotoMap Next — MN07b/c Android (18/12/2026, storico)
 

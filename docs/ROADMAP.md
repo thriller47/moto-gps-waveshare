@@ -11,7 +11,8 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 - [x] MN05d: conversione nazionale e benchmark Samsung, 330,0 MiB (-48,1% dal grid), 12/12 oracle, 240 ripetizioni, zero differenze v4. Warm p95 mediana relativa +1,2%, Sestriere 1500 +17,8% da ripetere. No live.
 - [x] MN07a: Samsung (report utente), 12/12 oracle/raw, 240/240 coppie esatte, binario più rapido 227/240, -19,6% mediana p95 relativo, -35,3% byte wire. Nessuna prova live.
 - [x] MN07b/c: collaudato sul Samsung, 12/12 oracle/raw, 240/240 coppie; Cuneo 1500 -56,3%, denso 1500 -54,6% p95 nello stesso A/B.
-- [ ] MN07d: implementato A/B cache finestra/strisce + membership LRU, 480 coppie sintetiche sul Samsung da eseguire; 120 coppie host OK. Gate parità e p95 inclusi refill/salti.
+- [x] MN07d: Samsung 480/480 esatte, 388 hit, -69,4% totale, -86% byte; p95 peggiore in 11/12 finestre. Ottimizzare refill prima di MN08.
+- [ ] MN07d.1: implementato refill adattivo 2+ strisce, confronto A/B/C contemporaneo 480 triple; test sintetici host OK, APK/Samsung pendenti. Gate parità e p95/max inclusi refill/salti.
 - [ ] Dopo verifica statica: replay, rotonde, layer, SpeedPack/limiti, ricalcolo concorrente, copertura e fallback prima di collegare alle scene live. MapLibre successivo. [Procedura](MOTOMAP_NEXT.md).
 
 ## P0 — Android render offload: collaudo D e fase E (priorità corrente)

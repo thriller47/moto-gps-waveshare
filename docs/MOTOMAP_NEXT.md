@@ -1,4 +1,4 @@
-# MotoMap Next — MN05c / MN06 / MN05d / MN07a / MN07b/c / MN07d Android (18/12/2026)
+# MotoMap Next — MN05c / MN06 / MN05d / MN07a / MN07b/c / MN07d / MN07d.1 Android (19/12/2026)
 
 **Laboratorio: non sostituisce le mappe correnti.** Nessuna modifica ESP32, BLE, routing attivo, renderer o MapLibre. Ramo `motomap-next` da `android-render-offload@41c379ba01cd921225f4c27c3da303014b326bff` per confrontare lo stesso renderer; `valhalla` resta l'unica integrazione stabile. Il nome è scelto per il comando esistente del launcher e non è fra i trigger push di Project Build. Non fare merge o CI finché autorizzati.
 
@@ -220,6 +220,27 @@ Selezionare **MN07d · A/B cache in movimento**, modalità aereo e navigazione f
 & $adb -s $serial pull "$remote/mn07d-android-report.json" "C:\MotoGPS\mn07d-android-report.json"
 ~~~
 Inviare il JSON. 12 scenari, 40 passi ciascuno (480 coppie), spostamento sintetico, cambio direzione/zoom, salto e rientro. Il primo carico, i miss e i salti entrano tutti nelle misure; confronto set strutturati senza conversione diagnostica nel timer. Anchor originale/ritorno/sosta confrontati anche con digest PBF; gli altri passi hanno come riferimento la query integrale, non ground truth OSM indipendente. Gate: 480/480 coppie esatte, 12/12 finestre e raw anchor; misurare tempo totale, p95/max con e senza hit, query sorgente, byte, cap e PSS (processo intero condiviso). Un buon p50 non basta se i refill hanno picchi inaccettabili. Se i bin nativi non sono monotoni o il provider fallisce su finestre espanse, analizzare prima di qualsiasi uso live. Prova synth JVM passata; benchmark Android, replay reale e concorrenza routing pendenti.
+
+## 8 — MN07d.1: cache adattiva A/B/C
+
+Report Samsung MN07d (19/12): 480/480 esatte, 388 hit, tempo totale -69,4%, byte -86%, ma p95 peggiore in 11/12 finestre. Multi-striscia 2/36 e 0/8 più rapide (2 e 4 query). Nuova policy: mantenere hit, una sola striscia e salti; per almeno 2 strisce sovrapposte, ricaricare il nuovo rettangolo con padding+halo in un'unica query. Cap/wire/JNI/dati invariati. Nessuna parità usata come fallback per mascherare errori.
+
+Confronto a tre strategie nello stesso test (integrale MN07b/c, cache strisce MN07d, cache adattiva MN07d.1), stessi 480 passi, geometrie e LRU separate per le due cache; reader/DB condivisi, ordine delle 6 permutazioni bilanciato. I precedenti pulsanti rimangono disponibili. Non è cold OS, non è memoria isolata né replay reale. Misure inclusi miss, primo carico e salti; subset multi-strip identificato nel controllo MN07d. Refill adattivo carica l'intera area con margine, non la sola area del diretto e può aumentare byte/geometrie.
+
+**Solo banco, nessuna rigenerazione mappe né ESP32.** Da PowerShell:
+~~~powershell
+moto-android motomap-next
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+$serial = "R5CXA3SF4QT"
+$remote = "/sdcard/Android/data/com.motogps.android/files/motomap-next"
+& $adb -s $serial shell am force-stop com.motogps.android
+& $adb -s $serial shell am start -n com.motogps.android/com.motogps.android.map.next.Mn06Activity
+~~~
+Selezionare **MN07d.1 · A/B/C cache adattiva** in modalità aereo e senza navigazione. A fine test:
+~~~powershell
+& $adb -s $serial pull "$remote/mn07d1-android-report.json" "C:\MotoGPS\mn07d1-android-report.json"
+~~~
+Inviare il JSON. Gate: 480/480 triple, entrambi i confronti esatti, 12/12 oracle/raw; confrontare p95/max, total e subset multi-strip/zoom out nello stesso report. Cap e PSS (processo con due cache) non provano consumo reale. Test host con stub OK, build e telefono pendenti. Solo dopo decidere MN08/replay/concorrenza.
 
 ## Verifiche svolte / da svolgere
 
