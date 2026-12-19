@@ -64,7 +64,7 @@ internal object Mn08Shadow {
     private var caches: List<MnMotionCache> = emptyList()
     private var members: List<MnMembershipCache> = emptyList()
     private lateinit var report: File
-    private lateinit var marker: File
+    private lateinit var disabledMarker: File
     private lateinit var tar: File
     private lateinit var delta: File
     private var stamps=emptyList<Pair<Long,Long>>()
@@ -77,8 +77,9 @@ internal object Mn08Shadow {
         try {
             val ext=context.getExternalFilesDir(null) ?: return
             val root=File(ext,"motomap-next")
-            marker=File(root,"mn08-shadow.enabled")
-            if(!marker.isFile) return
+            disabledMarker=File(root,"mn08-shadow.disabled")
+            if(disabledMarker.exists()) return
+            if(!root.isDirectory) check(root.mkdirs())
             report=File(root,"mn08-shadow.jsonl")
             worker.execute {
                 try {
@@ -116,7 +117,7 @@ internal object Mn08Shadow {
 
     private fun stamp(f: File)=Pair(f.length(),f.lastModified())
     private fun checkUnchanged() {
-        check(marker.isFile) { "Marker removed" }
+        check(!disabledMarker.exists()) { "Shadow disabled" }
         check(stamps==listOf(stamp(tar),stamp(delta))) { "Input changed" }
     }
     private fun sha(f: File): String {

@@ -19,7 +19,7 @@ import android.speech.SpeechRecognizer
  *   cancelling the watchdog only on new text from STT, never on acoustic activity alone.
  *   Empty terminal results / NO_MATCH / SPEECH_TIMEOUT during grace leave its original deadline
  *   intact; auto-finalization does not wait for Android callbacks. Guardrails: 3 segments / 15 s.
- * - Preserves up to 3 unique STT hypotheses (`EXTRA_MAX_RESULTS = 5`) when a single segment is
+ * - Preserves up to 3 unique STT hypotheses in legacy mode (`EXTRA_MAX_RESULTS = 5`) when a single segment is
  *   spoken and sets generous silence extras (`5000 ms` min / `2500 ms` complete / `2200 ms` partial).
  */
 class MotoSpeechRecognizerHelper(context: Context) {
@@ -41,6 +41,7 @@ class MotoSpeechRecognizerHelper(context: Context) {
 
     fun startListening(
         languageTag: String = "it-IT",
+        preserveSegmentAlternatives: Boolean = false,
         onPartialTranscript: (String) -> Unit,
         onHypotheses: (List<String>) -> Unit,
         onError: (errorCode: Int, message: String) -> Unit
@@ -56,7 +57,8 @@ class MotoSpeechRecognizerHelper(context: Context) {
             }
 
             val sessionToken = ++activeSessionToken
-            val sessionAcc = MotoSttSegmentAccumulator(sessionStartMs = SystemClock.elapsedRealtime())
+            val sessionAcc = MotoSttSegmentAccumulator(sessionStartMs = SystemClock.elapsedRealtime(),
+                preserveSegmentAlternatives = preserveSegmentAlternatives)
             accumulator = sessionAcc
             activeLanguageTag = languageTag
             activeOnPartialTranscript = onPartialTranscript

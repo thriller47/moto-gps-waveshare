@@ -2,28 +2,27 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**19/12/2026 — APK sperimentale unico MotoMap Next + C7b.3.**
-Integrazione: `valhalla` resta l'unica stabile; branch sperimentale
-`motomap-next` base `980a071b`, sostituisce le prove APK separate di
-BERTino C7. Port selettivo confermato dall'utente, non merge di V9.
-C7b.2: build, installazione e frasi ripetute con esito positivo riferiti
-dall'utente; C7b.3 aggiunge alias rapido/breve e relative etichette.
-Integrazione: SI4/itinerari attivi, SmartStop, C7b.3 selezionabile e
-V7.2 predefinito con bundle originale invariato; nessun asset/training
-V8/V9 acquisito. MN08a resta shadow debug opt-in/off di default;
-entrambi gli hook `android`/`ble_context` e l'ordine geometria prima
-dello snapshot BLE sono preservati esattamente nella fusione a tre vie
-da `63fe77f8`. Nessun cambio a mappe, JNI, renderer, BLE o firmware.
-Identificazione APK in Informazioni, menu C7b.3 e suffisso debug
-MN08a-C7b3; MN08a non dichiarato nella release/rollback ufficiale.
-Verifica host: 128/128 decisioni C6/C7/B2 identiche, 67 check C7/priority
-e 8 SQL sintetici; portati nel progetto test Gradle e replay congelati
-per la prossima build; eseguiti anche i corpi dei nuovi test sul JVM
-host con contratti estratti e stub di annotazione JUnit. Nessuna build Android/strada della versione unita
-qui, nessuna CI. **Prossimo:** `moto-android motomap-next` sul PC,
-verifica titolo Info, C7/V7.2 e soste a banco con marker MN08 spento;
-poi collaudo shadow separato e diagnostica. Vecchia worktree C7
-conservata come rollback, nessun branch cancellato.
+**19/12/2026 — APK sperimentale unico MotoMap Next + C7b.4.**
+Branch `motomap-next`, base precedente `1beee94b`; stabile `valhalla`
+invariata. C7b.4 recupera soltanto ipotesi realmente fornite da Android:
+5 per segmento, massimo 13 frasi con sostituzione di un solo segmento.
+Prima ipotesi valida sempre prioritaria; recupero limitato alla sola
+parola del marcatore di sosta, con semantica alternativa univoca.
+Nessun dizionario di errori STT, nessuna generazione di parole; in caso
+di ambiguità/assenza di alternative resta la richiesta di chiarimento.
+Guardia strutturale contro clausole di sosta inglobate nelle località.
+Trascrizione primaria, alternative e scelta nel JSON diagnostico C7,
+anche su errore; V7.2 e recupero dei comandi contestuali invariati.
+Ricerca servizi presso riferimenti nominati, raggio 1/3/5 km,
+ancora confermata e candidati geograficamente coerenti, senza fallback GPS.
+MN08a shadow attivo di default solo in debug Next ARM64, opt-out
+`mn08-shadow.disabled` (force-stop prima del cambio); preflight SHA
+e hook invariati, v4 resta autorità. Suffisso MN08a-C7b4, nessuna
+modifica a renderer, mappe, JNI, BLE, firmware, pesi o corpus.
+Verifica JVM host: 26 check nuovi e 128/128 decisioni congelate intatte,
+senza SDK Android; build, STT reale, Photon e prova strada da verificare.
+**Prossimo:** `moto-android motomap-next`, Info C7b.4, test a banco C7/V7.2
+e MN08a ready; poi diagnostica e confronto OFF/ON. Nessuna CI o merge stabile.
 
 ## Port C7b.3 — perimetro e criteri (19/12/2026)
 

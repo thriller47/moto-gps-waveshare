@@ -246,7 +246,7 @@ Inviare il JSON. Gate: 480/480 triple, entrambi i confronti esatti, 12/12 oracle
 
 MN07d.1 sul Samsung: 480/480 triple, 12/12 oracle/raw; p95 globale integrale/strisce/adattivo 20,148/15,765/11,387 ms, totale 3560,72/1068,24/857,81 ms. 388 hit, 92 query native; 41/44 multi-striscia più rapidi. Non è un test live.
 
-**Test a banco prima della strada.** MN08a è debug ARM64, off di default. Osserva solo le query del contesto Android 1500 m e del contesto BLE (delta 5000 E6), non cambia i risultati v4, routing, scene, avvisi o firmware. Reader separato, cache adattive e membership separate per sorgente; una sola richiesta in corso, nessuna coda, almeno 1 s tra accettazioni per sorgente. Hash dataset una volta all'avvio, prima dei campioni. I file non devono essere sostituiti durante la sessione; la verifica dimensione/mtime non è un lock. Il reader resta aperto fino a stop su errore/cap o force-stop; nessun lavoro periodico senza query live.
+**Test a banco prima della strada.** MN08a è debug Next ARM64, da C7b.4 attivo di default salvo opt-out esplicito. Osserva solo le query del contesto Android 1500 m e del contesto BLE (delta 5000 E6), non cambia i risultati v4, routing, scene, avvisi o firmware. Reader separato, cache adattive e membership separate per sorgente; una sola richiesta in corso, nessuna coda, almeno 1 s tra accettazioni per sorgente. Hash dataset una volta all'avvio, prima dei campioni. I file non devono essere sostituiti durante la sessione; la verifica dimensione/mtime non è un lock. Il reader resta aperto fino a stop su errore/cap o force-stop; nessun lavoro periodico senza query live.
 
 Da PowerShell, con le mappe sperimentali già presenti (non eliminare MotoMap v4):
 
@@ -256,7 +256,8 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 $serial = "R5CXA3SF4QT"
 $remote = "/sdcard/Android/data/com.motogps.android/files/motomap-next"
 & $adb -s $serial shell am force-stop com.motogps.android
-& $adb -s $serial shell touch "$remote/mn08-shadow.enabled"
+& $adb -s $serial shell mkdir -p "$remote"
+& $adb -s $serial shell rm -f "$remote/mn08-shadow.disabled"
 ~~~
 
 Aprire normalmente Moto Chat GPS, restando fermi. Attendere la riga event=ready (SHA TAR e Delta circa 2,2 GiB verificati in background; non avviare subito il percorso):
@@ -270,10 +271,10 @@ Se appare stopped/preflight, non proseguire; inviare il report. Avviare la diagn
 ~~~powershell
 & $adb -s $serial shell am force-stop com.motogps.android
 & $adb -s $serial pull "$remote/mn08-shadow.jsonl" "C:\MotoGPS\mn08-shadow.jsonl"
-& $adb -s $serial shell rm "$remote/mn08-shadow.enabled"
+& $adb -s $serial shell touch "$remote/mn08-shadow.disabled"
 ~~~
 
-Inviare JSONL e ZIP diagnostica, non il TAR. Al riavvio successivo senza marker l'osservatore non parte. Un nuovo avvio con marker archivia il solo report precedente; scaricare prima i risultati. Cap 1800 campioni; primo e ogni decimo campione per source confrontati con query integrale Next, fuori timer; stop su differenza cache/integrale o errore. Solo i segmenti legacy identificabili validi e realmente intersecanti sono comparati; OFM/assenza topologia e record invalidi contati distintamente. only_legacy/only_next sono differenze di chiavi complete (way, endpoint E6/ID, classe, speed, layer e junction); possono derivare da differenza di sorgenti/copertura, non necessariamente bug. Nessun dato GPS/ID scritto nel JSONL. Campioni possono essere scartati per busy/throttle (contatori cumulativi). Gate: nessun errore, campioni di entrambe le sorgenti, ogni audit esatto, differenze v4 spiegate e nessuna regressione funzionale; misurare p95/max per source e modalità, tempi di ricalcolo, FPS per fascia di velocità, e memoria OFF/ON. I tempi query non sono un A/B isolato; non concludere autonomia o FPS migliori. Nessun uso live di Next finché non approvato.
+Inviare JSONL e ZIP diagnostica, non il TAR. Al riavvio successivo con marker disabled l'osservatore non parte. Rimuoverlo a processo fermo per riabilitare; il vecchio marker enabled non è più necessario. Un nuovo avvio abilitato archivia il solo report precedente; scaricare prima i risultati. Cap 1800 campioni; primo e ogni decimo campione per source confrontati con query integrale Next, fuori timer; stop su differenza cache/integrale o errore. Solo i segmenti legacy identificabili validi e realmente intersecanti sono comparati; OFM/assenza topologia e record invalidi contati distintamente. only_legacy/only_next sono differenze di chiavi complete (way, endpoint E6/ID, classe, speed, layer e junction); possono derivare da differenza di sorgenti/copertura, non necessariamente bug. Nessun dato GPS/ID scritto nel JSONL. Campioni possono essere scartati per busy/throttle (contatori cumulativi). Gate: nessun errore, campioni di entrambe le sorgenti, ogni audit esatto, differenze v4 spiegate e nessuna regressione funzionale; misurare p95/max per source e modalità, tempi di ricalcolo, FPS per fascia di velocità, e memoria OFF/ON. I tempi query non sono un A/B isolato; non concludere autonomia o FPS migliori. Nessun uso live di Next finché non approvato.
 
 ## Verifiche svolte / da svolgere
 

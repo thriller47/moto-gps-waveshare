@@ -4,7 +4,7 @@
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
 
-## APK Android unificato — MN08a + C7b.3 (19/12/2026)
+## APK Android unificato — MN08a + C7b.4 (19/12/2026)
 
 - [x] Port selettivo C7b.3 e dipendenze SI4, asset V7.2 invariati,
   hook MN08 e ordine BLE preservati; tag versione nell'APK.
@@ -13,7 +13,9 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 - [ ] `moto-android motomap-next`: unica build locale, Info versione,
   V7.2 e C7, profilo memoria Rapido/Breve/Touring, soste caffè/ristoro/
   benzina, rimozione sosta, modifica itinerario attivo e annullamento.
-- [ ] MN08 off predefinito; separatamente verifica marker ON,
+- [x] C7b.4: alternative autentiche STT, POI vicino a riferimento, 26 check JVM nuovi e 128 replay invariati.
+- [ ] Verifica STT reale, ricerca POI e nessuna regressione V7.2.
+- [ ] MN08 default ON debug ARM64; verifica opt-out con marker disabled,
   preflight, entrambi source, benchmark/replay e ricalcolo concorrente.
 - Nessun merge in valhalla, promozione, nuovo training, CI o eliminazione
   branch; mantenere rollback C7b.2/C7b.3 e MN08a precedente.
@@ -27,7 +29,7 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 - [x] MN07b/c: collaudato sul Samsung, 12/12 oracle/raw, 240/240 coppie; Cuneo 1500 -56,3%, denso 1500 -54,6% p95 nello stesso A/B.
 - [x] MN07d: Samsung 480/480 esatte, 388 hit, -69,4% totale, -86% byte; p95 peggiore in 11/12 finestre. Ottimizzare refill prima di MN08.
 - [x] MN07d.1: Samsung 480/480 triple e 12/12 oracle/raw; p95 globale 20,148/15,765/11,387 ms (integrale/strisce/adattivo), 41/44 multi-striscia più rapidi; 92 query native vs 152/480.
-- [ ] MN08a: shadow debug opt-in su finestre live Android/BLE; v4 resta autorità. Test host OK; APK, banco, misure OFF/ON e ricalcolo concorrente da verificare. Nessuna sostituzione prima del gate.
+- [ ] MN08a: shadow debug default ON con opt-out su finestre live Android/BLE; v4 resta autorità. Test host OK; APK, banco, misure OFF/ON e ricalcolo concorrente da verificare. Nessuna sostituzione prima del gate.
 - [ ] Dopo verifica statica: replay, rotonde, layer, SpeedPack/limiti, ricalcolo concorrente, copertura e fallback prima di collegare alle scene live. MapLibre successivo. [Procedura](MOTOMAP_NEXT.md).
 
 ## P0 — Android render offload: collaudo D e fase E (priorità corrente)

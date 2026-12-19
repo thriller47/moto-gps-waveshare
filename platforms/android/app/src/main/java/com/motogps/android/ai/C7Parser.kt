@@ -110,6 +110,13 @@ internal object C7Parser {
             need(w.first() !in setOf("a","ad","in","da","per","e","o","poi","con","verso","al","alla","allo","ai","agli","alle","un","una","uno")&&w.last() !in G.EDGE,"dangling_connector")
             need(search(G.BAD_NAME,x)==null&&search(G.RESIDUAL,x)==null,"query_contains_residual_command")
             need(search(G.CONJ,x)==null,"ambiguous_query_conjunction")
+            // A reflexive gerund followed by a complete service clause cannot
+            // be part of a place query. Do not repair it here: request an
+            // authentic STT alternative or clarify.
+            val gerund = Regex("""\b\p{L}{4,}(?:ndoci|ndosi) (?:per )?""")
+            need(gerund.findAll(x).none { m ->
+                runCatching { service(x.substring(m.range.last + 1), true) }.isSuccess
+            }, "unresolved_stop_clause")
             need(head(G.SERVICE_WORD,x)==null,"service_is_not_place")
             need(search("\\b(?:tra|fra)\\b",x)==null,"query_contains_timing")
             val ob=starts.getValue(a);val oe=ends.getValue(b)
@@ -172,6 +179,7 @@ internal object C7Parser {
         fun kind(k:String,vararg fields:Pair<String,Any>)=mapOf("kind" to k,*fields)
         full("(?:cerca|trova|trovami|cerco|mi serve) "+G.ARTICLE+"("+G.SERVICE+")(?: (?:qui vicino|vicino a me|in zona|nei dintorni|nelle vicinanze|in questa zona|qui intorno))?",s)?.let{
             need(p.isEmpty()&&empty&&cat(it)!="viewpoint","nearby_conflict");return kind("nearby_service","category" to cat(it))}
+        full("(?:cerca|trova|trovami|cerco) "+G.ARTICLE+"("+G.SERVICE+") "+G.NEAR_ANCHOR+" @d@",s)?.let{need(p.isEmpty()&&cat(it)!="viewpoint"&&d.size==1,"named_anchor_conflict");return kind("service_near_anchor","category" to cat(it),"destination" to d.single())}
         full("(?:cerca|trova|trovami|cerco) "+G.ARTICLE+"("+G.SERVICE+") (?:a|ad|in) @d@",s)?.let{need(p.isEmpty()&&cat(it)!="viewpoint"&&d.size==1,"destination_service_preferences");return kind("service_at_destination","category" to cat(it),"destination" to d.single())}
         if(full(G.EDIT_ADD+"@w@|(?:aggiungi|inserisci) @w@ (?:come tappa|tra le tappe)",s)!=null){need(p.isEmpty()&&w.size==1,"edit_preferences");return kind("add_place","place" to w.single())}
         if(full("(?:"+G.EDIT_REPLACE+")@d@",s)!=null){need(p.isEmpty()&&d.size==1,"edit_preferences");return kind("replace_destination","destination" to d.single())}
@@ -211,7 +219,7 @@ internal object C7Parser {
             val k=draft.getValue("kind")
             need(k !in setOf("smart_stop","add_place","replace_destination")||editable,"editable_route_required")
             val count=when(k){"new_route"->1+(draft["waypoints"] as List<*>).size+if((draft["service"] as? Map<*,*>)?.get("timing")=="location")1 else 0
-                "round_trip"->(draft["waypoints"] as List<*>).size;"service_at_destination","add_place","replace_destination"->1;else->0}
+                "round_trip"->(draft["waypoints"] as List<*>).size;"service_at_destination","service_near_anchor","add_place","replace_destination"->1;else->0}
             need(slots.values.sumOf{it.size}==count,"unconsumed_places")
             return Result("draft","explicit_full_syntax",draft,v.spans.map{it.first})
         }catch(e:Rejected){

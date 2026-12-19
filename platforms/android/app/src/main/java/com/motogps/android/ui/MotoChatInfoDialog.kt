@@ -76,8 +76,8 @@ fun MotoChatInfoDialog(onDismiss: () -> Unit) {
                         Text(
                             if (com.motogps.android.BuildConfig.DEBUG &&
                                 com.motogps.android.BuildConfig.VALHALLA_STREET_HINT)
-                                "motomap-next · MN08a shadow · C7b.3"
-                            else "motomap-next · C7b.3",
+                                "motomap-next · MN08a shadow · C7b.4"
+                            else "motomap-next · C7b.4",
                             style = MaterialTheme.typography.bodySmall,
                             color = MotoChatColors.TextMuted
                         )

@@ -21,7 +21,7 @@ sealed interface SttSegmentDecision {
 
     /**
      * Completes listening and forwards [hypotheses] (multiple hypotheses when single-segment,
-     * concatenated phrase when multi-segment) to Gemma 4 E2B.
+     * concatenated phrase when multi-segment in legacy mode) to NLU.
      */
     data class FinalizeHypotheses(
         val hypotheses: List<String>
@@ -44,9 +44,11 @@ class MotoSttSegmentAccumulator(
     private var sessionStartMs: Long = 0L,
     val maxSegments: Int = MAX_SEGMENTS,
     val maxSessionDurationMs: Long = MAX_SESSION_DURATION_MS,
-    val graceWindowMs: Long = GRACE_WINDOW_MS
+    val graceWindowMs: Long = GRACE_WINDOW_MS,
+    private val preserveSegmentAlternatives: Boolean = false
 ) {
     private val segments = ArrayList<String>(maxSegments)
+    private val alternativesBySegment = ArrayList<List<String>>(maxSegments)
     private var singleSegmentHypotheses: List<String> = emptyList()
     private var currentPartial: String = ""
     private var inGraceWindow: Boolean = false
@@ -79,6 +81,7 @@ class MotoSttSegmentAccumulator(
     fun reset(nowMs: Long) {
         sessionStartMs = nowMs
         segments.clear()
+        alternativesBySegment.clear()
         singleSegmentHypotheses = emptyList()
         currentPartial = ""
         inGraceWindow = false
@@ -125,7 +128,7 @@ class MotoSttSegmentAccumulator(
         }
         val hypotheses = extractTopUniqueHypotheses(
             rawMatches?.filter { hasWords(it) },
-            maxCount = MAX_FORWARDED_HYPOTHESES
+            maxCount = if (preserveSegmentAlternatives) MAX_PER_SEGMENT else MAX_FORWARDED_HYPOTHESES
         )
         val fallbackPartial = currentPartial.takeIf { it.isNotEmpty() }
         currentPartial = ""
@@ -270,6 +273,7 @@ class MotoSttSegmentAccumulator(
 
     private fun appendSegment(primary: String, multiHypotheses: List<String>) {
         segments.add(primary)
+        if (preserveSegmentAlternatives) alternativesBySegment.add(multiHypotheses)
         singleSegmentHypotheses = if (segments.size == 1 && multiHypotheses.isNotEmpty()) {
             multiHypotheses
         } else {
@@ -286,7 +290,16 @@ class MotoSttSegmentAccumulator(
     }
 
     private fun buildFinalHypotheses(): List<String> =
-        if (segments.size == 1 && singleSegmentHypotheses.isNotEmpty()) {
+        if (preserveSegmentAlternatives) {
+            // Exactly one segment differs from the primary; no Cartesian product.
+            val candidates = mutableListOf(accumulatedTranscript)
+            alternativesBySegment.forEachIndexed { index, alternatives ->
+                alternatives.drop(1).forEach { alternative ->
+                    candidates.add(segments.mapIndexed { i, primary -> if (i == index) alternative else primary }.joinToString(" "))
+                }
+            }
+            extractTopUniqueHypotheses(candidates, MAX_C7_HYPOTHESES)
+        } else if (segments.size == 1 && singleSegmentHypotheses.isNotEmpty()) {
             singleSegmentHypotheses
         } else {
             listOf(accumulatedTranscript)
@@ -298,6 +311,8 @@ class MotoSttSegmentAccumulator(
         const val MAX_SESSION_DURATION_SECONDS = 15
         const val GRACE_WINDOW_MS = 2_000L
         const val MAX_FORWARDED_HYPOTHESES = 3
+        const val MAX_PER_SEGMENT = 5
+        const val MAX_C7_HYPOTHESES = 1 + MAX_SEGMENTS * (MAX_PER_SEGMENT - 1)
 
         fun extractBestPartial(matches: List<String>?): String? =
             matches?.firstOrNull { it.isNotBlank() }?.trim()

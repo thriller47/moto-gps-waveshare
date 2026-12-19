@@ -811,7 +811,7 @@ object MotoAiRouteMapper {
             category = category,
             centerLat = centerLat,
             centerLon = centerLon,
-            radiiKm = listOf(15.0, 30.0),
+            radiiKm = if (intent.nearbyNamedAnchor) listOf(1.0, 3.0, 5.0) else listOf(15.0, 30.0),
             limit = 4,
             centerLabel = centerLabel
         )
@@ -839,12 +839,25 @@ object MotoAiRouteMapper {
 
         val resolvedDest = if (destinationQuery != null) {
             try {
-                resolveSinglePlace(
+                val resolved = resolveSinglePlace(
                     query = destinationQuery,
                     isWaypoint = false,
                     bias = validGps,
                     searchPlace = searchPlace
-                ).primary
+                )
+                if (intent.nearbyNamedAnchor) {
+                    val spoken = SpokenStreetAddress.parse(destinationQuery)
+                    val exact = resolved.candidates.filter {
+                        if (spoken != null) spoken.matches(it)
+                        else HybridPlaceSearch.confident(destinationQuery, it)
+                    }
+                    val anchor = exact.firstOrNull()
+                        ?: throw IllegalArgumentException("Riferimento geografico non confermato: $destinationQuery")
+                    require(exact.all {
+                        OfflinePoiCategorySearch.haversineMeters(anchor.latitude, anchor.longitude, it.latitude, it.longitude) <= 500.0
+                    }) { "Riferimento geografico ambiguo: specifica la località." }
+                    anchor
+                } else resolved.primary
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

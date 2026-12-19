@@ -497,6 +497,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 speechRecognizer.cancel()
             }
             speechRecognizer.startListening(
+                preserveSegmentAlternatives = _uiState.value.c7Enabled,
                 onPartialTranscript = { partial ->
                     _uiState.update { state ->
                         if (state.isRecordingAudio) {
@@ -569,7 +570,12 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     sttHypotheses=sttHypotheses,rawSttTranscript=primaryHypothesis,recognizedText=primaryHypothesis)
             }
             if (!currentCoroutineContextActive()) return
-            executeNlu(primaryHypothesis, true, contextual)
+            if (_uiState.value.c7Enabled) {
+                val choice = withContext(Dispatchers.Default) {
+                    com.motogps.android.ai.C7SpeechHypotheses.select(sttHypotheses, contextual)
+                }
+                executeNlu(choice.text, true, contextual, primaryHypothesis, choice.reason)
+            } else executeNlu(primaryHypothesis, true, contextual)
         } catch (e: CancellationException) {
             activeSpeechStt = false
             _uiState.update {
@@ -920,10 +926,19 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         }
     }
 
-    private suspend fun executeNlu(text: String, isAudio: Boolean, contextual: Boolean = false) {
+    private suspend fun executeNlu(text: String, isAudio: Boolean, contextual: Boolean = false,
+        rawAudioText: String? = null, sttSelection: String? = null) {
+        val rawAudio = if (isAudio) rawAudioText ?: text else null
+        fun JSONObject.withStt(): JSONObject = apply {
+            if (isAudio && sttSelection != null) {
+                put("raw_stt_transcript", rawAudio)
+                put("stt_hypotheses", JSONArray(_uiState.value.sttHypotheses))
+                put("stt_selection", sttSelection)
+            }
+        }
         val c7 = _uiState.value.c7Enabled
         _uiState.update { it.copy(voicePhase=AiVoicePhase.PLANNING,isGenerating=true,lastInputWasAudio=isAudio,
-            recognizedText=text,rawSttTranscript=if(isAudio)text else null,parsedIntent=null,c7RouteContext=null,c7ProfileChange=null,contextualCommand=null,
+            recognizedText=text,rawSttTranscript=rawAudio,parsedIntent=null,c7RouteContext=null,c7ProfileChange=null,contextualCommand=null,
             placeValidation=AiPlaceValidation.Pending,
             dnaSelection=null,poiSelection=null,routeComparison=null,nluReview=emptyList(),streamedOutput="",
             jsonValid=null,parseError=null,errorMessage=null,weatherBriefing=null,weatherCompactSummary=null,weatherError=null,
@@ -942,7 +957,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     isGenerating = false, jsonValid = true, inferenceDurationMs = elapsed,
                     statusMessage = "Comando contestuale · verifica prima di confermare",
                     streamedOutput = JSONObject().put("engine", if(c7) "C7" else "SI4 contextual grammar")
-                        .put("transcript", text).put("command", command.summary()).toString(2)
+                        .put("transcript", text).put("command", command.summary()).withStt().toString(2)
                 ) }
                 return
             }
@@ -951,7 +966,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 if (change != null) {
                     _uiState.update { it.copy(c7ProfileChange=change,voicePhase=AiVoicePhase.READY,
                         isGenerating=false,jsonValid=true,statusMessage="Conferma il nuovo profilo predefinito",
-                        streamedOutput=JSONObject().put("engine","C7").put("profile_change",change.summary()).toString(2)) }
+                        streamedOutput=JSONObject().put("engine","C7").put("profile_change",change.summary()).withStt().toString(2)) }
                     return
                 }
             }
@@ -981,7 +996,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     }
                 }
             }
-            val intent=mapped.intent.copy(rawSttTranscript=if(isAudio)text else null,
+            val intent=mapped.intent.copy(rawSttTranscript=rawAudio,
                 transcript=if(c7) text else mapped.intent.transcript)
             val c7Context = if(c7) C7RouteContext(intent,requiredStop,bareTarget,explicitPreferences) else null
             AiPipelineTrace.attach(intent,trace)
@@ -1007,6 +1022,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 put("avoid_bad_weather",intent.avoidBadWeather)
                 put("tourist_categories",JSONArray(intent.touristCategories))
                 put("poi_category",intent.poiCategory ?: JSONObject.NULL)
+                if (c7) put("nearby_named_anchor",intent.nearbyNamedAnchor)
                 put("poi_stop_location",intent.poiStopLocation ?: JSONObject.NULL)
                 put("service_along_route",intent.serviceAlongRoute)
                 put("review",JSONArray(mapped.review))
@@ -1017,7 +1033,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         put("role",s.role);put("start_utf16",s.start);put("end_utf16",s.end);put("text",s.text)
                     } }))
                 }
-            }.toString(2)
+            }.withStt().toString(2)
             _uiState.update { it.copy(voicePhase=AiVoicePhase.DNA_SEARCHING,isGenerating=false,jsonValid=true,
                 parsedIntent=intent,c7RouteContext=c7Context,inferenceDurationMs=elapsed,nluReview=mapped.review,
                 streamedOutput=debug,statusMessage="${if(c7) "C7" else "BERTino"} · $elapsed ms · verifica anteprima") }
@@ -1027,6 +1043,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             throw e
         } catch(t: Throwable) {
             _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.ERROR,parsedIntent=null,c7RouteContext=null,c7ProfileChange=null,jsonValid=false,
+                streamedOutput=if (c7 && isAudio) JSONObject().put("engine","C7").put("transcript",text)
+                    .put("error",t.message ?: "Errore NLU").withStt().toString(2) else it.streamedOutput,
                 errorMessage=t.message ?: "Errore motore BERTino",statusMessage="Errore NLU: nessun percorso avviato") }
         }
     }

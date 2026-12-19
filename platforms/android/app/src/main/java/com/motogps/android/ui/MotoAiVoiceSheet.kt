@@ -1228,6 +1228,14 @@ fun MotoAiVoiceSheet(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MotoChatColors.Text
                             )
+                            if (state.c7Enabled && state.sttHypotheses.isNotEmpty()) {
+                                Text("STT: ${state.sttHypotheses.first()}", style = MaterialTheme.typography.bodySmall)
+                                if (state.sttHypotheses.size > 1) Text(
+                                    "Alternative STT: ${state.sttHypotheses.drop(1).joinToString(" · ")}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 4, overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Button(
                                 onClick = {
                                     if (state.modelState is AiModelState.Error) {
@@ -1364,6 +1372,11 @@ fun MotoAiVoiceSheet(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MotoChatColors.Text
                                 )
+                                if (state.c7Enabled && state.rawSttTranscript != null &&
+                                    state.recognizedText != null && state.recognizedText != state.rawSttTranscript) {
+                                    Text("Alternativa utilizzata: ${state.recognizedText}",
+                                        style = MaterialTheme.typography.labelSmall, color = MotoChatColors.Green)
+                                }
                                 val altHypotheses = state.sttHypotheses.drop(1)
                                     .filter { !it.equals(displayedTranscript, ignoreCase = true) }
                                 if (altHypotheses.isNotEmpty()) {

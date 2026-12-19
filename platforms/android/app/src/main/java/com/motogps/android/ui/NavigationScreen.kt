@@ -956,7 +956,7 @@ private fun NavigationOverflowMenuItems(
         onClick = { onDismissMenu(); onOpenOfflineMaps() })
     DropdownMenuItem(text = { Text("AI Routing locale (Test)") },
         onClick = { onDismissMenu(); onOpenAiTest() })
-    DropdownMenuItem(text = { Text(if(c7Enabled) "✓ C7b.3 sperimentale" else "C7b.3 sperimentale") },
+    DropdownMenuItem(text = { Text(if(c7Enabled) "✓ C7b.4 sperimentale" else "C7b.4 sperimentale") },
         enabled = canSwitchNlu && !c7Enabled, onClick = { onDismissMenu(); onNluModeChange(true) })
     DropdownMenuItem(text = { Text(if(!c7Enabled) "✓ BERTino V7.2" else "BERTino V7.2") },
         enabled = canSwitchNlu && c7Enabled, onClick = { onDismissMenu(); onNluModeChange(false) })
