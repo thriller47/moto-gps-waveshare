@@ -16,6 +16,11 @@ bool valid(jint lat, jint lon) {
 Gcj02Point point(jint lat, jint lon) {
     return {lat / 1000000.0, lon / 1000000.0};
 }
+float normalize_heading(jdouble heading) {
+    double normalized = std::fmod(heading, 360.0);
+    if (normalized < 0.0) normalized += 360.0;
+    return static_cast<float>(normalized);
+}
 }
 extern "C" JNIEXPORT jintArray JNICALL
 Java_com_motogps_android_jni_MotoRenderScene_nativeProject(
@@ -35,7 +40,7 @@ Java_com_motogps_android_jni_MotoRenderScene_nativeProject(
     s.has_destination = true;
     s.has_usable_fix = true;
     s.has_route_view = true;
-    s.heading_deg = static_cast<float>(std::fmod(heading, 360.0));
+    s.heading_deg = normalize_heading(heading);
     s.route_view_origin = point(lat, lon);
     for (jsize i = 0; i < nr; i += 2) {
         if (!valid(r[i], r[i+1])) return nullptr;
@@ -185,7 +190,7 @@ Java_com_motogps_android_jni_MotoRenderScene_nativeZoom(
             s.has_usable_fix=true;
             s.gnss_stale=false;
             s.has_route_view=true;
-            s.heading_deg=static_cast<float>(heading);
+            s.heading_deg=normalize_heading(heading);
             s.speed_mps=static_cast<float>(speed);
             s.route_view_origin=point(lat,lon);
             for (jsize i=0;i<n;i+=2) {
