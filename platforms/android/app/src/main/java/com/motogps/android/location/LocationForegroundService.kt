@@ -40,6 +40,7 @@ open class LocationForegroundService : Service(), LocationListener {
     private val gpsIntervalMs = 200L
     private val networkFallbackIntervalMs = 1000L
     private var locationManager: LocationManager? = null
+    private var hasGpsFix = false
     private var lastGpsFixTime = 0L
 
     override fun onCreate() {
@@ -79,7 +80,9 @@ open class LocationForegroundService : Service(), LocationListener {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (e: Exception) {
-            Log.e("LocationForegroundService", "Failed to start foreground service", e)
+            Log.e("LocationForegroundService", "Failed to start foreground service; stopping cleanly", e)
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         startLocationUpdates()
@@ -106,6 +109,7 @@ open class LocationForegroundService : Service(), LocationListener {
                 if (bestLast.provider == LocationManager.GPS_PROVIDER) {
                     val ageMs = (currentElapsedRealtimeNanos() - bestLast.elapsedRealtimeNanos) / 1_000_000L
                     if (ageMs in 0 until 5_000L) {
+                        hasGpsFix = true
                         lastGpsFixTime = currentElapsedRealtime()
                     }
                 }
@@ -156,12 +160,13 @@ open class LocationForegroundService : Service(), LocationListener {
 
     override fun onLocationChanged(location: Location) {
         if (location.provider == LocationManager.GPS_PROVIDER) {
+            hasGpsFix = true
             lastGpsFixTime = currentElapsedRealtime()
             dispatchLocation(location)
         } else {
-            // Only use network fallback if no GPS fix received in the last 5 seconds
+            // Only use network fallback if no GPS fix received in the last 5 seconds.
             val now = currentElapsedRealtime()
-            if (now - lastGpsFixTime > 5_000L) {
+            if (!hasGpsFix || now - lastGpsFixTime > 5_000L) {
                 dispatchLocation(location)
             }
         }
