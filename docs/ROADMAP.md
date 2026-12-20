@@ -1,6 +1,6 @@
 # Moto Chat GPS — Roadmap operativa
 
-**Aggiornata:** 9 dicembre 2026 · **Stabile:** `valhalla` (`92256be`, PR #82 e #83 integrate) · **Sviluppo attivo:** `android-render-offload` · **Riferimento prospettiva:** `display-perspective-3d`.
+**Aggiornata:** 20 dicembre 2026 · **Stabile:** `valhalla` (`38232c7`) · **Sviluppo attivo:** `motomap-next` · **Riferimento prospettiva storico:** `3b6afef`.
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
 
@@ -17,8 +17,9 @@ Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJ
 - [ ] Verifica STT reale, ricerca POI e nessuna regressione V7.2.
 - [ ] MN08 default ON debug ARM64; verifica opt-out con marker disabled,
   preflight, entrambi source, benchmark/replay e ricalcolo concorrente.
-- Nessun merge in valhalla, promozione, nuovo training, CI o eliminazione
-  branch; mantenere rollback C7b.2/C7b.3 e MN08a precedente.
+- [x] Manutenzione: rimozione quattro warning sorgente (AGP/Kotlin), semantica invariata; verifica compilazione Android ancora da fare.
+- [ ] Pulizia Git autorizzata il 20/12: conservare `valhalla` e `motomap-next`; creare e verificare tag di archivio per i rami storici prima della loro rimozione. Vedi Project State.
+- Nessun merge in valhalla, promozione, nuovo training o CI; mantenere rollback C7b.2/C7b.3 e MN08a precedente.
 
 ## MotoMap Next — MN05c/MN06 laboratorio (18/12/2026)
 
@@ -42,7 +43,7 @@ Stato dettagliato, riferimenti commit e scenari di prova in [PROJECT_STATE.md](.
 - [x] D2: viewport indipendente e geometrie originali MotoMap, cache ±1,5 km, indice 64 segmenti.
 - [x] D2.5: proiezione/clipping C++ condivisi. Utente conferma tre verdi prima di D3/D4; non verificato run ID.
 - [x] D3/D4: zoom 1–4× stateful e 2.5D Android 200%/250%/2D, rotta fino a 6 km nella query, niente edifici/flatten. Commit `6aa731a`, implementato non collaudato.
-- [ ] Build/test D3/D4 e verifica locale Android (`moto-android android-render-offload`), tre job effettivi al gate finale. Verificare Canvas 2.5D, zoom e allineamento in entrambe le orientazioni; stessa rotta con/ senza BLE. Non cambiare firmware per il primo confronto se non necessario.
+- [ ] Build/test D3/D4 e verifica locale Android (`moto-android motomap-next`), tre job effettivi al gate finale. Verificare Canvas 2.5D, zoom e allineamento in entrambe le orientazioni; stessa rotta con/ senza BLE. Non cambiare firmware per il primo confronto se non necessario.
 - [ ] D5: collaudo su strada Android + ESP32 stabile nello stesso giro; rotonde/tornanti/svolte, ricalcoli/tappe/arrivo, ritardo/incroci, copertura strade, linea verde lontana, modalità 2D/200/250; GPS stale/ripresa, BLE, offline, giorno/notte, UI. Benchmark Android frame time, CPU, proiezione/raster, memoria, energia. Replay a banco per cambi modalità, GPS indotti e test ripetibili; nessuna interazione col telefono durante la guida.
 
 - [ ] D5a: feedback strada 08/12: ESP32 positivo; Android buona mappa, rotazione a scatti, occasionali strisce grigie rettilinee. Implementato primo fix: follower camera indipendente dagli snapshot, clipping segmenti prima del divide prospettico e disegno screen-space. Ricompilare, testare 2D/200/250 e misurare frame time; se persiste fornire replay/video. Causa non confermata, firmware invariato.
@@ -273,7 +274,7 @@ REPLAY_PROTECTED_DONE counts applied render iterations: guided=fast+audit_ok+no_
 
 Reinstall launcher once from current branch, then in new PowerShell run:
 ```powershell
-moto-esp32 android-render-offload COM4 -RenderShadow -ReplayProtected -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa (1)(3).zip" -ReplayMode Standard
+moto-esp32 motomap-next COM4 -RenderShadow -ReplayProtected -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa (1)(3).zip" -ReplayMode Standard
 ```
 Same TE OFF, 240 MHz, automatic bench and 320-row buffers as prior A/B. Compare previous parity (34.37 FPS, 4356 us, 4676/4676 parity) and ReplayOnly (34.50 FPS, 3408 us, 4815/4815 visible). Repeat full parity on same commit if controlled comparison needed. For road use restore normal firmware without ReplayProtected/ReplayOnly/BenchScene Replay. Android unchanged in 5g. Next step after bench evidence: design live proof and safe fallback with explicit provenance and marker/alert qualification; no autonomous road mode yet.
 
@@ -284,7 +285,7 @@ Same TE OFF, 240 MHz, automatic bench and 320-row buffers as prior A/B. Compare 
 
 REPLAY_PROTECTED_HANDOFF and REPLAY_PROTECTED_HANDOFF_DONE report cumulative late_fast, late_audit, each first-failure count (sum = applied late; failed relocks excluded), relock_timeout (attempts), first_wait_max_us, late_wait_max_us, relock_wait_max_us, reproject_total_us (applied fast late fallback only). Late audit reuses existing legacy without additional projection/relock. Periodic logs every ~2 s allow time-window correlation with DISPLAY_CADENCE; no cause asserted for the isolated long interval. BENCH_NAV and NAV_EXP lock accounting exclude added fallback projection; timings are wall durations, not pure CPU. No Android or launcher changes. No builds/tests executed by connector. Repeat same command and same replay before any live autonomous implementation:
 ```powershell
-moto-esp32 android-render-offload COM4 -RenderShadow -ReplayProtected -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa (1)(3).zip" -ReplayMode Standard
+moto-esp32 motomap-next COM4 -RenderShadow -ReplayProtected -BenchScene Replay -ReplayFile "C:\MotoGPS\replay\motogps-diagnostica-completa (1)(3).zip" -ReplayMode Standard
 ```
 Keep TE OFF, automatic benchmark ON, 240 MHz, BLE disconnected during replay. Compare both DONE lines, BENCH_DISPLAY/NAV/HEAP and REPLAY_DONE. Continue to require actual live provenance and fallback qualification before road autonomy.
 
@@ -297,10 +298,10 @@ Live protection checks the real independently received legacy MapScene basis, or
 
 New BASE numeric events 23 fast_applied,audit_applied,fallback_total,late_fallback,audit_mismatch; 24 no_view,geometry,unsupported_marker_or_alert,envelope,projection (per window). Event19 counts rejected live handoffs only, reason10 audit deadline; event20 sampled camera ages. Live autonomous frames are not counted as pixel parity via event13. Export logs with updated Android decoder. Native and Android regression cases added; no build/CI run by connector.
 
-Initial **stationary bench only** with real phone BLE, no riding until reviewed: reinstall launcher from android-render-offload, open a new PowerShell, build Android and ESP32:
+Initial **stationary bench only** with real phone BLE, no riding until reviewed: reinstall launcher from motomap-next, open a new PowerShell, build Android and ESP32:
 ```powershell
-moto-android android-render-offload
-moto-esp32 android-render-offload COM4 -RenderShadow -LiveProtected
+moto-android motomap-next
+moto-esp32 motomap-next COM4 -RenderShadow -LiveProtected
 ```
 TE OFF, 240MHz, automatic benchmark OFF, Android Offload Parity ON (stream switch), BASE + full capture. Test navigation start, route updates, reroute, stopping navigation, BLE disconnect/reconnect, toggle stream off/on; test alert/waypoint fallback if legitimately observable, otherwise leave pending. Compare events23/24, 19/20, queue age, FPS, heap; expect conservative envelope to reduce fast availability versus replay. Restore regular parity firmware via same command without -LiveProtected. No road authorization from replay or first build. valhalla unchanged.
 
@@ -308,7 +309,7 @@ TE OFF, 240MHz, automatic benchmark OFF, Android Offload Parity ON (stream switc
 
 Nuova prova: mantenere APK 5g.4, compilare/flashare solo ESP32 con:
 ```powershell
-moto-esp32 android-render-offload COM4 -RenderShadow -LiveProtected
+moto-esp32 motomap-next COM4 -RenderShadow -LiveProtected
 ```
 TE OFF, 240 MHz, bench automatico OFF, Offload Parity ON e BASE + export completo. A banco verificare avvio, tappe e destinazione, comparsa/aggiornamento/scomparsa avviso, rotta coincidente, nessun marker fantasma in ricalcolo, stop, toggle/disconnessione. Solo dopo esito positivo ripetere percorso confrontabile; controllare 23/24, 19/20 e assenza di mismatch (non confondere fast con audit), FPS minimi e heap. Se avvisi/tappe non osservati, collaudo relativo resta pendente. Nessun replay sintetico sostituisce la verifica BLE reale. Ripristino: stesso comando senza `-LiveProtected`. Build ESP-IDF, flash e collaudo nuovi non eseguiti.
 

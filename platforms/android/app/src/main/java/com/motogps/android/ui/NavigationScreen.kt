@@ -3678,8 +3678,7 @@ fun NavigationScreen(
                                     onExportDiagnostics = onExportDiagnostics,
                                     onOpenInfo = { showInfoDialog = true },
                                     c7Enabled = aiTestUiState.c7Enabled,
-                                    canSwitchNlu = !isNavigating && !isLoading && routePreview == null &&
-                                        !aiTestUiState.isGenerating && !aiTestUiState.isRecordingAudio,
+                                    canSwitchNlu = false,
                                     onNluModeChange = onAiNluModeChange
                                 )
                             }
@@ -3729,7 +3728,7 @@ fun NavigationScreen(
                                     onExportDiagnostics = onExportDiagnostics,
                                     onOpenInfo = { showInfoDialog = true },
                                     c7Enabled = aiTestUiState.c7Enabled,
-                                    canSwitchNlu = !isNavigating && !isLoading && routePreview == null &&
+                                    canSwitchNlu = !isNavigating && !isLoading &&
                                         !aiTestUiState.isGenerating && !aiTestUiState.isRecordingAudio,
                                     onNluModeChange = onAiNluModeChange
                                 )

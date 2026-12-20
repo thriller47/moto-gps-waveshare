@@ -755,10 +755,10 @@ Conservare i file privati, non caricarli in repository. Logcat può includere da
 
 ### Offload ESP32 — laboratorio separato
 
-Per il collaudo E-INT2c.5g.5 su android-render-offload, installare launcher aggiornato da quel ramo, verificare disponibilità dei flag RenderShadow e LiveProtected, mantenere Android 5g.4 compatibile; comando previsto:
+Per il collaudo E-INT2c.5g.5 usare motomap-next, che contiene tutti i commit di android-render-offload. Installare il launcher aggiornato da motomap-next e verificare la disponibilità dei flag RenderShadow e LiveProtected; comando previsto, da validare a banco con Android compatibile:
 
 ~~~powershell
-moto-esp32 android-render-offload COM4 -RenderShadow -LiveProtected
+moto-esp32 motomap-next COM4 -RenderShadow -LiveProtected
 ~~~
 
 TE OFF, 240 MHz, benchmark automatico OFF, Offload Parity ON e BASE + esportazione ZIP. Da fermo verificare scene, alert, tappe, ricalcoli, stop e reconnect. Solo dopo esito positivo prova strada; analizzare eventi 23/24, 19/20, audit, fallback, FPS e heap. Per ripristinare parità normale rimuovere -LiveProtected. Per benchmark sintetico Dense e replay embedded (solo a banco):

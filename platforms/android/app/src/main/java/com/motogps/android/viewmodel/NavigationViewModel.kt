@@ -652,7 +652,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private fun activeItinerary(): ActiveItinerary? {
         if (!_isNavigating.value || _hasArrived.value) return null
         val destination = activeDestination ?: return null
-        return ActiveItinerary(navigationSessionId.toLong(), destination,
+        return ActiveItinerary(navigationSessionId, destination,
             activeWaypoints.take(nextWaypointIndex), activeWaypoints.drop(nextWaypointIndex))
     }
 

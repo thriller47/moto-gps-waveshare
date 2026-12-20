@@ -2,7 +2,19 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**19/12/2026 — APK sperimentale unico MotoMap Next + C7b.4.**
+**20/12/2026 — Manutenzione MotoMap Next + C7b.4.**
+Base `7bc80ed` (manuale operativo consolidato). Quattro warning di codice
+rimosse le cause: assets AGP tramite `directories`, due condizioni menu
+NLU ridondanti (stessa guardia), conversione Long superflua. Il warning
+CDS JVM dei test Mockito non viene soppresso. Nessun cambio funzionale.
+Pulizia Git autorizzata: `valhalla` e `motomap-next` da conservare;
+`android-render-offload` è antenato completo, mentre gli altri rami
+storici vanno archiviati con tag verificati prima di rimuoverli.
+Nessun tag o cancellazione dato per eseguito senza verifica remota.
+Aggiornati i comandi operativi e l'esempio installer al branch attivo.
+Verifica statica del diff; nuova build Android non eseguita qui.
+
+**19/12/2026 — APK sperimentale unico MotoMap Next + C7b.4 (riferimento).**
 Branch `motomap-next`, base precedente `1beee94b`; stabile `valhalla`
 invariata. C7b.4 recupera soltanto ipotesi realmente fornite da Android:
 5 per segmento, massimo 13 frasi con sostituzione di un solo segmento.
@@ -23,6 +35,12 @@ Verifica JVM host: 26 check nuovi e 128/128 decisioni congelate intatte,
 senza SDK Android; build, STT reale, Photon e prova strada da verificare.
 **Prossimo:** `moto-android motomap-next`, Info C7b.4, test a banco C7/V7.2
 e MN08a ready; poi diagnostica e confronto OFF/ON. Nessuna CI o merge stabile.
+
+## 20/12/2026 — Manutenzione branch e warning
+
+- HEAD stabile `38232c7`, nessuna PR aperta al controllo iniziale. Rispetto a Next prima della manutenzione: offload 0 avanti/11 indietro, V9 61/15, smart-stops 34/15, prospettiva 7/103. Smart-stops è antenato di V9. Non fare merge dei rami storici.
+- Riferimenti da archiviare prima di cancellare i branch: `archive/android-render-offload-20261220` → `41c379ba01cd921225f4c27c3da303014b326bff`; `archive/bertino-v9-unified-20261220` → `9e5d501edc1b534511c6a9b64df00deec5d673ae`; `archive/smart-stops-bertino-20261220` → `be552fbdf2298693d7b5d8d7e21b4f1edd7c40b3`; `archive/display-perspective-3d-20261220` → `3b6afef9f669bca140ea0e4f0d1df941e4ffc256`. Verificare che gli HEAD siano ancora questi e che i tag remoti puntino a questi SHA. Non eliminare branch locali/worktree con lavoro non salvato. Dopo pulizia `git fetch origin --prune --tags` nei checkout Windows/WSL.
+- I riferimenti ai rami storici nelle sezioni datate sotto sono riferimenti di archivio, non istruzioni per nuove build. Nessuna CI avviata per la manutenzione; prossimo passo `moto-android motomap-next` e verifica dei warning.
 
 ## Port C7b.3 — perimetro e criteri (19/12/2026)
 

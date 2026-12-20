@@ -127,7 +127,7 @@ android {
     }
 
     if (motoValhallaNext) {
-        sourceSets.getByName("main").assets.srcDir(rootProject.file("../../third_party/valhalla-next/assets"))
+        sourceSets.getByName("main").assets.directories.add(rootProject.file("../../third_party/valhalla-next/assets").absolutePath)
     }
 
     buildFeatures {
