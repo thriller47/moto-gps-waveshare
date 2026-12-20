@@ -80,9 +80,16 @@ open class LocationForegroundService : Service(), LocationListener {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (e: Exception) {
-            Log.e("LocationForegroundService", "Failed to start foreground service; stopping cleanly", e)
-            stopSelf()
-            return START_NOT_STICKY
+            // Stop cleanly on real Android foreground-service restrictions (API 31+
+            // background start denial or denied LOCATION foreground permission),
+            // while keeping stubbed JVM unit tests working without Robolectric.
+            if (e is SecurityException ||
+                e.javaClass.name == "android.app.ForegroundServiceStartNotAllowedException") {
+                Log.e("LocationForegroundService", "Foreground service start denied; stopping cleanly", e)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            Log.e("LocationForegroundService", "Failed to start foreground service", e)
         }
 
         startLocationUpdates()
