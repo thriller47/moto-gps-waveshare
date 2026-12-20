@@ -2,6 +2,7 @@ package com.motogps.android.ai
 
 import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import com.motogps.android.ai.C7Grammar as G
 
 /** Pure draft interpreter. No provider, state mutation or navigation start. */
@@ -9,12 +10,23 @@ internal object C7Parser {
     data class Span(val role:String,val start:Int,val end:Int,val text:String)
     data class Result(val status:String,val reason:String,val draft:Map<String,Any>?,val querySpans:List<Span> = emptyList())
     private class Rejected(message:String):RuntimeException(message)
+    private val regexCache = ConcurrentHashMap<String, Regex>()
+    private val marksRegex = Regex("\\p{M}+")
+    private val normRegex = Regex("[\\p{P}\\s\\p{Z}]+")
+    private val wsRegex = Regex("\\S+")
+    private val spacesRegex = Regex(" +")
+    private val andRegex = Regex(" e ")
+    private val articlePrefixRegex = Regex("^(?:un|una|il|la|del|della) ")
+    private val gerundClauseRegex = Regex("""\b\p{L}{4,}(?:ndoci|ndosi) (?:per )?""")
+    private val nextLastRegex = Regex(" (?:e poi|poi) ")
+    private val courtesyPrefixRegex = Regex("^(?:per favore|moto chat|senti) ")
+    private fun cachedRegex(p:String):Regex = regexCache.getOrPut(p){Regex(p)}
     private fun need(ok:Boolean,msg:String){if(!ok)throw Rejected(msg)}
-    private fun fold(x:String)=Normalizer.normalize(x.lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(Regex("\\p{M}+"),"")
-    private fun full(p:String,s:String)=Regex(p).matchEntire(s)
-    private fun head(p:String,s:String)=Regex("^(?:$p)").find(s)
-    private fun search(p:String,s:String)=Regex(p).find(s)
-    private fun norm(x:String)=x.lowercase(Locale.ROOT).replace(Regex("[\\p{P}\\s\\p{Z}]+")," ").trim()
+    private fun fold(x:String)=Normalizer.normalize(x.lowercase(Locale.ROOT),Normalizer.Form.NFD).replace(marksRegex,"")
+    private fun full(p:String,s:String)=cachedRegex(p).matchEntire(s)
+    private fun head(p:String,s:String)=cachedRegex("^(?:$p)").find(s)
+    private fun search(p:String,s:String)=cachedRegex(p).find(s)
+    private fun norm(x:String)=x.lowercase(Locale.ROOT).replace(normRegex," ").trim()
     private fun num(w:String)=if(full("[0-9]{1,4}",w)!=null)w.toInt() else G.NUM[w]
     private fun quantity(s:String):Pair<String,Int>? {
         if(s in setOf("mezz ora","mezza ora"))return "minutes" to 30
@@ -47,7 +59,7 @@ internal object C7Parser {
         if(s.isNotEmpty()){
             val options=mutableListOf<List<Pair<String,Int>>>()
             quantity(s)?.let{options.add(listOf(it))}
-            Regex(" e ").findAll(s).forEach{m->
+            andRegex.findAll(s).forEach{m->
                 val a=quantity(s.substring(0,m.range.first));val b=quantity(s.substring(m.range.last+1))
                 if(a!=null&&b!=null&&a.first!=b.first)options.add(listOf(a,b))
             }
@@ -71,7 +83,7 @@ internal object C7Parser {
         val purpose="(?:"+G.STOP_VERBS+"|"+G.ARTICLE+G.SERVICE+")"
         val m=full("("+purpose+")(?: (.+))?",body)
         val cat:String;val whenText:String
-        fun category(phrase:String)=stopCategory(phrase.replaceFirst(Regex("^(?:un|una|il|la|del|della) "),""))
+        fun category(phrase:String)=stopCategory(phrase.replaceFirst(articlePrefixRegex,""))
         if(m!=null){cat=category(m.groupValues[1]);whenText=m.groupValues[2]}
         else {val x=full("(.+) per ("+purpose+")",body)?:throw Rejected("service_syntax")
             cat=category(x.groupValues[2]);whenText=x.groupValues[1]}
@@ -97,7 +109,7 @@ internal object C7Parser {
         val s:String
         init{
             var k=0
-            s=Regex("\\S+").findAll(original).map{m->val f=fold(m.value);need(f.isNotEmpty(),"empty_folded_word")
+            s=wsRegex.findAll(original).map{m->val f=fold(m.value);need(f.isNotEmpty(),"empty_folded_word")
                 starts[k]=m.range.first;k+=f.length;ends[k]=m.range.last+1;k++;f}.joinToString(" ")
         }
         fun add(role:String,a0:Int,b0:Int){
@@ -113,8 +125,7 @@ internal object C7Parser {
             // A reflexive gerund followed by a complete service clause cannot
             // be part of a place query. Do not repair it here: request an
             // authentic STT alternative or clarify.
-            val gerund = Regex("""\b\p{L}{4,}(?:ndoci|ndosi) (?:per )?""")
-            need(gerund.findAll(x).none { m ->
+            need(gerundClauseRegex.findAll(x).none { m ->
                 runCatching { service(x.substring(m.range.last + 1), true) }.isSuccess
             }, "unresolved_stop_clause")
             need(head(G.SERVICE_WORD,x)==null,"service_is_not_place")
@@ -130,12 +141,13 @@ internal object C7Parser {
             need(slots.getValue("D").size<=1&&slots.getValue("W").size<=8&&slots.getValue("S").size<=1,"too_many_places")
             var x=s
             spans.asReversed().forEach{(p,r)-> val c=when(p.role){"DESTINATION"->"d";"WAYPOINT"->"w";else->"s"};x=x.replaceRange(r," @$c@ ")}
-            return x.trim().replace(Regex(" +")," ") to slots
+            return x.trim().replace(spacesRegex," ") to slots
         }
     }
     private fun chain(v:View,a:Int,b:Int,last:Boolean=false){
         var cur=a;val parts=mutableListOf<Pair<Int,Int>>()
-        Regex(if(last)" (?:e poi|poi) " else G.NEXT).findAll(v.s.substring(a,b)).forEach{m->parts.add(cur to a+m.range.first);cur=a+m.range.last+1}
+        val matcher = if(last) nextLastRegex else cachedRegex(G.NEXT)
+        matcher.findAll(v.s.substring(a,b)).forEach{m->parts.add(cur to a+m.range.first);cur=a+m.range.last+1}
         parts.add(cur to b);need(!last||parts.size>=2,"missing_then_destination")
         parts.forEachIndexed{i,(x,y)->v.add(if(last&&i==parts.lastIndex)"DESTINATION" else "WAYPOINT",x,y)}
     }
@@ -156,8 +168,12 @@ internal object C7Parser {
         search(G.STOP_MARK,body)?.let{stop->
             val tail=body.substring(stop.range.last+1)
             try{service(tail,true)}catch(e:Rejected){
-                val loc=full(G.ARTICLE+"("+G.SERVICE+") (?:a|ad|in|presso) (.+)",tail)?:throw Rejected("service_tail")
-                val r=loc.groups[2]!!.range;v.add("STOP_LOCATION",a+stop.range.last+1+r.first,a+stop.range.last+1+r.last+1)
+                if(e.message=="location_budget_not_supported") throw e
+                val purpose="(?:"+G.STOP_VERBS+"|"+G.ARTICLE+G.SERVICE+")"
+                val locRange=full(G.ARTICLE+"("+G.SERVICE+") (?:a|ad|in|presso) (.+)",tail)?.groups?.get(2)?.range
+                    ?: full("(?:a|ad|in|presso) (.+) per "+purpose,tail)?.groups?.get(1)?.range
+                    ?: throw Rejected("service_tail")
+                v.add("STOP_LOCATION",a+stop.range.last+1+locRange.first,a+stop.range.last+1+locRange.last+1)
             }
             b=a+stop.range.first;body=s.substring(a,b)
             // Preferences can end the route clause immediately before the stop.
@@ -171,7 +187,7 @@ internal object C7Parser {
         else v.add("DESTINATION",start,b)
     }
     private fun classify(input:String,slots:Map<String,List<String>>):Map<String,Any>{
-        val cleaned=input.replaceFirst(Regex("^(?:per favore|moto chat|senti) "),"").removeSuffix(" per favore")
+        val cleaned=input.replaceFirst(courtesyPrefixRegex,"").removeSuffix(" per favore")
         val (s,p)=prefs(cleaned)
         val d=slots.getValue("D");val w=slots.getValue("W");val z=slots.getValue("S")
         val empty=slots.values.all{it.isEmpty()}
