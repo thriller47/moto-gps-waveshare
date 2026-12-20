@@ -17,6 +17,7 @@ internal class RenderTxPolicy {
         val queuedAt:Long?=null,val attempt:Int=1,val pairedCamera:Boolean=false)
     private data class Active(val dispatch:Dispatch,val attempt:Int,
         var sequence:Int=0,var writtenAt:Long?=null,var earlyStatus:Int?=null)
+    private val validator=MotoBLEProtocolCodec()
     private var connection=0L
     private var session=0L
     private var epoch=0L
@@ -68,7 +69,7 @@ internal class RenderTxPolicy {
         val i=value.identity
         if(!ready || epoch==0L || i.sessionId!=session || i.streamEpoch!=epoch ||
             i.sceneRevision !in 1L..0xffffffffL || i.sceneRevision<=revision) return false
-        if(value.mode!=1 || MotoBLEProtocolCodec().renderScenePayload(value)==null) return false
+        if(value.mode!=1 || validator.renderScenePayload(value)==null) return false
         revision=i.sceneRevision
         // Copy caller-owned lists to prevent mutation while waiting for ACK.
         scene=Payload.Scene(value.copy(route=value.route.toList(),roads=value.roads.toList(),
@@ -84,7 +85,7 @@ internal class RenderTxPolicy {
         val identityAllowed=value.identity==committed ||
             (stageCamera && value.identity==pendingIdentity)
         if(!ready || !identityAllowed || value.identity.sceneRevision!=revision ||
-            value.serial<=serial || MotoBLEProtocolCodec().renderCameraPayload(value)==null) return false
+            value.serial<=serial || validator.renderCameraPayload(value)==null) return false
         serial=value.serial
         val next=Payload.Camera(value,fixElapsedMs)
         val inFlight=(active?.dispatch?.payload as? Payload.Scene)?.value?.identity ?:
