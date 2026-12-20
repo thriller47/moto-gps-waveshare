@@ -107,7 +107,11 @@ esp_err_t MotionHeadingSensor::start(SampleCallback callback, void* context) {
 }
 
 void MotionHeadingSensor::task_entry(void* context) {
-  static_cast<MotionHeadingSensor*>(context)->run();
+  auto* self = static_cast<MotionHeadingSensor*>(context);
+  if (self->run() != ESP_OK) {
+    // Allow a future start() retry if initialization failed transiently.
+    self->started_ = false;
+  }
   vTaskDelete(nullptr);
 }
 
@@ -186,7 +190,9 @@ esp_err_t MotionHeadingSensor::run() {
         // Continuous runtime bias adaptation is owned solely by MotionHeadingFusion
         // to avoid two cascaded integrators fighting each other.
         const float corrected_rate = raw_rate - bias_dps;
-        callback_(corrected_rate, monotonic_ms(), callback_context_);
+        if (std::isfinite(corrected_rate)) {
+          callback_(corrected_rate, monotonic_ms(), callback_context_);
+        }
       }
     }
     if (result != ESP_OK) {
@@ -195,10 +201,14 @@ esp_err_t MotionHeadingSensor::run() {
         ESP_LOGW(kTag, "QMI8658 read errors continue: %s; attempting re-init",
                  esp_err_to_name(result));
         if (qmi8658_init(&device, bsp_i2c_get_handle(), QMI8658_ADDRESS_HIGH) == ESP_OK) {
-          qmi8658_set_accel_range(&device, QMI8658_ACCEL_RANGE_4G);
-          qmi8658_set_accel_odr(&device, QMI8658_ACCEL_ODR_125HZ);
-          qmi8658_set_gyro_range(&device, QMI8658_GYRO_RANGE_512DPS);
-          qmi8658_set_gyro_odr(&device, QMI8658_GYRO_ODR_125HZ);
+          ESP_ERROR_CHECK_WITHOUT_ABORT(
+              qmi8658_set_accel_range(&device, QMI8658_ACCEL_RANGE_4G));
+          ESP_ERROR_CHECK_WITHOUT_ABORT(
+              qmi8658_set_accel_odr(&device, QMI8658_ACCEL_ODR_125HZ));
+          ESP_ERROR_CHECK_WITHOUT_ABORT(
+              qmi8658_set_gyro_range(&device, QMI8658_GYRO_RANGE_512DPS));
+          ESP_ERROR_CHECK_WITHOUT_ABORT(
+              qmi8658_set_gyro_odr(&device, QMI8658_GYRO_ODR_125HZ));
           qmi8658_set_accel_unit_mps2(&device, true);
           qmi8658_set_gyro_unit_dps(&device, true);
           consecutive_failures = 0;
