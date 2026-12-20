@@ -23,8 +23,8 @@
 - [ ] **Test su strada** `debug-gemini -Mn06`: verificare campioni in movimento
   (`incremental` / `adaptive_refill`), `dropped_busy`, `dropped_invalid`,
   latenza/RAM di `MotoNluEngine` e nessuna regressione C7b.4/V7.2.
-- [ ] **Build e banco ESP32-S3** su `debug-gemini` (`ble_nav_transport_nimble`,
-  `motion_heading_sensor`, `signal_wifi`) e verifica rapida APK `release`.
+- [x] Radio Wi-Fi ESP32-S3 (`signal_wifi.cpp`, `d74edeb`): testata e funzionante.
+- [ ] **Build e test ESP32-S3 navigazione** su `debug-gemini` (`ble_nav_transport_nimble`, `motion_heading_sensor`) e verifica rapida APK `release`.
 - [ ] Backlog residuo (interventi separati): **M5** (`MotoBLEManager.kt` con
   test mirati di riconnessione), **M6** (`payload.size <= 0xFFFF` in
   `MotoBLEProtocolCodec.kt`), **A5** (sicurezza/MITM BLE NimBLE), **B4**
