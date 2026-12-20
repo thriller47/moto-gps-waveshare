@@ -42,9 +42,7 @@ Correzioni applicate su `debug-gemini`:
   nota esplicita su `encrypted_` con `CONFIG_BT_NIMBLE_SECURITY_ENABLE=n`);
   `motion_heading_sensor.cpp` (`e189956`: reset `started_` su errore init,
   check `std::isfinite`, `ESP_ERROR_CHECK_WITHOUT_ABORT` in re-init);
-  `signal_wifi.cpp` (`d74edeb`: gestione `WIFI_EVENT_STA_CONNECTED` e `zeroize()`
-  `volatile` della password).
-
+  (radio Wi-Fi verificata; navigazione BLE/IMU da provare a banco/strada)
 Verifiche eseguite localmente (`e48c94d2`):
 - Build Android `debug` e `release` verdi (dopo fix `d202066` su
   `LocationForegroundServiceTest`).
@@ -64,7 +62,7 @@ Verifiche eseguite localmente (`e48c94d2`):
     (`native_ms: 32,35 ms`, `membership_ms: 15,63 ms`, `43,8 KB`) vs legacy
     `2,90 ms` (tile cache RAM calda). `dropped_busy: 5` atteso da single-slot
     `Mn08Slot` senza coda.
-
+  - Radio Wi-Fi ESP32-S3 (\signal_wifi.cpp`, `d74edeb`): testata e funzionante.`
 **Prossimo:** test su strada con `debug-gemini -Mn06` (campioni in movimento
 `incremental` / `adaptive_refill`, parità live, `dropped_invalid`,
 `MotoNluEngine` latenza/RAM), build/banco ESP32-S3 su `debug-gemini` e smoke
