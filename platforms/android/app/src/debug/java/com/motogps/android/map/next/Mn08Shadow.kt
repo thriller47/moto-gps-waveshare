@@ -244,4 +244,6 @@ internal object Mn08Shadow {
         } catch(_: Exception) {}
         Log.w("MN08Shadow","Stopped: "+reason,error)
         caches=emptyList();members=emptyList()
-        try { provider?.close() } catch(_: Exception) {} finally { provider=null;worker.shutdown() }\n    }\n}
+        try { provider?.close() } catch(_: Exception) {} finally { provider=null;worker.shutdown() }
+    }
+}
