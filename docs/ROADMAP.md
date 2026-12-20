@@ -1,6 +1,39 @@
 # Moto Chat GPS — Roadmap operativa
 
-**Aggiornata:** 20 dicembre 2026 · **Stabile:** `valhalla` (`38232c7`) · **Sviluppo attivo:** `motomap-next` · **Riferimento prospettiva storico:** `3b6afef`.
+**Aggiornata:** ## Branch `debug-gemini` — audit statico, fix e collaudo (20/12/2026)
+
+- [x] Fix MotoMap Next (**A6, M1, M3, B7, B10**): bounds/validazione e preflight
+  riordinato in `Mn08Shadow.kt`; parsing v4 strict + dedup unificata + lettura
+  ZIP limitata in `HybridMapRepository.kt`; anti-duplicati e fallback basename
+  in `MotomapPackImporter.kt`.
+- [x] Fix Build/CI/JNI (**A1, A2, A3, A4**): MN06 opt-in (`-PmotoMn06Enabled=true`
+  e `-Mn06` in `moto-android.ps1`), dipendenze allineate al POM Valhalla Next,
+  filtro CI `motomap_next` senza auto-push CI, rimozione
+  `moto_ble_protocol_bridge.cpp` (`5e5210fa`).
+- [x] Fix runtime Android/ESP32 (**M2, M4, M7, M8, M9 parz., M10 parz., B2 parz., B5**):
+  `LocationForegroundService.kt`, cache ONNX in `MotoNluEngine.kt`,
+  `C7SpeechHypotheses.kt`, `C7AndroidBridge.kt`, `C7Parser.kt`,
+  `RenderTxPolicy.kt`, `moto_render_scene_bridge.cpp`,
+  `FullNavigationOffload.kt`, `ble_nav_transport_nimble.h/.cpp`,
+  `motion_heading_sensor.cpp`, `signal_wifi.cpp`.
+- [x] Verifiche Android da fermo (`e48c94d2`): build `debug`/`release` OK,
+  `C7*` OK (128 frozen replay), BLE e navigazione OK, `mn08-shadow.jsonl` con
+  parità 100% (`only_legacy=0`, `only_next=0`, `legacy_invalid=0`,
+  `direct_exact=true`, `dropped_invalid=0`, hit `0,77–2,61 ms`).
+- [ ] **Test su strada** `debug-gemini -Mn06`: verificare campioni in movimento
+  (`incremental` / `adaptive_refill`), `dropped_busy`, `dropped_invalid`,
+  latenza/RAM di `MotoNluEngine` e nessuna regressione C7b.4/V7.2.
+- [ ] **Build e banco ESP32-S3** su `debug-gemini` (`ble_nav_transport_nimble`,
+  `motion_heading_sensor`, `signal_wifi`) e verifica rapida APK `release`.
+- [ ] Dopo esito positivo: aprire PR `debug-gemini` → `motomap-next`.
+- [ ] Backlog residuo (interventi separati): **M5** (`MotoBLEManager.kt` con
+  test mirati di riconnessione), **M6** (`payload.size <= 0xFFFF` in
+  `MotoBLEProtocolCodec.kt`), **A5** (sicurezza/MITM BLE NimBLE), **B4**
+  (cleartext/backup Android), **B3** (doc WGS84 vs `gcj02`), **B6** (test
+  hardware pulsante `PWR`), **B1** (benchmark container `mn06.cpp`), **B8**
+  (benchmark/estrazione `validate_render_scene()`), **B2** (timeout ACK).
+- Esclusi: **B9** (OTA/`partitions.csv`) e scomposizione file monolitici.
+20 dicembre 2026 · **Stabile:** `valhalla` (`38232c7`) · **Sviluppo attivo:** `motomap-next` · **Riferimento prospettiva storico:** `3b6afef`.
 
 Attività aperte, non diario dei commit. Stato implementato e verifiche in [PROJECT_STATE.md](../PROJECT_STATE.md), procedure in [MANUALE_OPERATIVO.md](MANUALE_OPERATIVO.md). Versione precedente in [archivio 30/11](archive/ROADMAP_2026-11-30.md). Le priorità proposte non autorizzano nuovi sviluppi o merge; implementato non equivale a collaudo integrale.
 
