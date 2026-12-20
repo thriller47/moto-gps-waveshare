@@ -1,6 +1,7 @@
 package com.motogps.android.map.next
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.os.Process
 import android.util.Log
@@ -22,9 +23,15 @@ internal fun mn08Legacy(roads: List<MapRoadSegment>, box: MnBox): Mn08Legacy {
         if(way==null || layer==null) { unidentified++; continue }
         if(way<=0 || r.points.size<2 || r.points.size!=r.nodeIds.size ||
             r.roadClass !in 0..3 || r.maxSpeedKph !in 5..140 ||
-            layer !in -9..9 || r.junctionKind !in 0..2) { invalid++; continue }
+            layer !in -9..9 || r.junctionKind !in 0..2 ||
+            r.nodeIds.any { it <= 0L } ||
+            r.points.any { it.latitudeE6 !in -90000000..90000000 || it.longitudeE6 !in -180000000..180000000 }) {
+            invalid++; continue
+        }
+        if(vertices+r.points.size>300000) {
+            invalid++; continue
+        }
         vertices+=r.points.size
-        check(vertices<=300000) { "Legacy vertex cap" }
         val attrs=MnAttrs(r.roadClass,r.maxSpeedKph,false,layer,r.junctionKind,false)
         val pts=r.points.mapIndexed { i,p -> MnPoint(p.longitudeE6,p.latitudeE6,r.nodeIds[i]) }
         addStructuredSegments(keys,way,pts,attrs,box)
@@ -57,13 +64,14 @@ internal object Mn08Shadow {
     private const val MAX=1800
     private val slot=Mn08Slot()
     private val started=AtomicBoolean()
+    private val droppedInvalid=AtomicLong()
     @Volatile var ready=false
         private set
     private val worker=Executors.newSingleThreadExecutor()
     private var provider: Mn06Provider?=null
     private var caches: List<MnMotionCache> = emptyList()
     private var members: List<MnMembershipCache> = emptyList()
-    private lateinit var report: File
+    private var report: File?=null
     private lateinit var disabledMarker: File
     private lateinit var tar: File
     private lateinit var delta: File
@@ -72,6 +80,7 @@ internal object Mn08Shadow {
     private val perSource=IntArray(2)
 
     fun init(context: Context) {
+        // 1. Verify shadow observer is enabled for this build/ABI and not opted out.
         if(!BuildConfig.MN06_ENABLED || Build.SUPPORTED_ABIS.firstOrNull()!="arm64-v8a" ||
             !started.compareAndSet(false,true)) return
         try {
@@ -79,25 +88,27 @@ internal object Mn08Shadow {
             val root=File(ext,"motomap-next")
             disabledMarker=File(root,"mn08-shadow.disabled")
             if(disabledMarker.exists()) return
+            val trial=File(root,"valhalla_tiles.tar")
+            tar=if(trial.isFile)trial else File(ext,"routing/valhalla_tiles.tar")
+            delta=File(root,MnFormat.COMPACT.dbName)
+            // 2. Verify archives exist BEFORE creating/rotating logs or hashing the 1.9 GB TAR.
+            if(!tar.isFile || !delta.isFile) {
+                Log.i("MN08Shadow","Archives absent; shadow observer skipped")
+                return
+            }
             if(!root.isDirectory) check(root.mkdirs())
-            report=File(root,"mn08-shadow.jsonl")
+            val reportFile=File(root,"mn08-shadow.jsonl")
             worker.execute {
                 try {
                     Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-                    if(report.exists()) {
-                        val previous=File(root,"mn08-shadow.previous.jsonl")
-                        // Keep just the current and immediately previous session.
-                        if(previous.exists()) check(previous.delete())
-                        check(report.renameTo(previous))
-                    }
-                    row(JSONObject().put("event","preflight").put("version","MN08a"))
-                    val trial=File(root,"valhalla_tiles.tar")
-                    tar=if(trial.isFile)trial else File(ext,"routing/valhalla_tiles.tar")
-                    delta=File(root,MnFormat.COMPACT.dbName)
+                    // 3. Validate SQLite schema/metadata before expensive SHA-256 hashing.
+                    validateMetadata(delta,MnFormat.COMPACT)
                     stamps=listOf(stamp(tar),stamp(delta))
                     val start=System.nanoTime()
-                    check(sha(tar)==Mn06Provider.TAR) { "TAR SHA mismatch" }
+                    // 4. Verify full SHA-256 integrity (smaller delta first, then TAR).
                     check(sha(delta)==SHA) { "Delta SHA mismatch" }
+                    check(sha(tar)==Mn06Provider.TAR) { "TAR SHA mismatch" }
+                    // 5. Initialize native reader and bounded caches.
                     val p=Mn06Provider.open(tar,delta,MnFormat.COMPACT)
                     provider=p
                     checkUnchanged()
@@ -106,6 +117,14 @@ internal object Mn08Shadow {
                         val x=p.queryStructured(q,members[i])
                         MnMotionLoad(x.keys,x.wireBytes,x.nativeMs,x.membershipMs)
                     },adaptive=true)}
+                    // 6. Only after preflight succeeds, rotate logs and publish the new session.
+                    if(reportFile.exists()) {
+                        val previous=File(root,"mn08-shadow.previous.jsonl")
+                        if(previous.exists()) check(previous.delete())
+                        check(reportFile.renameTo(previous))
+                    }
+                    report=reportFile
+                    row(JSONObject().put("event","preflight").put("version","MN08a"))
                     row(JSONObject().put("event","ready").put("tar_sha256",Mn06Provider.TAR)
                         .put("delta_sha256",SHA).put("preflight_ms",ms(start)))
                     ready=true
@@ -113,6 +132,28 @@ internal object Mn08Shadow {
                   catch(e: LinkageError) { stop("preflight",e) }
             }
         } catch(e: Exception) { Log.w("MN08Shadow","Initialization skipped",e) }
+    }
+
+    private fun validateMetadata(deltaFile: File, format: MnFormat) {
+        SQLiteDatabase.openDatabase(deltaFile.absolutePath,null,SQLiteDatabase.OPEN_READONLY).use { db ->
+            check(db.version == format.version) { "Versione database diversa dal formato selezionato" }
+            val meta=mutableMapOf<String,String>()
+            db.rawQuery("SELECT key,value FROM meta",null).use { c ->
+                while(c.moveToNext()) meta[c.getString(0)]=c.getString(1)
+            }
+            check(meta["schema"]==format.schema && meta["spatial_index"]==Mn06Provider.INDEX &&
+                meta["complete"]=="1" && meta["engine"]==Mn06Provider.PIN &&
+                meta["tar_sha256"]==Mn06Provider.TAR && meta["pbf_sha256"]==Mn06Provider.PBF) {
+                "Wrong or incomplete Next archive"
+            }
+            if(format==MnFormat.COMPACT) {
+                check(meta["geometry_encoding"]==MN05D_GEOMETRY &&
+                    meta["attrs_encoding"]==MN05D_ATTRS &&
+                    meta["source_grid_sha256"]==MN05D_BASELINE) {
+                    "Wrong MN05d encoding or source"
+                }
+            }
+        }
     }
 
     private fun stamp(f: File)=Pair(f.length(),f.lastModified())
@@ -133,12 +174,13 @@ internal object Mn08Shadow {
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
     private fun ms(start: Long)=(System.nanoTime()-start)/1e6
-    private fun row(o: JSONObject) { report.appendText(o.toString()+"\n") }
+    private fun row(o: JSONObject) { report?.appendText(o.toString()+"\n") }
 
     fun offer(source: String,w: Int,s: Int,e: Int,n: Int,roads: List<MapRoadSegment>,legacyMs: Double) {
         if(!ready) return
         val i=when(source) { "android"->0; "ble_context"->1; else->return }
-        if(w>=e || s>=n || w< -180000000 || e>180000000 || s< -90000000 || n>90000000 ||
+        // Match strict bounds enforced by mn06.cpp and Mn07MotionCache.validNativeBox().
+        if(w>=e || s>=n || w<= -180000000 || e>=180000000 || s<= -90000000 || n>=90000000 ||
             e.toLong()-w>250000 || n.toLong()-s>250000) return
         if(!slot.acquire(i,System.nanoTime())) return
         try {
@@ -177,9 +219,14 @@ internal object Mn08Shadow {
                         .put("native_ms",next.nativeMs).put("membership_ms",next.membershipMs)
                         .put("retained",next.retainedKeys).put("direct_ms",directMs ?: JSONObject.NULL)
                         .put("direct_exact",directExact ?: JSONObject.NULL)
-                        .put("dropped_busy",slot.droppedBusy.get()).put("dropped_throttle",slot.droppedThrottle.get()))
+                        .put("dropped_busy",slot.droppedBusy.get()).put("dropped_throttle",slot.droppedThrottle.get())
+                        .put("dropped_invalid",droppedInvalid.get()))
                     if(directExact==false) stop("cache_parity",null)
                     else if(samples>=MAX) stop("sample_cap",null)
+                } catch(ex: IllegalArgumentException) {
+                    // An isolated invalid sample must not permanently disable the shadow observer.
+                    val dropped=droppedInvalid.incrementAndGet()
+                    Log.w("MN08Shadow","Invalid sample skipped ($dropped)",ex)
                 } catch(ex: Exception) { stop("sample",ex) }
                   catch(ex: LinkageError) { stop("sample",ex) }
                 finally { slot.release() }
@@ -192,10 +239,9 @@ internal object Mn08Shadow {
         try {
             row(JSONObject().put("event","stopped").put("reason",reason)
                 .put("samples",samples).put("error",error?.javaClass?.simpleName ?: "")
-                .put("dropped_busy",slot.droppedBusy.get()).put("dropped_throttle",slot.droppedThrottle.get()))
+                .put("dropped_busy",slot.droppedBusy.get()).put("dropped_throttle",slot.droppedThrottle.get())
+                .put("dropped_invalid",droppedInvalid.get()))
         } catch(_: Exception) {}
         Log.w("MN08Shadow","Stopped: "+reason,error)
         caches=emptyList();members=emptyList()
-        try { provider?.close() } catch(_: Exception) {} finally { provider=null;worker.shutdown() }
-    }
-}
+        try { provider?.close() } catch(_: Exception) {} finally { provider=null;worker.shutdown() }\n    }\n}
