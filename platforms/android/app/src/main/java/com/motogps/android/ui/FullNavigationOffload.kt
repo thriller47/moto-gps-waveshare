@@ -67,7 +67,7 @@ fun FullNavigationOffload(
                 } else if (!fresh) {
                     Text("Attesa GPS", fontSize = if (compact) 20.sp else 24.sp,
                         fontWeight = FontWeight.Bold)
-                } else if (snapshot != null) {
+                } else {
                     if (snapshot.maneuverName !in setOf("continue", "none", "arrive") &&
                         snapshot.distanceToManeuverM <= 200L) {
                         Text(distance(snapshot.distanceToManeuverM),
@@ -96,7 +96,7 @@ fun FullNavigationOffload(
                     }
                 }
             }
-            if (fresh && !hasArrived && snapshot != null) {
+            if (fresh && !hasArrived) {
                 val limit = snapshot.speedLimitKPH
                 if (limit > 0) {
                     Box(Modifier.align(Alignment.BottomStart).padding(12.dp)
@@ -180,7 +180,7 @@ fun FullNavigationOffload(
                             Text(if (night) "Giorno" else "Notte")
                         }
                         Button(onClick = { if (hasArrived) onStop() else confirmStop = true },
-                            modifier = Modifier.weight(1f)) { Text(if (hasArrived) "Concludi" else "Termina") }
+                            modifier = Modifier.fillMaxWidth()) { Text(if (hasArrived) "Concludi" else "Termina") }
                     }
                 }
             }
