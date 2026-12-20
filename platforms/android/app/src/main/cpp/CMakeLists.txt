@@ -9,17 +9,16 @@ set(SHARED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../../shared)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Add the shared ble protocol target
-add_subdirectory(${SHARED_DIR}/ble_protocol ${CMAKE_CURRENT_BINARY_DIR}/ble_protocol)
-
+# MotoBLEProtocolCodec.kt is pure Kotlin; the legacy C++ moto_ble_protocol_bridge.cpp
+# is no longer compiled/linked into libmotogps_jni.so.
 add_library(
         motogps_jni
         SHARED
-        moto_ble_protocol_bridge.cpp)
+        moto_render_scene_bridge.cpp
+        ${SHARED_DIR}/nav_presenter/src/moto_nav_presenter.cpp)
 
 target_link_libraries(
         motogps_jni
-        moto_ble_protocol
         log)
 
 # Required for 16 KiB memory-page Android devices. This protects our
@@ -31,9 +30,6 @@ target_link_options(motogps_jni PRIVATE
 )
 
 # Android owns projection; no LVGL dependency in this experimental path.
-target_sources(motogps_jni PRIVATE
-    moto_render_scene_bridge.cpp
-    ${SHARED_DIR}/nav_presenter/src/moto_nav_presenter.cpp)
 target_include_directories(motogps_jni PRIVATE
     ${SHARED_DIR}
     ${SHARED_DIR}/nav_presenter/include
