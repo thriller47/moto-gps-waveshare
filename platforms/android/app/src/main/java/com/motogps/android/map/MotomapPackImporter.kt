@@ -78,7 +78,8 @@ internal object MotomapPackImporter {
         if (!rawClean.endsWith(".motomap.zip", ignoreCase = true))
             throw IOException("Selezionare un archivio .motomap.zip")
         val suffix = ".motomap.zip"
-        return rawClean.dropLast(suffix.length).take(120 - suffix.length) + suffix
+        val base = rawClean.dropLast(suffix.length).take(120 - suffix.length)
+        return (if (base.isEmpty()) "osm_roads" else base) + suffix
     }
 
     /** Returns number of tiles. An existing pack with the same name is replaced atomically. */
@@ -109,6 +110,7 @@ internal object MotomapPackImporter {
             var total = 0L
             var metadata = false
             var coverage = false
+            val seenEntries = HashSet<String>()
             ZipFile(pending).use { zip ->
                 val entries = zip.entries()
                 while (entries.hasMoreElements()) {
@@ -126,11 +128,12 @@ internal object MotomapPackImporter {
                     if (entry.name == METADATA) {
                         if (metadata) throw IOException("Metadata duplicate")
                         metadata = true
-                    }
-                    if (entry.name == COVERAGE) {
+                    } else if (entry.name == COVERAGE) {
                         if (coverage) throw IOException("Coverage index duplicate")
                         coverage = true
-                    } else if (entry.name != METADATA) {
+                    } else {
+                        if (!seenEntries.add(entry.name))
+                            throw IOException("Tile ZIP duplicata: ${entry.name}")
                         tileCount++
                     }
                     total += entry.size
