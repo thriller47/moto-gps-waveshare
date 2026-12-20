@@ -89,6 +89,7 @@ jobs:
               - 'platforms/android/**'
               - 'third_party/valhalla-next/**'
               - 'scripts/diagnostics/valhalla_next_bundle.py'
+              - 'scripts/diagnostics/motomap_next/**'
               # Explicitly list shared modules relevant to Android instead of
               # negating nav_ui: dorny/paths-filter uses OR (some) matching,
               # so a lone negative pattern also matches unrelated files.
@@ -368,7 +369,7 @@ jobs:
             -DMOTO_ESP_BENCH_SCENE=GRID
             -DMOTO_ESP_RASTER_PROFILE=OFF
             -DMOTO_ESP_FLUSH_PROFILE=OFF
-            -DMOTO_ESP_TURN_ASSIST_EXPERIMENT=${{ (github.ref == 'refs/heads/valhalla' || github.ref == 'refs/heads/display-consolidated' || github.base_ref == 'valhalla' || github.ref == 'refs/heads/integration-valhalla-display' || github.ref == 'refs/heads/test/offline-nlu' || (github.ref == 'refs/heads/display-performance' || github.ref == 'refs/heads/display-performance-lvgl96') || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119') && 'ON' || 'OFF' }} build
+            -DMOTO_ESP_TURN_ASSIST_EXPERIMENT=${{ (github.ref == 'refs/heads/valhalla' || github.base_ref == 'valhalla' || github.ref == 'refs/heads/motomap-next' || github.ref == 'refs/heads/display-performance' || github.ref == 'refs/heads/display-performance-lvgl96' || startsWith(github.ref, 'refs/heads/test/')) && 'ON' || 'OFF' }} build
 
       - name: Verify consolidated ESP32 build profile
         run: |
@@ -402,7 +403,7 @@ jobs:
 
       - name: Verify TURN ASSIST enabled in valhalla/test build
         if: >-
-          ${{ github.ref == 'refs/heads/valhalla' || github.ref == 'refs/heads/display-consolidated' || github.base_ref == 'valhalla' || github.ref == 'refs/heads/integration-valhalla-display' || github.ref == 'refs/heads/test/offline-nlu' || (github.ref == 'refs/heads/display-performance' || github.ref == 'refs/heads/display-performance-lvgl96') || github.ref == 'refs/heads/test/merge-gps-20261118' || github.ref == 'refs/heads/test/waypoint-markers-20261119' || github.head_ref == 'test/merge-gps-20261118' || github.head_ref == 'test/waypoint-markers-20261119' }}
+          ${{ github.ref == 'refs/heads/valhalla' || github.base_ref == 'valhalla' || github.ref == 'refs/heads/motomap-next' || github.ref == 'refs/heads/display-performance' || github.ref == 'refs/heads/display-performance-lvgl96' || startsWith(github.ref, 'refs/heads/test/') }}
         run: |
           grep -Fxq 'MOTO_ESP_TURN_ASSIST_EXPERIMENT:BOOL=ON' platforms/esp32/build/CMakeCache.txt
           test -s platforms/esp32/build/moto-gps-waveshare.bin
@@ -417,7 +418,7 @@ jobs:
           }}
         uses: actions/upload-artifact@v6
         with:
-          name: ${{ (github.ref == 'refs/heads/test/merge-gps-20261118' || github.head_ref == 'test/merge-gps-20261118') && 'ESP32-Firmware-TURN-ASSIST-ON' || ((startsWith(github.ref, 'refs/heads/test/') || (github.ref == 'refs/heads/display-performance' || github.ref == 'refs/heads/display-performance-lvgl96')) && 'ESP32-Firmware-EXPERIMENTAL' || 'ESP32-Firmware') }}
+          name: ${{ (startsWith(github.ref, 'refs/heads/test/') || github.ref == 'refs/heads/motomap-next' || github.ref == 'refs/heads/display-performance' || github.ref == 'refs/heads/display-performance-lvgl96') && 'ESP32-Firmware-EXPERIMENTAL' || 'ESP32-Firmware' }}
           path: |
             platforms/esp32/build/bootloader/bootloader.bin
             platforms/esp32/build/partition_table/partition-table.bin
