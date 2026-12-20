@@ -7,6 +7,7 @@ import com.motogps.android.jni.GeoPointE6
 import java.io.File
 import java.util.zip.ZipFile
 import java.util.Locale
+import kotlin.math.roundToInt
 
 data class SavedMapInfo(
     val fileName: String,
@@ -45,12 +46,20 @@ class HybridMapRepository(
     private val context: Context
 ) {
     companion object {
+        private const val MAX_TILE_BYTES = 5 * 1024 * 1024
+        private val speedNumberRegex = Regex("(\\d+)")
 
         fun getSharedMapsDir(context: Context): File {
             val dir = File(context.filesDir, "maps")
             if (!dir.exists()) dir.mkdirs()
             return dir
         }
+
+        private fun v4DedupKey(seg: MapRoadSegment): String =
+            "v4:${seg.osmWayId}:${seg.points.firstOrNull()}:${seg.points.lastOrNull()}:${seg.points.size}"
+
+        private fun validLatE6(latE6: Int): Boolean = latE6 in -90_000_000..90_000_000
+        private fun validLonE6(lonE6: Int): Boolean = lonE6 in -180_000_000..180_000_000
     }
 
     private val mapsDir: File by lazy { getSharedMapsDir(context) }
@@ -168,8 +177,7 @@ class HybridMapRepository(
                     for (seg in cached) {
                         if (seg.maxLatE6 >= queryMinLatE6 && seg.minLatE6 <= queryMaxLatE6 &&
                             seg.maxLonE6 >= queryMinLonE6 && seg.minLonE6 <= queryMaxLonE6) {
-                            val dedupKey = "v4:${seg.osmWayId}:${seg.points.firstOrNull()}:${seg.points.lastOrNull()}:${seg.points.size}"
-                            if (seenRoads.add(dedupKey)) results.add(seg)
+                            if (seenRoads.add(v4DedupKey(seg))) results.add(seg)
                         }
                     }
                 } else {
@@ -183,24 +191,27 @@ class HybridMapRepository(
                         for (name in missingEntries) {
                             val cacheKey = "zip|$archiveSig|$name"
                             val entry = zip.getEntry(name)
-                            if (entry == null || entry.size <= 0L || entry.size > 5L * 1024 * 1024) {
+                            if (entry == null || entry.size <= 0L || entry.size > MAX_TILE_BYTES.toLong()) {
+                                synchronized(tileCacheLock) { tileCache[cacheKey] = emptyList() }
+                                continue
+                            }
+                            val tileText = readBoundedUtf8(zip, entry, MAX_TILE_BYTES)
+                            if (tileText == null) {
+                                Log.w("HybridMapRepository", "Skipping oversized ZIP entry $name in ${archive.name}")
                                 synchronized(tileCacheLock) { tileCache[cacheKey] = emptyList() }
                                 continue
                             }
                             val tileRoads = ArrayList<MapRoadSegment>()
                             val tileSeen = HashSet<String>()
-                            zip.getInputStream(entry).bufferedReader().useLines { lines ->
-                                for (line in lines) {
-                                    parseRoadLine(line, Int.MIN_VALUE, Int.MIN_VALUE,
-                                        Int.MAX_VALUE, Int.MAX_VALUE, tileSeen, tileRoads)
-                                }
+                            tileText.lineSequence().forEach { line ->
+                                parseRoadLine(line, Int.MIN_VALUE, Int.MIN_VALUE,
+                                    Int.MAX_VALUE, Int.MAX_VALUE, tileSeen, tileRoads)
                             }
                             synchronized(tileCacheLock) { tileCache[cacheKey] = tileRoads }
                             for (seg in tileRoads) {
                                 if (seg.maxLatE6 >= queryMinLatE6 && seg.minLatE6 <= queryMaxLatE6 &&
                                     seg.maxLonE6 >= queryMinLonE6 && seg.minLonE6 <= queryMaxLonE6) {
-                                    val dedupKey = "v4:${seg.osmWayId}:${seg.points.firstOrNull()}:${seg.points.lastOrNull()}:${seg.points.size}"
-                                    if (seenRoads.add(dedupKey)) results.add(seg)
+                                    if (seenRoads.add(v4DedupKey(seg))) results.add(seg)
                                 }
                             }
                         }
@@ -210,9 +221,10 @@ class HybridMapRepository(
                 Log.e("HybridMapRepository", "Error reading pack ${archive.name}: ${e.message}")
             }
         }
+        val ofmFileSet = openFreeMapFiles.toHashSet()
         for (file in mapFiles + checkpointFiles + openFreeMapFiles) {
             try {
-                val fromOpenFreeMap = file in openFreeMapFiles
+                val fromOpenFreeMap = file in ofmFileSet
                 file.bufferedReader().useLines { lines ->
                     for (line in lines) {
                         if (fromOpenFreeMap) {
@@ -235,6 +247,22 @@ class HybridMapRepository(
         return results
     }
 
+    private fun readBoundedUtf8(zip: ZipFile, entry: java.util.zip.ZipEntry, maxBytes: Int): String? {
+        zip.getInputStream(entry).use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
+    }
+
     /**
      * OpenFreeMap MVT geometry is genuine but does not contain original OSM
      * way/node IDs. It may draw grey roads but must not invent topology.
@@ -246,22 +274,27 @@ class HybridMapRepository(
         queryMaxLatE6: Int, queryMaxLonE6: Int,
         seenRoads: MutableSet<String>, results: MutableList<MapRoadSegment>
     ) {
-        val parts = line.trim().split("|", limit = 3)
+        val trimmed = line.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("#")) return
+        val parts = trimmed.split("|", limit = 3)
         if (parts.size != 3) return
         val header = parts[0].split(",")
         if (header.size != 2) return
         val roadClass = header[0].toIntOrNull()?.takeIf { it in 0..3 } ?: return
         val speed = header[1].toIntOrNull()?.takeIf { it in 5..140 } ?: return
-        val bbox = parts[1].split(",").map { it.toIntOrNull() }
-        if (bbox.size != 4 || bbox.any { it == null }) return
-        val minLatE6 = bbox[0]!!
-        val minLonE6 = bbox[1]!!
-        val maxLatE6 = bbox[2]!!
-        val maxLonE6 = bbox[3]!!
+        val bbox = parts[1].split(",")
+        if (bbox.size != 4) return
+        val minLatE6 = bbox[0].toIntOrNull() ?: return
+        val minLonE6 = bbox[1].toIntOrNull() ?: return
+        val maxLatE6 = bbox[2].toIntOrNull() ?: return
+        val maxLonE6 = bbox[3].toIntOrNull() ?: return
+        if (minLatE6 > maxLatE6 || minLonE6 > maxLonE6 ||
+            !validLatE6(minLatE6) || !validLatE6(maxLatE6) ||
+            !validLonE6(minLonE6) || !validLonE6(maxLonE6)) return
         if (maxLatE6 < queryMinLatE6 || minLatE6 > queryMaxLatE6 ||
             maxLonE6 < queryMinLonE6 || minLonE6 > queryMaxLonE6) return
         val points = parseCoordinates(parts[2])
-        if (points.size < 2 || !seenRoads.add("ofm:" + line.trim())) return
+        if (points.size < 2 || !seenRoads.add("ofm:$trimmed")) return
         results.add(MapRoadSegment(
             roadClass = roadClass, maxSpeedKph = speed,
             minLatE6 = minLatE6, minLonE6 = minLonE6,
@@ -298,6 +331,9 @@ class HybridMapRepository(
         val minLonE6 = bboxParts[1].toIntOrNull() ?: return
         val maxLatE6 = bboxParts[2].toIntOrNull() ?: return
         val maxLonE6 = bboxParts[3].toIntOrNull() ?: return
+        if (minLatE6 > maxLatE6 || minLonE6 > maxLonE6 ||
+            !validLatE6(minLatE6) || !validLatE6(maxLatE6) ||
+            !validLonE6(minLonE6) || !validLonE6(maxLonE6)) return
 
         // Spatial BBox filter check before allocating/tracking deduplication keys
         if (maxLatE6 < queryMinLatE6 || minLatE6 > queryMaxLatE6 ||
@@ -305,34 +341,39 @@ class HybridMapRepository(
         ) {
             return
         }
-        if (!seenRoads.add(trimmed)) return
 
-        val coordStr = parts[2]
-        val points = parseCoordinates(coordStr)
-        val parsedNodeIds = coordStr.split(";").map {
-            it.substringAfterLast(",", missingDelimiterValue = "").toLongOrNull(36)
+        // Single-pass parse requiring explicit (lat, lon, base36NodeId) triples.
+        // Never fall back to parsing longitude as a fake OSM node ID.
+        val rawPairs = parts[2].split(";")
+        val points = ArrayList<GeoPointE6>(rawPairs.size)
+        val nodeIds = ArrayList<Long>(rawPairs.size)
+        for (pair in rawPairs) {
+            val coords = pair.split(",")
+            if (coords.size != 3) return
+            val lat = parseCoordComponent(coords[0]) ?: return
+            val lon = parseCoordComponent(coords[1]) ?: return
+            if (!validLatE6(lat) || !validLonE6(lon)) return
+            val nodeId = coords[2].trim().toLongOrNull(36)?.takeIf { it > 0L } ?: return
+            points.add(GeoPointE6(lat, lon))
+            nodeIds.add(nodeId)
         }
-        // Never draw a v4 way whose topology cannot be interpreted reliably.
-        if (parsedNodeIds.size != points.size || parsedNodeIds.any { it == null || it <= 0L })
-            return
-        val nodeIds = parsedNodeIds.filterNotNull()
-        if (points.isNotEmpty()) {
-            results.add(
-                MapRoadSegment(
-                    roadClass = roadClass,
-                    maxSpeedKph = maxSpeedKph,
-                    minLatE6 = minLatE6,
-                    minLonE6 = minLonE6,
-                    maxLatE6 = maxLatE6,
-                    maxLonE6 = maxLonE6,
-                    points = points,
-                    osmWayId = osmWayId,
-                    layer = layer,
-                    nodeIds = nodeIds,
-                    junctionKind = junctionKind
-                )
-            )
-        }
+        if (points.isEmpty()) return
+
+        val segment = MapRoadSegment(
+            roadClass = roadClass,
+            maxSpeedKph = maxSpeedKph,
+            minLatE6 = minLatE6,
+            minLonE6 = minLonE6,
+            maxLatE6 = maxLatE6,
+            maxLonE6 = maxLonE6,
+            points = points,
+            osmWayId = osmWayId,
+            layer = layer,
+            nodeIds = nodeIds,
+            junctionKind = junctionKind
+        )
+        if (!seenRoads.add(v4DedupKey(segment))) return
+        results.add(segment)
     }
 
     private fun parseCoordinates(coordStr: String): List<GeoPointE6> {
@@ -343,7 +384,7 @@ class HybridMapRepository(
             if (coords.size < 2) continue
             val lat = parseCoordComponent(coords[0])
             val lon = parseCoordComponent(coords[1])
-            if (lat != null && lon != null) {
+            if (lat != null && lon != null && validLatE6(lat) && validLonE6(lon)) {
                 points.add(GeoPointE6(lat, lon))
             }
         }
@@ -354,7 +395,10 @@ class HybridMapRepository(
         val trimmed = str.trim()
         if (trimmed.contains(".")) {
             val d = trimmed.toDoubleOrNull() ?: return null
-            return (d * 1e6).toInt()
+            if (!d.isFinite()) return null
+            val scaled = d * 1e6
+            if (scaled < Int.MIN_VALUE || scaled > Int.MAX_VALUE) return null
+            return scaled.roundToInt()
         }
         return trimmed.toIntOrNull()
     }
@@ -371,8 +415,8 @@ class HybridMapRepository(
     }
 
     fun parseMaxSpeedTag(maxspeed: String?, roadClass: Int): Int {
-        if (maxspeed.isNull_or_blank()) return getDefaultSpeedLimitForClass(roadClass)
-        val clean = maxspeed?.trim()?.lowercase(Locale.ROOT) ?: ""
+        if (maxspeed.isNullOrBlank()) return getDefaultSpeedLimitForClass(roadClass)
+        val clean = maxspeed.trim().lowercase(Locale.ROOT)
         if (clean == "none" || clean == "signals") return 130
         if (clean == "walk" || clean == "living_street") return 20
         if (clean.endsWith("mph")) {
@@ -380,7 +424,7 @@ class HybridMapRepository(
             val mph = valStr.toIntOrNull()
             if (mph != null) return (mph * 1.60934).toInt()
         }
-        val numberMatch = Regex("(\\d+)").find(clean)
+        val numberMatch = speedNumberRegex.find(clean)
         if (numberMatch != null) {
             val num = numberMatch.groupValues[1].toIntOrNull()
             if (num != null && num > 0) return num
@@ -401,6 +445,4 @@ class HybridMapRepository(
             else -> 50
         }
     }
-
-    private fun String?.isNull_or_blank(): Boolean = this == null || this.trim().isEmpty()
 }
