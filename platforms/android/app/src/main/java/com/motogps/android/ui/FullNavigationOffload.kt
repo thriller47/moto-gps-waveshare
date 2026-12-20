@@ -180,7 +180,7 @@ fun FullNavigationOffload(
                             Text(if (night) "Giorno" else "Notte")
                         }
                         Button(onClick = { if (hasArrived) onStop() else confirmStop = true },
-                            modifier = Modifier.fillMaxWidth()) { Text(if (hasArrived) "Concludi" else "Termina") }
+                            modifier = Modifier.weight(1f)) { Text(if (hasArrived) "Concludi" else "Termina") }
                     }
                 }
             }
