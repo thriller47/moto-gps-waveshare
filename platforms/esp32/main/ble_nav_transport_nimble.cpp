@@ -227,6 +227,7 @@ int BleNavTransport::gap_event(ble_gap_event* event, void* argument) {
       if (event->connect.status == 0) {
         self->connection_handle_.store(event->connect.conn_handle);
         self->connected_.store(true);
+        // Logical readiness flag (no link encryption when SM is disabled).
         self->encrypted_.store(true);
         self->max_frame_size_.store(20);
         self->peer_max_frame_size_.store(20);
@@ -385,6 +386,15 @@ void BleNavTransport::rx_task(void* argument) {
   static_cast<BleNavTransport*>(argument)->run_rx_worker();
 }
 
+// Caller must hold tx_mutex_.
+void BleNavTransport::flush_pending_tx_reset() {
+  if (pending_tx_reset_.exchange(false, std::memory_order_acq_rel)) {
+    pending_ack_ = {};
+    tx_sequence_.reset();
+    last_tx_ms_.store(static_cast<std::uint32_t>(monotonic_ms()));
+  }
+}
+
 void BleNavTransport::run_rx_worker() {
   moto::esp32::ConnectionEpochGate epoch_gate(connection_epoch_.load(),
                                                connected_.load());
@@ -418,11 +428,12 @@ void BleNavTransport::run_rx_worker() {
     has_observed_loss_epoch = false;
     resynchronizing_after_loss = false;
     has_last_rx_ack_ = false;
+    pending_tx_reset_.store(true, std::memory_order_release);
     if (xSemaphoreTake(tx_mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
-      pending_ack_ = {};
-      tx_sequence_.reset();
-      last_tx_ms_.store(static_cast<std::uint32_t>(monotonic_ms()));
+      flush_pending_tx_reset();
       xSemaphoreGive(tx_mutex_);
+    } else {
+      ESP_LOGW(kTag, "tx_mutex_ busy during epoch reset; deferring TX state reset");
     }
     if (epoch_gate.connected()) {
       watchdog_.note_valid_frame(monotonic_ms());
@@ -434,6 +445,11 @@ void BleNavTransport::run_rx_worker() {
   };
   while (true) {
     synchronize_connection_epoch();
+    if (pending_tx_reset_.load(std::memory_order_acquire) &&
+        xSemaphoreTake(tx_mutex_, 0) == pdTRUE) {
+      flush_pending_tx_reset();
+      xSemaphoreGive(tx_mutex_);
+    }
 
     if (xQueueReceive(rx_queue_, &packet, pdMS_TO_TICKS(200)) == pdTRUE) {
       // CONNECT/DISCONNECT and the first write run on NimBLE's task. If that
@@ -543,10 +559,12 @@ void BleNavTransport::run_rx_worker() {
           pending_device_ready = false;
           has_last_rx_ack_ = false;
           reassembler_.reset();
+          pending_tx_reset_.store(true, std::memory_order_release);
           if (xSemaphoreTake(tx_mutex_, pdMS_TO_TICKS(100)) == pdTRUE) {
-            pending_ack_ = {};
-            tx_sequence_.reset();
+            flush_pending_tx_reset();
             xSemaphoreGive(tx_mutex_);
+          } else {
+            ESP_LOGW(kTag, "tx_mutex_ busy during session reset; deferring TX state reset");
           }
         }
         session_id_.store(phone_status->session_id);
@@ -633,6 +651,7 @@ void BleNavTransport::run_rx_worker() {
 
     bool awaiting_ack = false;
     if (xSemaphoreTake(tx_mutex_, 0) == pdTRUE) {
+      flush_pending_tx_reset();
       awaiting_ack = pending_ack_.active;
       xSemaphoreGive(tx_mutex_);
     }
@@ -731,6 +750,7 @@ void BleNavTransport::accept_ack(const moto::ble::Ack& ack) {
   if (xSemaphoreTake(tx_mutex_, pdMS_TO_TICKS(100)) != pdTRUE) {
     return;
   }
+  flush_pending_tx_reset();
   if (pending_ack_.active &&
       pending_ack_.sequence == ack.acknowledged_sequence &&
       pending_ack_.command_id == ack.command_id) {
@@ -747,6 +767,7 @@ void BleNavTransport::service_pending_ack(std::uint64_t now_ms) {
   if (xSemaphoreTake(tx_mutex_, 0) != pdTRUE) {
     return;
   }
+  flush_pending_tx_reset();
   if (pending_ack_.active && now_ms >= pending_ack_.deadline_ms) {
     if (pending_ack_.retries < 2 && connected_.load() && encrypted_.load() &&
         subscribed_.load()) {
@@ -822,6 +843,7 @@ bool BleNavTransport::send_message(const moto::ble::Message& message,
                      diagnostic ? 0 : pdMS_TO_TICKS(500)) != pdTRUE) {
     return false;
   }
+  flush_pending_tx_reset();
   // Do not compete with queued incoming navigation or ACK-bearing messages.
   // The pending diagnostic batch stays owned by the bridge for later retry.
   if (diagnostic && (pending_ack_.active ||
