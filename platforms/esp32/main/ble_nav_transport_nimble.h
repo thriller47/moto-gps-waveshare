@@ -94,6 +94,7 @@ class BleNavTransport {
                 std::uint16_t command_id = 0);
   void accept_ack(const moto::ble::Ack& ack);
   void service_pending_ack(std::uint64_t now_ms);
+  void flush_pending_tx_reset();
   bool notify_frames(const std::vector<moto::ble::Bytes>& frames);
   std::size_t negotiated_frame_size() const noexcept;
 
@@ -124,8 +125,12 @@ class BleNavTransport {
   std::atomic<std::uint32_t> session_id_{0};
   std::atomic<std::uint32_t> last_tx_ms_{0};
   std::atomic<bool> connected_{false};
+  // Note: With CONFIG_BT_NIMBLE_SECURITY_ENABLE=n this flag tracks logical
+  // link readiness rather than cryptographic encryption. Real pairing/MITM
+  // protection requires enabling NimBLE SM separately.
   std::atomic<bool> encrypted_{false};
   std::atomic<bool> subscribed_{false};
+  std::atomic<bool> pending_tx_reset_{false};
   std::uint8_t own_address_type_ = 0;
   std::uint16_t last_rx_ack_sequence_ = 0;
   std::uint16_t last_rx_ack_command_id_ = 0;
