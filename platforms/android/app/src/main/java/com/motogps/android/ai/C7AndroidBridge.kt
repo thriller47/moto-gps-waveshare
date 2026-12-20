@@ -21,23 +21,54 @@ internal object C7AndroidBridge {
     }
     // Category naming matches existing AiRouteIntent POI vocabulary.
     private val categories=mapOf("coffee" to "cafe","food" to "restaurant","fuel" to "fuel","bar" to "bar","hotel" to "hotel")
-    private fun stop(x:Map<*,*>):StopSpec {
-        require(x.keys.all{it in setOf("kind","category","timing","value","max_extra_minutes","max_extra_km","budget_explicit","location")})
-        return StopSpec(x["category"] as String,x["timing"] as String,x["value"] as Int,x["max_extra_minutes"] as Int,x["max_extra_km"] as Int,
-            (x["budget_explicit"] as List<*>).map{it as String},x["location"] as? String)
+    private val allowedStopKeys=setOf("kind","category","timing","value","max_extra_minutes","max_extra_km","budget_explicit","location")
+    private fun stop(x:Map<*,*>):StopSpec? {
+        if(!x.keys.all{it in allowedStopKeys}) return null
+        val category=x["category"] as? String ?: return null
+        val timing=x["timing"] as? String ?: return null
+        val value=x["value"] as? Int ?: return null
+        val maxExtraMinutes=x["max_extra_minutes"] as? Int ?: return null
+        val maxExtraKm=x["max_extra_km"] as? Int ?: return null
+        val rawBudget=x["budget_explicit"] as? List<*> ?: return null
+        val explicitBudget=ArrayList<String>(rawBudget.size)
+        for(item in rawBudget) explicitBudget.add(item as? String ?: return null)
+        val location=x["location"]?.let { it as? String ?: return null }
+        return StopSpec(category,timing,value,maxExtraMinutes,maxExtraKm,explicitBudget,location)
     }
     fun proposal(text:String,editable:Boolean):Proposal{
         val result=C7Parser.parse(text,editable)
         val d=result.draft?:return Proposal.Clarify(result.reason)
-        if(result.status=="conditional")return Proposal.BareLocality(d.getValue("destination") as String)
+        if(result.status=="conditional") {
+            val dest=d["destination"] as? String ?: return Proposal.Clarify("invalid_draft_schema")
+            return Proposal.BareLocality(dest)
+        }
         if(result.status!="draft")return Proposal.Clarify(result.reason)
-        val kind=d.getValue("kind") as String
-        if(kind=="smart_stop")return Proposal.EditStop(stop(d))
-        if(kind=="add_place")return Proposal.EditPlace(d.getValue("place") as String,false)
-        if(kind=="replace_destination")return Proposal.EditPlace(d.getValue("destination") as String,true)
+        val kind=d["kind"] as? String ?: return Proposal.Clarify("invalid_draft_schema")
+        if(kind=="smart_stop") return Proposal.EditStop(stop(d) ?: return Proposal.Clarify("invalid_draft_schema"))
+        if(kind=="add_place") {
+            val place=d["place"] as? String ?: return Proposal.Clarify("invalid_draft_schema")
+            return Proposal.EditPlace(place,false)
+        }
+        if(kind=="replace_destination") {
+            val dest=d["destination"] as? String ?: return Proposal.Clarify("invalid_draft_schema")
+            return Proposal.EditPlace(dest,true)
+        }
         val p=d["preferences"] as? Map<*,*>?:emptyMap<Any,Any>()
-        val srv=(d["service"] as? Map<*,*>)?.let(::stop)
-        val poi=(d["category"] as? String)?.let{categories.getValue(it)}
+        val rawService=d["service"]
+        val srv=if(rawService==null) null else {
+            val map=rawService as? Map<*,*> ?: return Proposal.Clarify("invalid_draft_schema")
+            stop(map) ?: return Proposal.Clarify("invalid_draft_schema")
+        }
+        val poi=when(val rawCat=d["category"]) {
+            null -> null
+            is String -> categories[rawCat] ?: return Proposal.Clarify("unknown_poi_category")
+            else -> return Proposal.Clarify("invalid_draft_schema")
+        }
+        val waypoints=when(val rawWp=d["waypoints"]) {
+            null -> emptyList()
+            is List<*> -> rawWp.map { it as? String ?: return Proposal.Clarify("invalid_draft_schema") }
+            else -> return Proposal.Clarify("invalid_draft_schema")
+        }
         // V7.2 defaults retained: asphalt true, highways allowed, low curvy.
         // Never translate smart-stop constraints into legacy POI-only fields.
         val intent=AiRouteIntent(destination=d["destination"] as? String,
@@ -45,7 +76,7 @@ internal object C7AndroidBridge {
             curvyLevel=when(p["curvy_level"]){"high"->CurvyLevel.HIGH;"medium"->CurvyLevel.MEDIUM;else->CurvyLevel.LOW},
             isRoundTrip=kind=="round_trip",
             maxDurationMin=(d["target"] as? Int).takeIf{d["target_unit"]=="minutes"},
-            waypoints=(d["waypoints"] as? List<*>)?.map{it as String}?:emptyList(),
+            waypoints=waypoints,
             asphaltOnly=p["asphalt_only"] as? Boolean?:true,
             avoidBadWeather=p["avoid_bad_weather"] as? Boolean?:false,
             transcript=text,rawSttTranscript=text,poiCategory=poi,
