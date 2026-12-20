@@ -14,6 +14,13 @@ constexpr char kNamespace[] = "signal_wifi";
 constexpr EventBits_t kConnected = BIT0;
 constexpr EventBits_t kFailed = BIT1;
 constexpr unsigned kMaxRetries = 4;
+
+void zeroize(void* ptr, std::size_t len) noexcept {
+  volatile std::uint8_t* p = static_cast<volatile std::uint8_t*>(ptr);
+  for (std::size_t i = 0; i < len; ++i) {
+    p[i] = 0;
+  }
+}
 }
 
 esp_err_t SignalWifi::save_credentials(const char* ssid, const char* password) {
@@ -50,7 +57,7 @@ esp_err_t SignalWifi::load_credentials(char* ssid, std::size_t ssid_capacity,
   nvs_close(handle);
   if (err != ESP_OK) {
     ssid[0] = '\0';
-    password[0] = '\0';
+    zeroize(password, password_capacity);
   }
   return err;
 }
@@ -102,7 +109,7 @@ esp_err_t SignalWifi::start_saved(std::uint32_t timeout_ms) {
   }
   if (err != ESP_OK) goto fail;
   driver_initialized_ = true;
-  err = esp_event_handler_instance_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED,
+  err = esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
                                              &SignalWifi::on_event, this, &wifi_handler_);
   if (err != ESP_OK) goto fail;
   err = esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
@@ -117,7 +124,7 @@ esp_err_t SignalWifi::start_saved(std::uint32_t timeout_ms) {
     err = esp_wifi_set_mode(WIFI_MODE_STA);
     if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, &config);
   }
-  std::memset(password, 0, sizeof(password));
+  zeroize(password, sizeof(password));
   if (err != ESP_OK) goto fail;
   err = esp_wifi_start();
   if (err != ESP_OK) goto fail;
@@ -134,7 +141,7 @@ esp_err_t SignalWifi::start_saved(std::uint32_t timeout_ms) {
     err = (bits & kFailed) ? ESP_ERR_WIFI_CONN : ESP_ERR_TIMEOUT;
   }
 fail:
-  std::memset(password, 0, sizeof(password));
+  zeroize(password, sizeof(password));
   ESP_LOGW(kTag, "Radio Wi-Fi startup failed (%s); shutting down",
            esp_err_to_name(err));
   stop();
@@ -149,7 +156,7 @@ void SignalWifi::stop() {
     (void)esp_wifi_stop();
   }
   if (wifi_handler_) {
-    (void)esp_event_handler_instance_unregister(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, wifi_handler_);
+    (void)esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_handler_);
     wifi_handler_ = nullptr;
   }
   if (ip_handler_) {
