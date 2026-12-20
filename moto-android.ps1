@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory=$true,Position=0)][string]$Branch,
     [string]$Serial = 'R5CXA3SF4QT',
-    [switch]$BuildOnly
+    [switch]$BuildOnly,
+    [switch]$Mn06
 )
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
@@ -117,7 +118,12 @@ try {
     Update-MotoRepository $Branch $PSScriptRoot
     Set-Location platforms/android
     $sdk = Resolve-MotoAndroidSdk
-    Invoke-Checked '.\gradlew.bat' @("-Dorg.gradle.java.home=$jdk",'testDebugUnitTest','assembleDebug')
+    $gradleArgs = @("-Dorg.gradle.java.home=$jdk",'testDebugUnitTest','assembleDebug')
+    if ($Mn06) {
+        $gradleArgs += '-PmotoMn06Enabled=true'
+        Write-Host 'MN06/MN08 debug build enabled (-PmotoMn06Enabled=true)'
+    }
+    Invoke-Checked '.\gradlew.bat' $gradleArgs
     if (-not $BuildOnly) {
         $adb = Join-Path $sdk 'platform-tools\adb.exe'
         if (-not (Test-Path -LiteralPath $adb)) { throw 'ADB not found. Install Android SDK Platform-Tools in Android Studio SDK Manager.' }
