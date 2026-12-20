@@ -25,7 +25,6 @@
   latenza/RAM di `MotoNluEngine` e nessuna regressione C7b.4/V7.2.
 - [ ] **Build e banco ESP32-S3** su `debug-gemini` (`ble_nav_transport_nimble`,
   `motion_heading_sensor`, `signal_wifi`) e verifica rapida APK `release`.
-- [ ] Dopo esito positivo: aprire PR `debug-gemini` → `motomap-next`.
 - [ ] Backlog residuo (interventi separati): **M5** (`MotoBLEManager.kt` con
   test mirati di riconnessione), **M6** (`payload.size <= 0xFFFF` in
   `MotoBLEProtocolCodec.kt`), **A5** (sicurezza/MITM BLE NimBLE), **B4**
