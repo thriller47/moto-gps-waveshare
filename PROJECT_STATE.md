@@ -2,6 +2,73 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**20/12/2026 — Branch `debug-gemini` pronto per test su strada (audit + fix MN08a/build/runtime).**
+Derivato da `motomap-next` (`a090386`), HEAD attuale `5e5210fa` (`[skip ci]`,
+nessuna Action avviata, `motomap-next` e `valhalla` invariati).
+Correzioni applicate su `debug-gemini`:
+- **MotoMap Next / Mappe**: `Mn08Shadow.kt` (`8c219d0`, `800cf81`: bounds
+  stretti allineati a `mn06.cpp`, validazione `nodeIds > 0` e coordinate in
+  `mn08Legacy`, `IllegalArgumentException` per singolo campione senza spegnere
+  l'observer, preflight riordinato abilitazione → presenza file → metadati
+  SQLite → SHA-256 delta/TAR → open engine → rotazione log);
+  `HybridMapRepository.kt` (`e5148fd`: parsing v4 strict a triple esplicite,
+  `v4DedupKey` unificata tra ZIP e file sciolti, lettura ZIP limitata a 5 MiB,
+  `roundToInt()`/`isFinite()`, regex precompilata); `MotomapPackImporter.kt`
+  (`40ccfd2`: rifiuto tile duplicate nello ZIP e fallback basename vuoto).
+- **Build / CI / JNI**: `build.gradle.kts` (`84d31ab`: rebuild MN06 opt-in via
+  `-PmotoMn06Enabled=true`, default su bundle frozen `0.6.6-moto-abbd278e` senza
+  fallback a `0.6.6` ufficiale, dipendenze allineate al POM `core-ktx:1.13.1`,
+  `valhalla-models*:0.6.0`, rimosso duplicato `osrm-openapi` e override
+  `kotlin-stdlib:2.2.10`); `moto-android.ps1` (`5b15bd3`: switch `-Mn06`);
+  `CMakeLists.txt` (`df5eddd`) + rimozione `moto_ble_protocol_bridge.cpp`
+  (`5e5210fa`, **A3** chiuso dopo verifica runtime); `project-build.yml`
+  (`a80326a`: filtro `scripts/diagnostics/motomap_next/**` e pulizia branch
+  obsoleti, senza attivare CI automatica su push).
+- **Runtime Android / UI / NLU**: `LocationForegroundService.kt` (`0003d5b`,
+  `d202066`: flag `hasGpsFix` post-boot e `stopSelf()`/`START_NOT_STICKY` solo
+  su `SecurityException` o `ForegroundServiceStartNotAllowedException`);
+  `MotoNluEngine.kt` (`c0cc952`: `AutoCloseable`, cache tokenizer e
+  `OrtSession`, rimozione file corrotto prima del rename); `C7SpeechHypotheses.kt`
+  (`97538f8`: regex precompilate); `C7AndroidBridge.kt` (`c0d7e84`: cast safe
+  con `Clarify("invalid_draft_schema")`); `C7Parser.kt` (`5013914`: cache regex,
+  errore `location_budget_not_supported` preservato, supporto ordine italiano
+  `"a <luogo> per <servizio>"`); `RenderTxPolicy.kt` (`b8fe502`: codec
+  validatore riutilizzato); `moto_render_scene_bridge.cpp` (`4991381`:
+  `normalize_heading()` in `[0, 360)`); `FullNavigationOffload.kt` (`1060272`,
+  `e48c94d`: rimossi due check ridondanti `snapshot != null`).
+- **Firmware ESP32-S3** (da compilare/provare a banco):
+  `ble_nav_transport_nimble.h/.cpp` (`aadd95b`, `966cc24`: flag
+  `pending_tx_reset_` se `tx_mutex_` è occupato al cambio epoca/sessione e
+  nota esplicita su `encrypted_` con `CONFIG_BT_NIMBLE_SECURITY_ENABLE=n`);
+  `motion_heading_sensor.cpp` (`e189956`: reset `started_` su errore init,
+  check `std::isfinite`, `ESP_ERROR_CHECK_WITHOUT_ABORT` in re-init);
+  `signal_wifi.cpp` (`d74edeb`: gestione `WIFI_EVENT_STA_CONNECTED` e `zeroize()`
+  `volatile` della password).
+
+Verifiche eseguite localmente (`e48c94d2`):
+- Build Android `debug` e `release` verdi (dopo fix `d202066` su
+  `LocationForegroundServiceTest`).
+- Suite `com.motogps.android.ai.C7*` verde (inclusi i 128 casi frozen di
+  `C7FrozenReplayTest`).
+- Smartphone con `MN08a` attivo: Android OK, connessione BLE OK, navigazione OK.
+- Log `mn08-shadow.jsonl` / `mn08-shadow.previous.jsonl` da fermo:
+  - `preflight` → `ready` in `2948 ms` (precedente `3105 ms`), SHA-256 ok,
+    rotazione log verificata, nuovo campo `dropped_invalid: 0`.
+  - `10` campioni correnti (`1` `android`, `9` `ble_context`) + `2` precedenti:
+    `legacy_unidentified: 0`, `legacy_invalid: 0`, `only_legacy: 0`,
+    `only_next: 0`, `direct_exact: true` (4/4 audit), nessun `stopped`.
+  - `ble_context` (`10000×10000` E6, 257 segmenti): cold `initial` `21,28 ms`,
+    warm `hit` `0,77–2,61 ms` (`loads: 0`, `wire_bytes: 0`) vs legacy
+    `3,50–6,11 ms`.
+  - `android` (`37790×26980` E6, 1123 segmenti): cold `initial` `100,67 ms`
+    (`native_ms: 32,35 ms`, `membership_ms: 15,63 ms`, `43,8 KB`) vs legacy
+    `2,90 ms` (tile cache RAM calda). `dropped_busy: 5` atteso da single-slot
+    `Mn08Slot` senza coda.
+
+**Prossimo:** test su strada con `debug-gemini -Mn06` (campioni in movimento
+`incremental` / `adaptive_refill`, parità live, `dropped_invalid`,
+`MotoNluEngine` latenza/RAM), build/banco ESP32-S3 su `debug-gemini` e smoke
+test APK release; poi eventuale PR `debug-gemini` → `motomap-next`.
 **20/12/2026 — Manutenzione MotoMap Next + C7b.4.**
 Base `7bc80ed` (manuale operativo consolidato). Quattro warning di codice
 rimosse le cause: assets AGP tramite `directories`, due condizioni menu
