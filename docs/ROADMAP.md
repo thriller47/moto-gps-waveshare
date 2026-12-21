@@ -261,6 +261,14 @@ Baseline storica pre-K/L: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE
 - [ ] Misurare autonomia navigazione/standby/pausa caffè (30 s, timeout 1–30 min); ottimizzare dopo misure. Replay IMU grezzo solo se necessario.
 - Riferimenti: motion_heading_sensor.cpp, motion_heading_axis.hpp, motion_heading_fusion.hpp, phone_nav_bridge.cpp, motion_heading_fusion_tests.cpp.
 
+## Firmware ESP32 — aggiornamenti rinviati (21/12/2026)
+
+Da riprendere più avanti, un aggiornamento alla volta. Mantenere invariati clock, buffer audio e parametri di rendering durante il confronto.
+
+- [ ] **FW01 · Radio, priorità alta.** Valutare [ESP Audio Codec 2.7.0](https://components.espressif.com/components/espressif/esp_audio_codec/changelog) al posto di 2.6.2 per le correzioni MP3 sui pacchetti corti. Verificare a banco per 30 minuti con cambi stazione, interruzione e ripristino dell’hotspot, stop e riavvio. Confrontare errori, underrun, heap interno, blocco libero massimo, PSRAM e riconnessione BLE.
+- [ ] **FW02 · Wi-Fi, priorità media.** Verificare la versione ESP-IDF effettiva di launcher, build e configurazione generata. Provare [5.5.7](https://github.com/espressif/esp-idf/releases/tag/v5.5.7) nella serie 5.5.x e confrontare disconnessioni e ripresa dello streaming a parità di codec.
+- [ ] **FW03 · Grafica, priorità bassa.** Verificare l’uso dei font binari e la configurazione di GIF, MEMFS e caricamento in RAM. Valutare [LVGL 9.6.1](https://github.com/lvgl/lvgl/releases/tag/v9.6.1) aggiornando insieme il sottomodulo condiviso e il manifest. Verificare il simulatore Web e confrontare fluidità, memoria e resa grafica su ESP32.
+
 ## P2 — Servizi lungo rotta e Garage/GPX
 
 - [x] Photon offline/online carburante, ristorazione, bar/caffè, hotel; offline-ai prima selezione servizi AI su geometria preliminare e nei giri.
