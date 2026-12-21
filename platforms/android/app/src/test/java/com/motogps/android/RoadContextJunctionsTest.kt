@@ -116,9 +116,9 @@ class RoadContextJunctionsTest {
         assertEquals(90, analysis.graphSelectedEdges)
         assertNotNull(analysis.focus)
         assertEquals(12, analysis.focus!!.members.size)
-        assertTrue(analysis.focus!!.osmTagged)
-        assertEquals(4, analysis.focus!!.distinctExitBranches)
-        assertTrue(analysis.focus!!.ring.points.first() == analysis.focus!!.ring.points.last())
+        assertTrue(analysis.focus.osmTagged)
+        assertEquals(4, analysis.focus.distinctExitBranches)
+        assertTrue(analysis.focus.ring.points.first() == analysis.focus.ring.points.last())
     }
 
     @Test fun singleWayRingIsSelectedWithRealExits() {
@@ -320,9 +320,9 @@ class RoadContextJunctionsTest {
         assertTrue(analysis.qualified >= 2)
         assertEquals(ring, analysis.focus?.ring)
         assertTrue(analysis.focus!!.gpsDistanceM < 35.0)
-        assertTrue(analysis.focus!!.forwardRouteAlongM < 35.0)
+        assertTrue(analysis.focus.forwardRouteAlongM < 35.0)
         assertEquals(setOf(2L, 3L),
-            analysis.focus!!.exits.mapNotNull { it.osmWayId }.toSet())
+            analysis.focus.exits.mapNotNull { it.osmWayId }.toSet())
     }
 
 
