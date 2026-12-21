@@ -297,7 +297,20 @@ internal object OfflinePhotonPlaceSearch {
         }
     }
 
-    /** An installed index always takes priority over the remote Photon service. */
+    /** A possible street in the destination town vetoes the shorthand waypoint. */
+    internal fun c7StreetConflict(context: Context, town: String, suffix: String): Boolean {
+        val match = tokenize("via $suffix $town")
+        if (match.isEmpty()) return true
+        return withReadOnlyDb(context) { db ->
+            db.rawQuery("""
+                SELECT 1 FROM places_fts JOIN places p ON p.id=places_fts.docid
+                 WHERE places_fts MATCH ?
+                   AND (lower(p.kind) IN ('street','house') OR length(p.street)>0)
+                 LIMIT 1
+            """.trimIndent(), arrayOf(match)).use { it.moveToFirst() }
+        }
+    }
+
     /** Bare C7 names must be unique whole settlement names in the local index.
      * Never choose by GPS bias, fuzzy ranking, or online fallback. */
     internal fun exactC7Locality(context: Context, query: String): PlaceSearchResult? {
@@ -317,11 +330,8 @@ internal object OfflinePhotonPlaceSearch {
             """.trimIndent(), arrayOf(match), null, rows)
         }
         if (rows.size >= 20001) return null
-        val exact = rows.filter {
-            PhotonOfflineRanking.normalize(it.name) == normalized &&
-                it.lat in -90.0..90.0 && it.lon in -180.0..180.0
-        }.distinctBy { listOf(it.name,it.city,it.region,it.lat,it.lon) }
-        return toPlaceSearchResults(exact).singleOrNull()
+        val unique = PhotonOfflineRanking.uniqueSettlement(normalized, rows) ?: return null
+        return toPlaceSearchResults(listOf(unique)).single()
     }
 
     fun search(context: Context, query: String, gps: Pair<Double, Double>?,
@@ -669,6 +679,18 @@ internal object PhotonOfflineRanking {
     internal val primarySettlementKinds = setOf("city", "town", "municipality")
     internal val secondarySettlementKinds = setOf("village", "locality")
     private val roadKinds = setOf("street", "house")
+
+    /** Prefer the same settlement tier as manual search, never pick by row order. */
+    fun uniqueSettlement(normalized: String, rows: List<Candidate>): Candidate? {
+        val exact = rows.filter {
+            normalize(it.name) == normalized && it.lat in -90.0..90.0 && it.lon in -180.0..180.0
+        }
+        val primary = exact.filter { it.kind.lowercase(Locale.ROOT) in primarySettlementKinds }
+        val tier = primary.ifEmpty {
+            exact.filter { it.kind.lowercase(Locale.ROOT) in secondarySettlementKinds || it.kind.equals("hamlet",true) }
+        }
+        return tier.distinctBy { listOf(it.city,it.region,it.lat,it.lon) }.singleOrNull()
+    }
 
     fun normalize(text: String): String {
         val folded = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFKD)

@@ -56,48 +56,46 @@ internal class Mn08Slot {
     fun release(){busy.set(false)}
 }
 
-/** Read-only laboratory observer. The legacy list is freshly created by the repository
- * and is never mutated here. All hashing, DB/JNI, comparison and disk writes run
- * on one background worker with a separate native reader, never on the routing actor. */
+/** MN09 debug. Existing entry point retained for application startup. */
 internal object Mn08Shadow {
     private const val SHA="5deea9567028added7884db3574689c2017f9823a5ac57312a49736fc8f141f3"
     private const val MAX=1800
-    private val slot=Mn08Slot()
+    private val gate=Mn09Gate()
+    private val inFlight=List(2){AtomicBoolean()}
+    private lateinit var forceV4: File
     private val started=AtomicBoolean()
-    private val droppedInvalid=AtomicLong()
     @Volatile var ready=false
         private set
     private val worker=Executors.newSingleThreadExecutor()
     private var provider: Mn06Provider?=null
     private var caches: List<MnMotionCache> = emptyList()
-    private var members: List<MnMembershipCache> = emptyList()
     private var report: File?=null
     private lateinit var disabledMarker: File
     private lateinit var tar: File
     private lateinit var delta: File
     private var stamps=emptyList<Pair<Long,Long>>()
     private var samples=0
-    private val perSource=IntArray(2)
 
     fun init(context: Context) {
-        // 1. Verify shadow observer is enabled for this build/ABI and not opted out.
+        // 1. Verify Next reader is enabled for this build/ABI and not opted out.
         if(!BuildConfig.MN06_ENABLED || Build.SUPPORTED_ABIS.firstOrNull()!="arm64-v8a" ||
             !started.compareAndSet(false,true)) return
         try {
             val ext=context.getExternalFilesDir(null) ?: return
             val root=File(ext,"motomap-next")
             disabledMarker=File(root,"mn08-shadow.disabled")
-            if(disabledMarker.exists()) return
+            forceV4=File(root,"mn09-v4")
+            if(disabled()) { Log.i("MN09","V4 manual");return }
             val trial=File(root,"valhalla_tiles.tar")
             tar=if(trial.isFile)trial else File(ext,"routing/valhalla_tiles.tar")
             delta=File(root,MnFormat.COMPACT.dbName)
             // 2. Verify archives exist BEFORE creating/rotating logs or hashing the 1.9 GB TAR.
             if(!tar.isFile || !delta.isFile) {
-                Log.i("MN08Shadow","Archives absent; shadow observer skipped")
+                Log.i("MN09","Archives absent; Next reader skipped")
                 return
             }
             if(!root.isDirectory) check(root.mkdirs())
-            val reportFile=File(root,"mn08-shadow.jsonl")
+            val reportFile=File(root,"mn09.jsonl")
             worker.execute {
                 try {
                     Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
@@ -112,26 +110,28 @@ internal object Mn08Shadow {
                     val p=Mn06Provider.open(tar,delta,MnFormat.COMPACT)
                     provider=p
                     checkUnchanged()
-                    members=List(2){MnMembershipCache()}
-                    caches=List(2){i->MnMotionCache({q->
-                        val x=p.queryStructured(q,members[i])
-                        MnMotionLoad(x.keys,x.wireBytes,x.nativeMs,x.membershipMs)
-                    },adaptive=true)}
+                    val members=MnMembershipCache(16384)
+                    caches=List(2){MnMotionCache({q->
+                        val x=p.queryStructured(q,members)
+                        MnMotionLoad(x.keys,x.wireBytes,x.nativeMs,x.membershipMs,
+                            x.parseMs,x.graphMergeMs,x.replacementSqlOtherMs,x.replacementGeometryMs)
+                    },adaptive=true,directional=true)}
                     // 6. Only after preflight succeeds, rotate logs and publish the new session.
                     if(reportFile.exists()) {
-                        val previous=File(root,"mn08-shadow.previous.jsonl")
+                        val previous=File(root,"mn09.previous.jsonl")
                         if(previous.exists()) check(previous.delete())
                         check(reportFile.renameTo(previous))
                     }
                     report=reportFile
-                    row(JSONObject().put("event","preflight").put("version","MN08a"))
+                    row(JSONObject().put("event","preflight").put("version","MN09")
+                        .put("started_ms",System.currentTimeMillis()))
                     row(JSONObject().put("event","ready").put("tar_sha256",Mn06Provider.TAR)
                         .put("delta_sha256",SHA).put("preflight_ms",ms(start)))
                     ready=true
                 } catch(e: Exception) { stop("preflight",e) }
                   catch(e: LinkageError) { stop("preflight",e) }
             }
-        } catch(e: Exception) { Log.w("MN08Shadow","Initialization skipped",e) }
+        } catch(e: Exception) { Log.w("MN09","Initialization skipped",e) }
     }
 
     private fun validateMetadata(deltaFile: File, format: MnFormat) {
@@ -174,76 +174,116 @@ internal object Mn08Shadow {
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
     private fun ms(start: Long)=(System.nanoTime()-start)/1e6
-    private fun row(o: JSONObject) { report?.appendText(o.toString()+"\n") }
+    @Synchronized private fun row(o: JSONObject) {
+        report?.appendText(o.toString()+"\n")
+    }
 
-    fun offer(source: String,w: Int,s: Int,e: Int,n: Int,roads: List<MapRoadSegment>,legacyMs: Double) {
-        if(!ready) return
-        val i=when(source) { "android"->0; "ble_context"->1; else->return }
-        // Match strict bounds enforced by mn06.cpp and Mn07MotionCache.validNativeBox().
-        if(w>=e || s>=n || w<= -180000000 || e>=180000000 || s<= -90000000 || n>=90000000 ||
-            e.toLong()-w>250000 || n.toLong()-s>250000) return
-        if(!slot.acquire(i,System.nanoTime())) return
-        try {
-            worker.execute {
-                try {
-                    checkUnchanged()
-                    val q=MnBox(w,s,e,n)
-                    val start=System.nanoTime()
-                    val next=caches[i].query(q)
-                    val nextMs=ms(start)
-                    val compareStart=System.nanoTime()
-                    val old=mn08Legacy(roads,q)
-                    val onlyOld=old.keys.count{it !in next.keys}
-                    val onlyNext=next.keys.count{it !in old.keys}
-                    val compareMs=ms(compareStart)
-                    // First and every tenth accepted observation per source.
-                    val audit=perSource[i]%10==0
-                    var directMs: Double?=null
-                    var directExact: Boolean?=null
-                    if(audit) {
-                        val t=System.nanoTime()
-                        val direct=checkNotNull(provider).queryStructured(q)
-                        directMs=ms(t); directExact=direct.keys==next.keys
+    private data class Candidate(val roads:List<MapRoadSegment>,val keys:Set<MnSegmentKey>,
+        val audit:Boolean,val log:JSONObject)
+
+    // Single native owner. The calling repository runs only on Dispatchers.IO.
+    private fun read(i:Int,q:MnBox): Candidate {
+        checkUnchanged()
+        check(!gate.blocked)
+        val audit=gate.audit(i)
+        val start=System.nanoTime()
+        val x=if(i==1)caches[1].queryWithFallback(q,caches[0]) else caches[0].query(q)
+        val cacheMs=ms(start)
+        val roads=mn09Roads(x.keys)
+        val converted=mn08Legacy(roads,q)
+        check(converted.invalid==0 && converted.unidentified==0 && converted.keys==x.keys)
+        val elapsed=ms(start)
+        val log=JSONObject().put("mode",x.mode).put("loads",x.loads)
+            .put("wire_bytes",x.wireBytes).put("native_ms",x.nativeMs)
+            .put("cache_ms",cacheMs).put("next_ms",elapsed).put("convert_check_ms",elapsed-cacheMs)
+            .put("membership_ms",x.membershipMs).put("parse_ms",x.parseMs)
+            .put("graph_merge_ms",x.graphMergeMs).put("repl_sql_ms",x.replacementSqlOtherMs)
+            .put("repl_geom_ms",x.replacementGeometryMs)
+            .put("next_keys",x.keys.size).put("next_roads",roads.size)
+        if(audit && roads.isNotEmpty()){
+            val t=System.nanoTime()
+            val direct=checkNotNull(provider).queryStructured(q)
+            check(direct.keys==x.keys) { "cache_parity" }
+            log.put("direct_exact",true).put("direct_ms",ms(t))
+        }
+        checkUnchanged()
+        return Candidate(roads,x.keys,audit,log)
+    }
+
+    private fun disabled()=disabledMarker.exists() || forceV4.exists()
+
+    fun select(source:String,w:Int,s:Int,e:Int,n:Int,legacy:()->List<MapRoadSegment>):List<MapRoadSegment> {
+        val i=when(source) { "android"->0; "ble_context"->1; else->return legacy() }
+        if(!ready || android.os.Looper.myLooper()==android.os.Looper.getMainLooper()) return legacy()
+        val start=System.nanoTime()
+        val q=MnBox(w,s,e,n)
+        val old by lazy(LazyThreadSafetyMode.NONE) { legacy() }
+        fun done(reason:String,log:JSONObject=JSONObject(),roads:List<MapRoadSegment>?=null):List<MapRoadSegment>{
+            val selected=roads ?: old
+            try {
+                synchronized(this) {
+                    if(samples<MAX) {
+                        row(log.put("event","sample").put("seq",samples+1).put("source",source)
+                            .put("elapsed_s",android.os.SystemClock.elapsedRealtime()/1000)
+                            .put("width_e6",e-w).put("height_e6",n-s)
+                            .put("selected",if(roads==null)"v4" else "next")
+                            .put("reason",reason).put("roads",selected.size).put("total_ms",ms(start)))
+                        samples++
+                        if(samples==MAX) row(JSONObject().put("event","log_cap").put("samples",samples))
                     }
-                    checkUnchanged()
-                    samples++;perSource[i]++
-                    row(JSONObject().put("event","sample").put("seq",samples)
-                        .put("source",source).put("source_seq",perSource[i])
-                        .put("elapsed_s",android.os.SystemClock.elapsedRealtime()/1000)
-                        .put("width_e6",e-w).put("height_e6",n-s)
-                        .put("legacy_ms",legacyMs).put("next_ms",nextMs).put("compare_ms",compareMs)
-                        .put("legacy_roads",roads.size).put("legacy_keys",old.keys.size)
-                        .put("legacy_unidentified",old.unidentified).put("legacy_invalid",old.invalid)
-                        .put("next_keys",next.keys.size).put("only_legacy",onlyOld).put("only_next",onlyNext)
-                        .put("mode",next.mode).put("loads",next.loads).put("wire_bytes",next.wireBytes)
-                        .put("native_ms",next.nativeMs).put("membership_ms",next.membershipMs)
-                        .put("retained",next.retainedKeys).put("direct_ms",directMs ?: JSONObject.NULL)
-                        .put("direct_exact",directExact ?: JSONObject.NULL)
-                        .put("dropped_busy",slot.droppedBusy.get()).put("dropped_throttle",slot.droppedThrottle.get())
-                        .put("dropped_invalid",droppedInvalid.get()))
-                    if(directExact==false) stop("cache_parity",null)
-                    else if(samples>=MAX) stop("sample_cap",null)
-                } catch(ex: IllegalArgumentException) {
-                    // An isolated invalid sample must not permanently disable the shadow observer.
-                    val dropped=droppedInvalid.incrementAndGet()
-                    Log.w("MN08Shadow","Invalid sample skipped ($dropped)",ex)
-                } catch(ex: Exception) { stop("sample",ex) }
-                  catch(ex: LinkageError) { stop("sample",ex) }
-                finally { slot.release() }
+                }
+            } catch(ex:Exception){
+                gate.block()
+                Log.w("MN09","Log failed, reverting to V4",ex)
+                return old
             }
-        } catch(ex: Exception) { slot.release(); ready=false; Log.w("MN08Shadow","Observer unavailable",ex) }
+            return selected
+        }
+        if(gate.blocked) return done("blocked")
+        if(disabled()) return done("manual")
+        if(!inFlight[i].compareAndSet(false,true)) return done("busy")
+        try {
+            val result=try {
+                worker.submit<Candidate>{read(i,q)}.get(250,java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch(_:java.util.concurrent.TimeoutException) {
+                gate.block()
+                return done("timeout")
+            } catch(_:InterruptedException) {
+                gate.block()
+                Thread.currentThread().interrupt()
+                return done("interrupted")
+            } catch(ex:Exception) {
+                gate.block()
+                val cause=ex.cause ?: ex
+                Log.w("MN09","V4 fallback",cause)
+                return done(if(cause.message=="cache_parity")"cache_parity" else "reader_error",
+                    JSONObject().put("error",cause.javaClass.simpleName))
+            }
+            val log=result.log
+            if(result.roads.isEmpty()) return done("empty",log)
+            var exact:Boolean?=null
+            if(result.audit) {
+                val t=System.nanoTime()
+                val roads=old
+                log.put("legacy_ms",ms(t))
+                val ref=mn08Legacy(roads,q)
+                exact=ref.invalid==0 && ref.unidentified==0 && ref.keys==result.keys
+                log.put("legacy_exact",exact).put("legacy_keys",ref.keys.size)
+                    .put("legacy_invalid",ref.invalid).put("legacy_unidentified",ref.unidentified)
+                    .put("only_legacy",ref.keys.count { it !in result.keys })
+                    .put("only_next",result.keys.count { it !in ref.keys })
+            }
+            if(disabled()) return done("manual",log)
+            try { checkUnchanged() } catch(_:Exception){ gate.block();return done("input_changed",log) }
+            val reason=gate.decide(i,exact)
+            return done(reason,log,result.roads.takeIf { reason=="next" })
+        } finally { inFlight[i].set(false) }
     }
 
     private fun stop(reason: String,error: Throwable?) {
         ready=false
-        try {
-            row(JSONObject().put("event","stopped").put("reason",reason)
-                .put("samples",samples).put("error",error?.javaClass?.simpleName ?: "")
-                .put("dropped_busy",slot.droppedBusy.get()).put("dropped_throttle",slot.droppedThrottle.get())
-                .put("dropped_invalid",droppedInvalid.get()))
-        } catch(_: Exception) {}
-        Log.w("MN08Shadow","Stopped: "+reason,error)
-        caches=emptyList();members=emptyList()
+        Log.w("MN09","V4 fallback: "+reason,error)
+        caches=emptyList()
         try { provider?.close() } catch(_: Exception) {} finally { provider=null;worker.shutdown() }
     }
 }

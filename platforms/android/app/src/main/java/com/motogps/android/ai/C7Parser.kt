@@ -18,6 +18,7 @@ internal object C7Parser {
     private val andRegex = Regex(" e ")
     private val articlePrefixRegex = Regex("^(?:un|una|il|la|del|della) ")
     private val gerundClauseRegex = Regex("""\b\p{L}{4,}(?:ndoci|ndosi) (?:per )?""")
+    private val stopEvidence = Regex("""(?:${G.SERVICE_WORD}|\b(?:${G.STOP_VERBS})\b|^(?:a|ad|in|presso|al|alla|alle|allo|agli|ai) .+ per .+)""")
     private val nextLastRegex = Regex(" (?:e poi|poi) ")
     private val courtesyPrefixRegex = Regex("^(?:per favore|moto chat|senti) ")
     private fun cachedRegex(p:String):Regex = regexCache.getOrPut(p){Regex(p)}
@@ -72,7 +73,7 @@ internal object C7Parser {
     private fun stopCategory(phrase:String):String =
         G.SERVICES[phrase] ?: when {
             full("mangiare(?: qualcosa| un boccone)?|pranzare|cenare",phrase)!=null -> "food"
-            full("fare (?:benzina|rifornimento|il pieno)",phrase)!=null -> "fuel"
+            full("(?:fare|far|faccio) (?:benzina|rifornimento|il pieno)",phrase)!=null -> "fuel"
             full("(?:prendere|bere) (?:un |il )?(?:caffe|espresso)",phrase)!=null -> "coffee"
             else -> throw Rejected("unknown_stop_purpose")
         }
@@ -122,11 +123,13 @@ internal object C7Parser {
             need(w.first() !in setOf("a","ad","in","da","per","e","o","poi","con","verso","al","alla","allo","ai","agli","alle","un","una","uno")&&w.last() !in G.EDGE,"dangling_connector")
             need(search(G.BAD_NAME,x)==null&&search(G.RESIDUAL,x)==null,"query_contains_residual_command")
             need(search(G.CONJ,x)==null,"ambiguous_query_conjunction")
-            // A reflexive gerund followed by a complete service clause cannot
-            // be part of a place query. Do not repair it here: request an
-            // authentic STT alternative or clarify.
+            // The marker may be mistranscribed. At this stage the locality
+            // has not been masked yet, so service() alone misses named stops.
+            // Reject the whole query before geocoding. Only STT can supply
+            // a replacement, and that hypothesis must pass the normal parser.
             need(gerundClauseRegex.findAll(x).none { m ->
-                runCatching { service(x.substring(m.range.last + 1), true) }.isSuccess
+                val tail = x.substring(m.range.last + 1)
+                stopEvidence.containsMatchIn(tail) || runCatching { service(tail,true) }.isSuccess
             }, "unresolved_stop_clause")
             need(head(G.SERVICE_WORD,x)==null,"service_is_not_place")
             need(search("\\b(?:tra|fra)\\b",x)==null,"query_contains_timing")
@@ -151,13 +154,15 @@ internal object C7Parser {
         parts.add(cur to b);need(!last||parts.size>=2,"missing_then_destination")
         parts.forEachIndexed{i,(x,y)->v.add(if(last&&i==parts.lastIndex)"DESTINATION" else "WAYPOINT",x,y)}
     }
+    private const val plainStopForbidden =
+        """\b(?:a|ad|per|via|presso|in|con|e|o|poi|prima|dopo|tra|fra|meta|strada|percorso|tragitto|fare|prendere|bere|mangiare|pranzare|cenare|massimo|minuti|km|sosta|pausa|tappa)\b"""
     private fun extract(v:View){
         val s=v.s;var a=head("(?:per favore|moto chat|senti) ",s)?.range?.last?.plus(1)?:0
         var b=s.length;if(s.endsWith(" per favore"))b-=11
         b=a+prefs(s.substring(a,b)).first.length
         var body=s.substring(a,b)
         head(G.EDIT_ADD,body)?.let{v.add("WAYPOINT",a+it.range.last+1,b);return}
-        full("(?:aggiungi|inserisci) (.+) (?:come tappa|tra le tappe)",body)?.let{val r=it.groups[1]!!.range;v.add("WAYPOINT",a+r.first,a+r.last+1);return}
+        full(G.EDIT_SUFFIX+"(.+) (?:come tappa|tra le tappe)",body)?.let{val r=it.groups[1]!!.range;v.add("WAYPOINT",a+r.first,a+r.last+1);return}
         head(G.EDIT_REPLACE,body)?.let{v.add("DESTINATION",a+it.range.last+1,b);return}
         head(G.DIRECT,body)?.let{v.add("DESTINATION",a+it.range.last+1,b);return}
         head(G.LOOP,body)?.let{m->
@@ -170,10 +175,30 @@ internal object C7Parser {
             try{service(tail,true)}catch(e:Rejected){
                 if(e.message=="location_budget_not_supported") throw e
                 val purpose="(?:"+G.STOP_VERBS+"|"+G.ARTICLE+G.SERVICE+")"
-                val locRange=full(G.ARTICLE+"("+G.SERVICE+") (?:a|ad|in|presso) (.+)",tail)?.groups?.get(2)?.range
+                val locRange=full(purpose+" (?:a|ad|in|presso) (.+)",tail)?.groups?.get(1)?.range
                     ?: full("(?:a|ad|in|presso) (.+) per "+purpose,tail)?.groups?.get(1)?.range
-                    ?: throw Rejected("service_tail")
-                v.add("STOP_LOCATION",a+stop.range.last+1+locRange.first,a+stop.range.last+1+locRange.last+1)
+                val start=a+stop.range.last+1
+                if(locRange!=null) {
+                    v.add("STOP_LOCATION",start+locRange.first,start+locRange.last+1)
+                } else {
+                    // Every item must repeat the locality preposition. Keep original offsets.
+                    need(!stop.value.endsWith(" per "),"service_tail")
+                    var offset=0
+                    fun addStop(end:Int) {
+                        val item=tail.substring(offset,end)
+                        val place=full("(?:a|ad) ([a-z]+(?: [a-z]+){0,5})",item)?.groups?.get(1)
+                            ?: throw Rejected("service_tail")
+                        need(search(G.SERVICE_WORD,place.value)==null &&
+                            search(plainStopForbidden,place.value)==null,"service_tail")
+                        v.add("WAYPOINT",start+offset+place.range.first,start+end)
+                    }
+                    if(tail.startsWith("prima ")) offset="prima ".length
+                    cachedRegex(G.PLAIN_JOIN).findAll(tail).forEach {
+                        addStop(it.range.first)
+                        offset=it.range.last+1
+                    }
+                    addStop(tail.length)
+                }
             }
             b=a+stop.range.first;body=s.substring(a,b)
             // Preferences can end the route clause immediately before the stop.
@@ -181,6 +206,13 @@ internal object C7Parser {
             b=a+body.length
         }
         if(body.startsWith("prima ")){chain(v,a+6,b,true);return}
+        full("passiamo (?:da|per) (.+?) per andare (?:a|ad|in) (.+)",body)?.let { match ->
+            listOf("WAYPOINT","DESTINATION").forEachIndexed { index,role ->
+                val r=match.groups[index+1]!!.range
+                v.add(role,a+r.first,a+r.last+1)
+            }
+            return
+        }
         val h=head(G.HEAD,body);val start=a+(h?.range?.last?.plus(1)?:0);val w=search(G.WAY,body)
         need(h!=null||w!=null,"explicit_route_anchor_required")
         if(w!=null){need(a+w.range.first>start,"missing_destination");v.add("DESTINATION",start,a+w.range.first);chain(v,a+w.range.last+1,b)}
@@ -191,25 +223,35 @@ internal object C7Parser {
         val (s,p)=prefs(cleaned)
         val d=slots.getValue("D");val w=slots.getValue("W");val z=slots.getValue("S")
         val empty=slots.values.all{it.isEmpty()}
-        fun cat(m:MatchResult)=G.SERVICES.getValue(m.groupValues[1])
+        full("dove (?:posso )?("+G.STOP_VERBS+"|far(?:e)? (?:benzina|rifornimento|il pieno)|faccio (?:benzina|rifornimento|il pieno)) "+G.NEARBY,s)?.let {
+            need(p.isEmpty()&&empty,"nearby_conflict")
+            return mapOf("kind" to "nearby_service","category" to stopCategory(it.groupValues[1]))
+        }
+        fun cat(m:MatchResult)=if(m.groupValues[1]=="posto per mangiare") "food" else G.SERVICES.getValue(m.groupValues[1])
         fun kind(k:String,vararg fields:Pair<String,Any>)=mapOf("kind" to k,*fields)
-        full("(?:cerca|trova|trovami|cerco|mi serve) "+G.ARTICLE+"("+G.SERVICE+")(?: (?:qui vicino|vicino a me|in zona|nei dintorni|nelle vicinanze|in questa zona|qui intorno))?",s)?.let{
+        val nearby=full(G.POI_REQUEST+" "+G.NEARBY,s)
+            ?:full(G.SEARCH+" "+G.ARTICLE+"("+G.POI+")",s)
+        nearby?.let{
             need(p.isEmpty()&&empty&&cat(it)!="viewpoint","nearby_conflict");return kind("nearby_service","category" to cat(it))}
-        full("(?:cerca|trova|trovami|cerco) "+G.ARTICLE+"("+G.SERVICE+") "+G.NEAR_ANCHOR+" @d@",s)?.let{need(p.isEmpty()&&cat(it)!="viewpoint"&&d.size==1,"named_anchor_conflict");return kind("service_near_anchor","category" to cat(it),"destination" to d.single())}
-        full("(?:cerca|trova|trovami|cerco) "+G.ARTICLE+"("+G.SERVICE+") (?:a|ad|in) @d@",s)?.let{need(p.isEmpty()&&cat(it)!="viewpoint"&&d.size==1,"destination_service_preferences");return kind("service_at_destination","category" to cat(it),"destination" to d.single())}
-        if(full(G.EDIT_ADD+"@w@|(?:aggiungi|inserisci) @w@ (?:come tappa|tra le tappe)",s)!=null){need(p.isEmpty()&&w.size==1,"edit_preferences");return kind("add_place","place" to w.single())}
+        full(G.POI_REQUEST+" "+G.NEAR_ANCHOR+" @d@",s)?.let{need(p.isEmpty()&&cat(it)!="viewpoint"&&d.size==1,"named_anchor_conflict");return kind("service_near_anchor","category" to cat(it),"destination" to d.single())}
+        full(G.POI_REQUEST+" (?:a|ad|in) @d@",s)?.let{need(p.isEmpty()&&cat(it)!="viewpoint"&&d.size==1,"destination_service_preferences");return kind("service_at_destination","category" to cat(it),"destination" to d.single())}
+        if(full(G.EDIT_ADD+"@w@|"+G.EDIT_SUFFIX+"@w@ (?:come tappa|tra le tappe)",s)!=null){need(p.isEmpty()&&w.size==1,"edit_preferences");return kind("add_place","place" to w.single())}
         if(full("(?:"+G.EDIT_REPLACE+")@d@",s)!=null){need(p.isEmpty()&&d.size==1,"edit_preferences");return kind("replace_destination","destination" to d.single())}
         full(G.LOOP+"(.+?)(?: ("+G.WAY_CHAIN+"))?",s)?.let{
             val q=quantity(it.groupValues[1])?:throw Rejected("loop_target")
             need(q.second in (if(q.first=="km")30..300 else 30..480),"loop_range")
             return kind("round_trip","target_unit" to q.first,"target" to q.second,"waypoints" to w,"preferences" to p)
         }
-        val marker=search(G.STOP_MARK,s);val srv=marker?.let{service(s.substring(it.range.last+1),true)}
+        val marker=search(G.STOP_MARK,s)
+        val srv=marker?.let {
+            val tail=s.substring(it.range.last+1)
+            if(full("(?:prima )?(?:a|ad) @w@(?: e(?: poi)? (?:a|ad) @w@)*",tail)!=null && w.isNotEmpty()) null else service(tail,true)
+        }
         val (route, beforeStopPrefs)=if(marker==null) s to emptyMap<String,Any>()
             else prefs(s.substring(0,marker.range.first))
         need(beforeStopPrefs.keys.none { it in p }, "duplicate_or_conflicting_preference")
         val routePrefs=beforeStopPrefs+p
-        if(full(G.ROUTE_HEAD+"@d@(?: "+G.WAY_CHAIN+")?",route)!=null||full("prima @w@(?: e poi @w@)* (?:e )?poi @d@",route)!=null){
+        if(full("passiamo (?:da|per) @w@ per andare (?:a|ad|in) @d@",route)!=null||full(G.ROUTE_HEAD+"@d@(?: "+G.WAY_CHAIN+")?",route)!=null||full("prima @w@(?: e poi @w@)* (?:e )?poi @d@",route)!=null){
             need(d.size==1,"destination_required")
             val out=kind("new_route","destination" to d.single(),"waypoints" to w,"preferences" to routePrefs).toMutableMap()
             if(srv!=null){

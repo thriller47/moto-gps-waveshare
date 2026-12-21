@@ -23,6 +23,19 @@ internal object C7SpeechHypotheses {
             reflexiveGerundRegex.matches(token.value)
     }
 
+    // Compare the entire utterance after contracting only the preposition
+    // at the start of the parsed stop name. Never synthesize a hypothesis.
+    private val articles = mapOf("la" to "alla", "il" to "al", "lo" to "allo",
+        "i" to "ai", "gli" to "agli", "le" to "alle", "l" to "all")
+
+    private fun sameStopContraction(primary: String, alternative: String, result: C7Parser.Result): Boolean {
+        val span = result.querySpans.singleOrNull { it.role == "STOP_LOCATION" } ?: return false
+        if (span.start < 3 || !alternative.substring(0,span.start).endsWith(" a ")) return false
+        val article = span.text.substringBefore(' ', "")
+        val fused = articles[article] ?: return false
+        return alternative.replaceRange(span.start-2,span.start+article.length,fused) == primary
+    }
+
     fun select(hypotheses: List<String>, contextual: Boolean = false): Choice {
         val primary = hypotheses.firstOrNull().orEmpty()
         if (contextual) return Choice(primary, "contextual_primary")
@@ -39,11 +52,16 @@ internal object C7SpeechHypotheses {
         if (semantic.map { it.third.status to it.third.draft }.distinct().size > 1 ||
             valid.any { C7ProfilePolicy.parse(it.first) != null })
             return Choice(primary, "ambiguous_alternatives")
-        val candidate = semantic.firstOrNull { (_, normText, _) ->
-            markerOnlyChange(normPrimary, normText) &&
-                (C7AndroidBridge.proposal(normText, false) as? C7AndroidBridge.Proposal.RouteWithStop)
-                    ?.let { runCatching { C7Runtime.stop(it.pendingStop) }.isSuccess } == true
-        }?.first
-        return if (candidate == null) Choice(primary, "no_safe_alternative") else Choice(candidate, "alternate_stop")
+        for ((text, normText, parsed) in semantic) {
+            val reason = when {
+                markerOnlyChange(normPrimary,normText) -> "alternate_stop"
+                sameStopContraction(normPrimary,normText,parsed) -> "alternate_stop_article"
+                else -> continue
+            }
+            val route = C7AndroidBridge.proposal(normText,false) as? C7AndroidBridge.Proposal.RouteWithStop
+                ?: continue
+            if (C7Runtime.supportedStopSyntax(route.pendingStop)) return Choice(text,reason)
+        }
+        return Choice(primary, "no_safe_alternative")
     }
 }

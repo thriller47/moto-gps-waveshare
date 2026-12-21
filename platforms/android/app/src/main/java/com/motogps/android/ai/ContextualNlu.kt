@@ -24,6 +24,7 @@ sealed interface ContextualRouteCommand {
     fun summary(): String = when (this) {
         is FindStop -> {
             val whenLabel = when (request.timing) {
+                SmartStopWhen.LOCATION -> "entro 5 km dal centro di " + requireNotNull(request.anchor).name
                 SmartStopWhen.SOON -> "appena possibile"
                 SmartStopWhen.TIME -> "tra " + request.value + " minuti di guida"
                 SmartStopWhen.DISTANCE -> "tra " + request.value + " km"

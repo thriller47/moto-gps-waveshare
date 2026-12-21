@@ -4,8 +4,14 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /** Shared search/commit gate. Deltas are marginal versus the same itinerary
- * without this stop, with identical departure and routing preferences. */
+ * via the requested town for named stops, otherwise without this stop. */
 internal object SmartStopBudget {
+    fun centreReached(route: SmartStopRoute, index: Int, centre: StopAnchor): Boolean {
+        if (index !in 0 until route.legs.lastIndex) return false
+        val snap = route.points[route.legs[index].endIndex]
+        return SmartStopRoute.metres(centre.point,snap) <= 500.0
+    }
+
     fun evaluate(
         request: SmartStopRequest,
         baseline: SmartStopRoute,
@@ -14,7 +20,10 @@ internal object SmartStopBudget {
         place: PlaceSearchResult
     ): SmartStopCandidate? {
         request.validate()
-        if (proposed.legs.size != baseline.legs.size + 1 ||
+        val anchor = request.anchor
+        if (anchor != null && !centreReached(baseline,insertAt,anchor)) return null
+        val addedLegs = if (anchor == null) 1 else 0
+        if (proposed.legs.size != baseline.legs.size + addedLegs ||
             insertAt !in 0 until proposed.legs.lastIndex) return null
         val snap = proposed.points[proposed.legs[insertAt].endIndex]
         val maxSnap = if (request.kind == SmartStopKind.VIEWPOINT) 100.0 else 300.0
@@ -25,6 +34,11 @@ internal object SmartStopBudget {
         val arrivalM = proposed.legs.take(insertAt + 1).sumOf { it.distanceM }
         val arrivalS = proposed.legs.take(insertAt + 1).sumOf { it.seconds }
         val desired = when (request.timing) {
+            SmartStopWhen.LOCATION -> {
+                val centre = requireNotNull(request.anchor)
+                if (!centre.contains(place.latitude to place.longitude) || !centre.contains(snap)) return null
+                return SmartStopCandidate(place, insertAt, arrivalM, arrivalS, extraM, extraS, proposed.points)
+            }
             SmartStopWhen.SOON -> 0.0
             SmartStopWhen.TIME -> request.value * 60.0
             SmartStopWhen.DISTANCE -> request.value * 1000.0
@@ -41,7 +55,7 @@ internal object SmartStopBudget {
         return SmartStopCandidate(place, insertAt, arrivalM, arrivalS, extraM, extraS, proposed.points)
     }
 
-    /** Recheck each selected stop against a fresh route without that stop.
+    /** Recheck each selected stop against its fresh reference route.
      * Return only the exact proposed route that passed all checks. */
     fun <T> verified(
         pending: List<PlaceSearchResult>,
@@ -54,7 +68,9 @@ internal object SmartStopBudget {
         val proposed = read(proposal, pending.size + 1)
         pending.forEachIndexed { index, place ->
             val request = place.smartStopRequest ?: return@forEachIndexed
-            val reference = pending.filterIndexed { i, _ -> i != index }
+            val reference = request.anchor?.let { centre ->
+                pending.toMutableList().apply { set(index,centre.waypoint()) }
+            } ?: pending.filterIndexed { i, _ -> i != index }
             val baseline = read(calculate(reference), reference.size + 1)
             val accepted = requireNotNull(evaluate(request, baseline, proposed, index, place)) {
                 "La sosta ${place.name} non rispetta più tempo, distanza o accesso richiesti. Rimuovila e ripeti la ricerca."

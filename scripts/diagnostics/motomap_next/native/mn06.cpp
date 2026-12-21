@@ -8,7 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
-#include <set>
+#include <unordered_set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -36,7 +36,17 @@ static void visit(GraphReader& reader, Box q, Emit&& emit){
   if(q.w>=q.e||q.s>=q.n||q.w<=-180000000||q.e>=180000000||q.s<=-90000000||q.n>=90000000||
      int64_t(q.e)-q.w>250000||int64_t(q.n)-q.s>250000)
     throw std::runtime_error("MN06 invalid/window too large");
-  std::set<U> ids;
+  // MN08c: bound scratch space without rejecting valid duplicate-heavy bins.
+  constexpr size_t max_unique=150000;
+  std::vector<U> ids;
+  auto compact=[&] {
+    std::sort(ids.begin(),ids.end(),[](U a,U b) {
+      const U ta=GraphId(a).tile_base().value, tb=GraphId(b).tile_base().value;
+      return ta!=tb ? ta<tb : a<b;
+    });
+    ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
+    if(ids.size()>max_unique)throw std::runtime_error("MN06 bin reference cap");
+  };
   for(unsigned l=0;l<3;l++){
     double d=l==0?4:l==1?1:.25, bin=d/5;
     int cols=int(360/d);
@@ -48,30 +58,41 @@ static void visit(GraphReader& reader, Box q, Emit&& emit){
       for(int x=std::max(0,x0-1);x<=std::min(maxx,x1+1);x++){
         GraphId id((y/5)*cols+x/5,l,0);auto tile=reader.GetGraphTile(id);
         if(!tile)continue;
-        for(auto e:tile->GetBin((y%5)*5+x%5)){ids.insert(e.value);
-          if(ids.size()>150000)throw std::runtime_error("MN06 bin reference cap");}
+        for(auto e:tile->GetBin((y%5)*5+x%5)){
+          ids.push_back(e.value);
+          if(ids.size()==2*max_unique)compact();
+        }
       }
   }
-  std::set<std::pair<U,U>> seen;
+  compact();
   size_t points=0,records=0;
-  for(U v:ids){
-    GraphId id(v);auto tile=reader.GetGraphTile(id);
-    if(!tile||id.id()>=tile->header()->directededgecount())throw std::runtime_error("MN06 missing edge reference");
-    auto e=tile->directededge(id);
-    if(e->is_shortcut()||e->bss_connection()||unsigned(e->use())>12)continue;
-    if(!seen.emplace(id.tile_base().value,e->edgeinfo_offset()).second)continue;
-    auto info=tile->edgeinfo(e);auto way=info.wayid();if(!way)continue;
-    const auto& s=info.shape();
-    std::vector<XY> xy;xy.reserve(s.size());
-    for(const auto& p:s){
-      if(!std::isfinite(p.lng())||!std::isfinite(p.lat())||std::abs(p.lng())>180||std::abs(p.lat())>90)
-        throw std::runtime_error("MN06 invalid graph coordinate");
-      xy.push_back({int(std::lround(p.lng()*1e6)),int(std::lround(p.lat()*1e6))});
+  std::vector<XY> xy;
+  std::unordered_set<U> seen_offsets;
+  // Offsets are local to one tile. Preserve ascending raw ID within a tile.
+  for(size_t pos=0;pos<ids.size();){
+    const GraphId base=GraphId(ids[pos]).tile_base();
+    auto tile=reader.GetGraphTile(base);
+    if(!tile)throw std::runtime_error("MN06 missing edge reference");
+    seen_offsets.clear();
+    while(pos<ids.size() && GraphId(ids[pos]).tile_base().value==base.value){
+      GraphId id(ids[pos++]);
+      if(id.id()>=tile->header()->directededgecount())throw std::runtime_error("MN06 missing edge reference");
+      auto e=tile->directededge(id);
+      if(e->is_shortcut()||e->bss_connection()||unsigned(e->use())>12)continue;
+      if(!seen_offsets.insert(e->edgeinfo_offset()).second)continue;
+      auto info=tile->edgeinfo(e);auto way=info.wayid();if(!way)continue;
+      const auto& s=info.shape();
+      xy.clear();xy.reserve(s.size());
+      for(const auto& p:s){
+        if(!std::isfinite(p.lng())||!std::isfinite(p.lat())||std::abs(p.lng())>180||std::abs(p.lat())>90)
+          throw std::runtime_error("MN06 invalid graph coordinate");
+        xy.push_back({int(std::lround(p.lng()*1e6)),int(std::lround(p.lat()*1e6))});
+      }
+      bool intersects=false;for(size_t i=1;i<xy.size();i++)if(hit(xy[i-1],xy[i],q)){intersects=true;break;}
+      if(!intersects)continue;
+      points+=xy.size();if(points>150000||++records>50000)throw std::runtime_error("MN06 decoded result cap");
+      emit(way,info.osm_node_ids(),xy);
     }
-    bool intersects=false;for(size_t i=1;i<xy.size();i++)if(hit(xy[i-1],xy[i],q)){intersects=true;break;}
-    if(!intersects)continue;
-    points+=xy.size();if(points>150000||++records>50000)throw std::runtime_error("MN06 decoded result cap");
-    emit(way,info.osm_node_ids(),xy);
   }
   if(reader.OverCommitted())reader.Clear();
 }

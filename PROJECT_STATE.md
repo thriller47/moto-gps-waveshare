@@ -2,6 +2,155 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**21/12/2026 · debug-gemini** — Integrazione su valhalla ancora da autorizzare.
+C7b.6.5, Home compatta, MN08c e MN09 consolidati nel branch sperimentale.
+Aggiornare con `moto-android debug-gemini -Mn06`. L'utente ha provato
+il pacchetto C7b.6.5 con esito positivo anche cambiando città. Sul codice
+consolidato sono stati verificati i replay JVM, senza build Android o CI.
+Prossimo passo, verificare sul telefono la versione MN09-C7b6.5 dal launcher
+e raccogliere i log su strada per Android e ble_context. Tenere V4 installata.
+
+## Cronologia · consolidamento del 21/12/2026
+
+Sorgenti Android e wrapper MN06 identici al pacchetto provato. Replay C8
+148/163 inclusi 25 rifiuti corretti, 32/32 supplementari, 100/100 storici,
+128 casi C6/C7/B2, 29 test di integrazione. Su JVM con sostituti Android
+superati 19 test cache/MN09 e prova del selettore. Restano 14 blocchi e
+una risposta condizionale su C8. Le istruzioni per i vecchi ZIP nella
+cronologia sono superate. Nessun aggiornamento firmware in questa fase.
+
+## Cronologia · C7b.6.5
+
+Regole condivise per estrazione e verifica del comando, controlli di tutte le località delle soste semplici e numerazione contestuale. C8 immutato, ora usato come regressione dopo l'analisi di C7b.6.4. Gli ordini di salto richiedono la parola tappa. Con ordinali usare in alto, in basso, più su o più giù. Nessun cambio a MN09, BLE, firmware o pesi.
+
+## C7b.6.4 + C8 · 21/12/2026
+
+Copia locale cumulativa MN09. Una sosta senza servizio diventa tappa solo con località univoca. Replay Kotlin C8 da 101 a 118 esiti esatti su 163, inclusi 25 rifiuti corretti. Restano due destinazioni errate nel parser. Nessuna promozione.
+
+**21/12/2026 · MN09 debug locale** — Integrazione valhalla, esperimento
+debug-gemini 9de5ebba + C7b.6.3 + MN08c + Home. Next restituisce polilinee
+per Android e ble_context dopo due confronti per sorgente. Audit periodico,
+fallback V4 e marker mn09-v4. Contesto anche per limiti velocità. Release V4.
+MN08c su strada 265/265 confronti, 28/28 diretti. MN09 su JVM host con
+provider simulato, 19 test e prova selettore. Nessuna CI o build Android
+MN09. Confermare in strada che la ricostruzione non alteri incroci, limiti
+e selezione BLE. Prima azione, build locale -Mn06 e test da fermo.
+
+## Cronologia · Home compatta
+
+**21/12/2026 · Home compatta locale** — Integrazione valhalla, esperimento
+debug-gemini 9de5ebba + C7b.6.3 + MN08c. Profilo ed ESP32 sulla stessa riga,
+primo risultato portato in vista, suggerimento finale rimosso.
+MN08c su strada 265/265 confronti concordi, 28/28 audit, mediana nativa
+17,75 ms e P95 33,11 ms. Home verificata solo per sintassi e patch,
+nessuna build o CI per questa modifica. Prossimo passo, test su Samsung
+con testo ingrandito e rotazione. Lampeggio in navigazione da verificare.
+
+## Cronologia · MN08c
+
+**21/12/2026 · MN08c locale** — Integrazione valhalla, esperimento debug-gemini
+9de5ebba + C7b.6.3 + cache MN08b.1. Solo lettore debug MN06 e identificatore
+Shadow aggiornati. V4 resta attiva. MN08b.1 su Samsung, 294 confronti concordi,
+29 audit diretti esatti, 26 letture cache e 57 scarti busy nelle due sessioni.
+MN08c su host con tile simulate, 200 finestre equivalenti per contenuto testuale
+e binario, controlli limiti superati. Rieseguiti 14 test JVM cache. Nessuna CI,
+build Android o prova MN08c sul dispositivo. Ordine tra tile cambiato, possibile
+impatto sulla LRU. Prossimo passo, build con -Mn06 e confronto su Samsung.
+
+## Cronologia · MN08b.1
+
+**20/12/2026 · MN08b.1 locale** — Integrazione valhalla, esperimento debug-gemini
+9de5ebba + C7b.6.3. Shadow cerca prima nella cache BLE, poi in quella Android,
+infine nel lettore MN06 invariato. Membership condivisa sul worker. V4 attiva.
+MN08a su strada 470/470 concordi. JVM host 14/14 con adattatore, 40 letture
+simulate su 470 finestre ricostruite contro 95 direzionali e 121 centrate.
+Nessuna build Android o CI per MN08b.1. Da misurare il costo del filtro Android
+sui piccoli riquadri BLE. Prossimo passo, test su Samsung e raccolta log.
+
+## Cronologia · MN08b
+
+**20/12/2026 · MN08b locale** — Integrazione valhalla, esperimento debug-gemini
+9de5ebba + C7b.6.3. Shadow debug con margine direzionale e confronto geometrico
+centrato per sorgente. V4 resta autorevole. Su strada MN08a, 470/470 campioni
+concordi e 47/47 audit diretti. La sosta è esclusa dalle statistiche FPS.
+Dopo l'arrivo manca un riscontro visivo e sull'ESP32 manca la navigazione libera.
+MN08b JVM host 7/7, simulazione 121 → 95 letture su finestre ricostruite.
+Nessuna build Android o CI per MN08b. Rischio di più letture nelle inversioni.
+Prossimo passo, test sul Samsung con -Mn06 e raccolta del JSONL MN08b.
+
+## Cronologia · C7b.6.3
+
+**20/12/2026 · C7b.6.3 locale** — Stabile valhalla, esperimento debug-gemini 9de5ebba.
+Guardia sui servizi inglobati nei nomi di luogo. Su telefono l'utente segnala
+che «formandoci a Dogliani per un caffè» viene passato al geocoder.
+Nessuna build Android o CI per questa patch. Prossimo passo, controllare
+la selezione STT su telefono. MN08 su strada da verificare.
+
+## Cronologia · C7b.6.3
+
+Riprodotto in JVM l'errore C7b.6.2 con e senza ipotesi corretta simulata.
+Il controllo sul testo non mascherato ora rileva il servizio prima della
+risoluzione geografica. Solo alternative STT effettive possono essere scelte,
+altrimenti chiarimento. Replay testuale con Dogliani sintetica, nessun audio.
+
+## Handoff precedente
+
+
+**20/12/2026 · C7b.6.2 locale** — Stabile valhalla, esperimento debug-gemini 9de5ebba.
+Recupero di alternative STT con preposizione articolata nella sola località di sosta.
+Su C7b.6.1 l'utente segnala altre frasi OK, ma service_tail su «alla Morra».
+Nessuna build Android o CI per questa patch. Prossimo passo, controllare su telefono
+stt_selection e centro della sosta. Prova MN08 su strada ancora pendente.
+
+## Cronologia · C7b.6.2
+
+In precedenza il selettore consentiva il solo cambio del gerundio e chiamava il
+runtime senza resolver geografico. Ora il confronto sull'intera frase tollera
+anche la contrazione all'inizio dello span STOP_LOCATION. La sintassi viene
+controllata prima della scelta, Photon rimane obbligatorio per la proposta.
+Replay Linux JVM con adattatori su 128 storici, 100 regressioni note, test
+Kotlin e coppia STT riportata dall'utente. Nessun audio o grafo reale sul banco JVM.
+
+## Handoff precedente
+
+
+**20/12/2026 · C7b.6.1 locale** — Stabile valhalla, esperimento debug-gemini 9de5ebba.
+Risoluzione gerarchica dei centri e deviazione marginale rispetto alla tappa nominata.
+Host JVM con adattatori, 128 storici e 100 regressioni note, 19 metodi di test.
+Nessuna build Android o CI in questa fase. C7b.6 provata dall’utente da fermo,
+MN08 su strada pendente. Ora provare C7b.6.1 su telefono con deviazione via Fossano.
+
+## Cronologia · C7b.6.1
+
+Il report Photon conferma stesso indice su PC e telefono, singolo city per Demonte
+e La Morra con omonimi locality, Gaiola unica e nessun veto stradale. Precedenza
+al solo centro primario univoco. La ricerca usa un riferimento offline via centro,
+poi sostituisce il centro con il POI e rivalida i limiti anche alla conferma e
+partenza. Alternativa esplicita senza servizio solo per risultati vuoti.
+Distanze geografiche e rotte sintetiche sul test host, telefono da verificare.
+
+## Handoff precedente
+
+
+**20/12/2026 · C7b.6 locale** — Stabile valhalla, esperimento debug-gemini su 9de5ebba.
+Parser, modifiche contestuali e soste in località. JVM Linux 128/128 storici,
+100/100 regressione C7b.5 con geografia simulata. Nessuna CI o build Android
+di questa patch. Banco precedente riferito dall'utente, strada MN08 pendente.
+Prossimo passo, test Gradle debug con MN06 e conferma della sosta su Photon reale.
+
+## Cronologia · consolidamento C7b.5 → C7b.6
+
+C7b.5 ha dato 77/90 positivi esatti e 10/10 negativi respinti. La patch
+gestisce pause, preposizioni, domanda di servizio, tappa anticipata e via con
+veto stradale. In editor riusa selettori e controlli esistenti. Località
+univoca offline, centro entro 1 km per POI e accesso, budget verificato
+anche alla conferma. 17 metodi Kotlin host con adattatori e 4 prove FTS4
+sintetiche. Nessun dato su STT reale, prestazioni o copertura dell'indice.
+Android e firmware non collaudati per questa revisione. Pesi e corpus invariati.
+
+## Handoff precedente
+
+
 **20/12/2026 — Branch `debug-gemini` pronto per test su strada (audit + fix MN08a/build/runtime).**
 Derivato da `motomap-next` (`a090386`), HEAD attuale `5e5210fa` (`[skip ci]`,
 nessuna Action avviata, `motomap-next` e `valhalla` invariati).

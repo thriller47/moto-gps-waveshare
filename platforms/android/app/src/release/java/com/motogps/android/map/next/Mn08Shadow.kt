@@ -8,5 +8,5 @@ import com.motogps.android.map.MapRoadSegment
 internal object Mn08Shadow {
     val ready=false
     fun init(context: Context) {}
-    fun offer(source: String,w: Int,s: Int,e: Int,n: Int,roads: List<MapRoadSegment>,legacyMs: Double) {}
+    fun select(source:String,w:Int,s:Int,e:Int,n:Int,legacy:()->List<MapRoadSegment>)=legacy()
 }

@@ -129,4 +129,4 @@ if ($existing.Contains($start) -or $existing.Contains($end)) {
 }
 Assert-MotoScriptSyntax $existing 'Merged PowerShell profile'
 Set-Content -LiteralPath $profilePath -Value $existing -Encoding UTF8
-Write-Host 'Installed. Open a new Windows PowerShell. Use moto-android motomap-next for experiments; use valhalla for stable Android, ESP32, MotoPack and simulator.'
+Write-Host 'Installed. Open a new Windows PowerShell. Use moto-android debug-gemini -Mn06 for MN09 and C7b.6.5; use valhalla for stable Android, ESP32, MotoPack and simulator.'

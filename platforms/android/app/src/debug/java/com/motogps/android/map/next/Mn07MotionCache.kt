@@ -58,10 +58,14 @@ internal fun uncoveredStrips(target: MnBox, previous: MnBox): List<MnBox> {
 }
 
 internal data class MnMotionLoad(val keys: Set<MnSegmentKey>,val wireBytes: Int=0,
-                                 val nativeMs: Double=0.0,val membershipMs: Double=0.0)
+                                 val nativeMs: Double=0.0,val membershipMs: Double=0.0,
+    val parseMs: Double=0.0,val graphMergeMs: Double=0.0,
+    val replacementSqlOtherMs: Double=0.0,val replacementGeometryMs: Double=0.0)
 internal data class MnMotionResult(val keys: Set<MnSegmentKey>,val mode: String,
     val loads: Int,val wireBytes: Long,val nativeMs: Double,val membershipMs: Double,
-    val retainedKeys: Int,val coverage: MnBox?)
+    val retainedKeys: Int,val coverage: MnBox?,
+    val parseMs: Double=0.0,val graphMergeMs: Double=0.0,
+    val replacementSqlOtherMs: Double=0.0,val replacementGeometryMs: Double=0.0)
 
 /** Only the pinned immutable TAR/DB of this worker may supply load().
  * Store whole segments, never clipped endpoints, and clip against each requested box.
@@ -70,23 +74,39 @@ internal data class MnMotionResult(val keys: Set<MnSegmentKey>,val mode: String,
 internal class MnMotionCache(
     private val load: (MnBox)->MnMotionLoad,
     private val maxKeys: Int=MN07D_MAX_KEYS,
-    private val adaptive: Boolean=false
+    private val adaptive: Boolean=false,
+    private val directional: Boolean=false
 ) {
     init { require(maxKeys>0) }
     private var coverage: MnBox?=null
     private var retained: Set<MnSegmentKey> = emptySet()
     private fun clear() { coverage=null;retained=emptySet() }
 
-    fun query(box: MnBox): MnMotionResult {
+    /** Worker-confined. Return a freshly clipped set, never publish or load here. */
+    fun tryHit(box: MnBox): MnMotionResult? {
+        require(validNativeBox(box))
+        val old=coverage ?: return null
+        if(!containsBox(old,box)) return null
+        return MnMotionResult(retained.filterTo(HashSet()) { hitScalar(it.a,it.b,box) },
+            "shared_hit",0,0L,0.0,0.0,retained.size,old)
+    }
+
+    fun query(box: MnBox): MnMotionResult = queryWithFallback(box,null)
+
+    /** Both readers must use the same immutable dataset and worker. */
+    fun queryWithFallback(box: MnBox, shared: MnMotionCache?): MnMotionResult {
         require(validNativeBox(box))
         var loads=0;var bytes=0L;var native=0.0;var member=0.0
+        var parse=0.0;var graph=0.0;var sql=0.0;var geom=0.0
         fun fetch(q: MnBox): Set<MnSegmentKey> {
             check(!Thread.currentThread().isInterrupted)
             val x=load(q);loads++;bytes+=x.wireBytes;native+=x.nativeMs;member+=x.membershipMs
+            parse+=x.parseMs;graph+=x.graphMergeMs
+            sql+=x.replacementSqlOtherMs;geom+=x.replacementGeometryMs
             return x.keys
         }
         fun result(keys: Set<MnSegmentKey>,mode: String)=
-            MnMotionResult(keys,mode,loads,bytes,native,member,retained.size,coverage)
+            MnMotionResult(keys,mode,loads,bytes,native,member,retained.size,coverage,parse,graph,sql,geom)
         fun bypass(mode: String): MnMotionResult {
             clear()
             return result(fetch(box),mode)
@@ -95,7 +115,9 @@ internal class MnMotionCache(
         if(old!=null && containsBox(old,box)) {
             return result(retained.filterTo(HashSet()) { hitScalar(it.a,it.b,box) },"hit")
         }
-        val target=expand(box,MN07D_PAD_X,MN07D_PAD_Y) ?: return bypass("bypass_bounds")
+        shared?.tryHit(box)?.let { return it }
+        val centered=expand(box,MN07D_PAD_X,MN07D_PAD_Y) ?: return bypass("bypass_bounds")
+        val target=if(directional) mn08Target(centered,old) else centered
         val halo=expand(target,HALO,HALO) ?: return bypass("bypass_bounds")
         val overlaps=old!=null && overlap(target,old)!=null
         val uncovered=if(overlaps) uncoveredStrips(target,checkNotNull(old)) else listOf(target)
@@ -160,3 +182,30 @@ internal fun motionArmOrder(window: Int, step: Int): List<Int> =
         4 -> listOf(2,0,1)
         else -> listOf(2,1,0)
     }
+
+// Bias only a refill, using displacement from the retained coverage, not GPS heading.
+// Keep at least one third of the original padding behind each edge.
+internal fun mn08Target(centered: MnBox, old: MnBox?): MnBox {
+    if(old==null || overlap(centered,old)==null ||
+        kotlin.math.abs((centered.e-centered.w)-(old.e-old.w))>MN07D_PAD_X ||
+        kotlin.math.abs((centered.n-centered.s)-(old.n-old.s))>MN07D_PAD_Y) return centered
+    fun shift(delta: Int,pad: Int): Int =
+        if(kotlin.math.abs(delta)<pad/3) 0 else delta.coerceIn(-2*pad/3,2*pad/3)
+    val dx=shift((centered.w+centered.e-old.w-old.e)/2,MN07D_PAD_X)
+    val dy=shift((centered.s+centered.n-old.s-old.n)/2,MN07D_PAD_Y)
+    val proposed=MnBox(centered.w+dx,centered.s+dy,centered.e+dx,centered.n+dy)
+    return if(expand(proposed,HALO,HALO)!=null) proposed else centered
+}
+
+// Geometry-only counterfactual. No IO, timings, segment cap or native errors simulated.
+internal class Mn08GeometryPlan(private val directional: Boolean=false) {
+    private var coverage: MnBox?=null
+    fun wouldHit(box: MnBox): Boolean {
+        if(coverage?.let { containsBox(it,box) }==true) return true
+        val old=coverage
+        coverage=expand(box,MN07D_PAD_X,MN07D_PAD_Y)?.let {
+            if(directional) mn08Target(it,old) else it
+        }?.takeIf { expand(it,HALO,HALO)!=null }
+        return false
+    }
+}

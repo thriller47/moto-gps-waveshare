@@ -121,7 +121,7 @@ try {
     $gradleArgs = @("-Dorg.gradle.java.home=$jdk",'testDebugUnitTest','assembleDebug')
     if ($Mn06) {
         $gradleArgs += '-PmotoMn06Enabled=true'
-        Write-Host 'MN06/MN08 debug build enabled (-PmotoMn06Enabled=true)'
+        Write-Host 'MN06 native debug build enabled (-PmotoMn06Enabled=true)'
     }
     Invoke-Checked '.\gradlew.bat' $gradleArgs
     if (-not $BuildOnly) {

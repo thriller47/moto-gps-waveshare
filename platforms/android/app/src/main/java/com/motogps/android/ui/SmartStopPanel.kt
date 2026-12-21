@@ -50,7 +50,7 @@ internal fun SmartStopPanel(
         SmartStopWhen.DISTANCE -> target.toIntOrNull()?.let { it in 1..500 } == true
         else -> true
     }
-    val valid = validTarget && extraMin.toIntOrNull()?.let { it in 1..60 } == true &&
+    val valid = (timing != SmartStopWhen.LOCATION || lockedRequest?.anchor != null) && validTarget && extraMin.toIntOrNull()?.let { it in 1..60 } == true &&
         extraKm.toIntOrNull()?.let { it in 1..50 } == true
     Surface(color = MotoChatColors.SurfaceRaised, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -61,8 +61,10 @@ internal fun SmartStopPanel(
             SmartStopChoice(kind.label, SmartStopKind.entries.map { it.label }, fieldsEditable) {
                 kind = SmartStopKind.entries[it]; onCancel()
             }
-            SmartStopChoice(timing.label, SmartStopWhen.entries.map { it.label }, fieldsEditable) {
-                timing = SmartStopWhen.entries[it]
+            val manualTimings = SmartStopWhen.entries.filterNot { it == SmartStopWhen.LOCATION }
+            val timingLabel = lockedRequest?.anchor?.let { "Raggi 1, 3 e 5 km dal centro di ${it.name}" } ?: timing.label
+            SmartStopChoice(timingLabel, manualTimings.map { it.label }, fieldsEditable) {
+                timing = manualTimings[it]
                 target = if (timing == SmartStopWhen.DISTANCE) "50" else "45"
                 onCancel()
             }
@@ -100,6 +102,10 @@ internal fun SmartStopPanel(
             }
             state.error?.let { Text(it,color = MaterialTheme.colorScheme.error,style = MaterialTheme.typography.bodySmall) }
             state.result?.let { result ->
+                result.radiusKm?.let { radius ->
+                    Text("Deviazione rispetto al passaggio in centro · ricerca entro $radius km",
+                        style = MaterialTheme.typography.bodySmall)
+                }
                 Text("Riferimento offline: " + String.format(Locale.ITALY,"%.1f km",result.baselineDistanceM/1000.0) +
                     " · " + (result.baselineSeconds/60) + " min",
                     style = MaterialTheme.typography.bodySmall)
@@ -107,6 +113,12 @@ internal fun SmartStopPanel(
                     style = MaterialTheme.typography.labelMedium)
                 if (result.candidates.isEmpty()) Text("Nessuna sosta trovata entro i limiti nel campione esaminato.",
                     style = MaterialTheme.typography.bodySmall)
+                if (planning && lockedRequest?.anchor != null) result.centreOnly?.let { fallback ->
+                    OutlinedButton(onClick = { onSelect(fallback) }, enabled = editable,
+                        modifier = Modifier.fillMaxWidth()) {
+                        Text("Conferma solo la tappa a ${fallback.place.name} senza servizio")
+                    }
+                }
                 if (result.candidates.isNotEmpty()) {
                     OutlinedButton(onClick = onShowMap, enabled = editable,
                         modifier = Modifier.fillMaxWidth()) { Text("Mostra soste sulla mappa") }

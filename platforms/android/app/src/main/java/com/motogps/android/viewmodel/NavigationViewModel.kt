@@ -595,13 +595,18 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     fun selectSmartStop(candidate: SmartStopCandidate) {
         val capture = smartStopCapture ?: return
-        if (_smartStops.value.result?.candidates?.contains(candidate) != true) return
+        val result = _smartStops.value.result ?: return
+        val centreOnly = result.centreOnly == candidate
+        if (centreOnly) {
+            if (capture.navigating || capture.request.anchor == null ||
+                _c7RequiredStop.value != capture.request || result.candidates.isNotEmpty()) return
+        } else if (candidate !in result.candidates) return
         if (!smartStopCurrent(capture)) {
             clearSmartStops()
             _smartStops.value = SmartStopUiState(error = "La proposta non è più attuale: ripeti la ricerca")
             return
         }
-        val place = candidate.place.copy(smartStopRequest = capture.request)
+        val place = if (centreOnly) candidate.place else candidate.place.copy(smartStopRequest = capture.request)
         if (capture.navigating) {
             // Keep the request on the draft until its authoritative commit.
             editActiveItinerary { it.add(place, candidate.insertAt) }
@@ -617,11 +622,20 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             routePreviewJob = viewModelScope.launch {
                 try {
                     val response = withContext(Dispatchers.IO) {
-                        checkedSmartRoute(capture.origin, capture.destination, pending,
+                        val verified = checkedSmartRoute(capture.origin, capture.destination, pending,
                             capture.preferences, false, null)
+                        if (centreOnly) {
+                            val checked = SmartStopRoute.fromJson(verified.getJSONObject("route"),pending.size+1)
+                            require(SmartStopBudget.centreReached(checked,candidate.insertAt,
+                                requireNotNull(capture.request.anchor))) { "Centro non raggiungibile, ripeti la ricerca" }
+                        }
+                        verified
                     }
                     require(commitSerial == smartStopSerial && smartStopCurrent(capture, committingPreview = true)) {
                         "Posizione o itinerario cambiati: ripeti la ricerca"
+                    }
+                    require(!centreOnly || _c7RequiredStop.value == capture.request) {
+                        "Richiesta di sosta cambiata"
                     }
                     val option = routeOptionFromResponse(capture.destination, response)
                         .copy(aiMaxDurationMin = capture.option?.aiMaxDurationMin)
@@ -631,6 +645,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     _routePreviewError.value = null
                     _errorMessage.value = null
                     _routeWaypoints.value = pending
+                    if (centreOnly) _c7RequiredStop.value = null
                     _routeOptions.value = listOf(option)
                     _selectedRouteIndex.value = 0
                     _routingSource.value = "Valhalla offline"

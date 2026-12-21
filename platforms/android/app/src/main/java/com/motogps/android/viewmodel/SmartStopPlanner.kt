@@ -12,16 +12,28 @@ enum class SmartStopKind(val label: String) {
     FUEL("Benzina"), COFFEE("Caffè"), FOOD("Pranzo"), VIEWPOINT("Belvedere")
 }
 enum class SmartStopWhen(val label: String) {
-    SOON("Appena possibile"), TIME("Tra minuti"), DISTANCE("Tra km"), HALF("A metà percorso")
+    SOON("Appena possibile"), TIME("Tra minuti"), DISTANCE("Tra km"), HALF("A metà percorso"), LOCATION("Località")
 }
+/** Centre obtained only from a unique offline locality. */
+data class StopAnchor(val name: String, val latitude: Double, val longitude: Double) {
+    val point get() = latitude to longitude
+    init { require(name.isNotBlank() && SmartStopRoute.valid(point)) }
+    fun waypoint() = PlaceSearchResult(name, "Centro località", "Photon", latitude, longitude)
+    fun contains(p: Pair<Double,Double>, radiusKm: Int = 5) =
+        SmartStopRoute.valid(p) && SmartStopRoute.metres(point,p) <= radiusKm * 1000.0
+}
+
 data class SmartStopRequest(
     val kind: SmartStopKind = SmartStopKind.COFFEE,
     val timing: SmartStopWhen = SmartStopWhen.TIME,
     val value: Int = 45,
     val maxExtraMinutes: Int = 10,
-    val maxExtraKm: Int = 10
+    val maxExtraKm: Int = 10,
+    val anchor: StopAnchor? = null
 ) {
     fun validate() {
+        require((timing == SmartStopWhen.LOCATION) == (anchor != null))
+        require(anchor == null || value == 0)
         require(maxExtraMinutes in 1..60 && maxExtraKm in 1..50) { "Limiti di deviazione non validi" }
         require(timing != SmartStopWhen.TIME || value in 1..600) { "Tempo non valido" }
         require(timing != SmartStopWhen.DISTANCE || value in 1..500) { "Distanza non valida" }
@@ -43,7 +55,9 @@ data class SmartStopResult(
     val discovered: Int,
     val baselineDistanceM: Long,
     val baselineSeconds: Long,
-    val baselinePoints: List<Pair<Double, Double>> = emptyList()
+    val baselinePoints: List<Pair<Double, Double>> = emptyList(),
+    val centreOnly: SmartStopCandidate? = null,
+    val radiusKm: Int? = null
 )
 data class SmartStopUiState(
     val loading: Boolean = false,
@@ -169,6 +183,61 @@ internal object SmartStopPlanner {
     private const val QUERY_RADIUS_KM=4
     private data class Shortlist(val place: PlaceSearchResult,val m: Double,val cross: Double,val score: Double)
 
+    // Choose the insertion leg once. Both alternatives replace the same slot,
+    // preserving the order of every existing waypoint.
+    private suspend fun named(
+        request: SmartStopRequest, destination: PlaceSearchResult, pending: List<PlaceSearchResult>,
+        route: suspend (List<PlaceSearchResult>) -> SmartStopRoute,
+        lookup: suspend (SmartStopKind, Pair<Double,Double>, Int) -> List<PlaceSearchResult>
+    ): SmartStopResult {
+        val centre = requireNotNull(request.anchor)
+        val index = if (pending.isEmpty()) 0 else {
+            val original = route(pending)
+            require(original.legs.size == pending.size + 1)
+            val projected = requireNotNull(original.project(centre.point,0.0,original.shapeM,0.0))
+            original.legAt(projected.first)
+        }
+        fun withStop(place: PlaceSearchResult) = pending.toMutableList().apply { add(index,place) }
+        val town = centre.waypoint()
+        val via = route(withStop(town))
+        require(via.legs.size == pending.size + 2 && SmartStopBudget.centreReached(via,index,centre)) {
+            "Centro della località non raggiungibile su strada"
+        }
+        val tried = mutableListOf<PlaceSearchResult>()
+        val seen = mutableSetOf<Pair<Double,Double>>()
+        val fixed = pending + destination
+        for ((radius, cap) in listOf(1 to 3, 3 to 6, 5 to MAX_ROUTE_TESTS)) {
+            currentCoroutineContext().ensureActive()
+            val found = mutableListOf<SmartStopCandidate>()
+            val candidates = lookup(request.kind,centre.point,radius).take(60).filter { p ->
+                val point = p.latitude to p.longitude
+                !p.requiresRoadAccess && centre.contains(point,radius) &&
+                    fixed.none { SmartStopRoute.metres(it.latitude to it.longitude,point) < 50 }
+            }.sortedBy { SmartStopRoute.metres(centre.point,it.latitude to it.longitude) }
+            for (p in candidates) {
+                val point = p.latitude to p.longitude
+                seen.add(point)
+                if (tried.size >= cap || tried.any { SmartStopRoute.metres(it.latitude to it.longitude,point) < 35 }) continue
+                currentCoroutineContext().ensureActive()
+                tried.add(p)
+                val alternative = try { route(withStop(p)) } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { continue }
+                SmartStopBudget.evaluate(request,via,alternative,index,p)?.let(found::add)
+            }
+            if (found.isNotEmpty()) {
+                val ranked = found.sortedWith(compareBy<SmartStopCandidate> { it.extraSeconds }
+                    .thenBy { it.extraDistanceM }.thenBy { it.place.name })
+                return SmartStopResult(ranked.take(5),tried.size,seen.size,via.distanceM,via.seconds,
+                    via.points,radiusKm=radius)
+            }
+        }
+        val before = via.legs.take(index+1)
+        val fallback = SmartStopCandidate(town,index,before.sumOf { it.distanceM },
+            before.sumOf { it.seconds },0,0,via.points)
+        return SmartStopResult(emptyList(),tried.size,seen.size,via.distanceM,via.seconds,via.points,
+            centreOnly=fallback,radiusKm=5)
+    }
+
     suspend fun search(
         request: SmartStopRequest,
         destination: PlaceSearchResult,
@@ -178,9 +247,11 @@ internal object SmartStopPlanner {
     ): SmartStopResult {
         request.validate()
         require(pending.size < ValhallaRouteLocations.MAX_STOPS) { "Non ci sono posti liberi per nuove tappe" }
+        if (request.anchor != null) return named(request,destination,pending,route,lookup)
         val baseline=route(pending)
         require(baseline.legs.size==pending.size+1)
         val desired=when(request.timing) {
+            SmartStopWhen.LOCATION -> error("Missing centre")
             SmartStopWhen.SOON -> 0.0
             SmartStopWhen.TIME -> request.value*60.0
             SmartStopWhen.DISTANCE -> request.value*1000.0
@@ -234,6 +305,7 @@ internal object SmartStopPlanner {
         }
         fun score(c: SmartStopCandidate): Double {
             val position=when(request.timing) {
+                SmartStopWhen.LOCATION -> 0.0
                 SmartStopWhen.SOON -> c.arrivalSeconds/600.0
                 SmartStopWhen.TIME -> abs(c.arrivalSeconds-desired)/max(tolerance,1.0)
                 else -> abs(c.arrivalDistanceM-desired)/max(tolerance,1.0)

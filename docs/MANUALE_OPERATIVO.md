@@ -1,6 +1,6 @@
 # Moto Chat GPS — Manuale operativo
 
-**Aggiornato:** 20 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Stabile:** valhalla · **Esperimento corrente:** motomap-next.
+**Aggiornato:** 21 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Stabile:** valhalla · **Esperimento corrente:** debug-gemini.
 
 Guida pratica per ricreare gli ambienti su un PC nuovo, aggiornare i checkout, compilare, installare, generare i dati offline e raccogliere diagnostica. Per decisioni, risultati e collaudi consultare [PROJECT_STATE.md](../PROJECT_STATE.md) e [ROADMAP.md](ROADMAP.md). Le procedure di laboratorio stanno in [MOTOMAP_NEXT.md](MOTOMAP_NEXT.md), [VALHALLA_NEXT.md](VALHALLA_NEXT.md), [ANDROID_RENDER_OFFLOAD.md](ANDROID_RENDER_OFFLOAD.md) e [ESP32_E0_BASELINE.md](ESP32_E0_BASELINE.md). Il [manuale precedente integrale (19/12)](https://github.com/thriller47/moto-gps-waveshare/blob/591df2864995cd8fcd8e37cc89347b5edfff65e9/docs/MANUALE_OPERATIVO.md) conserva i comandi e i risultati storici rimossi da questa guida.
 
@@ -11,8 +11,8 @@ Aprire **PowerShell Windows** (prompt PS), non CMD o Ubuntu. I launcher aggiorna
 | Operazione | PowerShell Windows |
 | --- | --- |
 | Android stabile: test, build, installazione | moto-android valhalla |
-| Android MotoMap Next / C7b.4 (debug) | moto-android motomap-next |
-| Soltanto build Android | moto-android motomap-next -BuildOnly |
+| Android MN09 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
+| Soltanto build Android | moto-android debug-gemini -Mn06 -BuildOnly |
 | ESP32 stabile: build, flash e monitor | moto-esp32 valhalla COM4 |
 | Soltanto build ESP32 | moto-esp32 valhalla -BuildOnly |
 | Generazione MotoPack stabile | moto-motopack valhalla |
@@ -63,7 +63,7 @@ Da PowerShell, con checkout pulito (cambiare il valore di branch per valhalla o 
 
 ~~~powershell
 & {
-    $branch = "motomap-next"
+    $branch = "debug-gemini"
     Set-Location C:\MotoGPS\moto-gps-waveshare -ErrorAction Stop
     git status --short
     git fetch origin --prune
@@ -139,7 +139,7 @@ Sul Samsung abilitare Opzioni sviluppatore → Debug USB, usare un cavo dati e c
 ~~~powershell
 moto-android valhalla
 # Per il ramo sperimentale, invece:
-# moto-android motomap-next
+# moto-android debug-gemini -Mn06
 ~~~
 
 Il launcher esegue test/build e installa soltanto se tutto riesce. Android Studio può fare la stessa build debug; attendere Sync Project with Gradle Files. Per motomap-next predisporre anche l'ambiente WSL speciale (§7): non basta il solo SDK Windows.
@@ -364,7 +364,7 @@ git submodule update --init --recursive
 git log -1 --oneline
 ~~~
 
-Selezionare esplicitamente motomap-next solo per il laboratorio. Credenziali Git Windows e Linux possono essere distinte.
+Selezionare esplicitamente debug-gemini per il laboratorio MN09. Credenziali Git Windows e Linux possono essere distinte.
 
 ### Ambiente valhalla-env
 
@@ -410,7 +410,7 @@ Sono test host, non sostituiscono Android/ESP-IDF o il collaudo sul Samsung.
 
 ### Ambiente NLU Python separato (solo ricerca, non necessario per l'APK)
 
-La build normale usa gli asset V7.2 già congelati; C7b.4 è Kotlin e non richiede un addestramento. Per ricreare l'ambiente BERTino storico, senza eseguire generate/train/export, in Ubuntu 24.04, da un checkout coerente con l'esperimento:
+La build normale usa gli asset V7.2 già congelati; C7b.6.5 è Kotlin e non richiede un addestramento. Per ricreare l'ambiente BERTino storico, senza eseguire generate/train/export, in Ubuntu 24.04, da un checkout coerente con l'esperimento:
 
 ~~~bash
 sudo apt install -y python3.12 python3.12-venv
@@ -424,9 +424,9 @@ python -c "import torch, transformers, onnxruntime; print(torch.__version__, tra
 
 Lo script setup fissa PyTorch CPU 2.7.1 e usa requirements.txt (Transformers 4.52.4, ONNX Runtime 1.22.1). Non usare valhalla-env per BERTino. Procedure e training precedenti: [README NLU](../scripts/offline_nlu/README.md), riferimenti ai branch storici da leggere come tali. Non alterare pesi congelati o benchmark indipendenti.
 
-## 7. Ambiente nativo Valhalla Next / MN06-MN08 (solo motomap-next)
+## 7. Ambiente nativo Valhalla Next / MN06–MN09 (debug-gemini)
 
-Nella build stabile Android il bundle frozen è nel repository: nessuna compilazione Valhalla in WSL necessaria. Per debug MotoMap Next, Gradle avvia prepareMn06Wrapper: richiede un precedente albero Valhalla Mobile ARM64 già configurato con vcpkg e NDK Linux, distinto dal checkout Windows. Non usare un NDK Windows dentro WSL.
+Nella build stabile Android il bundle frozen è nel repository: nessuna compilazione Valhalla in WSL necessaria. Con -Mn06, Gradle avvia prepareMn06Wrapper: richiede un precedente albero Valhalla Mobile ARM64 già configurato con vcpkg e NDK Linux, distinto dal checkout Windows. Non usare un NDK Windows dentro WSL.
 
 **Ricostruzione ambiente su PC nuovo (da verificare localmente):** riferimento [VALHALLA_NEXT.md](VALHALLA_NEXT.md), [MOTOMAP_NEXT.md §1](MOTOMAP_NEXT.md#1--build-android-col-launcher-abituale), script [prepare_mn06_wrapper.sh](../scripts/diagnostics/motomap_next/native/prepare_mn06_wrapper.sh). Il preflight pretende i pin sotto. Se l'ambiente esiste, saltare clone e build iniziale, non cancellare cache.
 
@@ -473,7 +473,7 @@ Solo dopo esito positivo controllare build/android/arm64-v8a/wrapper/CMakeCache.
 # Esempio: sostituire /home/mod con il proprio HOME WSL
 $env:MOTO_MN06_WRAPPER_ROOT = "/home/mod/MotoGPS/experiments/valhalla-mobile-street-hint"
 $env:MOTO_MN06_NDK = "/home/mod/android-sdk/ndk/android-ndk-r29"
-moto-android motomap-next
+moto-android debug-gemini -Mn06
 ~~~
 
 Non impostarli se i default funzionano. L'IDE e il launcher usano lo stesso task Gradle. Se il task si ferma, conservare il log da MN06, non solo il riepilogo. La ricostruzione completa di questo ambiente non è stata rieseguita durante la revisione del manuale.
@@ -615,46 +615,28 @@ Importare il SQLite da Mappe offline → SpeedPack Italia, senza altre importazi
 
 Nessuna chiave per navigazione o Road DNA offline. Per i servizi facoltativi ottenere chiavi personali Geoapify/OpenTripMap dai rispettivi portali; nell'app menu API Road DNA, salvare e verificare. Non mettere chiavi o log sensibili nel repository. La ricerca online richiede rete e invia coordinate solo per la ricerca richiesta. Il meteo lungo percorso si carica in anteprima via rete: la mancanza di dati non significa assenza rischio.
 
-## 9. MotoMap Next + C7b.4 — collaudo corrente (debug ARM64)
+## 9. MN09, Home compatta e C7b.6.5 · debug ARM64
 
-Prerequisiti: §7 e TAR Italia V7 + archivio complementare **MN05d** verificati (hash fissati). Se si devono ricreare i dati o il telefono, seguire [MOTOMAP_NEXT.md](MOTOMAP_NEXT.md) §§2–4 per la conversione grid/compact e ADB; non rigenerare il PBF/TAR soltanto per aggiornare l'APK. I benchmark MN07a–MN07d.1 restano lì riproducibili, non duplicati in questa guida. Il V7 originale è stato prodotto con keep_all_osm_node_ids=true e keep_osm_node_ids=false; non basta il builder ordinario V6 a ricreare gli hash dei dataset già collaudati. Conservare PBF, TAR, report e delta esatti; una nuova edizione va rivalidata. Il TAR e il delta sono separati dal MotoPack; preservare i file originali e MotoMap V4.
-
-~~~powershell
-moto-android motomap-next
-~~~
-
-APK debug con suffisso -MN08a-C7b4. In menu Informazioni e licenze verificare branch e versioni. Per C7 selezionare C7b.4 (oppure BERTino V7.2 per rollback), provare da fermo rotte, indirizzi, soste, ricerca servizi presso riferimenti nominati, profilo rapido/breve/touring, annullamento e modifica itinerario. Non applicare le vecchie patch della worktree C7b; conservarla come rollback. Nessun flash ESP32.
-
-### MN08a shadow: ON/OFF, raccolta dati
-
-V4 rimane autorità. Shadow attivo di default solo in debug Next ARM64, opt-out tramite marker. Da PowerShell, con file sperimentali già presenti e app ferma:
+Usare il launcher globale già configurato con il checkout principale. Da PowerShell, anche fuori dal repository, basta il comando seguente.
 
 ~~~powershell
-$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
-$serial = "R5CXA3SF4QT"
-$remote = "/sdcard/Android/data/com.motogps.android/files/motomap-next"
-& $adb -s $serial shell am force-stop com.motogps.android
-& $adb -s $serial shell mkdir -p "$remote"
-& $adb -s $serial shell rm -f "$remote/mn08-shadow.disabled"
+moto-android debug-gemini -Mn06
 ~~~
 
-Aprire normalmente Moto Chat GPS a veicolo fermo e attendere preflight:
+Aggiorna il branch in fast-forward, prepara il wrapper WSL, esegue testDebugUnitTest e assembleDebug e installa via ADB sul telefono configurato. Per evitare l'installazione aggiungere -BuildOnly. Se il launcher non accetta -Mn06, reinstallare i comandi dal checkout aggiornato seguendo la sezione iniziale. Non occorrono ZIP o patch. Un vecchio messaggio del launcher può menzionare MN08. Controllare la versione installata dopo l'avvio.
+
+Per la diagnostica facoltativa, dal checkout aggiornato eseguire da fermo
 
 ~~~powershell
-& $adb -s $serial shell cat "$remote/mn08-shadow.jsonl"
+Set-Location C:\MotoGPS\moto-gps-waveshare
+.\mn09.ps1 Stato
 ~~~
 
-Attendere event=ready prima del test. Se stopped/preflight, acquisire log e fermarsi. A banco verificare navigazione libera/guidata, sorgenti Android e BLE, stesse mappe, ricalcolo e diagnostica completa. Esportare lo ZIP **prima** del force-stop. Al termine:
+Verificare il suffisso MN09-C7b6.5 e l'orario di avvio. Conservare MotoMap V4, TAR e delta MN08c. Dopo il preflight, le prime due richieste valide di ciascuna sorgente usano V4 per la qualifica. Verificare poi selected=next per android e ble_context. Lo stato mostra l'ultima richiesta. Un vecchio mn08-shadow.disabled ha priorità.
 
-~~~powershell
-& $adb -s $serial shell am force-stop com.motogps.android
-& $adb -s $serial pull "$remote/mn08-shadow.jsonl" "C:\MotoGPS\mn08-shadow.jsonl"
-& $adb -s $serial shell touch "$remote/mn08-shadow.disabled"
-~~~
+Prima di riaprire l'app salvare la sessione con `.\mn09.ps1 Esporta`. Il JSONL esportato nella radice del checkout può contenere dati di percorso e va escluso dai commit. Per tornare a V4 usare `.\mn09.ps1 V4`, per rimuovere il marker MN09 usare `.\mn09.ps1 Next`. Dopo il cambio chiudere e riaprire l'app da fermo. La release resta su V4.
 
-Il marker disattiva shadow al prossimo avvio; rimuoverlo a processo fermo per riabilitare. Scaricare i risultati prima del prossimo avvio (archivia solo il precedente). Non sostituire TAR/delta mentre è attivo.
-
-Dopo banco positivo, confrontare stesso itinerario OFF/ON senza cambiare renderer, firmware, zoom e condizioni più del necessario. Raccogliere report JSONL e ZIP completo, verificare audit, differenze di copertura, latenza query, ricalcolo, memoria e FPS. Non dedurre consumi/FPS dal solo benchmark query. [Procedura e gate dettagliati](MOTOMAP_NEXT.md#9--mn08a-shadow-live). Nessuna promozione o sostituzione live senza approvazione.
+Selezionare C7 per i comandi vocali. Verificare la differenza tra «andiamo a torino fermandoci a fossano» e «andiamo a torino fermandoci per un caffè a fossano». Il primo comando aggiunge una tappa, il secondo cerca un servizio. Usare l'editor per il riordino delle tappe.
 
 ## 10. Simulatore LVGL/WASM in WSL
 

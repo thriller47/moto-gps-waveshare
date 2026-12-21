@@ -193,7 +193,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         val c7 = _uiState.value.c7Enabled
         if (c7) {
             _uiState.update { it.copy(modelState=AiModelState.Ready, initState=AiEngineInitState.READY,
-                modelInstalled=true, modelSizeMb=0L, statusMessage="C7 sperimentale · parser locale") }
+                modelInstalled=true, modelSizeMb=0L, statusMessage="C7b.6.3 sperimentale · parser locale") }
             return AiModelState.Ready
         }
         val bytes = withContext(Dispatchers.IO) {
@@ -949,7 +949,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             if (contextual) {
                 // Explicit editor context: never reinterpret an unsupported
                 // edit as a fresh V7.2 navigation request.
-                val command = if(c7) C7Runtime.contextual(C7AndroidBridge.proposal(C7Runtime.normalizedInput(text),true))
+                val command = if(c7) C7Runtime.edit(text)
                     else ContextualNlu.parse(text)
                 val elapsed = (System.nanoTime() - started) / 1_000_000L
                 _uiState.update { it.copy(
@@ -976,11 +976,18 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             val mapped=withContext(Dispatchers.IO+AiPipelineTrace.context(trace,"nlu")) {
                 AiPipelineTrace.measure("AI_NLU") {
                     if (!c7) nlu.infer(text) else {
-                        val candidate = when(val proposal = C7AndroidBridge.proposal(C7Runtime.normalizedInput(text),false)) {
+                        val proposal = C7Runtime.routeProposal(text,
+                            exact = { OfflinePhotonPlaceSearch.exactC7Locality(appContext,it) },
+                            streetConflict = { town, street ->
+                                OfflinePhotonPlaceSearch.c7StreetConflict(appContext,town,street)
+                            })
+                        val candidate = when(proposal) {
                             is C7AndroidBridge.Proposal.Route -> { explicitPreferences=proposal.explicitPreferences; proposal.intent }
                             is C7AndroidBridge.Proposal.RouteWithStop -> {
                                 explicitPreferences=proposal.explicitPreferences
-                                requiredStop = C7Runtime.stop(proposal.pendingStop)
+                                requiredStop = C7Runtime.stop(proposal.pendingStop) {
+                                    OfflinePhotonPlaceSearch.exactC7Locality(appContext,it)
+                                }
                                 proposal.baseIntent
                             }
                             is C7AndroidBridge.Proposal.BareLocality -> {
@@ -989,7 +996,10 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                                 AiRouteIntent(destination=proposal.query,avoidHighways=false,curvyLevel=com.motogps.android.ai.CurvyLevel.LOW,
                                     isRoundTrip=false,maxDurationMin=null,transcript=text)
                             }
-                            is C7AndroidBridge.Proposal.Clarify -> throw IllegalArgumentException("Comando C7 da chiarire: " + proposal.reason)
+                            is C7AndroidBridge.Proposal.Clarify -> throw IllegalArgumentException(
+                                if (proposal.reason == "unresolved_stop_clause")
+                                    "Non ho capito la sosta. Ripeti la richiesta usando «con una sosta a…»."
+                                else "Comando C7 da chiarire: " + proposal.reason)
                             else -> throw IllegalArgumentException("Apri prima un itinerario da modificare")
                         }
                         NluMapped(candidate, emptyList())

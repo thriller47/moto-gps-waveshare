@@ -1,6 +1,16 @@
 # Moto Chat GPS — Roadmap operativa
 
-**Aggiornata:** ## Branch `debug-gemini` — audit statico, fix e collaudo (20/12/2026)
+## Android · consolidamento debug-gemini del 21/12/2026
+
+- [x] Integrare Home compatta, C7b.6.5, MN08c e MN09 nel flusso `moto-android debug-gemini -Mn06`.
+- [x] Verificare su telefono le frasi C7b.6.5 anche cambiando località (prova utente sul pacchetto).
+- [x] Ripetere i replay JVM e conservare C8 congelato. Nessun addestramento.
+- [ ] Verificare la prima installazione dal branch e il suffisso MN09-C7b6.5.
+- [ ] Testare MN09 su strada con V4 disponibile. Controllare entrambe le sorgenti, parità, latenza e cause dei fallback, rotatorie, limiti e ricalcoli. Separare soste e tratto successivo all'arrivo.
+- [ ] Verificare la Home nei due orientamenti e il lampo sul telefono durante rotazione o ricalcolo.
+- [ ] Raccogliere eventuali anomalie C7 nell'uso quotidiano prima di ampliare la grammatica.
+
+## Branch `debug-gemini` — audit statico, fix e collaudo (20/12/2026)
 
 - [x] Fix MotoMap Next (**A6, M1, M3, B7, B10**): bounds/validazione e preflight
   riordinato in `Mn08Shadow.kt`; parsing v4 strict + dedup unificata + lettura

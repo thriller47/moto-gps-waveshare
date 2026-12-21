@@ -11,6 +11,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
@@ -970,7 +972,7 @@ private fun NavigationOverflowMenuItems(
         onClick = { onDismissMenu(); onOpenInfo() })
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun NavigationScreen(
     onSearch: (String) -> Unit,
@@ -4249,10 +4251,50 @@ fun NavigationScreen(
                 )
             } else {
                 val homeControls: @Composable () -> Unit = {
-                OutlinedButton(onClick = { showRoutePreferencesDialog = true },
-                    enabled = !isNavigating && !isLoading,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    Text("Profilo di guida · " + com.motogps.android.ai.C7ProfilePolicy.label(defaultRoutePreferences.style))
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { showRoutePreferencesDialog = true },
+                        enabled = !isNavigating && !isLoading,
+                        modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("Profilo di guida", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                com.motogps.android.ai.C7ProfilePolicy.label(defaultRoutePreferences.style),
+                                style = MaterialTheme.typography.labelMedium,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
+                    val statusColor = if (displayConnected) MotoChatColors.Green else MotoChatColors.Warning
+                    OutlinedButton(
+                        onClick = { onConnectRequest() },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MotoChatColors.Outline),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MotoChatColors.SurfaceRaised,
+                            contentColor = MotoChatColors.Text
+                        ),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(7.dp).background(statusColor, RoundedCornerShape(4.dp)))
+                                Spacer(Modifier.width(5.dp))
+                                Text("ESP32", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text(connectionState, style = MaterialTheme.typography.labelMedium,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        }
+                    }
                 }
                 OutlinedButton(
                     onClick = {
@@ -4353,46 +4395,6 @@ fun NavigationScreen(
                     }
                 }
 
-                Surface(
-                    modifier = Modifier.fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .clickable { onConnectRequest() },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MotoChatColors.SurfaceRaised,
-                    border = BorderStroke(1.dp, MotoChatColors.Outline)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .heightIn(min = 64.dp)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.size(10.dp)
-                                .background(
-                                    if (displayConnected) MotoChatColors.Green
-                                    else MotoChatColors.Warning,
-                                    shape = RoundedCornerShape(5.dp)
-                                )
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("IL MIO DISPLAY", style = MaterialTheme.typography.labelMedium)
-                            Text(connectionState,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MotoChatColors.TextMuted, maxLines = 1)
-                        }
-                        Text(
-                            if (displayConnected) "ESP32 ON" else "ESP32 OFF",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (displayConnected) MotoChatColors.Green
-                                else MotoChatColors.Warning
-                        )
-                        Text("›", style = MaterialTheme.typography.headlineSmall,
-                            color = MotoChatColors.TextMuted)
-                    }
-                }
-
                 if (pausedTour != null) {
                     Card(
                         modifier = Modifier.fillMaxWidth()
@@ -4452,8 +4454,14 @@ fun NavigationScreen(
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
+                    val firstResult = remember { BringIntoViewRequester() }
+                    // Only when results appear. Never pull the user back during list updates.
+                    LaunchedEffect(firstResult) {
+                        withFrameNanos { }
+                        firstResult.bringIntoView()
+                    }
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        searchResults.forEach { place ->
+                        searchResults.forEachIndexed { index, place ->
                             ListItem(
                                 headlineContent = { Text(place.name) },
                                 supportingContent = {
@@ -4462,9 +4470,9 @@ fun NavigationScreen(
                                         .joinToString(" · ")
                                     Text(subtitle)
                                 },
-                                modifier = Modifier.clickable {
-                                    onRouteSelected(place)
-                                }
+                                modifier = Modifier
+                                    .then(if (index == 0) Modifier.bringIntoViewRequester(firstResult) else Modifier)
+                                    .clickable { onRouteSelected(place) }
                             )
                             HorizontalDivider()
                         }
@@ -4589,12 +4597,6 @@ fun NavigationScreen(
                                 style = MaterialTheme.typography.labelSmall, maxLines = 1)
                         }
                     }
-                    Text(
-                        "Cerca una destinazione, crea un tour o tieni premuto sulla mappa.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MotoChatColors.TextMuted,
-                        modifier = Modifier.align(Alignment.CenterHorizontally)
-                    )
                 }
                 }
                 BoxWithConstraints(Modifier.fillMaxSize()) {
