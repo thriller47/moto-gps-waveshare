@@ -7,6 +7,7 @@ import com.motogps.android.map.MapRoadSegment
 @Suppress("UNUSED_PARAMETER")
 internal object Mn08Shadow {
     val ready=false
+    fun exportLogs(context: Context, zip: java.util.zip.ZipOutputStream) = ""
     fun init(context: Context) {}
     fun select(source:String,w:Int,s:Int,e:Int,n:Int,legacy:()->List<MapRoadSegment>)=legacy()
 }

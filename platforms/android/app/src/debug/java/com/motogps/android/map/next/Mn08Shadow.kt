@@ -117,16 +117,18 @@ internal object Mn08Shadow {
                             x.parseMs,x.graphMergeMs,x.replacementSqlOtherMs,x.replacementGeometryMs)
                     },adaptive=true,directional=true)}
                     // 6. Only after preflight succeeds, rotate logs and publish the new session.
-                    if(reportFile.exists()) {
-                        val previous=File(root,"mn09.previous.jsonl")
-                        if(previous.exists()) check(previous.delete())
-                        check(reportFile.renameTo(previous))
+                    synchronized(this@Mn08Shadow) {
+                        if(reportFile.exists()) {
+                            val previous=File(root,"mn09.previous.jsonl")
+                            if(previous.exists()) check(previous.delete())
+                            check(reportFile.renameTo(previous))
+                        }
+                        report=reportFile
+                        row(JSONObject().put("event","preflight").put("version","MN09a")
+                            .put("started_ms",System.currentTimeMillis()))
+                        row(JSONObject().put("event","ready").put("tar_sha256",Mn06Provider.TAR)
+                            .put("delta_sha256",SHA).put("preflight_ms",ms(start)))
                     }
-                    report=reportFile
-                    row(JSONObject().put("event","preflight").put("version","MN09")
-                        .put("started_ms",System.currentTimeMillis()))
-                    row(JSONObject().put("event","ready").put("tar_sha256",Mn06Provider.TAR)
-                        .put("delta_sha256",SHA).put("preflight_ms",ms(start)))
                     ready=true
                 } catch(e: Exception) { stop("preflight",e) }
                   catch(e: LinkageError) { stop("preflight",e) }
@@ -173,6 +175,11 @@ internal object Mn08Shadow {
         }
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
+    fun exportLogs(context: Context, zip: java.util.zip.ZipOutputStream): String {
+        val ext = try { context.getExternalFilesDir(null) } catch (_: Exception) { null } ?: return ""
+        return Mn09Archive.append(File(ext,"motomap-next"),zip,this)
+    }
+
     private fun ms(start: Long)=(System.nanoTime()-start)/1e6
     @Synchronized private fun row(o: JSONObject) {
         report?.appendText(o.toString()+"\n")
@@ -182,16 +189,24 @@ internal object Mn08Shadow {
         val audit:Boolean,val log:JSONObject)
 
     // Single native owner. The calling repository runs only on Dispatchers.IO.
-    private fun read(i:Int,q:MnBox): Candidate {
+    private fun read(i:Int,q:MnBox,trace:Mn09ReadTrace): Candidate {
+        trace.phase="input_check"
         checkUnchanged()
         check(!gate.blocked)
         val audit=gate.audit(i)
         val start=System.nanoTime()
+        trace.phase="cache_query"
         val x=if(i==1)caches[1].queryWithFallback(q,caches[0]) else caches[0].query(q)
         val cacheMs=ms(start)
+        trace.keys=x.keys
+        trace.phase="road_reconstruction"
         val roads=mn09Roads(x.keys)
+        trace.phase="roundtrip_check"
         val converted=mn08Legacy(roads,q)
+        trace.anomalies=converted.invalid+converted.unidentified
         check(converted.invalid==0 && converted.unidentified==0 && converted.keys==x.keys)
+        val vertices=roads.sumOf { it.points.size }
+        trace.vertices=vertices
         val elapsed=ms(start)
         val log=JSONObject().put("mode",x.mode).put("loads",x.loads)
             .put("wire_bytes",x.wireBytes).put("native_ms",x.nativeMs)
@@ -199,13 +214,16 @@ internal object Mn08Shadow {
             .put("membership_ms",x.membershipMs).put("parse_ms",x.parseMs)
             .put("graph_merge_ms",x.graphMergeMs).put("repl_sql_ms",x.replacementSqlOtherMs)
             .put("repl_geom_ms",x.replacementGeometryMs)
-            .put("next_keys",x.keys.size).put("next_roads",roads.size)
+            .put("next_keys",x.keys.size).put("next_roads",roads.size).put("vertices",vertices)
         if(audit && roads.isNotEmpty()){
             val t=System.nanoTime()
+            trace.phase="direct_read"
             val direct=checkNotNull(provider).queryStructured(q)
+            trace.phase="direct_parity"
             check(direct.keys==x.keys) { "cache_parity" }
             log.put("direct_exact",true).put("direct_ms",ms(t))
         }
+        trace.phase="final_input_check"
         checkUnchanged()
         return Candidate(roads,x.keys,audit,log)
     }
@@ -217,12 +235,18 @@ internal object Mn08Shadow {
         if(!ready || android.os.Looper.myLooper()==android.os.Looper.getMainLooper()) return legacy()
         val start=System.nanoTime()
         val q=MnBox(w,s,e,n)
-        val old by lazy(LazyThreadSafetyMode.NONE) { legacy() }
+        var legacyMs: Double?=null
+        val old by lazy(LazyThreadSafetyMode.NONE) {
+            val t=System.nanoTime()
+            legacy().also { legacyMs=ms(t) }
+        }
         fun done(reason:String,log:JSONObject=JSONObject(),roads:List<MapRoadSegment>?=null):List<MapRoadSegment>{
             val selected=roads ?: old
             try {
                 synchronized(this) {
-                    if(samples<MAX) {
+                    if(samples<MAX || (samples==MAX && reason in setOf("reader_error","cache_parity","timeout"))) {
+                        legacyMs?.let { log.put("legacy_ms",it) }
+                        log.put("wall_ms",System.currentTimeMillis())
                         row(log.put("event","sample").put("seq",samples+1).put("source",source)
                             .put("elapsed_s",android.os.SystemClock.elapsedRealtime()/1000)
                             .put("width_e6",e-w).put("height_e6",n-s)
@@ -243,11 +267,12 @@ internal object Mn08Shadow {
         if(disabled()) return done("manual")
         if(!inFlight[i].compareAndSet(false,true)) return done("busy")
         try {
+            val trace=Mn09ReadTrace()
             val result=try {
-                worker.submit<Candidate>{read(i,q)}.get(250,java.util.concurrent.TimeUnit.MILLISECONDS)
+                worker.submit<Candidate>{read(i,q,trace)}.get(250,java.util.concurrent.TimeUnit.MILLISECONDS)
             } catch(_:java.util.concurrent.TimeoutException) {
                 gate.block()
-                return done("timeout")
+                return done("timeout",JSONObject().put("phase",trace.phase))
             } catch(_:InterruptedException) {
                 gate.block()
                 Thread.currentThread().interrupt()
@@ -257,15 +282,13 @@ internal object Mn08Shadow {
                 val cause=ex.cause ?: ex
                 Log.w("MN09","V4 fallback",cause)
                 return done(if(cause.message=="cache_parity")"cache_parity" else "reader_error",
-                    JSONObject().put("error",cause.javaClass.simpleName))
+                    trace.failure(cause).put("reader_ms",ms(start)))
             }
             val log=result.log
             if(result.roads.isEmpty()) return done("empty",log)
             var exact:Boolean?=null
             if(result.audit) {
-                val t=System.nanoTime()
                 val roads=old
-                log.put("legacy_ms",ms(t))
                 val ref=mn08Legacy(roads,q)
                 exact=ref.invalid==0 && ref.unidentified==0 && ref.keys==result.keys
                 log.put("legacy_exact",exact).put("legacy_keys",ref.keys.size)

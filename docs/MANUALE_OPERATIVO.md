@@ -1,6 +1,6 @@
 # Moto Chat GPS — Manuale operativo
 
-**Aggiornato:** 21 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Stabile:** valhalla · **Esperimento corrente:** debug-gemini.
+**Aggiornato:** 22 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Stabile:** valhalla · **Esperimento corrente:** debug-gemini.
 
 Guida pratica per ricreare gli ambienti su un PC nuovo, aggiornare i checkout, compilare, installare, generare i dati offline e raccogliere diagnostica. Per decisioni, risultati e collaudi consultare [PROJECT_STATE.md](../PROJECT_STATE.md) e [ROADMAP.md](ROADMAP.md). Le procedure di laboratorio stanno in [MOTOMAP_NEXT.md](MOTOMAP_NEXT.md), [VALHALLA_NEXT.md](VALHALLA_NEXT.md), [ANDROID_RENDER_OFFLOAD.md](ANDROID_RENDER_OFFLOAD.md) e [ESP32_E0_BASELINE.md](ESP32_E0_BASELINE.md). Il [manuale precedente integrale (19/12)](https://github.com/thriller47/moto-gps-waveshare/blob/591df2864995cd8fcd8e37cc89347b5edfff65e9/docs/MANUALE_OPERATIVO.md) conserva i comandi e i risultati storici rimossi da questa guida.
 
@@ -11,7 +11,7 @@ Aprire **PowerShell Windows** (prompt PS), non CMD o Ubuntu. I launcher aggiorna
 | Operazione | PowerShell Windows |
 | --- | --- |
 | Android stabile: test, build, installazione | moto-android valhalla |
-| Android MN09 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
+| Android MN09a / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
 | Soltanto build Android | moto-android debug-gemini -Mn06 -BuildOnly |
 | ESP32 stabile: build, flash e monitor | moto-esp32 valhalla COM4 |
 | Soltanto build ESP32 | moto-esp32 valhalla -BuildOnly |
@@ -615,7 +615,7 @@ Importare il SQLite da Mappe offline → SpeedPack Italia, senza altre importazi
 
 Nessuna chiave per navigazione o Road DNA offline. Per i servizi facoltativi ottenere chiavi personali Geoapify/OpenTripMap dai rispettivi portali; nell'app menu API Road DNA, salvare e verificare. Non mettere chiavi o log sensibili nel repository. La ricerca online richiede rete e invia coordinate solo per la ricerca richiesta. Il meteo lungo percorso si carica in anteprima via rete: la mancanza di dati non significa assenza rischio.
 
-## 9. MN09, Home compatta e C7b.6.5 · debug ARM64
+## 9. MN09a, Home compatta e C7b.6.5 · debug ARM64
 
 Usare il launcher globale già configurato con il checkout principale. Da PowerShell, anche fuori dal repository, basta il comando seguente.
 
@@ -632,9 +632,9 @@ Set-Location C:\MotoGPS\moto-gps-waveshare
 .\mn09.ps1 Stato
 ~~~
 
-Verificare il suffisso MN09-C7b6.5 e l'orario di avvio. Conservare MotoMap V4, TAR e delta MN08c. Dopo il preflight, le prime due richieste valide di ciascuna sorgente usano V4 per la qualifica. Verificare poi selected=next per android e ble_context. Lo stato mostra l'ultima richiesta. Un vecchio mn08-shadow.disabled ha priorità.
+Verificare il suffisso MN09a-C7b6.5 e l'orario di avvio. Conservare MotoMap V4, TAR e delta MN08c. Dopo il preflight, le prime due richieste valide di ciascuna sorgente usano V4 per la qualifica. Verificare poi selected=next per android e ble_context. Lo stato mostra l'ultima richiesta. Un vecchio mn08-shadow.disabled ha priorità.
 
-Prima di riaprire l'app salvare la sessione con `.\mn09.ps1 Esporta`. Il JSONL esportato nella radice del checkout può contenere dati di percorso e va escluso dai commit. Per tornare a V4 usare `.\mn09.ps1 V4`, per rimuovere il marker MN09 usare `.\mn09.ps1 Next`. Dopo il cambio chiudere e riaprire l'app da fermo. La release resta su V4.
+Da fermo scegliere **Ferma ed esporta tutto (ZIP)** prima di riavviare l'app. Il pacchetto completo include le sessioni MN09 disponibili. Per il solo log corrente resta facoltativo `.\mn09.ps1 Esporta`. Per tornare a V4 usare `.\mn09.ps1 V4`, per rimuovere il marker MN09 usare `.\mn09.ps1 Next`. Dopo il cambio chiudere e riaprire l'app da fermo. La release resta su V4.
 
 Selezionare C7 per i comandi vocali. Verificare la differenza tra «andiamo a torino fermandoci a fossano» e «andiamo a torino fermandoci per un caffè a fossano». Il primo comando aggiunge una tappa, il secondo cerca un servizio. Usare l'editor per il riordino delle tappe.
 
@@ -687,7 +687,7 @@ Aprire http://127.0.0.1:4173/platforms/web/simulator/index.html da Windows. Per 
 
 **Android — diagnostica unificata:** connettere ESP32 via BLE, aprire **Altre opzioni → Diagnostica e replay GPS**, scegliere **BASE** oppure **DEBUG** e toccare **Avvia diagnostica completa**. La stessa sessione acquisisce il replay GPS Android e gli eventi ESP32 via BLE. Senza ESP32 collegato la registrazione completa non parte. Se il BLE si interrompe, il GPS prosegue; l'app tenta di ripristinare i log ESP32 dopo la riconnessione, ma non può recuperare gli eventi persi durante la disconnessione. Ogni 45 minuti rinnova il livello ESP32, perché il firmware lo disabilita automaticamente dopo circa un'ora.
 
-Al termine scegliere **Ferma diagnostica completa** oppure **Ferma ed esporta tutto (ZIP)**. L'unico file esportato è `motogps-diagnostica-completa.zip`, con le sottocartelle `logs/` e `gps/`:
+Al termine scegliere **Ferma diagnostica completa** oppure **Ferma ed esporta tutto (ZIP)**. L'unico file esportato è `motogps-diagnostica-completa.zip`, con i log, il replay e in debug le tracce MN09 disponibili:
 
 ```text
 motogps-diagnostica-completa.zip
@@ -697,12 +697,17 @@ motogps-diagnostica-completa.zip
 │   ├── previous.log             (Android, se presente)
 │   ├── esp32-current.log        (BLE, se presente)
 │   └── esp32-previous.log       (BLE, se presente)
+├── mn09/                      (facoltativa, solo debug)
+│   ├── mn09.jsonl             (ultima sessione inizializzata)
+│   └── mn09.previous.jsonl    (sessione precedente, se presente)
 └── gps/
     ├── motogps-replay-part-00001.jsonl
     └── ...                     (oppure motogps-replay.jsonl)
 ```
 
-**Privacy:** contiene coordinate, velocità, percorso e telemetria; condividere solo esplicitamente e non caricarlo su GitHub. I file GPS sono segmentati per sessioni lunghe: estrarre lo ZIP e riprodurre i `.jsonl` in ordine. Un nuovo **Avvia** sovrascrive la precedente sessione GPS non esportata; salvare lo ZIP prima del giro successivo. I log Android/ESP32 ruotano per limitare lo spazio. I vecchi replay individuali restano compatibili con gli strumenti di analisi.
+MN09a salva orario, fase, stack limitato, funzione e riga quando disponibili per gli errori del lettore, tempi V4 e contatori geometrici disponibili. I due log ruotano a ogni preflight riuscito, indipendentemente dal replay GPS. Confrontare started_ms e wall_ms. Dopo due riavvii la sessione può essere sovrascritta. Sono esportate solo righe terminate, massimo 4 MiB per file. Consultare README.txt per omissioni. Nessun log MN09 nello ZIP solo Android o in release.
+
+**Privacy:** contiene coordinate, velocità, percorso e telemetria; condividere solo esplicitamente e non caricarlo su GitHub. I file GPS sono segmentati per sessioni lunghe: estrarre lo ZIP e riprodurre soltanto i `.jsonl` di `gps/` in ordine. Un nuovo **Avvia** sovrascrive la precedente sessione GPS non esportata; salvare lo ZIP prima del giro successivo. I log Android/ESP32 ruotano per limitare lo spazio. I vecchi replay individuali restano compatibili con gli strumenti di analisi.
 **ESP32 sul PC:** per vedere la telemetria `LVGL_ROADS`, `display perf` e le statistiche di frame è utile il **log seriale USB**; il precedente logger nella partizione flash `diag` non è la fonte attuale. Con scheda collegata a COM3, **finestra CMD del comando `moto` / ESP-IDF attivo**:
 
 ```cmd

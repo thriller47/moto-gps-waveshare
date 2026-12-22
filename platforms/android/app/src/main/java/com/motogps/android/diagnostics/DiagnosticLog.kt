@@ -1,6 +1,7 @@
 package com.motogps.android.diagnostics
 
 import android.content.Context
+import com.motogps.android.map.next.Mn08Shadow
 import android.os.SystemClock
 import com.motogps.android.jni.MotoBLEDiagnosticRecord
 import java.io.File
@@ -151,6 +152,7 @@ object DiagnosticLog {
                     replay.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
+                val mapNotes = Mn08Shadow.exportLogs(context,zip)
                 zip.putNextEntry(ZipEntry("README.txt"))
                 zip.write((
                     "Moto Chat GPS - diagnostica completa privata.\\n" +
@@ -158,7 +160,7 @@ object DiagnosticLog {
                     "gps/: tracce JSONL complete con coordinate, percorsi e velocita'.\\n" +
                     "Caricare le parti JSONL nel simulatore in ordine numerico.\\n" +
                     "Le coordinate sono informazioni personali: condividere solo volontariamente.\\n"
-                ).replace("\\\\n", "\\n").plus(RENDER_EVENT_LEGEND).toByteArray(Charsets.UTF_8))
+                ).replace("\\\\n", "\\n").plus(mapNotes).plus(RENDER_EVENT_LEGEND).toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
             }
             if (complete.exists() && !complete.delete()) {

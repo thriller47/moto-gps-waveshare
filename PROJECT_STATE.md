@@ -2,6 +2,24 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**22/12/2026 · debug-gemini, integrazione valhalla in sospeso.** MN09a
+include le sessioni corrente e precedente nello ZIP completo debug, con
+diagnosi persistente del lettore. Invariati fallback V4, firmware, BLE e C7.
+JVM host con sostituti Android e JNI, verifiche ZIP e replay superate.
+Nessuna build Android o CI per questa revisione. Prossimo passo, installare
+con `moto-android debug-gemini -Mn06` e verificare lo ZIP sul Samsung.
+
+## 22/12/2026 · MN09a
+
+MN09 su strada, 22 verifiche dirette e V4 concordi. Alle 07:48:39 il lettore
+Android ha generato IllegalArgumentException durante la navigazione.
+Causa ignota, ripiego V4 attivo. Il nuovo log distingue cache, ricostruzione,
+controllo geometrico e confronto diretto. Tempi V4 anche nei fallback.
+L'analizzatore GPS ignora i due JSONL di mappa. Prova di esportazione con
+file reali sul computer, nessun collaudo di MN09a su strada.
+
+## Cronologia · stato precedente
+
 **21/12/2026 · debug-gemini** — Integrazione su valhalla ancora da autorizzare.
 C7b.6.5, Home compatta, MN08c e MN09 consolidati nel branch sperimentale.
 Aggiornare con `moto-android debug-gemini -Mn06`. L'utente ha provato

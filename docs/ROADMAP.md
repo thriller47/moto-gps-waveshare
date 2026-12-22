@@ -1,5 +1,12 @@
 # Moto Chat GPS — Roadmap operativa
 
+## MN09a · diagnostica del 22/12/2026
+
+- [x] Conservare fase, stack limitato e dati geometrici disponibili su errore, misurando anche la lettura V4.
+- [x] Includere entrambe le sessioni disponibili nello ZIP completo debug e isolare il replay GPS.
+- [ ] Verificare su telefono il contenuto dello ZIP dopo un giro e confrontare gli orari delle sessioni.
+- [ ] Identificare la causa dell'eccezione del lettore alla prossima occorrenza. Mantenere il fallback V4 e misurare gli audit lenti.
+
 ## Android · consolidamento debug-gemini del 21/12/2026
 
 - [x] Integrare Home compatta, C7b.6.5, MN08c e MN09 nel flusso `moto-android debug-gemini -Mn06`.

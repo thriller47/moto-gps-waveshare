@@ -29,6 +29,9 @@ def read_records(path: Path):
     if zipfile.is_zipfile(path):
         with zipfile.ZipFile(path) as archive:
             names = sorted(n for n in archive.namelist() if n.endswith(".jsonl"))
+            # Complete diagnostics can also contain current and previous MN09 logs.
+            gps = [n for n in names if n.startswith("gps/")]
+            names = gps or [n for n in names if not n.startswith("mn09/")]
             if not names:
                 raise ValueError("Archivio ZIP senza parti JSONL")
             for name in names:
