@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <atomic>
 #include <cstdint>
 #include "esp_err.h"
 #include "esp_event.h"
@@ -17,7 +18,12 @@ class SignalWifi {
                              char* password, std::size_t password_capacity);
   esp_err_t start_saved(std::uint32_t timeout_ms = 15000);
   void stop();
-  bool connected() const { return connected_; }
+  bool connected() const { return link_.load() == Link::Ready; }
+  bool pending() const { return link_.load() == Link::Connecting; }
+  bool started() const { return driver_started_.load(); }
+  esp_err_t reconnect();
+  void cancel_pending();
+  void manage_playback(bool active) { managed_.store(active); }
 
  private:
   static void on_event(void* ctx, esp_event_base_t base,
@@ -28,7 +34,9 @@ class SignalWifi {
   esp_event_handler_instance_t ip_handler_ = nullptr;
   bool loop_owned_ = false;
   bool driver_initialized_ = false;
-  bool driver_started_ = false;
-  volatile bool connected_ = false;
+  enum class Link { Down, Connecting, Ready };
+  std::atomic<Link> link_{Link::Down};
+  std::atomic<bool> driver_started_{false};
+  std::atomic<bool> managed_{false};
   unsigned retries_ = 0;
 };

@@ -2,6 +2,28 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**22/12/2026 · debug-gemini · FW01.1, integrazione valhalla in sospeso.**
+Ripresa radio dopo perdita hotspot implementata. Test C++ della logica di
+ritentativo e simulazione console/Wi-Fi su host superati. ESP-IDF assente
+qui, build e prova ESP32 pendenti, nessuna CI avviata. Prossimo passo,
+eseguire `moto-esp32 debug-gemini -BuildOnly` e la prova FW01.1 del manuale.
+MN09a.1 resta alla prova su strada separata. FW02 e FW03 rinviati.
+
+## 22/12/2026 · FW01.1 · ripresa radio
+
+Prova utente FW01 positiva salvo il ripristino hotspot. Il log mostra
+disconnessione a 174,196 s, fine stream a 178,643 s e nessun nuovo IP
+prima dell'uscita dalla radio. Sei riepiloghi senza underrun, nessun errore
+decoder osservato. Durata completa del confronto A/B non verificata.
+La console conserva stazione e volume in RAM, attende IP e riapre HTTP.
+I tentativi durante la riproduzione sono gestiti dalla console, senza
+nuovi task. Il primo collegamento manuale mantiene i limiti precedenti.
+Stop e uscita cancellano la ripresa. Una chiamata di rete già in corso
+può ritardare la chiusura. Nessuna modifica ad Android, GPS, BLE, clock,
+buffer, codec 2.7.0 o toolchain. Riferimento precedente `8efd095`.
+
+## Cronologia · consegna FW01
+
 **22/12/2026 · debug-gemini · FW01 a banco · integrazione valhalla in sospeso.**
 Il manifest ESP32 richiede ESP Audio Codec 2.7.0. Verificato il solo cambio
 di versione nel YAML. ESP-IDF assente nell'ambiente di verifica, build,

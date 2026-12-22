@@ -66,16 +66,21 @@ void SignalWifi::on_event(void* ctx, esp_event_base_t base,
                            int32_t id, void* event_data) {
   auto* self = static_cast<SignalWifi*>(ctx);
   if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-    self->connected_ = false;
-    if (self->driver_started_ && self->retries_++ < kMaxRetries) {
-      (void)esp_wifi_connect();
+    if (self->link_.exchange(Link::Down) == Link::Down) return;
+    xEventGroupClearBits(self->events_, kConnected);
+    if (!self->driver_started_ || self->managed_) return;
+    if (self->retries_ < kMaxRetries) {
+      ++self->retries_;
+      if (self->reconnect() != ESP_OK) xEventGroupSetBits(self->events_, kFailed);
     } else if (self->events_) {
       xEventGroupSetBits(self->events_, kFailed);
     }
   } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
     ESP_LOGI(kTag, "Associated with hotspot; waiting for DHCP address");
   } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-    self->connected_ = true;
+    if (!self->driver_started_) return;
+    Link expected = Link::Connecting;
+    if (!self->link_.compare_exchange_strong(expected, Link::Ready)) return;
     self->retries_ = 0;
     const auto* got_ip = static_cast<const ip_event_got_ip_t*>(event_data);
     ESP_LOGI(kTag, "Radio Wi-Fi connected, IP " IPSTR,
@@ -130,7 +135,7 @@ esp_err_t SignalWifi::start_saved(std::uint32_t timeout_ms) {
   if (err != ESP_OK) goto fail;
   driver_started_ = true;
   (void)esp_wifi_set_ps(WIFI_PS_NONE);  // Reliable continuous audio transport.
-  err = esp_wifi_connect();
+  err = reconnect();
   if (err != ESP_OK) goto fail;
   ESP_LOGI(kTag, "Connecting to saved radio Wi-Fi SSID: %s", ssid);
   {
@@ -148,9 +153,28 @@ fail:
   return err;
 }
 
+esp_err_t SignalWifi::reconnect() {
+  Link expected = Link::Down;
+  if (!driver_started_ || !link_.compare_exchange_strong(expected, Link::Connecting))
+    return ESP_ERR_INVALID_STATE;
+  const esp_err_t err = esp_wifi_connect();
+  if (err != ESP_OK) {
+    expected = Link::Connecting;
+    link_.compare_exchange_strong(expected, Link::Down);
+  }
+  return err;
+}
+
+void SignalWifi::cancel_pending() {
+  Link expected = Link::Connecting;
+  if (link_.compare_exchange_strong(expected, Link::Down))
+    (void)esp_wifi_disconnect();
+}
+
 void SignalWifi::stop() {
   driver_started_ = false;
-  connected_ = false;
+  link_.store(Link::Down);
+  managed_ = false;
   if (driver_initialized_) {
     (void)esp_wifi_disconnect();
     (void)esp_wifi_stop();

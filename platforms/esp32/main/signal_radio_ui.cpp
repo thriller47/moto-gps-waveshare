@@ -87,10 +87,12 @@ void prior(lv_event_t*) { select(selected - 1); }
 void next(lv_event_t*) { select(selected + 1); }
 void play_stop(lv_event_t*) {
   if (playing) {
+    control->play_station.store(-1);
     control->stop.store(true, std::memory_order_release);
     playing = false;
     lv_label_set_text(air_label, "STOPPING");
   } else {
+    control->stop.store(false);
     control->play_station.store(selected, std::memory_order_release);
     lv_label_set_text(air_label, "CONNECTING");
   }
@@ -105,7 +107,12 @@ void change_volume(lv_event_t* event) {
   lv_label_set_text_fmt(volume_label, "VOL %d%%", volume);
 }
 #ifdef MOTO_SIGNAL_MODE_SWITCH
-void back_to_navigation(lv_event_t*) { signal_request_mode(0); }
+void back_to_navigation(lv_event_t*) {
+  control->leaving.store(true);
+  control->play_station.store(-1);
+  control->stop.store(true);
+  signal_request_mode(0);
+}
 #endif
 void wifi_connect(lv_event_t*) {
   // Real network operation occurs on console task, not inside LVGL callback.
@@ -228,18 +235,20 @@ bool radio_ui_start(RadioUiControl& state) {
   board_port_unlock();
   return shown == ESP_OK;
 }
-void radio_ui_status(const char* station, bool is_playing, int level) {
+void radio_ui_status(const char* station, RadioStatus state, int level) {
   if (!control || !board_port_lock(100)) return;
   // Station pointer points to the immutable shared preset table.
-  if (station) {
+  if (station && control->play_station.load() < 0) {
     for (int i = 0; i < 10; ++i) {
       if (station == kMp3Stations[i].name) { selected = i; break; }
     }
     refresh_selection();
   }
-  playing = is_playing;
-  volume = level;
-  lv_label_set_text(air_label, playing ? "ON AIR" : "OFF AIR");
+  playing = state != RadioStatus::Off && !control->stop.load() && !control->leaving.load();
+  if (control->volume.load() < 0) volume = level;
+  const char* status = state == RadioStatus::Starting ? "CONNECTING" :
+                       state == RadioStatus::Recovering ? "Riconnessione..." : "ON AIR";
+  lv_label_set_text(air_label, playing ? status : "OFF AIR");
   lv_label_set_text(play_label, playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
   lv_label_set_text_fmt(volume_label, "VOL %d%%", volume);
   board_port_unlock();

@@ -291,6 +291,8 @@ Da riprendere più avanti, un aggiornamento alla volta. Mantenere invariati cloc
 
 - [x] **FW01 · Radio, 22/12/2026.** Fissare [ESP Audio Codec 2.7.0](https://components.espressif.com/components/espressif/esp_audio_codec/changelog) nel manifest di debug-gemini per le correzioni MP3 sui pacchetti corti. YAML verificato.
 - [ ] **FW01 · Collaudo.** Verificare versione risolta e build ESP32. Confrontare 2.6.2 e 2.7.0 per 30 minuti ciascuna a banco secondo il manuale, sezione 11. Verificare errori, underrun, heap interno, blocco libero massimo, PSRAM e riconnessione BLE al ritorno in modalità GPS.
+- [x] **FW01.1 · Ripresa radio.** Dopo il mancato ripristino osservato su FW01, gestire perdita rete e riapertura dello stream con attese progressive, annullamento e test su host.
+- [ ] **FW01.1 · Banco.** Provare sul dispositivo ripristino dopo 30 e 90 s, stop, cambio stazione e volume durante l'attesa, rientro GPS/BLE. Verificare memoria, errori MP3 e tempi di ripresa prima di FW02.
 - [ ] **FW02 · Wi-Fi, priorità media.** Verificare la versione ESP-IDF effettiva di launcher, build e configurazione generata. Provare [5.5.7](https://github.com/espressif/esp-idf/releases/tag/v5.5.7) nella serie 5.5.x e confrontare disconnessioni e ripresa dello streaming a parità di codec.
 - [ ] **FW03 · Grafica, priorità bassa.** Verificare l’uso dei font binari e la configurazione di GIF, MEMFS e caricamento in RAM. Valutare [LVGL 9.6.1](https://github.com/lvgl/lvgl/releases/tag/v9.6.1) aggiornando insieme il sottomodulo condiviso e il manifest. Verificare il simulatore Web e confrontare fluidità, memoria e resa grafica su ESP32.
 

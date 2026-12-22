@@ -823,6 +823,33 @@ non emesse. In caso di reset, blocco, mancata riconnessione o peggioramento
 ripetibile sospendere la promozione e ripristinare il firmware di riferimento
 prima della prova su strada. Non cancellare NVS.
 
+#### FW01.1 · ripresa dopo perdita hotspot, prova da banco pendente
+
+Usare i comandi PowerShell FW01 con la stessa porta e le stesse versioni.
+Conservare il log seriale. Il primo collegamento Wi-Fi resta manuale.
+Per ripetere il test della logica su host, dalla radice del progetto in WSL
+
+~~~bash
+g++ -std=c++17 -Wall -Wextra -Werror platforms/esp32/tools/test_radio_recovery.cpp -o /tmp/test_radio_recovery
+/tmp/test_radio_recovery
+~~~
+
+1. Avviare una stazione, annotare il volume e attendere audio stabile.
+2. Spegnere l'hotspot per 30 s. Attendere «Riconnessione...», riaccendere
+   l'hotspot e lasciare intatti i comandi. Verificare nuovo IP, HTTP 200,
+   audio della stessa stazione allo stesso volume e ritorno a ON AIR.
+3. Ripetere per 90 s cambiando stazione e volume durante l'attesa. Devono
+   valere le ultime scelte. I tentativi attendono 1, 2, 4, 8, poi 15 s tra
+   fallimenti, oltre al tempo di rete. Il limite per associazione e DHCP
+   è 15 s per tentativo automatico.
+4. Ripetere premendo stop durante l'attesa. Ripristinare la rete e verificare
+   per 45 s che l'audio resti fermo. Riprovare uscendo verso GPS durante
+   l'attesa e verificare la normale riconnessione BLE.
+5. Confrontare `Radio recovery`, `Radio Wi-Fi connected`, `Stream HTTP`,
+   `Before network task` e `Radio buffering`. Una richiesta HTTP già
+   avviata può impiegare tempo per terminare. Nessuna nuova riproduzione
+   deve partire dopo stop. Non condividere credenziali o dati di rete.
+
 ## 12. Regole di recupero
 
 - Git: conservare modifiche locali, niente force/reset distruttivi; valhalla è l'unico ramo di integrazione. Merge e cancellazioni di branch richiedono verifica e autorizzazione.

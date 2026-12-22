@@ -13,6 +13,7 @@
 
 #include "signal_stations.h"
 #include "signal_radio_ui.h"
+#include "signal_wifi.h"
 #include "bsp/esp-bsp.h"
 #include "driver/i2s_std.h"
 #include "esp_audio_simple_dec.h"
@@ -26,9 +27,10 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 
+using moto::signal::RadioStatus;
+
 namespace {
 constexpr char kTag[] = "signal_stream";
-constexpr std::size_t kStopLineLength = 48;
 constexpr int kDefaultVolume = 20;
 constexpr int kMaxSafeVolume = 100;
 // Larger TLS reads reduce network/decoder handoffs; one buffer in PSRAM.
@@ -181,7 +183,7 @@ esp_codec_dev_handle_t open_speaker(const esp_audio_simple_dec_info_t& info, int
   return speaker;
 }
 
-bool stop_requested(moto::signal::SerialLine<kStopLineLength>& input,
+bool stop_requested(RadioInput& input,
                     esp_codec_dev_handle_t speaker, int& volume) {
   // USB serial stdin returns EOF when no bytes are available.
   for (int i = 0; i < 64; ++i) {
@@ -191,9 +193,9 @@ bool stop_requested(moto::signal::SerialLine<kStopLineLength>& input,
       return false;
     }
     const auto result = input.push(static_cast<char>(ch));
-    if (result == moto::signal::SerialLine<kStopLineLength>::Result::Pending)
+    if (result == RadioInput::Result::Pending)
       continue;
-    if (result == moto::signal::SerialLine<kStopLineLength>::Result::TooLong) {
+    if (result == RadioInput::Result::TooLong) {
       ESP_LOGW(kTag, "Playback command too long; discarded");
       input.clear();
       continue;
@@ -233,10 +235,11 @@ bool stop_requested(moto::signal::SerialLine<kStopLineLength>& input,
 // resource leaks on repeated play, or GPS/BLE activity in this lab build.
 // MP3 is a continuous stream; plain HTTP is intentional for first test.
 // No credentials or sensitive information are sent in the stream request.
-void signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiControl* ui) {
+RadioResult signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiControl* ui,
+                                   const SignalWifi& wifi, int& volume, RadioInput& stop_input) {
   if (station_index >= moto::signal::kMp3StationCount) {
     ESP_LOGE(kTag, "Invalid station number");
-    return;
+    return RadioResult::End;
   }
   const auto& station = moto::signal::kMp3Stations[station_index];
   ESP_LOGI(kTag, "Tuning: %s", station.name);
@@ -245,7 +248,7 @@ void signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiCont
     const esp_err_t init = bsp_i2c_init();
     if (init != ESP_OK) {
       ESP_LOGE(kTag, "Waveshare I2C init failed: %s", esp_err_to_name(init));
-      return;
+      return RadioResult::End;
     }
   }
 
@@ -260,7 +263,7 @@ void signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiCont
     initial_format.bits_per_sample = 16;
     if (!open_speaker(initial_format, kDefaultVolume)) {
       ESP_LOGE(kTag, "Radio audio unavailable; skipping stream to avoid a BSP retry crash");
-      return;
+      return RadioResult::End;
     }
   }
 
@@ -272,7 +275,7 @@ void signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiCont
     ESP_LOGE(kTag, "MP3 input/PCM PSRAM allocation failed");
     heap_caps_free(encoded);
     heap_caps_free(pcm);
-    return;
+    return RadioResult::End;
   }
 
   esp_audio_simple_dec_handle_t decoder = nullptr;
@@ -282,17 +285,16 @@ void signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiCont
   bool mp3_registered = false;
   unsigned long long bytes_received = 0;
   unsigned long long pcm_written = 0;
-  moto::signal::SerialLine<kStopLineLength> stop_input;
   bool user_stopped = false;
-  // Retain the last volume across station changes and repeated play calls.
-  // Playback runs on the console task, so no extra synchronization is needed.
-  static int saved_volume = kDefaultVolume;
-  int volume = saved_volume;
+  bool network_failure = false;
+  auto cancelled = [ui]() {
+    return ui && (ui->stop.load() || ui->leaving.load() ||
+                  ui->wifi_request.load() != 0 || ui->play_station.load() >= 0);
+  };
   if (ui) {
     const int pending = ui->volume.exchange(-1);
     if (pending >= 0 && pending <= kMaxSafeVolume) volume = pending;
-    ui->stop.store(false);
-    moto::signal::radio_ui_status(station.name, true, volume);
+    if (cancelled()) return RadioResult::End;
   }
 
   do {
@@ -339,11 +341,13 @@ void signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiCont
     // Limit redirect hops to avoid loops, retaining TLS certificate checks.
     int status = 0;
     for (int redirect = 0; redirect <= 5; ++redirect) {
+      if (cancelled()) break;
       const esp_err_t open_result = esp_http_client_open(http, 0);
       if (open_result != ESP_OK) {
         ESP_LOGE(kTag, "MP3 HTTP connect failed: %s", esp_err_to_name(open_result));
         break;
       }
+      if (cancelled()) break;
       (void)esp_http_client_fetch_headers(http);
       status = esp_http_client_get_status_code(http);
       ESP_LOGI(kTag, "Stream HTTP status=%d (hop %d)", status, redirect);
@@ -361,7 +365,9 @@ void signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiCont
       esp_http_client_close(http);
       status = 0;
     }
+    if (cancelled()) { user_stopped = true; break; }
     if (status != 200) {
+      network_failure = status <= 0 || status == 408 || status == 429 || status >= 500;
       ESP_LOGE(kTag, "MP3 stream refused (HTTP %d)", status);
       break;
     }
@@ -404,12 +410,10 @@ void signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiCont
           if (!speaker || esp_codec_dev_set_out_vol(speaker, pending) ==
                                   ESP_CODEC_DEV_OK) {
             volume = pending;
-            moto::signal::radio_ui_status(nullptr, true, volume);
+            moto::signal::radio_ui_status(nullptr, pcm_written ? RadioStatus::Playing : RadioStatus::Starting, volume);
           }
         }
-        if (ui->wifi_request.load(std::memory_order_acquire) != 0 ||
-            ui->stop.exchange(false) ||
-            ui->play_station.load(std::memory_order_acquire) >= 0) {
+        if (cancelled()) {
           user_stopped = true;
           ESP_LOGI(kTag, "Radio touch stop / station switch requested");
           break;
@@ -418,6 +422,14 @@ void signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiCont
       if (stop_requested(stop_input, speaker, volume)) {
         user_stopped = true;
         ESP_LOGI(kTag, "Radio stop requested");
+        break;
+      }
+      if (!wifi.connected()) {
+        network_failure = true;
+        if (ui) {
+          moto::signal::radio_ui_wifi_status(false);
+          moto::signal::radio_ui_status(nullptr, RadioStatus::Recovering, volume);
+        }
         break;
       }
       const uint32_t read_pos = ring.read.load(std::memory_order_relaxed);
@@ -435,6 +447,7 @@ void signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiCont
       }
       if (available == 0) {
         if (finished) {
+          network_failure = true;
           ESP_LOGW(kTag, "Radio network ended: %d", ring.result);
           break;
         }
@@ -500,6 +513,8 @@ void signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiCont
             decode_failed = true;
             break;
           }
+          if (pcm_written == 0 && ui && !cancelled())
+            moto::signal::radio_ui_status(station.name, RadioStatus::Playing, volume);
           pcm_written += out.decoded_size;
         }
       }
@@ -528,8 +543,9 @@ void signal_radio_play_test(std::size_t station_index, moto::signal::RadioUiCont
   if (mp3_registered) esp_audio_dec_unregister(ESP_AUDIO_TYPE_MP3);
   heap_caps_free(encoded);
   heap_caps_free(pcm);
-  saved_volume = volume;
-  if (ui) moto::signal::radio_ui_status(station.name, false, volume);
+
   ESP_LOGI(kTag, "Radio playback %s: MP3 received=%llu bytes, PCM output=%llu bytes",
            user_stopped ? "stopped by user" : "ended", bytes_received, pcm_written);
+  if (!network_failure || user_stopped || cancelled()) return RadioResult::End;
+  return pcm_written ? RadioResult::RetryAfterAudio : RadioResult::Retry;
 }
