@@ -2,6 +2,20 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**22/12/2026 · debug-gemini · MN09a.1 · integrazione valhalla in sospeso.**
+Lo ZIP da fermo di MN09a contiene entrambe le sessioni di mappa, senza
+errori MN09. Durante la prova di rotazione si osservano intervalli tra fix
+di 7,93 e 11,99 s. La causa resta da confermare sul dispositivo.
+MN09a.1 conserva le registrazioni GPS e rete agli avvii ripetuti del servizio.
+Solo il testo di attesa delle geometrie ha un ritardo di 250 ms. Nessuna
+variazione alle soglie GPS, al lettore MN09, al fallback V4, a BLE, ESP32 o CRF.
+Prova JVM del servizio con sostituti Android superata. Build, test Gradle e
+collaudo sul Samsung da eseguire. Nessuna CI. Installare con
+`moto-android debug-gemini -Mn06`, ripetere 4–5 rotazioni da fermo ed
+esportare lo ZIP completo prima della successiva prova su strada.
+
+## Cronologia · consegna MN09a
+
 **22/12/2026 · debug-gemini, integrazione valhalla in sospeso.** MN09a
 include le sessioni corrente e precedente nello ZIP completo debug, con
 diagnosi persistente del lettore. Invariati fallback V4, firmware, BLE e C7.

@@ -319,8 +319,20 @@ fun LiveRenderOffload(feed: StateFlow<LocalRenderFrame?>, modifier: Modifier = M
     Box(modifier.background(background).clipToBounds().onSizeChanged { bounds = it },
         contentAlignment = Alignment.Center) {
         if (scene == null) {
-            Text(if (current?.snapshot?.gnssStale == true) "GPS non aggiornato"
-                else "Attesa geometrie GPS", color = foreground)
+            // During a viewport or route change never draw the previous geometry.
+            // Delay only the transient geometry label. Actual GPS warnings stay immediate.
+            val stale = current?.snapshot?.gnssStale == true
+            val noFix = current?.snapshot?.hasFix == false
+            if (stale || noFix) {
+                Text(if (stale) "GPS non aggiornato" else "Attesa GPS", color = foreground)
+            } else {
+                var showWait by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.delay(250L)
+                    showWait = true
+                }
+                if (showWait) Text("Attesa geometrie GPS", color = foreground)
+            }
         } else {
             Canvas(Modifier.fillMaxSize()) {
                 val latest = requireNotNull(frame)

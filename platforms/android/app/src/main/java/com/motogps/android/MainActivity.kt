@@ -257,6 +257,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DiagnosticLog.event("ACTIVITY_SCREEN",
+            "create orientation=${resources.configuration.orientation} restored=${savedInstanceState != null}")
         // One-way upgrade: retire the previous model without touching any navigation data.
         lifecycleScope.launch(Dispatchers.IO) {
             com.motogps.android.ai.LegacyModelCleanup.run(applicationContext)
@@ -798,6 +800,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     override fun onDestroy() {
+        DiagnosticLog.event("ACTIVITY_SCREEN",
+            "destroy config_change=$isChangingConfigurations finishing=$isFinishing")
         bleManager.onConnectionError = null
         bleManager.onConnectionStateChange = { state ->
             DiagnosticLog.event("BLE_LINK", state)

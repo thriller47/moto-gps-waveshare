@@ -11,7 +11,7 @@ Aprire **PowerShell Windows** (prompt PS), non CMD o Ubuntu. I launcher aggiorna
 | Operazione | PowerShell Windows |
 | --- | --- |
 | Android stabile: test, build, installazione | moto-android valhalla |
-| Android MN09a / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
+| Android MN09a.1 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
 | Soltanto build Android | moto-android debug-gemini -Mn06 -BuildOnly |
 | ESP32 stabile: build, flash e monitor | moto-esp32 valhalla COM4 |
 | Soltanto build ESP32 | moto-esp32 valhalla -BuildOnly |
@@ -615,7 +615,7 @@ Importare il SQLite da Mappe offline → SpeedPack Italia, senza altre importazi
 
 Nessuna chiave per navigazione o Road DNA offline. Per i servizi facoltativi ottenere chiavi personali Geoapify/OpenTripMap dai rispettivi portali; nell'app menu API Road DNA, salvare e verificare. Non mettere chiavi o log sensibili nel repository. La ricerca online richiede rete e invia coordinate solo per la ricerca richiesta. Il meteo lungo percorso si carica in anteprima via rete: la mancanza di dati non significa assenza rischio.
 
-## 9. MN09a, Home compatta e C7b.6.5 · debug ARM64
+## 9. MN09a.1, Home compatta e C7b.6.5 · debug ARM64
 
 Usare il launcher globale già configurato con il checkout principale. Da PowerShell, anche fuori dal repository, basta il comando seguente.
 
@@ -632,7 +632,17 @@ Set-Location C:\MotoGPS\moto-gps-waveshare
 .\mn09.ps1 Stato
 ~~~
 
-Verificare il suffisso MN09a-C7b6.5 e l'orario di avvio. Conservare MotoMap V4, TAR e delta MN08c. Dopo il preflight, le prime due richieste valide di ciascuna sorgente usano V4 per la qualifica. Verificare poi selected=next per android e ble_context. Lo stato mostra l'ultima richiesta. Un vecchio mn08-shadow.disabled ha priorità.
+Verificare il suffisso MN09a.1-C7b6.5 e l'orario di avvio. Conservare MotoMap V4, TAR e delta MN08c. Dopo il preflight, le prime due richieste valide di ciascuna sorgente usano V4 per la qualifica. Verificare poi selected=next per android e ble_context. Lo stato mostra l'ultima richiesta. Un vecchio mn08-shadow.disabled ha priorità.
+
+**Prova di rotazione MN09a.1.** Con Offload Parity disattivata, avviare la
+diagnostica completa e attendere un fix stabile da fermo. In navigazione
+ruotare il telefono 4–5 volte, attendere qualche secondo e scegliere
+**Ferma ed esporta tutto (ZIP)**. Confrontare gli eventi `ACTIVITY_SCREEN`
+e `GPS_LISTENERS` con gli intervalli tra fix e `gnss_stale`. A servizio
+attivo e permessi invariati ci si aspetta `reuse` agli avvii ripetuti.
+Verificare a parte un ricalcolo in sicurezza. Solo il testo di attesa delle
+geometrie è differito di 250 ms. Un fix scaduto resta segnalato subito.
+
 
 Da fermo scegliere **Ferma ed esporta tutto (ZIP)** prima di riavviare l'app. Il pacchetto completo include le sessioni MN09 disponibili. Per il solo log corrente resta facoltativo `.\mn09.ps1 Esporta`. Per tornare a V4 usare `.\mn09.ps1 V4`, per rimuovere il marker MN09 usare `.\mn09.ps1 Next`. Dopo il cambio chiudere e riaprire l'app da fermo. La release resta su V4.
 

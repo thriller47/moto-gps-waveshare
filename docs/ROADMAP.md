@@ -1,5 +1,12 @@
 # Moto Chat GPS — Roadmap operativa
 
+## MN09a.1 · continuità GPS del 22/12/2026
+
+- [x] Verificare nello ZIP da fermo la presenza delle due sessioni MN09a.
+- [x] Riutilizzare i listener attivi, riprovare solo le registrazioni fallite e tracciare il ciclo di vita Android.
+- [ ] Sul Samsung verificare 4–5 rotazioni da fermo e confrontare gli intervalli tra fix con quelli di MN09a.
+- [ ] Verificare separatamente il ricalcolo e gli avvisi di segnale realmente scaduto. L'errore del lettore MN09 rimane aperto.
+
 ## MN09a · diagnostica del 22/12/2026
 
 - [x] Conservare fase, stack limitato e dati geometrici disponibili su errore, misurando anche la lettura V4.

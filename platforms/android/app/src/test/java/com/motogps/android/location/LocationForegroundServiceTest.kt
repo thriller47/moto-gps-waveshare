@@ -9,6 +9,9 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.mockito.Mockito.`when`
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.never
+import org.mockito.Mockito.times
+import org.mockito.Mockito.verify
 
 class LocationForegroundServiceTest {
 
@@ -37,6 +40,45 @@ class LocationForegroundServiceTest {
         override fun getPackageName(): String {
             return mockContext.packageName ?: "com.motogps.android"
         }
+    }
+
+    private fun serviceWithProviders(manager: LocationManager): TestableLocationForegroundService {
+        val context = mock(Context::class.java)
+        `when`(context.getSystemService(Context.LOCATION_SERVICE)).thenReturn(manager)
+        `when`(context.packageName).thenReturn("com.motogps.android")
+        `when`(manager.isProviderEnabled(LocationManager.GPS_PROVIDER)).thenReturn(true)
+        `when`(manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)).thenReturn(true)
+        return TestableLocationForegroundService(context).also { it.onCreate() }
+    }
+
+    @Test
+    fun repeatedStartsKeepSubscriptionsAndSeedOnlyOnce() {
+        val manager = mock(LocationManager::class.java)
+        val service = serviceWithProviders(manager)
+        repeat(6) { service.onStartCommand(Intent(), 0, it + 1) }
+        service.onProviderDisabled(LocationManager.GPS_PROVIDER)
+        service.onProviderEnabled(LocationManager.GPS_PROVIDER)
+        verify(manager, never()).removeUpdates(service)
+        verify(manager).getLastKnownLocation(LocationManager.GPS_PROVIDER)
+        verify(manager).getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+        service.onDestroy()
+        service.onProviderEnabled(LocationManager.GPS_PROVIDER)
+        verify(manager).removeUpdates(service)
+        verify(manager).requestLocationUpdates(LocationManager.GPS_PROVIDER, 200L, 0f, service)
+        verify(manager).requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 1f, service)
+    }
+
+    @Test
+    fun failedNetworkRegistrationRetriesWithoutInterruptingGps() {
+        val manager = mock(LocationManager::class.java)
+        val service = serviceWithProviders(manager)
+        org.mockito.Mockito.doThrow(SecurityException("network")).doNothing().`when`(manager)
+            .requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 1f, service)
+        repeat(3) { service.onStartCommand(null, 0, it + 1) }
+        verify(manager, never()).removeUpdates(service)
+        verify(manager).requestLocationUpdates(LocationManager.GPS_PROVIDER, 200L, 0f, service)
+        verify(manager, times(2)).requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 1000L, 1f, service)
+        service.onDestroy()
     }
 
     @Test
