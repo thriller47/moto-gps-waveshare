@@ -2,6 +2,30 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**22/12/2026 · debug-gemini · FW01 a banco · integrazione valhalla in sospeso.**
+Il manifest ESP32 richiede ESP Audio Codec 2.7.0. Verificato il solo cambio
+di versione nel YAML. ESP-IDF assente nell'ambiente di verifica, build,
+flash e prova radio da effettuare. Nessuna CI. Prossimo passo, raccogliere
+il riferimento con 2.6.2 prima del flash e ripetere la prova della sezione
+11 del manuale con 2.7.0. Mantenere separata la prova Android su strada.
+
+## 22/12/2026 · FW01 e riscontro MN09a.1
+
+Il decoder MP3 riceve blocchi variabili anche a fine buffer circolare.
+La versione 2.7.0 corregge la lettura oltre il pacchetto in caso di dati
+insufficienti. Nessun errore sul dispositivo è stato attribuito a questo
+difetto. Modificato solo il pin del codec, senza cambiare buffer, clock,
+rendering, BLE, Android o impostazioni IDF. Riferimento precedente
+`113ec2e`. Risoluzione dipendenze e misure hardware ancora da verificare.
+FW02 e FW03 restano rinviati.
+
+MN09a.1, prova utente da fermo positiva. Dallo ZIP risultano 14 rotazioni,
+14 riusi dei listener e un intervallo massimo tra fix di circa 1,10 s
+durante le rotazioni. Restano aperti il ricalcolo su strada e la diagnosi
+dell'errore del lettore MN09. Offload Parity disattivata per la prova.
+
+## Cronologia · consegna MN09a.1
+
 **22/12/2026 · debug-gemini · MN09a.1 · integrazione valhalla in sospeso.**
 Lo ZIP da fermo di MN09a contiene entrambe le sessioni di mappa, senza
 errori MN09. Durante la prova di rotazione si osservano intervalli tra fix

@@ -17,4 +17,4 @@ dependencies:
     override_path: "../../../third_party/lvgl"
   # ESP-IDF 5.5-compatible Espressif streaming MP3 decoder (not Arduino/ADF).
   espressif/esp_audio_codec:
-    version: "2.6.2"
+    version: "2.7.0"

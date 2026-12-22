@@ -4,7 +4,7 @@
 
 - [x] Verificare nello ZIP da fermo la presenza delle due sessioni MN09a.
 - [x] Riutilizzare i listener attivi, riprovare solo le registrazioni fallite e tracciare il ciclo di vita Android.
-- [ ] Sul Samsung verificare 4–5 rotazioni da fermo e confrontare gli intervalli tra fix con quelli di MN09a.
+- [x] Samsung da fermo, 14 rotazioni con riuso dei listener e intervallo massimo tra fix di 1,10 s durante le rotazioni.
 - [ ] Verificare separatamente il ricalcolo e gli avvisi di segnale realmente scaduto. L'errore del lettore MN09 rimane aperto.
 
 ## MN09a · diagnostica del 22/12/2026
@@ -289,7 +289,8 @@ Baseline storica pre-K/L: QSPI nominale 30 MHz, coda 10, due buffer PSRAM320, TE
 
 Da riprendere più avanti, un aggiornamento alla volta. Mantenere invariati clock, buffer audio e parametri di rendering durante il confronto.
 
-- [ ] **FW01 · Radio, priorità alta.** Valutare [ESP Audio Codec 2.7.0](https://components.espressif.com/components/espressif/esp_audio_codec/changelog) al posto di 2.6.2 per le correzioni MP3 sui pacchetti corti. Verificare a banco per 30 minuti con cambi stazione, interruzione e ripristino dell’hotspot, stop e riavvio. Confrontare errori, underrun, heap interno, blocco libero massimo, PSRAM e riconnessione BLE.
+- [x] **FW01 · Radio, 22/12/2026.** Fissare [ESP Audio Codec 2.7.0](https://components.espressif.com/components/espressif/esp_audio_codec/changelog) nel manifest di debug-gemini per le correzioni MP3 sui pacchetti corti. YAML verificato.
+- [ ] **FW01 · Collaudo.** Verificare versione risolta e build ESP32. Confrontare 2.6.2 e 2.7.0 per 30 minuti ciascuna a banco secondo il manuale, sezione 11. Verificare errori, underrun, heap interno, blocco libero massimo, PSRAM e riconnessione BLE al ritorno in modalità GPS.
 - [ ] **FW02 · Wi-Fi, priorità media.** Verificare la versione ESP-IDF effettiva di launcher, build e configurazione generata. Provare [5.5.7](https://github.com/espressif/esp-idf/releases/tag/v5.5.7) nella serie 5.5.x e confrontare disconnessioni e ripresa dello streaming a parità di codec.
 - [ ] **FW03 · Grafica, priorità bassa.** Verificare l’uso dei font binari e la configurazione di GIF, MEMFS e caricamento in RAM. Valutare [LVGL 9.6.1](https://github.com/lvgl/lvgl/releases/tag/v9.6.1) aggiornando insieme il sottomodulo condiviso e il manifest. Verificare il simulatore Web e confrontare fluidità, memoria e resa grafica su ESP32.
 

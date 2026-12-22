@@ -785,6 +785,44 @@ wifi off
 
 Usare una rete 2,4 GHz di prova, non pubblicare password o log con credenziali. Il successo della connessione non dimostra lo streaming; verificare log decoder e speaker. Non cancellare NVS. Non eseguire streaming durante la navigazione.
 
+#### FW01 · confronto sperimentale radio su debug-gemini
+
+Procedura da validare sul dispositivo. Prima del flash raccogliere il log
+di riferimento se è installata la 2.6.2. Conservare il firmware precedente
+e una copia del lock locale per il confronto. Usare stesso hotspot, stazioni,
+volume, alimentazione, versione IDF e opzioni di build per entrambe le prove.
+
+Da PowerShell, con monitor chiuso e COM4 sostituita dalla porta effettiva
+
+~~~powershell
+[System.IO.Ports.SerialPort]::GetPortNames()
+moto-esp32 debug-gemini -BuildOnly
+~~~
+
+Verificare nel riepilogo di riconfigurazione la voce
+`espressif/esp_audio_codec (2.7.0)` e confrontare le altre versioni con
+il riferimento. In caso di conflitto o altre variazioni fermarsi prima del
+flash e conservare il log. Se la build è riuscita e il confronto è pulito,
+eseguire da PowerShell
+
+~~~powershell
+moto-esp32 debug-gemini COM4
+~~~
+
+Ripetere la stessa sequenza per ciascuna versione, con monitor seriale attivo
+
+1. Minuti 0–10, riproduzione continua di una stazione MP3.
+2. Minuti 10–15, alternare due stazioni disponibili, fermando la precedente con `radio stop` prima di ogni cambio.
+3. Minuti 15–20, interrompere l'hotspot per 30 secondi e ripristinarlo. Annotare tempo di recupero ed eventuale riavvio manuale della radio.
+4. Minuti 20–30, tre cicli di stop e riavvio seguiti da ascolto continuo. Fermare la radio, tornare in modalità GPS e verificare la riconnessione BLE.
+
+Conservare le righe `Radio buffering`, gli errori MP3 e i dati disponibili
+di heap interno, blocco libero massimo e PSRAM. Distinguere le interruzioni
+indotte dagli underrun a rete stabile. Segnare come assenti le misure
+non emesse. In caso di reset, blocco, mancata riconnessione o peggioramento
+ripetibile sospendere la promozione e ripristinare il firmware di riferimento
+prima della prova su strada. Non cancellare NVS.
+
 ## 12. Regole di recupero
 
 - Git: conservare modifiche locali, niente force/reset distruttivi; valhalla è l'unico ramo di integrazione. Merge e cancellazioni di branch richiedono verifica e autorizzazione.
