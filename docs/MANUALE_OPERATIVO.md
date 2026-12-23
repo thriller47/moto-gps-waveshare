@@ -11,7 +11,7 @@ Aprire **PowerShell Windows** (prompt PS), non CMD o Ubuntu. I launcher aggiorna
 | Operazione | PowerShell Windows |
 | --- | --- |
 | Android stabile: test, build, installazione | moto-android valhalla |
-| Android MN09a.1 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
+| Android MN09b / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
 | Soltanto build Android | moto-android debug-gemini -Mn06 -BuildOnly |
 | ESP32 stabile: build, flash e monitor | moto-esp32 valhalla COM4 |
 | Soltanto build ESP32 | moto-esp32 valhalla -BuildOnly |
@@ -615,7 +615,7 @@ Importare il SQLite da Mappe offline → SpeedPack Italia, senza altre importazi
 
 Nessuna chiave per navigazione o Road DNA offline. Per i servizi facoltativi ottenere chiavi personali Geoapify/OpenTripMap dai rispettivi portali; nell'app menu API Road DNA, salvare e verificare. Non mettere chiavi o log sensibili nel repository. La ricerca online richiede rete e invia coordinate solo per la ricerca richiesta. Il meteo lungo percorso si carica in anteprima via rete: la mancanza di dati non significa assenza rischio.
 
-## 9. MN09a.1, Home compatta e C7b.6.5 · debug ARM64
+## 9. MN09b, Home compatta e C7b.6.5 · debug ARM64
 
 Usare il launcher globale già configurato con il checkout principale. Da PowerShell, anche fuori dal repository, basta il comando seguente.
 
@@ -632,7 +632,20 @@ Set-Location C:\MotoGPS\moto-gps-waveshare
 .\mn09.ps1 Stato
 ~~~
 
-Verificare il suffisso MN09a.1-C7b6.5 e l'orario di avvio. Conservare MotoMap V4, TAR e delta MN08c. Dopo il preflight, le prime due richieste valide di ciascuna sorgente usano V4 per la qualifica. Verificare poi selected=next per android e ble_context. Lo stato mostra l'ultima richiesta. Un vecchio mn08-shadow.disabled ha priorità.
+Verificare il suffisso MN09b-C7b6.5 e l'orario di avvio. Conservare MotoMap V4, TAR e delta MN08c. Dopo il preflight, le prime due richieste valide di ciascuna sorgente usano V4 per la qualifica. Verificare poi selected=next per android e ble_context. Lo stato mostra l'ultima richiesta. Un vecchio mn08-shadow.disabled ha priorità.
+
+**Prova MN09b.** Mantenere installate le mappe. Il preflight verifica TAR e
+delta. Se V4 non trova strade e Next ne trova, la qualifica fallisce e
+Next resta bloccato per la sessione. Offload Parity può restare disattivata,
+gli audit cartografici sono indipendenti. Avviare la diagnostica completa,
+ripetere il tratto interessato e a fine prova esportare lo ZIP da fermo.
+
+Controllare la versione MN09b nel preflight. Una riga con
+`zero_length_skipped > 0` conferma che il caso si è presentato. Verificare
+che `drawable_keys + zero_length_skipped = next_keys` e che le richieste
+successive tornino o rimangano su Next. Negli audit confrontare anche
+`legacy_zero_length`, `direct_exact` e `legacy_exact`. Se tutte le chiavi
+sono nulle, la richiesta vuota usa V4. Un disaccordo reale blocca Next.
 
 **Prova di rotazione MN09a.1.** Con Offload Parity disattivata, avviare la
 diagnostica completa e attendere un fix stabile da fermo. In navigazione

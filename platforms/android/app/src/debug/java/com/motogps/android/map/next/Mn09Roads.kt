@@ -7,6 +7,22 @@ import com.motogps.android.map.MapRoadSegment
  * vertices with identical OSM identity, coordinates and road attributes. */
 private data class RoadId(val way: Long,val cls: Int,val speed: Int,val layer: Int,val junction: Int)
 
+internal fun MnSegmentKey.samePosition() = a.x == b.x && a.y == b.y
+
+/** Only zero-length links may disappear in the drawable round trip.
+ * Direct and V4 audits still compare the complete input, including those links. */
+internal fun mn09RoundTrip(raw: Set<MnSegmentKey>, drawn: Mn08Legacy): Int {
+    check(drawn.invalid == 0 && drawn.unidentified == 0)
+    val omitted = raw.size - drawn.keys.size
+    if (omitted == 0) {
+        check(drawn.keys == raw)
+    } else {
+        check(omitted > 0 && raw.count { it.samePosition() } == omitted)
+        check(drawn.keys.all { !it.samePosition() && it in raw })
+    }
+    return omitted
+}
+
 internal fun mn09Roads(keys: Set<MnSegmentKey>): List<MapRoadSegment> {
     require(keys.size<=MN07D_MAX_KEYS)
     val result=ArrayList<MapRoadSegment>()
@@ -14,12 +30,19 @@ internal fun mn09Roads(keys: Set<MnSegmentKey>): List<MapRoadSegment> {
         {it.junction},{it.a},{it.b})).groupBy { RoadId(it.way,it.cls,it.speed,it.layer,it.junction) }
     for((id,edges) in groups) {
         val incident=linkedMapOf<MnPoint,MutableList<Int>>()
+        val used=BooleanArray(edges.size)
         edges.forEachIndexed { index,k ->
-            require(k.a.id!=k.b.id && (k.a.x!=k.b.x || k.a.y!=k.b.y))
+            require(k.a.id!=k.b.id)
+            if (k.samePosition()) {
+                // Keep both identities in the incidence map. This edge contributes
+                // to degree but cannot be traversed or emitted as a polyline.
+                require(k.way>0 && k.cls in 0..3 && k.speed in 5..140 &&
+                    k.layer in -9..9 && k.junction in 0..2)
+                used[index]=true
+            }
             incident.getOrPut(k.a){ArrayList(2)}.add(index)
             incident.getOrPut(k.b){ArrayList(2)}.add(index)
         }
-        val used=BooleanArray(edges.size)
         fun path(start: MnPoint,first: Int) {
             if(used[first]) return
             val pts=ArrayList<MnPoint>()
@@ -39,7 +62,11 @@ internal fun mn09Roads(keys: Set<MnSegmentKey>): List<MapRoadSegment> {
                 pts.maxOf{it.y},pts.maxOf{it.x},pts.map{GeoPointE6(it.y,it.x)},
                 id.way,id.layer,pts.map{it.id},id.junction))
         }
-        for((point,adj) in incident) if(adj.size!=2) for(index in adj) path(point,index)
+        for((point,adj) in incident) {
+            // A ring cut by an omitted link has two ends, even at degree two.
+            if(adj.size!=2 || adj.any { edges[it].samePosition() })
+                for(index in adj) path(point,index)
+        }
         edges.forEachIndexed { index,k -> path(k.a,index) } // closed cycles
     }
     return result

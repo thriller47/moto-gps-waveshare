@@ -1,18 +1,26 @@
 # Moto Chat GPS — Roadmap operativa
 
+## MN09b · geometrie coincidenti del 23/12/2026
+
+- [x] Escludere dal disegno i segmenti nulli conservando gli ID, le diramazioni e il confronto integrale con lettura diretta e V4.
+- [x] Verificare su JVM il caso sintetico con 3595 chiavi, gli anelli, le differenze di identità e il ripiego su V4.
+- [ ] Ripassare nella zona della richiesta 122 con V4 presente. Verificare zero_length_skipped, drawable_keys, audit e continuità Next dopo l'anomalia.
+- [ ] Analizzare separatamente i tempi V4 degli audit che superano 800 ms.
+
 ## MN09a.1 · continuità GPS del 22/12/2026
 
 - [x] Verificare nello ZIP da fermo la presenza delle due sessioni MN09a.
 - [x] Riutilizzare i listener attivi, riprovare solo le registrazioni fallite e tracciare il ciclo di vita Android.
 - [x] Samsung da fermo, 14 rotazioni con riuso dei listener e intervallo massimo tra fix di 1,10 s durante le rotazioni.
-- [ ] Verificare separatamente il ricalcolo e gli avvisi di segnale realmente scaduto. L'errore del lettore MN09 rimane aperto.
+- [x] Due rotazioni su strada e ricalcolo in 52 ms senza GPS scaduto nei campioni del 23/12.
+- [ ] Verificare separatamente l’avviso con segnale realmente scaduto.
 
 ## MN09a · diagnostica del 22/12/2026
 
 - [x] Conservare fase, stack limitato e dati geometrici disponibili su errore, misurando anche la lettura V4.
 - [x] Includere entrambe le sessioni disponibili nello ZIP completo debug e isolare il replay GPS.
-- [ ] Verificare su telefono il contenuto dello ZIP dopo un giro e confrontare gli orari delle sessioni.
-- [ ] Identificare la causa dell'eccezione del lettore alla prossima occorrenza. Mantenere il fallback V4 e misurare gli audit lenti.
+- [x] ZIP del 23/12 verificato, sessione precedente distinta da quella su strada.
+- [x] Eccezione localizzata nella ricostruzione di un segmento nullo. Fallback V4 osservato.
 
 ## Android · consolidamento debug-gemini del 21/12/2026
 

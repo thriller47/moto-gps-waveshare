@@ -2,6 +2,36 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**23/12/2026 · debug-gemini · MN09b, integrazione valhalla in sospeso.**
+Il disegno Next omette solo segmenti con estremi distinti e coordinate E6
+identiche. Audit completi e fallback V4 invariati. JVM host con sostituti
+Android e lettore simulato superata. Nessuna build Android o CI in questa
+sessione. Prossimo passo, installare con `moto-android debug-gemini -Mn06`
+e ripetere il tratto con MotoMap V4, TAR e delta presenti. Conservare lo ZIP.
+
+## 23/12/2026 · MN09b e riscontro MN09a.1
+
+Prova su strada MN09a.1, due rotazioni con riuso dei listener, 484 campioni
+NAV_SNAPSHOT senza GPS scaduto, ricalcolo Valhalla in 52 ms. Su 132 query,
+117 Next, 4 qualifiche V4, 15 audit concordi. Alle 12:47:29 la richiesta
+Android 122 ha fallito in Mn09Roads.kt alla riga 18, con 3595 chiavi,
+same_node=0 e same_position=1. Fallback V4 e successive 10 richieste
+bloccate su V4. Verifiche V4 lente ancora da analizzare separatamente.
+
+MN09b conserva il grado e le identità dei nodi nel raggruppamento, senza
+disegnare né attraversare gli archi nulli. Controllo di ricostruzione
+sulle chiavi disegnabili, parità diretta e V4 sulle chiavi integrali.
+25 test JVM, due verifiche del selettore e prova di esportazione superati
+su host. Il caso con 3595 chiavi è sintetico, lo ZIP non contiene le chiavi
+per ricostruire il caso esatto. Nessuna variazione al percorso, JNI, BLE,
+ESP32, CRF o pacchetti cartografici.
+
+FW01.1, utente conferma ripresa radio. Log del 22/12 con due riconnessioni,
+stessa stazione e volume, zero underrun nei riepiloghi. Stop durante
+l'attesa e prova prolungata da confermare. FW02 e FW03 rinviati.
+
+## Cronologia · consegna FW01.1
+
 **22/12/2026 · debug-gemini · FW01.1, integrazione valhalla in sospeso.**
 Ripresa radio dopo perdita hotspot implementata. Test C++ della logica di
 ritentativo e simulazione console/Wi-Fi su host superati. ESP-IDF assente

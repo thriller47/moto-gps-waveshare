@@ -124,7 +124,7 @@ internal object Mn08Shadow {
                             check(reportFile.renameTo(previous))
                         }
                         report=reportFile
-                        row(JSONObject().put("event","preflight").put("version","MN09a")
+                        row(JSONObject().put("event","preflight").put("version","MN09b")
                             .put("started_ms",System.currentTimeMillis()))
                         row(JSONObject().put("event","ready").put("tar_sha256",Mn06Provider.TAR)
                             .put("delta_sha256",SHA).put("preflight_ms",ms(start)))
@@ -204,7 +204,7 @@ internal object Mn08Shadow {
         trace.phase="roundtrip_check"
         val converted=mn08Legacy(roads,q)
         trace.anomalies=converted.invalid+converted.unidentified
-        check(converted.invalid==0 && converted.unidentified==0 && converted.keys==x.keys)
+        val skipped=mn09RoundTrip(x.keys,converted)
         val vertices=roads.sumOf { it.points.size }
         trace.vertices=vertices
         val elapsed=ms(start)
@@ -214,6 +214,7 @@ internal object Mn08Shadow {
             .put("membership_ms",x.membershipMs).put("parse_ms",x.parseMs)
             .put("graph_merge_ms",x.graphMergeMs).put("repl_sql_ms",x.replacementSqlOtherMs)
             .put("repl_geom_ms",x.replacementGeometryMs)
+            .put("zero_length_skipped",skipped).put("drawable_keys",converted.keys.size)
             .put("next_keys",x.keys.size).put("next_roads",roads.size).put("vertices",vertices)
         if(audit && roads.isNotEmpty()){
             val t=System.nanoTime()
@@ -292,6 +293,7 @@ internal object Mn08Shadow {
                 val ref=mn08Legacy(roads,q)
                 exact=ref.invalid==0 && ref.unidentified==0 && ref.keys==result.keys
                 log.put("legacy_exact",exact).put("legacy_keys",ref.keys.size)
+                    .put("legacy_zero_length",ref.keys.count { it.samePosition() })
                     .put("legacy_invalid",ref.invalid).put("legacy_unidentified",ref.unidentified)
                     .put("only_legacy",ref.keys.count { it !in result.keys })
                     .put("only_next",result.keys.count { it !in ref.keys })
