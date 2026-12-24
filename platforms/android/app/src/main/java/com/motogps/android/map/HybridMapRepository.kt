@@ -127,11 +127,10 @@ class HybridMapRepository(
         queryMaxLonE6: Int,
         shadowSource: String? = null
     ): List<MapRoadSegment> {
-        if(shadowSource!=null && Mn08Shadow.ready) {
-            return Mn08Shadow.select(shadowSource,queryMinLonE6,queryMinLatE6,
-                queryMaxLonE6,queryMaxLatE6) {
-                loadV4(queryMinLatE6,queryMinLonE6,queryMaxLatE6,queryMaxLonE6)
-            }
+        // A live MN10 request must not read V4, even while the preflight is running.
+        if (shadowSource != null && Mn08Shadow.autonomous) {
+            return Mn08Shadow.select(shadowSource, queryMinLonE6, queryMinLatE6,
+                queryMaxLonE6, queryMaxLatE6)
         }
         return loadV4(queryMinLatE6,queryMinLonE6,queryMaxLatE6,queryMaxLonE6)
     }

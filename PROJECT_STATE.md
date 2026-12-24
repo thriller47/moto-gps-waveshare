@@ -2,6 +2,36 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**24/12/2026 · debug-gemini · MN10, integrazione valhalla in sospeso.**
+Modalità autonoma per android e ble_context nella debug ARM64 con -Mn06.
+V4 solo su scelta manuale in questa modalità. Conservare il pacchetto.
+Host JVM con Android e lettore simulati verificato. Nessuna CI, build
+Android, prova ADB o uscita MN10 eseguita qui. Prossimo passo, installare
+con `moto-android debug-gemini -Mn06` e verificare da fermo il primo
+selected=next e la presenza delle strade prima del giro (manuale §9).
+
+## 24/12/2026 · MN10 e collaudo MN09b
+
+MN09b su strada, 162 query Next dopo 4 qualifiche V4, 20 confronti
+concordi e 10 richieste con un segmento nullo escluso, nessun blocco.
+Nove letture di confronto V4 oltre 800 ms. Ricalcolo Valhalla in 56 ms.
+MN10 rimuove qualifica e confronto V4 dalle due sorgenti live. Mantiene
+il confronto diretto sulle chiavi integrali nelle prime due richieste e
+ogni decima per sorgente, la verifica geometrica e il limite di 250 ms.
+Prima del ready o con lettore bloccato non fornisce nuovo contesto.
+Il limite derivato dalle strade si azzera su lettura BLE vuota. Una scena
+già inviata può restare visibile. Nessun cambio al protocollo BLE, alle
+rotte, al firmware, agli archivi o al comportamento cartografico release.
+Scelta V4 tramite marker e riavvio completo. Riferimento MN09b `1161668`.
+
+Test su host, 60 letture tramite HybridMapRepository e percorsi di errore
+senza ingresso nel lettore V4. Verificati anche archivi mancanti, marker,
+build disabilitata simulata e ZIP debug/release. I tempi e l'esattezza
+sui dati reali restano da verificare. PowerShell e SDK Android non
+disponibili qui. Non eliminare MotoMap V4 in questa fase.
+
+## Cronologia · consegna MN09b
+
 **23/12/2026 · debug-gemini · MN09b, integrazione valhalla in sospeso.**
 Il disegno Next omette solo segmenti con estremi distinti e coordinate E6
 identiche. Audit completi e fallback V4 invariati. JVM host con sostituti

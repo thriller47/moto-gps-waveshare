@@ -72,20 +72,21 @@ internal fun mn09Roads(keys: Set<MnSegmentKey>): List<MapRoadSegment> {
     return result
 }
 
-/** Independent per-source qualification. Failed comparisons latch V4 for this process. */
-internal class Mn09Gate {
-    private val passes=IntArray(2)
-    private val served=IntArray(2)
-    @Volatile var blocked=false
+/** First two and every tenth accepted request per source get a direct native check.
+ * No qualification phase. A mismatch or reader failure latches both sources off. */
+internal class Mn10Gate {
+    private val served = IntArray(2)
+    @Volatile var blocked = false
         private set
-    fun block() { blocked=true }
-    fun audit(i:Int)=passes[i]<2 || (served[i]+1)%10==0
-    fun decide(i:Int,exact:Boolean?):String {
-        if(blocked) return "blocked"
-        if(exact==false) { block(); return "mismatch" }
-        if(audit(i) && exact!=true) return "missing_audit"
+    fun block() { blocked = true }
+    fun audit(i: Int) = served[i] < 2 || (served[i] + 1) % 10 == 0
+    fun decide(i: Int, direct: Boolean?): String {
+        if (blocked) return "blocked"
+        if (direct == false || (audit(i) && direct != true)) {
+            block()
+            return if (direct == false) "cache_parity" else "missing_audit"
+        }
         served[i]++
-        if(passes[i]<2) { passes[i]++;return "qualification" }
         return "next"
     }
 }

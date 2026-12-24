@@ -1,6 +1,7 @@
 package com.motogps.android.map.next
 
 import android.content.Context
+import com.motogps.android.diagnostics.DiagnosticLog
 import android.database.sqlite.SQLiteDatabase
 import android.os.Build
 import android.os.Process
@@ -56,13 +57,16 @@ internal class Mn08Slot {
     fun release(){busy.set(false)}
 }
 
-/** MN09 debug. Existing entry point retained for application startup. */
+/** MN10 debug. Existing entry point retained for application startup. */
 internal object Mn08Shadow {
     private const val SHA="5deea9567028added7884db3574689c2017f9823a5ac57312a49736fc8f141f3"
     private const val MAX=1800
-    private val gate=Mn09Gate()
+    private val gate=Mn10Gate()
     private val inFlight=List(2){AtomicBoolean()}
     private lateinit var forceV4: File
+    // Latched for the process. A marker change requires a cold restart.
+    @Volatile var autonomous = BuildConfig.MN06_ENABLED && Build.SUPPORTED_ABIS.orEmpty().firstOrNull()=="arm64-v8a"
+        private set
     private val started=AtomicBoolean()
     @Volatile var ready=false
         private set
@@ -78,20 +82,25 @@ internal object Mn08Shadow {
 
     fun init(context: Context) {
         // 1. Verify Next reader is enabled for this build/ABI and not opted out.
-        if(!BuildConfig.MN06_ENABLED || Build.SUPPORTED_ABIS.firstOrNull()!="arm64-v8a" ||
+        if(!autonomous ||
             !started.compareAndSet(false,true)) return
         try {
-            val ext=context.getExternalFilesDir(null) ?: return
+            val ext=checkNotNull(context.getExternalFilesDir(null))
             val root=File(ext,"motomap-next")
             disabledMarker=File(root,"mn08-shadow.disabled")
             forceV4=File(root,"mn09-v4")
-            if(disabled()) { Log.i("MN09","V4 manual");return }
+            if(disabled()) {
+                autonomous=false
+                DiagnosticLog.event("MN10","mode=manual_v4")
+                return
+            }
+            DiagnosticLog.event("MN10","mode=next_only preflight=start")
             val trial=File(root,"valhalla_tiles.tar")
             tar=if(trial.isFile)trial else File(ext,"routing/valhalla_tiles.tar")
             delta=File(root,MnFormat.COMPACT.dbName)
             // 2. Verify archives exist BEFORE creating/rotating logs or hashing the 1.9 GB TAR.
             if(!tar.isFile || !delta.isFile) {
-                Log.i("MN09","Archives absent; Next reader skipped")
+                DiagnosticLog.event("MN10","unavailable=missing_archives")
                 return
             }
             if(!root.isDirectory) check(root.mkdirs())
@@ -124,16 +133,17 @@ internal object Mn08Shadow {
                             check(reportFile.renameTo(previous))
                         }
                         report=reportFile
-                        row(JSONObject().put("event","preflight").put("version","MN09b")
-                            .put("started_ms",System.currentTimeMillis()))
+                        row(JSONObject().put("event","preflight").put("version","MN10").put("mode","next_only")
+                            .put("pid",Process.myPid()).put("started_ms",System.currentTimeMillis()))
                         row(JSONObject().put("event","ready").put("tar_sha256",Mn06Provider.TAR)
                             .put("delta_sha256",SHA).put("preflight_ms",ms(start)))
                     }
                     ready=true
+                    DiagnosticLog.event("MN10","mode=next_only ready=true")
                 } catch(e: Exception) { stop("preflight",e) }
                   catch(e: LinkageError) { stop("preflight",e) }
             }
-        } catch(e: Exception) { Log.w("MN09","Initialization skipped",e) }
+        } catch(e: Exception) { stop("initialization",e) }
     }
 
     private fun validateMetadata(deltaFile: File, format: MnFormat) {
@@ -160,7 +170,7 @@ internal object Mn08Shadow {
 
     private fun stamp(f: File)=Pair(f.length(),f.lastModified())
     private fun checkUnchanged() {
-        check(!disabledMarker.exists()) { "Shadow disabled" }
+        check(!disabled()) { "Next disabled" }
         check(stamps==listOf(stamp(tar),stamp(delta))) { "Input changed" }
     }
     private fun sha(f: File): String {
@@ -185,8 +195,7 @@ internal object Mn08Shadow {
         report?.appendText(o.toString()+"\n")
     }
 
-    private data class Candidate(val roads:List<MapRoadSegment>,val keys:Set<MnSegmentKey>,
-        val audit:Boolean,val log:JSONObject)
+    private data class Candidate(val roads:List<MapRoadSegment>,val direct:Boolean?,val log:JSONObject)
 
     // Single native owner. The calling repository runs only on Dispatchers.IO.
     private fun read(i:Int,q:MnBox,trace:Mn09ReadTrace): Candidate {
@@ -216,7 +225,7 @@ internal object Mn08Shadow {
             .put("repl_geom_ms",x.replacementGeometryMs)
             .put("zero_length_skipped",skipped).put("drawable_keys",converted.keys.size)
             .put("next_keys",x.keys.size).put("next_roads",roads.size).put("vertices",vertices)
-        if(audit && roads.isNotEmpty()){
+        if(audit){
             val t=System.nanoTime()
             trace.phase="direct_read"
             val direct=checkNotNull(provider).queryStructured(q)
@@ -226,32 +235,29 @@ internal object Mn08Shadow {
         }
         trace.phase="final_input_check"
         checkUnchanged()
-        return Candidate(roads,x.keys,audit,log)
+        return Candidate(roads,if(audit) true else null,log)
     }
 
     private fun disabled()=disabledMarker.exists() || forceV4.exists()
 
-    fun select(source:String,w:Int,s:Int,e:Int,n:Int,legacy:()->List<MapRoadSegment>):List<MapRoadSegment> {
-        val i=when(source) { "android"->0; "ble_context"->1; else->return legacy() }
-        if(!ready || android.os.Looper.myLooper()==android.os.Looper.getMainLooper()) return legacy()
+    // No legacy supplier on this path. Empty means unavailable context, never a V4 retry.
+    fun select(source:String,w:Int,s:Int,e:Int,n:Int):List<MapRoadSegment> {
+        if (!autonomous || !ready) return emptyList()
+        val i=when(source) { "android"->0; "ble_context"->1; else->return emptyList() }
+        if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper()) return emptyList()
         val start=System.nanoTime()
         val q=MnBox(w,s,e,n)
-        var legacyMs: Double?=null
-        val old by lazy(LazyThreadSafetyMode.NONE) {
-            val t=System.nanoTime()
-            legacy().also { legacyMs=ms(t) }
-        }
         fun done(reason:String,log:JSONObject=JSONObject(),roads:List<MapRoadSegment>?=null):List<MapRoadSegment>{
-            val selected=roads ?: old
+            val selected=roads.orEmpty()
             try {
                 synchronized(this) {
                     if(samples<MAX || (samples==MAX && reason in setOf("reader_error","cache_parity","timeout"))) {
-                        legacyMs?.let { log.put("legacy_ms",it) }
+                        log.put("reader","next_only").put("blocked",gate.blocked)
                         log.put("wall_ms",System.currentTimeMillis())
                         row(log.put("event","sample").put("seq",samples+1).put("source",source)
                             .put("elapsed_s",android.os.SystemClock.elapsedRealtime()/1000)
                             .put("width_e6",e-w).put("height_e6",n-s)
-                            .put("selected",if(roads==null)"v4" else "next")
+                            .put("selected",if(roads==null)"none" else "next")
                             .put("reason",reason).put("roads",selected.size).put("total_ms",ms(start)))
                         samples++
                         if(samples==MAX) row(JSONObject().put("event","log_cap").put("samples",samples))
@@ -259,8 +265,8 @@ internal object Mn08Shadow {
                 }
             } catch(ex:Exception){
                 gate.block()
-                Log.w("MN09","Log failed, reverting to V4",ex)
-                return old
+                Log.w("MN10","Log failed, Next blocked",ex)
+                return emptyList()
             }
             return selected
         }
@@ -281,33 +287,23 @@ internal object Mn08Shadow {
             } catch(ex:Exception) {
                 gate.block()
                 val cause=ex.cause ?: ex
-                Log.w("MN09","V4 fallback",cause)
+                Log.w("MN10","Next blocked",cause)
                 return done(if(cause.message=="cache_parity")"cache_parity" else "reader_error",
                     trace.failure(cause).put("reader_ms",ms(start)))
             }
             val log=result.log
             if(result.roads.isEmpty()) return done("empty",log)
-            var exact:Boolean?=null
-            if(result.audit) {
-                val roads=old
-                val ref=mn08Legacy(roads,q)
-                exact=ref.invalid==0 && ref.unidentified==0 && ref.keys==result.keys
-                log.put("legacy_exact",exact).put("legacy_keys",ref.keys.size)
-                    .put("legacy_zero_length",ref.keys.count { it.samePosition() })
-                    .put("legacy_invalid",ref.invalid).put("legacy_unidentified",ref.unidentified)
-                    .put("only_legacy",ref.keys.count { it !in result.keys })
-                    .put("only_next",result.keys.count { it !in ref.keys })
-            }
             if(disabled()) return done("manual",log)
             try { checkUnchanged() } catch(_:Exception){ gate.block();return done("input_changed",log) }
-            val reason=gate.decide(i,exact)
+            val reason=gate.decide(i,result.direct)
             return done(reason,log,result.roads.takeIf { reason=="next" })
         } finally { inFlight[i].set(false) }
     }
 
     private fun stop(reason: String,error: Throwable?) {
         ready=false
-        Log.w("MN09","V4 fallback: "+reason,error)
+        Log.w("MN10","Next unavailable: "+reason,error)
+        DiagnosticLog.event("MN10","unavailable=$reason error=${error?.javaClass?.simpleName}")
         caches=emptyList()
         try { provider?.close() } catch(_: Exception) {} finally { provider=null;worker.shutdown() }
     }

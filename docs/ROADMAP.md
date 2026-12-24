@@ -1,10 +1,18 @@
 # Moto Chat GPS — Roadmap operativa
 
+## MN10 · contesto autonomo del 24/12/2026
+
+- [x] Servire android e ble_context con Next dalla prima richiesta valida, senza letture comparative né ripiego automatico su V4. Conservare audit diretto, controllo geometrico e ripristino manuale.
+- [x] Verificare su JVM il percorso autonomo e gli errori con lettore simulato.
+- [ ] Provare da fermo lo stato e la presenza delle strade su entrambi i dispositivi. Verificare il ripristino manuale V4 e il ritorno a Next dopo riavvio.
+- [ ] Ripetere il giro con V4 installata, confrontare latenze, ricalcoli, rotatorie e limiti. Escludere soste e post-arrivo dagli FPS. Verificare assenza di legacy_ms, qualification, cache_parity e timeout.
+- [ ] Valutare la rimozione fisica di V4 solo dopo aver verificato separatamente gli altri usi del pacchetto.
+
 ## MN09b · geometrie coincidenti del 23/12/2026
 
 - [x] Escludere dal disegno i segmenti nulli conservando gli ID, le diramazioni e il confronto integrale con lettura diretta e V4.
 - [x] Verificare su JVM il caso sintetico con 3595 chiavi, gli anelli, le differenze di identità e il ripiego su V4.
-- [ ] Ripassare nella zona della richiesta 122 con V4 presente. Verificare zero_length_skipped, drawable_keys, audit e continuità Next dopo l'anomalia.
+- [x] MN09b, dieci richieste con un segmento nullo e parità confermata alla richiesta 143. Nessun blocco.
 - [ ] Analizzare separatamente i tempi V4 degli audit che superano 800 ms.
 
 ## MN09a.1 · continuità GPS del 22/12/2026

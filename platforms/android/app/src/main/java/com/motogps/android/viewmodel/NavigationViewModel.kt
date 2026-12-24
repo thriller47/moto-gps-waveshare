@@ -4017,6 +4017,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 // Publish already cached vector geometry immediately; fetching a
                 // missing tile must never block a display update for ~minutes.
                 val usable = segments.filter { it.roadClass in 0..3 && it.points.size >= 2 }
+                // Missing Next context must not carry a previous road's speed limit forward.
+                if (usable.isEmpty() && com.motogps.android.map.next.Mn08Shadow.autonomous) {
+                    lastSpeedLimitKph = 0
+                }
                 val closestMeters = usable.minOfOrNull { seg ->
                     seg.points.minOf { pt ->
                         calculateDistanceMeters(lat, lon, pt.latitudeE6 / 1e6, pt.longitudeE6 / 1e6)

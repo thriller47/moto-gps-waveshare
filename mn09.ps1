@@ -16,12 +16,18 @@ if (-not (Test-Path -LiteralPath $Adb -PathType Leaf)) { throw 'Specificare -Adb
 Invoke-Mn09Adb @('get-state')
 switch ($Azione) {
     'V4' {
+        Invoke-Mn09Adb @('shell','mkdir','-p',$root)
         Invoke-Mn09Adb @('shell','touch',$marker)
-        Write-Host 'V4 forzata sulle nuove letture. Chiudere e riaprire la app da fermo per svuotare le scene.'
+        Write-Host 'V4 dal prossimo avvio. Da fermo esportare i log, arrestare completamente la app e riaprirla.'
     }
     'Next' {
         Invoke-Mn09Adb @('shell','rm','-f',$marker)
-        Write-Host 'Rimosso il solo marker MN09. Salvare i log e riavviare la app da fermo per ripetere i controlli.'
+        $files=Invoke-Mn09Adb @('shell','ls','-1',$root)
+        if ($files -contains 'mn08-shadow.disabled') {
+            Write-Warning 'Next ancora disabilitato dal marker mn08-shadow.disabled.'
+            return
+        }
+        Write-Host 'Next dal prossimo avvio. Da fermo esportare i log, arrestare completamente la app e riaprirla.'
     }
     'Esporta' {
         $dest=Join-Path $PSScriptRoot ('mn09-'+(Get-Date -Format yyyyMMdd-HHmmss-fff)+'.jsonl')
@@ -36,12 +42,27 @@ switch ($Azione) {
             Write-Host 'Marker V4 presente. I log precedenti possono essere obsoleti.'
             return
         }
-        if ($files -notcontains 'mn09.jsonl') { Write-Host 'Nessun log MN09. Verificare avvio e preflight.'; return }
-        $first=Invoke-Mn09Adb @('shell','head','-n','2',$log)
+        if ($files -notcontains 'mn09.jsonl') { Write-Host 'Nessun log Next. Verificare avvio e preflight.'; return }
+        $first=@(Invoke-Mn09Adb @('shell','head','-n','2',$log))
         $first
+        if ($info -match 'versionName=.*MN10') {
+            if ($first.Count -lt 2) { Write-Warning 'Preflight incompleto.'; return }
+            $start=$first[0] | ConvertFrom-Json
+            $ready=$first[1] | ConvertFrom-Json
+            if ($start.version -ne 'MN10' -or $start.mode -ne 'next_only' -or $ready.event -ne 'ready') {
+                Write-Warning 'Sessione MN10 non confermata. Attendere il preflight e riprovare.'
+                return
+            }
+            $appProcess=& $Adb -s $Serial shell pidof com.motogps.android
+            if ($LASTEXITCODE -ne 0 -or ([string]$appProcess -split '\s+') -notcontains [string]$start.pid) {
+                Write-Warning 'Log di un altro avvio o app non attiva. Verificare il preflight.'
+                return
+            }
+        }
         $last=Invoke-Mn09Adb @('shell','tail','-n','1',$log)
         $obj=$last | ConvertFrom-Json
         if ($obj.event -eq 'sample') {
+            if ($obj.blocked) { Write-Warning 'Next bloccato. Salvare lo ZIP e ripristinare V4 da fermo.' }
             Write-Host "Ultima richiesta registrata: $($obj.source) -> $($obj.selected) ($($obj.reason))"
         } else { Write-Host "Ultimo evento: $($obj.event)" }
         Write-Host 'Controllare started_ms e orario del telefono. ready indica solo preflight superato.'

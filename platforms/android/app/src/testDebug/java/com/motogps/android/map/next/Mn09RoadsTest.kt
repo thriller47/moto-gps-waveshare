@@ -88,15 +88,23 @@ class Mn09RoadsTest {
         check(mn08Legacy(roads+v4.copy(nodeIds=base.nodeIds+101L),box).keys!=raw)
     }
 
-    @Test fun gatesIndependentAndMismatchLatches(){
-        val g=Mn09Gate()
-        check(g.decide(0,null)=="missing_audit")
-        repeat(2){check(g.audit(0) && g.decide(0,true)=="qualification")}
-        check(g.audit(1))
-        repeat(7){check(!g.audit(0) && g.decide(0,null)=="next")}
-        check(g.audit(0) && g.decide(0,true)=="next")
-        check(g.decide(1,false)=="mismatch")
+    @Test fun independentDirectChecksServeNextFromFirstRequest(){
+        val g=Mn10Gate()
+        repeat(30) { index ->
+            val number=index+1
+            val audit=number<=2 || number%10==0
+            check(g.audit(0)==audit)
+            check(g.decide(0,if(audit) true else null)=="next")
+            check(g.audit(1))
+        }
+        check(g.decide(1,true)=="next")
+        check(g.decide(1,false)=="cache_parity")
         check(g.blocked && g.decide(0,true)=="blocked")
+    }
+    @Test fun missingDirectCheckBlocksBothSources(){
+        val g=Mn10Gate()
+        check(g.decide(0,null)=="missing_audit")
+        check(g.decide(1,true)=="blocked")
     }
     @Test fun taggedRoundaboutKeepsFourExits(){
         val k=HashSet<MnSegmentKey>()

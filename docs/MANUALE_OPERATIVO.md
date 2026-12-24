@@ -11,7 +11,7 @@ Aprire **PowerShell Windows** (prompt PS), non CMD o Ubuntu. I launcher aggiorna
 | Operazione | PowerShell Windows |
 | --- | --- |
 | Android stabile: test, build, installazione | moto-android valhalla |
-| Android MN09b / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
+| Android MN10 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
 | Soltanto build Android | moto-android debug-gemini -Mn06 -BuildOnly |
 | ESP32 stabile: build, flash e monitor | moto-esp32 valhalla COM4 |
 | Soltanto build ESP32 | moto-esp32 valhalla -BuildOnly |
@@ -364,7 +364,7 @@ git submodule update --init --recursive
 git log -1 --oneline
 ~~~
 
-Selezionare esplicitamente debug-gemini per il laboratorio MN09. Credenziali Git Windows e Linux possono essere distinte.
+Selezionare esplicitamente debug-gemini per il laboratorio MN10. Credenziali Git Windows e Linux possono essere distinte.
 
 ### Ambiente valhalla-env
 
@@ -424,7 +424,7 @@ python -c "import torch, transformers, onnxruntime; print(torch.__version__, tra
 
 Lo script setup fissa PyTorch CPU 2.7.1 e usa requirements.txt (Transformers 4.52.4, ONNX Runtime 1.22.1). Non usare valhalla-env per BERTino. Procedure e training precedenti: [README NLU](../scripts/offline_nlu/README.md), riferimenti ai branch storici da leggere come tali. Non alterare pesi congelati o benchmark indipendenti.
 
-## 7. Ambiente nativo Valhalla Next / MN06–MN09 (debug-gemini)
+## 7. Ambiente nativo Valhalla Next / MN06–MN10 (debug-gemini)
 
 Nella build stabile Android il bundle frozen è nel repository: nessuna compilazione Valhalla in WSL necessaria. Con -Mn06, Gradle avvia prepareMn06Wrapper: richiede un precedente albero Valhalla Mobile ARM64 già configurato con vcpkg e NDK Linux, distinto dal checkout Windows. Non usare un NDK Windows dentro WSL.
 
@@ -615,7 +615,7 @@ Importare il SQLite da Mappe offline → SpeedPack Italia, senza altre importazi
 
 Nessuna chiave per navigazione o Road DNA offline. Per i servizi facoltativi ottenere chiavi personali Geoapify/OpenTripMap dai rispettivi portali; nell'app menu API Road DNA, salvare e verificare. Non mettere chiavi o log sensibili nel repository. La ricerca online richiede rete e invia coordinate solo per la ricerca richiesta. Il meteo lungo percorso si carica in anteprima via rete: la mancanza di dati non significa assenza rischio.
 
-## 9. MN09b, Home compatta e C7b.6.5 · debug ARM64
+## 9. MN10, Home compatta e C7b.6.5 · debug ARM64
 
 Usare il launcher globale già configurato con il checkout principale. Da PowerShell, anche fuori dal repository, basta il comando seguente.
 
@@ -632,20 +632,33 @@ Set-Location C:\MotoGPS\moto-gps-waveshare
 .\mn09.ps1 Stato
 ~~~
 
-Verificare il suffisso MN09b-C7b6.5 e l'orario di avvio. Conservare MotoMap V4, TAR e delta MN08c. Dopo il preflight, le prime due richieste valide di ciascuna sorgente usano V4 per la qualifica. Verificare poi selected=next per android e ble_context. Lo stato mostra l'ultima richiesta. Un vecchio mn08-shadow.disabled ha priorità.
+**MN10 sperimentale, da verificare sul telefono.** Usare lo script nel
+checkout aggiornato. Conservare TAR, delta MN08c e MotoMap V4 installati.
+Controllare il suffisso MN10-C7b6.5 e attendere preflight MN10,
+`mode=next_only` e `ready`. Controllare ora e processo. La versione debug
+ARM64 con -Mn06 sceglie Next automaticamente salvo marker V4. Avviare la
+diagnostica completa con Offload Parity disattivata e provare da fermo.
+Verificare strade sul telefono e sul display collegato e `selected=next`.
+Stato mostra solo l'ultima richiesta. Nello ZIP i nomi restano
+`mn09/mn09.jsonl` e `mn09/mn09.previous.jsonl` per compatibilità.
 
-**Prova MN09b.** Mantenere installate le mappe. Il preflight verifica TAR e
-delta. Se V4 non trova strade e Next ne trova, la qualifica fallisce e
-Next resta bloccato per la sessione. Offload Parity può restare disattivata,
-gli audit cartografici sono indipendenti. Avviare la diagnostica completa,
-ripetere il tratto interessato e a fine prova esportare lo ZIP da fermo.
+Per android e ble_context il controllo diretto confronta la cache con
+il lettore nativo, sulle prime due richieste e ogni decima per sorgente.
+Verificare `direct_exact=true` sui campioni controllati, nessun campo
+`legacy_ms` e nessuna qualifica V4. Conservare il controllo
+`drawable_keys + zero_length_skipped = next_keys`. In caso di `selected=none`
+non è arrivato nuovo contesto. Un timeout, un errore del lettore o una
+discordanza bloccano Next. Una scena precedente può restare visibile.
+Se il preflight fallisce può rimanere un vecchio file. Non partire con
+contesto assente o bloccato. Esportare da fermo e ripristinare V4.
 
-Controllare la versione MN09b nel preflight. Una riga con
-`zero_length_skipped > 0` conferma che il caso si è presentato. Verificare
-che `drawable_keys + zero_length_skipped = next_keys` e che le richieste
-successive tornino o rimangano su Next. Negli audit confrontare anche
-`legacy_zero_length`, `direct_exact` e `legacy_exact`. Se tutte le chiavi
-sono nulle, la richiesta vuota usa V4. Un disaccordo reale blocca Next.
+**Ripristino manuale.** A navigazione ferma esportare prima lo ZIP,
+arrestare l'app dalle impostazioni Android, eseguire dalla radice del
+checkout PowerShell `./mn09.ps1 V4` e riaprire l'app. Per tornare a Next
+ripetere con `./mn09.ps1 Next`. Il marker storico `mn08-shadow.disabled`
+ha precedenza e non viene rimosso dal comando. La release e le build
+senza -Mn06 mantengono il lettore ordinario. La prova riguarda le due
+sorgenti live, non la rimozione degli archivi dal dispositivo.
 
 **Prova di rotazione MN09a.1.** Con Offload Parity disattivata, avviare la
 diagnostica completa e attendere un fix stabile da fermo. In navigazione
@@ -657,7 +670,8 @@ Verificare a parte un ricalcolo in sicurezza. Solo il testo di attesa delle
 geometrie è differito di 250 ms. Un fix scaduto resta segnalato subito.
 
 
-Da fermo scegliere **Ferma ed esporta tutto (ZIP)** prima di riavviare l'app. Il pacchetto completo include le sessioni MN09 disponibili. Per il solo log corrente resta facoltativo `.\mn09.ps1 Esporta`. Per tornare a V4 usare `.\mn09.ps1 V4`, per rimuovere il marker MN09 usare `.\mn09.ps1 Next`. Dopo il cambio chiudere e riaprire l'app da fermo. La release resta su V4.
+Da fermo scegliere **Ferma ed esporta tutto (ZIP)** prima di riavviare
+l'app. Per il solo log corrente resta facoltativo `./mn09.ps1 Esporta`.
 
 Selezionare C7 per i comandi vocali. Verificare la differenza tra «andiamo a torino fermandoci a fossano» e «andiamo a torino fermandoci per un caffè a fossano». Il primo comando aggiunge una tappa, il secondo cerca un servizio. Usare l'editor per il riordino delle tappe.
 
