@@ -707,6 +707,32 @@ l'app. Per il solo log corrente resta facoltativo `./mn09.ps1 Esporta`.
 
 Selezionare C7 per i comandi vocali. Verificare la differenza tra «andiamo a torino fermandoci a fossano» e «andiamo a torino fermandoci per un caffè a fossano». Il primo comando aggiunge una tappa, il secondo cerca un servizio. Usare l'editor per il riordino delle tappe.
 
+**C9.4 · Limiti e conferme** (collaudo Android pendente)
+
+Selezionare C7. In Soste intelligenti i valori sono massimi aggiuntivi
+sull'intero tragitto. Devono essere rispettati sia il tempo sia la distanza.
+
+| Categoria | Km extra | Minuti extra | Raggio massimo iniziale in km |
+|---|---:|---:|---:|
+| Benzina e caffè | 5 | 10 | 5 |
+| Pranzo e belvedere | 10 | 15 | 8 |
+| Pernottamento, castelli e cultura | 20 | 30 | 15 |
+| Laghi, spiagge, natura e altre mete turistiche | 25 | 40 | 15 |
+
+La ricerca parte entro 4 km dalla rotta. Se non trova risultati compatibili
+passa al raggio di categoria. Con un centro indicato per nome i raggi sono
+1, 3 e 5 km dal centro. Usare «Memorizza limiti» per conservare i due valori
+per categoria sul telefono. «Amplia ricerca» riprova con i valori mostrati
+senza salvarli. Aumenta di 5 km e 10 minuti entro 50 km e 60 minuti,
+e di 5 km il raggio lungo il percorso fino a 20 km. Un limite dettato
+esplicitamente resta bloccato. Provare «andiamo a Reggio Calabria fermandoci
+a metà strada per dormire con una deviazione massima di 10 km e 15 minuti».
+
+Dopo un errore, se il riconoscitore ha restituito alternative in un unico
+segmento, toccare una delle due proposte disponibili per riesaminare il testo.
+Per gli omonimi controllare la zona e le coordinate prima di scegliere.
+La scelta richiede ancora la conferma dell'anteprima.
+
 **C9.3.1 · Soste offline** (JVM verificata, collaudo telefono pendente)
 
 Selezionare C7 e provare da fermo. In alternativa aprire Soste intelligenti

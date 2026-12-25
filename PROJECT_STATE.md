@@ -2,10 +2,28 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**25/12/2026 · debug-gemini · C9.3.1 su 3ae0ce2, integrazione valhalla in sospeso.**
-Prossimo passo, `moto-android debug-gemini -Mn06`, selezionare C7 e provare
-pernottamento e mete turistiche da fermo (§9). Restano i collaudi C9.3,
-MN11 su strada e il lavoro MN11.1. Nessuna CI.
+**25/12/2026 · debug-gemini · C9.4 su 7c1d935, integrazione valhalla in sospeso.**
+Prossimo passo, `moto-android debug-gemini -Mn06` e collaudo da fermo
+dei limiti, omonimi e alternative vocali (§9). MN11.1 resta aperto.
+
+## 25/12/2026 · C9.4 assistenza vocale e margini delle soste
+
+L'utente ha confermato il riconoscimento C9.3.1 ma pochi risultati.
+Nuovi limiti applicati dal ViewModel dopo la decodifica, memoria per
+categoria e ricerca progressiva. Prima 4 km, poi raggio di categoria
+solo senza risultati compatibili, massimo otto verifiche per fase.
+Le soste con centro esplicito mantengono 1/3/5 km. I limiti vocali
+espliciti prevalgono separatamente. Le alternative manuali provengono
+da una singola emissione STT. Scelta tra omonimi esatti offline per
+percorsi C7 ordinari e centri di sosta, associata all'anteprima.
+Errori di applicazione C7 persistenti fuori navigazione.
+
+JVM host con fixture e stub, 128 casi congelati, 29 verifiche,
+storico 100/100, C8 159/163 e supplemento 32/32 invariati a livello
+parser. C94Test verifica budget, progressione e omonimi sintetici.
+Controllo sintattico Kotlin eseguito. Nessuna build Android né CI.
+Da verificare su telefono Compose, memoria dopo riavvio, STT reale,
+database Italia, latenza e deviazioni effettive Valhalla.
 
 ## 25/12/2026 · C9.3.1 soste e pernottamento
 

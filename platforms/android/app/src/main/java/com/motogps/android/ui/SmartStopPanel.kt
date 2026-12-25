@@ -26,14 +26,18 @@ internal fun SmartStopPanel(
     planning: Boolean = false,
     lockedRequest: SmartStopRequest? = null
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val memory = remember(context) { StopMemory(context) }
     var kind by rememberSaveable { mutableStateOf(SmartStopKind.COFFEE) }
     var timing by rememberSaveable { mutableStateOf(SmartStopWhen.TIME) }
     var target by rememberSaveable { mutableStateOf("45") }
-    var extraMin by rememberSaveable { mutableStateOf("10") }
-    var extraKm by rememberSaveable { mutableStateOf("10") }
+    var extraMin by rememberSaveable { mutableStateOf(memory.read(kind).minutes.toString()) }
+    var extraKm by rememberSaveable { mutableStateOf(memory.read(kind).km.toString()) }
     // A contextual text/voice request opens the same form with its actual parameters.
+    var source by remember { mutableStateOf<SmartStopRequest?>(null) }
     LaunchedEffect(state.request,lockedRequest) {
         (lockedRequest ?: state.request)?.let { request ->
+            source = request
             kind = request.kind
             timing = request.timing
             target = if (request.value > 0) request.value.toString()
@@ -50,6 +54,8 @@ internal fun SmartStopPanel(
         SmartStopWhen.DISTANCE -> target.toIntOrNull()?.let { it in 1..500 } == true
         else -> true
     }
+    val current = lockedRequest ?: source?.takeIf { it.kind == kind }
+    val radius = current?.radiusKm ?: StopLimits.defaults(kind).radius
     val valid = (timing != SmartStopWhen.LOCATION || lockedRequest?.anchor != null) && validTarget && extraMin.toIntOrNull()?.let { it in 1..60 } == true &&
         extraKm.toIntOrNull()?.let { it in 1..50 } == true
     Surface(color = MotoChatColors.SurfaceRaised, shape = MaterialTheme.shapes.medium) {
@@ -59,7 +65,11 @@ internal fun SmartStopPanel(
                 else "Cerca da fermo. Valhalla confronta percorsi completi dalla posizione attuale, conservando l'ordine delle altre tappe.",
                 style = MaterialTheme.typography.bodySmall, color = MotoChatColors.TextMuted)
             SmartStopChoice(kind.label, SmartStopKind.entries.map { it.label }, fieldsEditable) {
-                kind = SmartStopKind.entries[it]; onCancel()
+                source = null
+                kind = SmartStopKind.entries[it]
+                extraMin = memory.read(kind).minutes.toString()
+                extraKm = memory.read(kind).km.toString()
+                onCancel()
             }
             if (kind.tourist.isNotEmpty()) {
                 Text("Le soste stradali sono indicative. Controlla la mappa prima di confermare. Parcheggio e accesso pedonale non verificati.",
@@ -84,14 +94,22 @@ internal fun SmartStopPanel(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = extraMin,
                     onValueChange = { extraMin = it.filter(Char::isDigit).take(2); onCancel() },
-                    label = { Text("Extra max min") }, singleLine = true, enabled = fieldsEditable,
+                    label = { Text("Extra max min") }, singleLine = true, enabled = editable && current?.fixedMinutes != true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f))
                 OutlinedTextField(value = extraKm,
                     onValueChange = { extraKm = it.filter(Char::isDigit).take(2); onCancel() },
-                    label = { Text("Extra max km") }, singleLine = true, enabled = fieldsEditable,
+                    label = { Text("Extra max km") }, singleLine = true, enabled = editable && current?.fixedKm != true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f))
+            }
+            if (timing != SmartStopWhen.LOCATION) Text("Ricerca fino a $radius km dal percorso")
+            if (current?.fixedMinutes != true && current?.fixedKm != true) {
+                var saved by remember(kind,extraKm,extraMin) { mutableStateOf(false) }
+                TextButton(enabled = editable && valid && !saved, onClick = {
+                    memory.save(kind,extraKm.toInt(),extraMin.toInt())
+                    saved = true
+                }) { Text(if (saved) "Limiti salvati" else "Memorizza limiti per " + kind.label) }
             }
             if (state.loading) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -101,14 +119,26 @@ internal fun SmartStopPanel(
             } else {
                 Button(onClick = {
                     focus.clearFocus(force = true)
-                    onSearch(lockedRequest ?: SmartStopRequest(kind,timing,target.toIntOrNull() ?: 0,
-                        extraMin.toIntOrNull() ?: 0,extraKm.toIntOrNull() ?: 0))
-                }, enabled = editable && (lockedRequest != null || valid), modifier = Modifier.fillMaxWidth()) {
+                    val base = lockedRequest ?: SmartStopRequest(kind,timing,
+                        if (timing == SmartStopWhen.TIME || timing == SmartStopWhen.DISTANCE) target.toInt() else 0,
+                        fixedMinutes=current?.fixedMinutes == true, fixedKm=current?.fixedKm == true)
+                    onSearch(base.copy(maxExtraMinutes=extraMin.toInt(),maxExtraKm=extraKm.toInt(),radiusKm=radius))
+                }, enabled = editable && valid, modifier = Modifier.fillMaxWidth()) {
                     Text("Cerca soste")
                 }
             }
             state.error?.let { Text(it,color = MaterialTheme.colorScheme.error,style = MaterialTheme.typography.bodySmall) }
             state.result?.let { result ->
+                current?.let { active ->
+                    val next = active.wider()
+                    if (active != next && extraKm == active.maxExtraKm.toString() && extraMin == active.maxExtraMinutes.toString()) {
+                        OutlinedButton(onClick = { onSearch(next) }, enabled = editable,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text("Amplia ricerca · max +${next.maxExtraKm} km · +${next.maxExtraMinutes} min" +
+                                if (next.anchor == null) " · raggio ${next.radiusKm} km" else "")
+                        }
+                    }
+                }
                 result.radiusKm?.let { radius ->
                     Text("Deviazione rispetto al passaggio in centro · ricerca entro $radius km",
                         style = MaterialTheme.typography.bodySmall)

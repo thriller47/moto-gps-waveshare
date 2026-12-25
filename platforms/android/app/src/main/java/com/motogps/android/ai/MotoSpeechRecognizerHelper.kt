@@ -26,6 +26,8 @@ class MotoSpeechRecognizerHelper(context: Context) {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
+    var singleSegmentResult = false
+        private set
     private var accumulator: MotoSttSegmentAccumulator? = null
     private var activeSessionToken: Long = 0L
     private var activeSegmentToken: Long = 0L
@@ -230,6 +232,7 @@ class MotoSpeechRecognizerHelper(context: Context) {
             }
 
             is SttSegmentDecision.FinalizeHypotheses -> {
+                singleSegmentResult = accumulator?.segmentCount == 1
                 val callback = activeOnHypotheses
                 val failure = activeOnError
                 resetSessionLocked()

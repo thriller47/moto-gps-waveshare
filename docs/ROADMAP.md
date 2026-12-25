@@ -8,7 +8,8 @@
 - [ ] C9.3 telefono. Verificare §9 e discutere i quattro scarti C8 prima di cambiare le regole.
 - [x] C9.3.1 Pernottamenti Photon e soste turistiche Road DNA, test JVM.
 - [ ] Collaudare indice hotel e Tourist sul telefono, controllare punto stradale e deviazioni.
-- [ ] C9.4 Alternative selezionabili, omonimie ed errori persistenti.
+- [x] C9.4 codice e JVM. Margini differenziati, memoria, ampliamento ricerca, alternative STT, omonimi ed errori persistenti.
+- [ ] C9.4 telefono. Provare §9, tempi di ricerca e correttezza degli accessi.
 - [ ] C9.5 Dettatura locale e latenza. C9.6 Photon e passi alpini.
 - [ ] C9.7 Valutare rimozione BERTino solo dopo confronto e collaudo.
 

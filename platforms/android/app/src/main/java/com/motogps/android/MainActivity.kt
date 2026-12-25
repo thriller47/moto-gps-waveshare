@@ -493,7 +493,18 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 typography = MotoChatTypography,
                 shapes = MotoChatShapes
             ) {
+                val voiceFailure = viewModel.voiceRouteError.collectAsState().value
+                if (voiceFailure != null && !isNavigating) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = viewModel::dismissVoiceRouteError,
+                        title = { androidx.compose.material3.Text("Itinerario non disponibile") },
+                        text = { androidx.compose.material3.Text(voiceFailure) },
+                        confirmButton = { androidx.compose.material3.TextButton(onClick = viewModel::dismissVoiceRouteError) {
+                            androidx.compose.material3.Text("Chiudi")
+                        } })
+                }
                 NavigationScreen(
+                    onAiVoiceChoice = aiTestViewModel::chooseVoiceOption,
                     onExportDiagnostics = { exportDiagnostics() },
                     onExportAndroidLogs = { exportDiagnostics(androidOnly = true) },
                     displayProfileSupported = displayProfileSupported,

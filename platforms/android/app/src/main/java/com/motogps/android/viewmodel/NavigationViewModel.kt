@@ -117,6 +117,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private val _searchResults = MutableStateFlow<List<PlaceSearchResult>>(emptyList())
     val searchResults: StateFlow<List<PlaceSearchResult>> = _searchResults
 
+    private val _voiceRouteError = MutableStateFlow<String?>(null)
+    val voiceRouteError: StateFlow<String?> = _voiceRouteError
+    fun dismissVoiceRouteError() { _voiceRouteError.value = null }
+
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage
 
@@ -494,7 +498,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     fun searchSmartStops(request: SmartStopRequest) {
         val required = _c7RequiredStop.value
-        if (!com.motogps.android.ai.C7Runtime.satisfied(required,_routeWaypoints.value) && request != required) {
+        if (!com.motogps.android.ai.C7Runtime.satisfied(required,_routeWaypoints.value) && required?.allowsRevision(request) != true) {
             _errorMessage.value = "Rispetta la sosta richiesta da C7 oppure annulla l'anteprima."
             return
         }
@@ -537,6 +541,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             _smartStops.value = SmartStopUiState(error = "Attendi un fix GPS valido e la fine del ricalcolo")
             return
         }
+        if (required != null && !com.motogps.android.ai.C7Runtime.satisfied(required,_routeWaypoints.value)) _c7RequiredStop.value = request
         val serial = smartStopSerial
         _smartStops.value = SmartStopUiState(loading = true, request = request)
         smartStopJob = viewModelScope.launch {
@@ -2657,11 +2662,13 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         selectedComparisonOption: RouteComparisonOption? = null,
         c7: com.motogps.android.ai.C7RouteContext? = null
     ) {
+        val failureChannel = if (c7 == null) _errorMessage else _voiceRouteError
+        failureChannel.value = null
         val trace=AiPipelineTrace.forIntent(intent) ?: AiPipelineTrace.newRequest("ai_apply")
         AiPipelineTrace.scoped(trace,"apply") {
         AiPipelineTrace.event("AI_CONFIRM","stops=${intent.waypoints.size}")
         if (_isNavigating.value) {
-            _errorMessage.value = "Termina prima la navigazione attiva per avviare un percorso AI"
+            failureChannel.value = "Termina prima la navigazione attiva per avviare un percorso AI"
             return
         }
         val effectiveIntent = selectedComparisonOption?.takeIf { c7 == null }?.let {
@@ -2669,7 +2676,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         } ?: intent
         val base = if (c7 != null) _defaultRoutePreferences.value else c7DefaultBeforeTrip ?: _routePreferences.value
         val mappedAction = MotoAiRouteMapper.map(effectiveIntent, base).getOrElse { error ->
-            _errorMessage.value = error.message ?: "Parametri percorso AI non validi"
+            failureChannel.value = error.message ?: "Parametri percorso AI non validi"
             return
         }
         val action = if (c7 != null) {
@@ -2696,7 +2703,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         if (c7 != null && (c7.intent != intent ||
                 (c7.requiredStop != null && (action !is MappedAiRouteAction.DestinationRoutePlan ||
                     !OfflineValhallaRouter.hasTiles(context.applicationContext))))) {
-            _errorMessage.value = "Proposta C7 non valida o grafo Valhalla offline assente"
+            failureChannel.value = "Proposta C7 non valida o grafo Valhalla offline assente"
             return
         }
         destinationSearchJob?.cancel()
@@ -2734,7 +2741,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 }
 
                 if (!hasFirstFix) {
-                    _errorMessage.value = "Attendi un fix GPS valido per creare il tour circolare"
+                    failureChannel.value = "Attendi un fix GPS valido per creare il tour circolare"
                     return
                 }
                 clearRoutePreview()
@@ -2748,7 +2755,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 activeSearchSignal = signal
                 destinationSearchJob = viewModelScope.launch(AiPipelineTrace.inherited()) {
                     _isLoading.value = true
-                    _errorMessage.value = null
+                    failureChannel.value = null
                     try {
                         val (resolvedResult, serviceBundle) = withContext(Dispatchers.IO) {
                             val stopQuery = MotoAiRouteMapper.effectivePoiStopLocation(intent)
@@ -2848,7 +2855,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         _isLoading.value = false
                         val resolvedStops = resolvedResult.getOrElse { error ->
                             _circularMandatoryStops.value = emptyList()
-                            _errorMessage.value = error.message
+                            failureChannel.value = error.message
                                 ?: "Errore durante la risoluzione delle tappe del tour"
                             return@launch
                         }
@@ -2897,7 +2904,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         throw e
                     } catch (e: Exception) {
                         if (activeSearchSignal === signal) {
-                            _errorMessage.value = "Errore durante la ricerca delle tappe: " +
+                            failureChannel.value = "Errore durante la ricerca delle tappe: " +
                                 (e.message ?: "query non disponibile")
                         }
                     } finally {
@@ -2925,7 +2932,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 activeSearchSignal = signal
                 destinationSearchJob = viewModelScope.launch(AiPipelineTrace.inherited()) {
                     _isLoading.value = true
-                    _errorMessage.value = null
+                    failureChannel.value = null
                     try {
                         val (resolvedResult, dnaStops, poiLookupError) = withContext(Dispatchers.IO) {
                             val planForResolution = if (intermediatePoiStop &&
@@ -2945,8 +2952,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 plan = planForResolution,
                                 initialBias = AiPipelineTrace.confirmationBias(initialBias)
                             ) { query, bias ->
-                                val pinned = c7?.bareTarget
-                                if (pinned != null && query == intent.destination) listOf(pinned)
+                                val pinned = c7?.selectedPlaces?.get(query) ?: c7?.bareTarget?.takeIf { query == intent.destination }
+                                if (pinned != null) listOf(pinned)
                                 else searchPhotonPlaces(query, signal, bias)
                             }
                             val resolvedDest = planResult.getOrNull()?.destination
@@ -2991,14 +2998,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         _isLoading.value = false
                         val resolved = resolvedResult.getOrElse { error ->
                             _routeWaypoints.value = emptyList()
-                            _errorMessage.value = error.message
+                            failureChannel.value = error.message
                                 ?: "Errore durante la risoluzione di tappe o destinazione"
                             return@launch
                         }
                         val chosenServicePoi = dnaStops.second
                         if (effectiveIntent.poiCategory != null && chosenServicePoi == null) {
                             _routeWaypoints.value = emptyList()
-                            _errorMessage.value = poiLookupError
+                            failureChannel.value = poiLookupError
                                 ?: MotoAiRouteParser.poiCategoryNotFoundMessage(effectiveIntent.poiCategory)
                             return@launch
                         }
@@ -3036,7 +3043,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         throw e
                     } catch (e: Exception) {
                         if (activeSearchSignal === signal) {
-                            _errorMessage.value = "Errore durante la ricerca: " +
+                            failureChannel.value = "Errore durante la ricerca: " +
                                 (e.message ?: "query non disponibile")
                         }
                     } finally {
@@ -3051,7 +3058,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
             is MappedAiRouteAction.ServicePoiDestinationPlan -> {
                 if (!hasFirstFix) {
-                    _errorMessage.value = "Attendi un fix GPS valido per cercare nelle vicinanze"
+                    failureChannel.value = "Attendi un fix GPS valido per cercare nelle vicinanze"
                     return
                 }
                 clearRoutePreview()
@@ -3065,7 +3072,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 activeSearchSignal = signal
                 destinationSearchJob = viewModelScope.launch(AiPipelineTrace.inherited()) {
                     _isLoading.value = true
-                    _errorMessage.value = null
+                    failureChannel.value = null
                     try {
                         val (waypointsResult, poiLookup, dnaStops) = withContext(Dispatchers.IO) {
                             val resolvedWaypointsResult = if (action.waypointQueries.isNotEmpty()) {
@@ -3113,14 +3120,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         _isLoading.value = false
                         val resolvedWaypoints = waypointsResult.getOrElse { error ->
                             _routeWaypoints.value = emptyList()
-                            _errorMessage.value = error.message
+                            failureChannel.value = error.message
                                 ?: "Errore durante la risoluzione delle tappe"
                             return@launch
                         }
                         val targetPoi = selectedServicePoi ?: poiLookup?.selectedPlace
                         if (targetPoi == null) {
                             _routeWaypoints.value = emptyList()
-                            _errorMessage.value = poiLookup?.errorMessage
+                            failureChannel.value = poiLookup?.errorMessage
                                 ?: MotoAiRouteParser.poiCategoryNotFoundMessage(action.poiCategory)
                             return@launch
                         }
@@ -3133,7 +3140,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         throw e
                     } catch (e: Exception) {
                         if (activeSearchSignal === signal) {
-                            _errorMessage.value = "Errore durante la ricerca POI: " +
+                            failureChannel.value = "Errore durante la ricerca POI: " +
                                 (e.message ?: "query non disponibile")
                         }
                     } finally {

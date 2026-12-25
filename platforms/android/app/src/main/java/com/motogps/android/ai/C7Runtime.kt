@@ -11,7 +11,8 @@ data class C7RouteContext(
     val intent: AiRouteIntent,
     val requiredStop: SmartStopRequest? = null,
     val bareTarget: PlaceSearchResult? = null,
-    val explicitPreferences: Set<String> = emptySet()
+    val explicitPreferences: Set<String> = emptySet(),
+    val selectedPlaces: Map<String,PlaceSearchResult> = emptyMap()
 )
 
 internal object C7Runtime {

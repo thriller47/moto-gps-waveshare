@@ -863,6 +863,7 @@ fun MotoAiVoiceSheet(
     isNavigating: Boolean,
     micPermissionMissing: Boolean,
     onRequestMicPermission: () -> Unit,
+    onVoiceChoice: (String, PlaceSearchResult?, Boolean) -> Unit = { _,_,_ -> },
     onRetryVoice: () -> Unit,
     onRetryModelInit: () -> Unit,
     onStopAndSendVoice: () -> Unit,
@@ -1230,11 +1231,7 @@ fun MotoAiVoiceSheet(
                             )
                             if (state.c7Enabled && state.sttHypotheses.isNotEmpty()) {
                                 Text("STT: ${state.sttHypotheses.first()}", style = MaterialTheme.typography.bodySmall)
-                                if (state.sttHypotheses.size > 1) Text(
-                                    "Alternative STT: ${state.sttHypotheses.drop(1).joinToString(" · ")}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 4, overflow = TextOverflow.Ellipsis
-                                )
+                                VoiceRecovery(state,contextualMode,onVoiceChoice)
                             }
                             Button(
                                 onClick = {
@@ -1316,6 +1313,7 @@ fun MotoAiVoiceSheet(
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MotoChatColors.Text
                             )
+                            VoiceRecovery(state,contextualMode,onVoiceChoice)
                             Text(
                                 "Riprova pronunciando il nome di una città, paese o passo vicino.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -1377,16 +1375,11 @@ fun MotoAiVoiceSheet(
                                     Text("Alternativa utilizzata: ${state.recognizedText}",
                                         style = MaterialTheme.typography.labelSmall, color = MotoChatColors.Green)
                                 }
-                                val altHypotheses = state.sttHypotheses.drop(1)
-                                    .filter { !it.equals(displayedTranscript, ignoreCase = true) }
-                                if (altHypotheses.isNotEmpty()) {
-                                    Text(
-                                        "Alternative STT: ${altHypotheses.joinToString(" · ")}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MotoChatColors.TextMuted,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                (state.placeValidation as? com.motogps.android.ai.AiPlaceValidation.Resolved)?.let { places ->
+                                    (places.waypoints + listOfNotNull(places.destination)).forEach { place ->
+                                        if (place.displayArea.isNotBlank()) Text(place.name + " · " + place.displayArea,
+                                            style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
                             }
                             IconButton(
@@ -1525,6 +1518,26 @@ fun MotoAiVoiceSheet(
             }
 
             Spacer(Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun VoiceRecovery(state: MotoAiTestUiState, contextual: Boolean,
+    choose: (String,PlaceSearchResult?,Boolean) -> Unit) {
+    if (!state.c7Enabled || state.isGenerating) return
+    if (state.placeOptions.isNotEmpty()) {
+        state.placeOptions.forEach { place ->
+            OutlinedButton(onClick = { choose(state.placeQuery,place,contextual) },
+                modifier = Modifier.fillMaxWidth()) {
+                Text(place.name + " · " + place.displayArea + " · " +
+                    "%.4f, %.4f".format(java.util.Locale.ROOT,place.latitude,place.longitude))
+            }
+        }
+    } else {
+        state.voiceOptions.filterNot { it.equals(state.recognizedText,true) }.take(2).forEach { option ->
+            OutlinedButton(onClick = { choose(option,null,contextual) },
+                modifier = Modifier.fillMaxWidth()) { Text(option) }
         }
     }
 }

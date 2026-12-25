@@ -313,10 +313,14 @@ internal object OfflinePhotonPlaceSearch {
 
     /** Bare C7 names must be unique whole settlement names in the local index.
      * Never choose by GPS bias, fuzzy ranking, or online fallback. */
-    internal fun exactC7Locality(context: Context, query: String): PlaceSearchResult? {
+    internal fun exactC7Locality(context: Context, query: String): PlaceSearchResult? =
+        exactC7Options(context,query).singleOrNull()
+
+    internal fun exactC7Options(context: Context, query: String): List<PlaceSearchResult> {
+        if (!file(context).isFile) return emptyList()
         val normalized = PhotonOfflineRanking.normalize(query)
         val match = tokenize(query)
-        if (match.isBlank() || PhotonOfflineRanking.isRoadQuery(normalized)) return null
+        if (match.isBlank() || PhotonOfflineRanking.isRoadQuery(normalized)) return emptyList()
         val rows = ArrayList<PhotonOfflineRanking.Candidate>()
         withReadOnlyDb(context) { db ->
             readCandidates(db, """
@@ -329,9 +333,8 @@ internal object OfflinePhotonPlaceSearch {
                  LIMIT 20001
             """.trimIndent(), arrayOf(match), null, rows)
         }
-        if (rows.size >= 20001) return null
-        val unique = PhotonOfflineRanking.uniqueSettlement(normalized, rows) ?: return null
-        return toPlaceSearchResults(listOf(unique)).single()
+        if (rows.size >= 20001) return emptyList()
+        return toPlaceSearchResults(PhotonOfflineRanking.settlementOptions(normalized, rows))
     }
 
     fun search(context: Context, query: String, gps: Pair<Double, Double>?,
@@ -681,7 +684,10 @@ internal object PhotonOfflineRanking {
     private val roadKinds = setOf("street", "house")
 
     /** Prefer the same settlement tier as manual search, never pick by row order. */
-    fun uniqueSettlement(normalized: String, rows: List<Candidate>): Candidate? {
+    fun uniqueSettlement(normalized: String, rows: List<Candidate>): Candidate? =
+        settlementOptions(normalized, rows).singleOrNull()
+
+    fun settlementOptions(normalized: String, rows: List<Candidate>): List<Candidate> {
         val exact = rows.filter {
             normalize(it.name) == normalized && it.lat in -90.0..90.0 && it.lon in -180.0..180.0
         }
@@ -689,7 +695,7 @@ internal object PhotonOfflineRanking {
         val tier = primary.ifEmpty {
             exact.filter { it.kind.lowercase(Locale.ROOT) in secondarySettlementKinds || it.kind.equals("hamlet",true) }
         }
-        return tier.distinctBy { listOf(it.city,it.region,it.lat,it.lon) }.singleOrNull()
+        return tier.distinctBy { listOf(it.city,it.region,it.lat,it.lon) }
     }
 
     fun normalize(text: String): String {

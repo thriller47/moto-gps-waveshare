@@ -1139,6 +1139,7 @@ fun NavigationScreen(
     onAiStartVoiceSheet: (Boolean) -> Unit = { _ -> },
     onAiStopVoiceRecording: () -> Unit = {},
     onAiDismissVoiceSheet: () -> Unit = {},
+    onAiVoiceChoice: (String, PlaceSearchResult?, Boolean) -> Unit = { _,_,_ -> },
     onAiRetryVoiceModelInit: (Boolean) -> Unit = { _ -> },
     onAiSelectPoiCandidate: (Int) -> Unit = {},
     onAiSelectRouteComparison: (Int) -> Unit = {},
@@ -3490,6 +3491,7 @@ fun NavigationScreen(
 
     if (showAiVoiceSheet && (!isNavigating || contextVoiceAnchor != null)) {
         MotoAiVoiceSheet(
+            onVoiceChoice = onAiVoiceChoice,
             state = aiTestUiState,
             isNavigating = isNavigating,
             micPermissionMissing = voiceSheetNeedsPermission,
