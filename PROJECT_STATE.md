@@ -2,9 +2,27 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**25/12/2026 · debug-gemini · C9.4 su 7c1d935, integrazione valhalla in sospeso.**
+**25/12/2026 · debug-gemini · C9.4.1 su 1c81df4, integrazione valhalla in sospeso.**
 Prossimo passo, `moto-android debug-gemini -Mn06` e collaudo da fermo
-dei limiti, omonimi e alternative vocali (§9). MN11.1 resta aperto.
+della ricerca per corridoio e di Amplia ricerca (§9). Da completare anche
+il collaudo C9.4 sul telefono. MN11.1 resta aperto.
+
+## 25/12/2026 · C9.4.1 ricerca delle soste per corridoio
+
+SQLite Photon e Tourist su rettangoli sovrapposti per tratti di massimo
+25 km nella fascia richiesta. Proiezione sulla geometria, deduplica,
+massimo 16 verifiche dei candidati per ricerca lungo la rotta, oltre al
+riferimento. L'ampliamento da risultati correnti esplora la fascia esterna
+e dà priorità alla riconferma dei candidati precedenti. Invariati margini,
+validazione Valhalla e controlli sugli accessi. Le soste con centro nominato
+mantengono il proprio algoritmo a raggi progressivi fino a 5 km.
+
+JVM host e dati sintetici. C941CorridorTest e C94Test superati, inclusi
+il rettilineo di 1000 km, la curva, i due hotel, 82 candidati e il limite
+esplicito. SQLite host ha recuperato 251/251 punti e un'area di prova.
+Replay 128 casi congelati, 29 verifiche, storico 100/100, C8 159/163,
+supplemento 32/32. Nessuna build Android o CI. Da misurare latenza e
+memoria con gli indici Italia, soprattutto in aree urbane dense.
 
 ## 25/12/2026 · C9.4 assistenza vocale e margini delle soste
 

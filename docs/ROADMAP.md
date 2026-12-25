@@ -10,6 +10,8 @@
 - [ ] Collaudare indice hotel e Tourist sul telefono, controllare punto stradale e deviazioni.
 - [x] C9.4 codice e JVM. Margini differenziati, memoria, ampliamento ricerca, alternative STT, omonimi ed errori persistenti.
 - [ ] C9.4 telefono. Provare §9, tempi di ricerca e correttezza degli accessi.
+- [x] C9.4.1 Corridoio SQLite, ampliamento oltre i primi risultati e tetto globale delle verifiche.
+- [ ] C9.4.1 Telefono. Provare due hotel, percorso lungo e POI turistici. Misurare tempi e memoria.
 - [ ] C9.5 Dettatura locale e latenza. C9.6 Photon e passi alpini.
 - [ ] C9.7 Valutare rimozione BERTino solo dopo confronto e collaudo.
 

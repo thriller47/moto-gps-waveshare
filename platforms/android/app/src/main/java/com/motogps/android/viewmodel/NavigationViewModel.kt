@@ -502,6 +502,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             _errorMessage.value = "Rispetta la sosta richiesta da C7 oppure annulla l'anteprima."
             return
         }
+        val previous = smartStopCapture?.takeIf {
+            it.request.wider() == request && it.request != request && smartStopCurrent(it)
+        }?.let { _smartStops.value.result?.candidates?.map { candidate -> candidate.place } }
         clearSmartStops()
         val navigating = _isNavigating.value
         val draft = if (navigating) _activeItineraryDraft.value ?: return else null
@@ -548,6 +551,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             try {
                 val result = withContext(Dispatchers.IO) {
                     SmartStopPlanner.searchAlongRoute(request, destination, pending,
+                        previous = previous,
+                        corridor = { reference, lo, hi, radius ->
+                            StopCorridorSearch.find(context, request.kind, reference, lo, hi, radius)
+                        },
                         route = { stops ->
                             val response = offlineSmartRoute(context, capture.origin, destination,
                                 stops, capture.preferences, capture.navigating, capture.bearing)

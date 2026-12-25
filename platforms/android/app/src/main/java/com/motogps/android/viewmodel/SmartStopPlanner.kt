@@ -144,7 +144,8 @@ internal class SmartStopRoute(
     fun project(point: Pair<Double,Double>, lo: Double, hi: Double, target: Double): Pair<Double,Double>? {
         val scale=111195.0*cos(Math.toRadians(point.first)).coerceAtLeast(0.02)
         var best: Pair<Double,Double>?=null
-        for(i in 1..points.lastIndex) {
+        val startAt = chainage.binarySearch(lo).let { if (it >= 0) it else -it-1 }
+        for(i in max(1,startAt)..points.lastIndex) {
             val start=chainage[i-1]; val end=chainage[i]
             if(end<lo) continue
             if(start>hi) break
@@ -197,6 +198,7 @@ internal class SmartStopRoute(
  * measures the whole revised route, not a straight-line or guaranteed same-road detour. */
 internal object SmartStopPlanner {
     const val MAX_ROUTE_TESTS=8
+    const val TOTAL_TESTS=16
     private const val QUERY_RADIUS_KM=4
     private data class Shortlist(val place: PlaceSearchResult,val m: Double,val cross: Double,val score: Double)
 
@@ -205,6 +207,7 @@ internal object SmartStopPlanner {
     private suspend fun named(
         request: SmartStopRequest, destination: PlaceSearchResult, pending: List<PlaceSearchResult>,
         route: suspend (List<PlaceSearchResult>) -> SmartStopRoute,
+        expanded: Boolean,
         lookup: suspend (SmartStopKind, Pair<Double,Double>, Int, SmartStopRoute) -> List<PlaceSearchResult>
     ): SmartStopResult {
         val centre = requireNotNull(request.anchor)
@@ -222,10 +225,10 @@ internal object SmartStopPlanner {
         }
         val tried = mutableListOf<PlaceSearchResult>()
         val seen = mutableSetOf<Pair<Double,Double>>()
+        val found = mutableListOf<SmartStopCandidate>()
         val fixed = pending + destination
         for ((radius, cap) in listOf(1 to 3, 3 to 6, 5 to MAX_ROUTE_TESTS)) {
             currentCoroutineContext().ensureActive()
-            val found = mutableListOf<SmartStopCandidate>()
             val candidates = lookup(request.kind,centre.point,radius,via).take(60).filter { p ->
                 val point = p.latitude to p.longitude
                 !p.requiresRoadAccess && centre.contains(point,radius) &&
@@ -241,10 +244,10 @@ internal object SmartStopPlanner {
                     catch (_: Exception) { continue }
                 SmartStopBudget.evaluate(request,via,alternative,index,p)?.let(found::add)
             }
-            if (found.isNotEmpty()) {
+            if (found.isNotEmpty() && (!expanded || radius == 5)) {
                 val ranked = found.sortedWith(compareBy<SmartStopCandidate> { it.extraSeconds }
                     .thenBy { it.extraDistanceM }.thenBy { it.place.name })
-                return SmartStopResult(ranked.take(5),tried.size,seen.size,via.distanceM,via.seconds,
+                return SmartStopResult(if(expanded) ranked else ranked.take(5),tried.size,seen.size,via.distanceM,via.seconds,
                     via.points,radiusKm=radius)
             }
         }
@@ -272,11 +275,14 @@ internal object SmartStopPlanner {
         destination: PlaceSearchResult,
         pending: List<PlaceSearchResult>,
         route: suspend (List<PlaceSearchResult>) -> SmartStopRoute,
+        previous: List<PlaceSearchResult>? = null,
+        corridor: (suspend (SmartStopRoute,Double,Double,Int) -> List<PlaceSearchResult>)? = null,
         lookup: suspend (SmartStopKind, Pair<Double,Double>, Int, SmartStopRoute) -> List<PlaceSearchResult>
     ): SmartStopResult {
         request.validate()
         require(pending.size < ValhallaRouteLocations.MAX_STOPS) { "Non ci sono posti liberi per nuove tappe" }
-        if (request.anchor != null) return named(request,destination,pending,route,lookup)
+        val expanded = previous != null
+        if (request.anchor != null) return named(request,destination,pending,route,expanded,lookup)
         val baseline=route(pending)
         require(baseline.legs.size==pending.size+1)
         val desired=when(request.timing) {
@@ -297,32 +303,56 @@ internal object SmartStopPlanner {
         val lo=if(request.timing==SmartStopWhen.SOON) 0.0 else baseline.shapeAt(max(0.0,desired-tolerance),measure)
         val hi=baseline.shapeAt(min(total,if(request.timing==SmartStopWhen.SOON) 30000.0 else desired+tolerance),measure)
         val target=if(request.timing==SmartStopWhen.SOON) 0.0 else baseline.shapeAt(desired,measure)
-        val anchors=buildList {
-            add(target.coerceIn(lo,hi))
-            repeat(7) { i -> add(lo+(hi-lo)*i/6.0) }
-        }.distinctBy { (it/500).toInt() }.take(8)
-        val places=mutableListOf<PlaceSearchResult>()
         val found=mutableListOf<SmartStopCandidate>()
         val crossByPlace=mutableMapOf<PlaceSearchResult,Double>()
         val tried=mutableSetOf<PlaceSearchResult>()
+        val places=linkedMapOf<Pair<Double,Double>,PlaceSearchResult>()
+        val fixed=pending+destination
         for (radius in listOf(min(QUERY_RADIUS_KM,request.radiusKm),request.radiusKm).distinct()) {
-            for(m in anchors) {
-                currentCoroutineContext().ensureActive()
-                for(p in lookup(request.kind,baseline.pointAt(m),radius,baseline).take(60)) {
-                    if(!SmartStopRoute.valid(p.latitude to p.longitude) || p.requiresRoadAccess) continue
-                    if((pending+destination).any { SmartStopRoute.metres(it.latitude to it.longitude,p.latitude to p.longitude)<50 }) continue
-                    if(places.any { SmartStopRoute.metres(it.latitude to it.longitude,p.latitude to p.longitude)<35 }) continue
-                    places.add(p)
+            currentCoroutineContext().ensureActive()
+            val rows = if (corridor != null) corridor(baseline,lo,hi,radius) else {
+                // Point-provider adapter. The SQLite implementation uses complete segment envelopes.
+                val count = max(1,ceil((hi-lo)/(radius*1000.0)).toInt())
+                val centers = (0..count).map { lo+(hi-lo)*it/count } + target
+                centers.distinct().flatMap { m ->
+                    currentCoroutineContext().ensureActive()
+                    lookup(request.kind,baseline.pointAt(m),radius,baseline)
                 }
             }
-            val shortlist=places.mapNotNull { p ->
+            for(p in rows) {
+                val point=p.latitude to p.longitude
+                if(!SmartStopRoute.valid(point) || p.requiresRoadAccess) continue
+                if(fixed.any { SmartStopRoute.metres(it.latitude to it.longitude,point)<50 }) continue
+                places.putIfAbsent(point,p)
+            }
+            val shortlist=places.values.mapNotNull { p ->
                 currentCoroutineContext().ensureActive()
                 val (m,cross)=baseline.project(p.latitude to p.longitude,lo,hi,target) ?: return@mapNotNull null
                 if(p in tried || cross>radius*1000) return@mapNotNull null
                 val position=abs(measure(m)-desired)/max(tolerance,1.0)
                 Shortlist(p,m,cross,position+cross/4000.0)
             }.sortedWith(compareBy<Shortlist> { it.score }.thenBy { it.place.name })
-            val candidates = SmartStopPriority.shortlist(shortlist,MAX_ROUTE_TESTS) { it.cross }
+            val limit = min(MAX_ROUTE_TESTS, TOTAL_TESTS-tried.size)
+            val candidates = mutableListOf<Shortlist>()
+            fun takeDistinct(rows: List<Shortlist>, cap: Int) {
+                for (row in rows) {
+                    if (candidates.size>=cap) break
+                    val point=row.place.latitude to row.place.longitude
+                    if (tried.any { SmartStopRoute.metres(it.latitude to it.longitude,point)<35 } ||
+                        candidates.any { SmartStopRoute.metres(it.place.latitude to it.place.longitude,point)<35 }) continue
+                    candidates.add(row)
+                }
+            }
+            if (expanded) {
+                // Recheck previous winners against the fresh reference. Reserve room for new alternatives.
+                takeDistinct(shortlist.filter { row -> previous.orEmpty().any {
+                    it.latitude == row.place.latitude && it.longitude == row.place.longitude
+                } },limit)
+                if (radius>QUERY_RADIUS_KM)
+                    takeDistinct(shortlist.filter { it.cross>QUERY_RADIUS_KM*1000 },min(limit,candidates.size+3))
+            }
+            takeDistinct(SmartStopPriority.shortlist(shortlist,limit) { it.cross },limit)
+            takeDistinct(shortlist,limit)
             crossByPlace.putAll(candidates.associate { it.place to it.cross })
             for(candidate in candidates) {
                 currentCoroutineContext().ensureActive()
@@ -334,7 +364,7 @@ internal object SmartStopPlanner {
                 if(alternative.legs.size!=stops.size+1) continue
                 SmartStopBudget.evaluate(request, baseline, alternative, index, candidate.place)?.let(found::add)
             }
-            if(found.isNotEmpty()) break
+            if(tried.size>=TOTAL_TESTS || (found.isNotEmpty() && !expanded)) break
         }
         fun score(c: SmartStopCandidate): Double {
             val position=when(request.timing) {
@@ -347,7 +377,7 @@ internal object SmartStopPlanner {
                 max(0L,c.extraDistanceM)/(request.maxExtraKm*1000.0)
         }
         return SmartStopResult(found.sortedWith(compareBy<SmartStopCandidate>{ SmartStopPriority.tier(crossByPlace[it.place] ?: Double.POSITIVE_INFINITY) }.thenBy {score(it)}
-            .thenBy {it.extraSeconds}.thenBy {it.place.name}).take(5),tried.size,places.size,
+            .thenBy {it.extraSeconds}.thenBy {it.place.name}).take(if(expanded) TOTAL_TESTS else 5),tried.size,places.size,
             baseline.distanceM,baseline.seconds,baseline.points)
     }
 }

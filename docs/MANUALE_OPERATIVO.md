@@ -719,11 +719,16 @@ sull'intero tragitto. Devono essere rispettati sia il tempo sia la distanza.
 | Pernottamento, castelli e cultura | 20 | 30 | 15 |
 | Laghi, spiagge, natura e altre mete turistiche | 25 | 40 | 15 |
 
+Da C9.4.1 la ricerca segue la geometria della rotta nella fascia richiesta.
 La ricerca parte entro 4 km dalla rotta. Se non trova risultati compatibili
 passa al raggio di categoria. Con un centro indicato per nome i raggi sono
 1, 3 e 5 km dal centro. Usare «Memorizza limiti» per conservare i due valori
 per categoria sul telefono. «Amplia ricerca» riprova con i valori mostrati
-senza salvarli. Aumenta di 5 km e 10 minuti entro 50 km e 60 minuti,
+senza salvarli. Anche se hai già trovato una sosta vicina, il pulsante
+fa esaminare la fascia esterna e ricontrollare i risultati precedenti.
+Lungo la rotta si verificano fino a 16 candidati per ricerca. I risultati
+possono restare uguali se nessuna nuova sosta supera i controlli.
+Aumenta di 5 km e 10 minuti entro 50 km e 60 minuti,
 e di 5 km il raggio lungo il percorso fino a 20 km. Un limite dettato
 esplicitamente resta bloccato. Provare «andiamo a Reggio Calabria fermandoci
 a metà strada per dormire con una deviazione massima di 10 km e 15 minuti».
