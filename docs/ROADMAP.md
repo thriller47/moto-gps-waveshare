@@ -1,5 +1,12 @@
 # Moto Chat GPS — Roadmap operativa
 
+## MN11.1 · copertura Next e cache OpenFreeMap
+
+- [ ] In anteprima verificare la copertura effettiva del percorso tramite Next anche con V4 isolata. Evitare proposte di download per tratti già coperti e mantenere il download manuale per quelli scoperti. Distinguere la copertura incerta.
+- [ ] In Mappe offline → Avanzate raggruppare le tile in «Cache stradale OpenFreeMap» con numero, spazio totale ed elenco espandibile.
+- [ ] Riprodurre il problema del cestino. Spiegare quando è disabilitato durante navigazione, download o importazione. Consentire eliminazione singola e svuotamento con conferma, aggiornare i conteggi e segnalare eventuali errori anche parziali.
+- [ ] Verificare che la pulizia riguardi solo le tile OpenFreeMap. Preservare V4 anche isolata, TAR, delta, Photon e ogni altro archivio. Provare su Samsung con V4 isolata e ripristinata.
+
 ## MN11 · prova senza pacchetti attivi del 25/12/2026
 
 - [x] Audit residui V4, esclusione reversibile, verifica conflitti su host e misure dei tempi di coda.
