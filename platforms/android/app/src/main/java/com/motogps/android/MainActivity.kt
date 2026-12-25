@@ -653,6 +653,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     roadDnaZoneOffline = roadDnaZoneOffline,
                     roadDnaZoneLoading = roadDnaZoneLoading,
                     roadDnaZoneError = roadDnaZoneError,
+                    onTouristZoneSearch = { center, radius, category, trip ->
+                        if (center == null) viewModel.searchRoadDnaAroundMe(radius, category, trip)
+                        else viewModel.searchRoadDnaZone(center.first, center.second, radius, category, trip)
+                    },
                     onRoadDnaZoneSearch = { lat, lon, radius, category ->
                         viewModel.searchRoadDnaZone(lat, lon, radius, category)
                     },

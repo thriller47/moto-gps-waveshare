@@ -21,6 +21,8 @@ internal object C7Runtime {
     private val civic = Regex("""\b($street(?: \p{L}+){1,8}?) (?:al )?(?:numero|civico|numero civico) ([1-9]\d{0,3})(?= |$)""")
     private val way = Regex("""\bpassando (?:prima )?(?:dal|dallo|dalla|dalle|dagli|dai|dall) """)
     private val sequence = Regex("""^facciamo tappa (?:a|ad|in) ([\p{L} ]+) prima di arrivare (?:a|ad|in) ([\p{L} ]+)$""")
+    // Only complete weather clauses. Keep the existing avoidBadWeather semantics.
+    private val goodWeather = Regex("""\b(?:(?:con (?:il )?|dove (?:c [eè]|fa|ci sia) |cercando (?:il )?)(?:bel tempo|tempo bello|buon tempo)|(?:evitando|evita|senza) (?:il )?maltempo|(?:evitando|evita|senza) (?:la )?pioggia|dove non piove)(?: e senza (?:il )?vento forte)?(?=$| (?:e )?(?:senza|con|evita|evitando|fermandoci|facendo|passando) )""")
     fun normalizedInput(text: String): String {
         if (text.length > 500) return ""
         val s = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC)
@@ -35,6 +37,12 @@ internal object C7Runtime {
             .replace(Regex("""\bper un boccone$"""), "per mangiare un boccone")
             .replace(Regex("""^aggiungi una sosta panoramica (?=tra |fra )"""), "aggiungi una sosta per un punto panoramico ")
             .replace(Regex("""\bpassando prima (da|per) """), "passando $1 ")
+            .replace(Regex("""^voglio fare (?:un )?(?=giro |anello |circuito )"""), "")
+            .replace(Regex("""^(giro(?: ad anello| circolare)?|anello|circuito) (con (?:tante|molte|poche|belle) curve) (?:di|da) (?:massimo )?((?:\d{1,3}|[\p{L}]+) (?:ore|ora|minuti|km|chilometri))\b"""),
+                "$1 di $3 $2")
+            .replace(Regex("""(?:, *| )(?:con )?strade (?:molto )?guidate$"""), " con tante curve")
+            .replace(goodWeather, "evita maltempo")
+            .replace(Regex("""\bcon belle curve(?= (?:e )?evita maltempo|$)"""), "con tante curve")
             .replace(way, "passando da ")
             .replace(Regex("""\b(e poi|poi) (?:da|per) """), "$1 ")
             .replace(civic, "$1 $2")
@@ -44,6 +52,8 @@ internal object C7Runtime {
     }
 
     fun clarification(text: String, reason: String): String = when {
+        "evita maltempo" in normalizedInput(text) ->
+            "Per tenere conto del meteo indica una meta oppure la durata o i chilometri del giro."
         normalizedInput(text).endsWith(" evitando") -> "Non ho capito cosa vuoi evitare. Ripeti il comando."
         reason == "ambiguous_number" -> "Indica un solo numero civico, per esempio «via Roma 12 a Torino»."
         reason == "via_ambiguous" -> "Indica la via con il comune oppure usa «passando da» per una tappa."

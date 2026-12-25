@@ -138,6 +138,8 @@ internal object RoadDnaOfflineFilter {
         "consigliati" -> category in setOf("belvedere", "cascata", "castello",
             "archeologia", "rovine", "riserva", "lago", "museo", "attrazione",
             "terme_naturali")
+        "castello", "museo", "belvedere", "vetta", "lago", "cascata",
+        "riserva", "parco", "giardino", "archeologia", "rovine", "monumento", "attrazione" -> category == categoryId
         "spiagge" -> category == "spiaggia"
         "panorami" -> category in setOf("belvedere", "vetta", "cascata")
         "castelli" -> category in setOf("castello", "archeologia", "rovine", "monumento")

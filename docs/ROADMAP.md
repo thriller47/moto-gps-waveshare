@@ -12,6 +12,8 @@
 - [ ] C9.4 telefono. Provare §9, tempi di ricerca e correttezza degli accessi.
 - [x] C9.4.1 Corridoio SQLite, ampliamento oltre i primi risultati e tetto globale delle verifiche.
 - [ ] C9.4.1 Telefono. Provare due hotel, percorso lungo e POI turistici. Misurare tempi e memoria.
+- [x] C9.4.2 Ricerca turistica diretta C7, Geoapify e OpenTripMap facoltativo. Ripristinati i tre esempi della schermata test.
+- [ ] C9.4.2 Telefono. Savona e Genova offline e con le API, accessi, omonimi, GPS e anteprima meteo. Verificare la parità funzionale con V7.2 per famiglia prima della rimozione.
 - [ ] C9.5 Dettatura locale e latenza. C9.6 Photon e passi alpini.
 - [ ] C9.7 Valutare rimozione BERTino solo dopo confronto e collaudo.
 

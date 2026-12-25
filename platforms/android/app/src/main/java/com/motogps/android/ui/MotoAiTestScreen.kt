@@ -105,6 +105,9 @@ fun MotoAiTestScreen(
     onCheckWeather: () -> Unit = {},
     c7EffectivePreferences: com.motogps.android.routing.RoutePreferences? = null,
     canSaveC7Profile: Boolean = false,
+    onTouristSearch: (com.motogps.android.viewmodel.TouristZone, Boolean) -> Unit = { _, _ -> },
+    touristGeo: Boolean = false,
+    touristTrip: Boolean = false,
     onSaveC7Profile: (com.motogps.android.ai.C7ProfileChange) -> Unit = {},
     onApplyRouteIntent: (AiRouteIntent, AiDnaSelection?, PlaceSearchResult?, RouteComparisonOption?) -> Unit = { _, _, _, _ -> },
     onOpenOfflineMaps: () -> Unit,
@@ -575,6 +578,9 @@ fun MotoAiTestScreen(
                     }
                 }
 
+                state.touristZone?.let { zone ->
+                    TouristZoneConfirmation(zone, isNavigating, touristGeo, touristTrip, onTouristSearch)
+                }
                 state.c7ProfileChange?.let { change ->
                     Text(change.summary(), style = MaterialTheme.typography.titleMedium)
                     Button(onClick = { onSaveC7Profile(change) }, enabled = canSaveC7Profile && !isNavigating,

@@ -863,6 +863,9 @@ fun MotoAiVoiceSheet(
     isNavigating: Boolean,
     micPermissionMissing: Boolean,
     onRequestMicPermission: () -> Unit,
+    onTouristSearch: (com.motogps.android.viewmodel.TouristZone, Boolean) -> Unit = { _, _ -> },
+    touristGeo: Boolean = false,
+    touristTrip: Boolean = false,
     onVoiceChoice: (String, PlaceSearchResult?, Boolean) -> Unit = { _,_,_ -> },
     onRetryVoice: () -> Unit,
     onRetryModelInit: () -> Unit,
@@ -1256,6 +1259,10 @@ fun MotoAiVoiceSheet(
                     }
                 }
 
+                state.touristZone != null && !contextualMode -> {
+                    TouristZoneConfirmation(state.touristZone, isNavigating, touristGeo, touristTrip, onTouristSearch)
+                    OutlinedButton(onClick = onRetryVoice, modifier = Modifier.fillMaxWidth()) { Text("Riprova") }
+                }
                 state.c7ProfileChange != null && !contextualMode -> {
                     val change = state.c7ProfileChange
                     Text(change.summary(), style = MaterialTheme.typography.titleMedium)
@@ -1540,4 +1547,28 @@ private fun VoiceRecovery(state: MotoAiTestUiState, contextual: Boolean,
                 modifier = Modifier.fillMaxWidth()) { Text(option) }
         }
     }
+}
+
+@Composable
+internal fun TouristZoneConfirmation(
+    zone: com.motogps.android.viewmodel.TouristZone,
+    isNavigating: Boolean,
+    touristGeo: Boolean,
+    touristTrip: Boolean,
+    onTouristSearch: (com.motogps.android.viewmodel.TouristZone, Boolean) -> Unit
+) {
+    val option = com.motogps.android.viewmodel.RoadDnaCategories.get(zone.category)
+    val location = zone.center?.let { listOf(it.name, it.displayArea)
+        .filter { s -> s.isNotBlank() }.joinToString(" · ") } ?: "Posizione GPS"
+    Text(option.title + " · " + location, style = MaterialTheme.typography.titleMedium)
+    val geo = touristGeo && option.geo.isNotEmpty()
+    val trip = touristTrip && com.motogps.android.viewmodel.RoadDnaCategories.usesOpenTripMap(zone.category)
+    Text(if (geo) "MotoPack e Geoapify (invio del centro di ricerca)."
+        else "Ricerca locale MotoPack.")
+    if (trip) {
+        Button(onClick = { onTouristSearch(zone, true) }, enabled = !isNavigating,
+            modifier = Modifier.fillMaxWidth()) { Text("Cerca anche con OpenTripMap (max 2 km)") }
+    }
+    Button(onClick = { onTouristSearch(zone, false) }, enabled = !isNavigating,
+        modifier = Modifier.fillMaxWidth()) { Text(if (geo) "Cerca con MotoPack e Geoapify" else "Cerca offline") }
 }

@@ -738,6 +738,28 @@ segmento, toccare una delle due proposte disponibili per riesaminare il testo.
 Per gli omonimi controllare la zona e le coordinate prima di scegliere.
 La scelta richiede ancora la conferma dell'anteprima.
 
+**C9.4.2 · Ricerche turistiche dirette e meteo**
+
+Con C7 attivo, fuori dalla modifica itinerario, provare «cerca una spiaggia
+a Savona», «cerca un castello vicino ad Alba» e «trova un lago in zona».
+Per una città serve Photon offline. Per «in zona» serve un fix recente.
+Controllare la località, scegliere la ricerca e poi «Mostra sulla mappa».
+Il raggio Road DNA iniziale è 5 km, regolabile da 1 a 20 km.
+
+MotoPack usa l'indice Tourist. Con chiave e rete, Geoapify riceve il centro
+per le categorie supportate. Il pulsante aggiuntivo OpenTripMap invia il
+centro anche a questo servizio per la singola ricerca, fino a 25 risultati
+entro il minore tra raggio scelto e 2 km. Ripetendo dalla mappa si torna
+alla ricerca standard, senza OpenTripMap. Laghi e cascate usano Tourist
+e, a richiesta, OpenTripMap. Le coordinate online di spiagge e laghi sono
+indicative. Cercare un accesso con Geoapify o scegliere un punto stradale
+separatamente. Nessuna sosta viene aggiunta automaticamente.
+
+Provare «giro di 100 km con bel tempo» e «andiamo a Cuneo senza pioggia».
+Controllare la preferenza meteo in anteprima. È la preferenza esistente
+di mitigazione del maltempo, senza garanzia di sole o soglie vento.
+Indicare una meta oppure una distanza o durata per il giro.
+
 **C9.3.1 · Soste offline** (JVM verificata, collaudo telefono pendente)
 
 Selezionare C7 e provare da fermo. In alternativa aprire Soste intelligenti

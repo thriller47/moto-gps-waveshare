@@ -1218,7 +1218,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     /** Unlike a map-centered search, this uses ONLY a fresh real GPS fix,
      * never the default Rome placeholder or a stale device position.
      */
-    fun searchRoadDnaAroundMe(radiusKm: Int, categoryId: String) {
+    fun searchRoadDnaAroundMe(radiusKm: Int, categoryId: String, includeTrip: Boolean = false) {
         val ageMs = SystemClock.elapsedRealtime() - lastFixElapsedMs
         if (!hasFirstFix || lastFixElapsedMs <= 0L || ageMs !in 0L..30000L ||
             !lastFixAccuracyM.isFinite() || lastFixAccuracyM > 100f) {
@@ -1238,12 +1238,12 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             return
         }
         _roadDnaNearbyCenter.value = center
-        searchRoadDnaZone(center.first, center.second, radiusKm, categoryId)
+        searchRoadDnaZone(center.first, center.second, radiusKm, categoryId, includeTrip)
     }
 
     /** Explicit user gesture: search a circle centered on the visible map. */
     fun searchRoadDnaZone(lat: Double, lon: Double, radiusKm: Int,
-                          categoryId: String) {
+                          categoryId: String, includeTrip: Boolean = false) {
         val context = appContext ?: return
         if (!lat.isFinite() || !lon.isFinite() ||
             lat !in -90.0..90.0 || lon !in -180.0..180.0 ||
@@ -1290,30 +1290,46 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     network != null && cm.getNetworkCapabilities(network)
                         ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
                 }.getOrDefault(true)
-                if (internetAvailable && RoadDnaCategories.get(categoryId).geo.isNotEmpty() &&
-                    RoadDnaApiKeys.present(context, "geoapify")) {
-                    val result = withContext(Dispatchers.IO) {
-                        RoadDnaOnline.searchZone(context, lat, lon, radiusKm, categoryId)
+                try {
+                    if (internetAvailable && RoadDnaCategories.get(categoryId).geo.isNotEmpty() &&
+                        RoadDnaApiKeys.present(context, "geoapify")) {
+                        val result = withContext(Dispatchers.IO) {
+                            RoadDnaOnline.searchZone(context, lat, lon, radiusKm, categoryId)
+                        }
+                        if (request == roadDnaZoneRequest) {
+                            _roadDnaZone.value = if (RoadDnaServiceSearch.categories(categoryId).isNotEmpty())
+                                result.copy(places = RoadDnaServiceSearch.additionalOnline(
+                                    _roadDnaZoneOffline.value, result.places, lat, lon, radiusKm))
+                            else result
+                        }
+                    } else if (categoryId == "divertimenti") {
+                        noteZoneError("Divertimenti: categoria disponibile solo online con Geoapify.")
                     }
-                    if (request == roadDnaZoneRequest) {
-                        _roadDnaZone.value = if (RoadDnaServiceSearch.categories(categoryId).isNotEmpty())
-                            result.copy(places = RoadDnaServiceSearch.additionalOnline(
-                                _roadDnaZoneOffline.value, result.places, lat, lon, radiusKm))
-                        else result
-                    }
-                } else if (categoryId == "divertimenti") {
-                    noteZoneError("Divertimenti: categoria disponibile solo online con Geoapify.")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: RoadDnaProviderHttpException) {
+                    noteZoneError(when (e.statusCode) {
+                        401, 403 -> "Chiave Geoapify non valida o accesso negato"
+                        429 -> "Limite richieste Geoapify raggiunto"
+                        else -> "Geoapify non disponibile (HTTP ${e.statusCode})"
+                    })
+                } catch (e: Exception) {
+                    noteZoneError("Geoapify non disponibile; eventuali luoghi offline restano visibili.")
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: RoadDnaProviderHttpException) {
-                noteZoneError(when (e.statusCode) {
-                    401, 403 -> "Chiave Geoapify non valida o accesso negato"
-                    429 -> "Limite richieste Geoapify raggiunto"
-                    else -> "Geoapify non disponibile (HTTP ${e.statusCode})"
-                })
-            } catch (e: Exception) {
-                noteZoneError("Geoapify non disponibile; eventuali luoghi offline restano visibili.")
+                if (internetAvailable && includeTrip && RoadDnaCategories.usesOpenTripMap(categoryId) &&
+                    RoadDnaApiKeys.present(context, "opentripmap")) {
+                    try {
+                        val extra = withContext(Dispatchers.IO) {
+                            RoadDnaOnline.tripZone(context, lat, lon, radiusKm, categoryId)
+                        }
+                        if (request == roadDnaZoneRequest)
+                            _roadDnaZone.value = RoadDnaOnline.mergeZone(_roadDnaZone.value, extra, categoryId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        noteZoneError("OpenTripMap indisponibile. Gli altri risultati restano visibili.")
+                    }
+                }
             } finally {
                 if (request == roadDnaZoneRequest)
                     _roadDnaZoneLoading.value = false

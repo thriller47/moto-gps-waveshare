@@ -2,10 +2,27 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**25/12/2026 · debug-gemini · C9.4.1 su 1c81df4, integrazione valhalla in sospeso.**
-Prossimo passo, `moto-android debug-gemini -Mn06` e collaudo da fermo
-della ricerca per corridoio e di Amplia ricerca (§9). Da completare anche
-il collaudo C9.4 sul telefono. MN11.1 resta aperto.
+**26/12/2026 · debug-gemini · C9.4.2 su 0a6aa50, integrazione valhalla in sospeso.**
+C9.4.1 provata dall'utente, spiagge ancora problematiche. C9.4.2 verificata
+su JVM host, nessuna build Android o CI. Prossimo passo, `moto-android debug-gemini -Mn06`
+e collaudo §9. MN11.1 resta aperto.
+
+## 26/12/2026 · C9.4.2 turismo diretto e preferenze meteo
+
+C7 riconosce le ricerche turistiche esplicite prima del parser itinerari,
+fuori dal contesto di modifica. Centro Photon esatto o GPS controllato,
+conferma Road DNA e accessi separati per laghi e spiagge online.
+Geoapify per categorie compatibili e OpenTripMap solo su richiesta.
+Non cambia il planner delle soste. Da verificare la copertura effettiva
+a Savona, anche per la distinta richiesta di sosta lungo il percorso.
+
+I tre esempi della schermata test erano rifiutati da C7. Ora passano
+con preferenze verificate. Il meteo usa avoidBadWeather e richiede
+una meta o un giro definito. Nessuna selezione autonoma della città.
+C942Test su JVM con funzioni provider estratte, dati sintetici e supporti
+host. 128 casi congelati superati. Storico 100/100, C8 159/163,
+supplemento 32/32 invariati. Sintassi Kotlin controllata. Da provare su
+telefono Compose, microfono, indici Italia, API reali e calcolo meteo.
 
 ## 25/12/2026 · C9.4.1 ricerca delle soste per corridoio
 

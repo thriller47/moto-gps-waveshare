@@ -165,9 +165,21 @@ internal object RoadDnaCategories {
                 "entertainment.cinema", "entertainment.bowling_alley"),
             emptyList())
     )
-    // Keep the existing corridor categories unchanged. These additional
-    // service choices are local Photon-only geographic searches.
+    // Zone-only filters keep the route categories unchanged.
     val zoneOptions = options + listOf(
+        Option("castello", "Castelli", listOf("tourism.sights.castle"), listOf("castles")),
+        Option("museo", "Musei", listOf("entertainment.museum"), listOf("museums")),
+        Option("belvedere", "Belvedere", listOf("tourism.attraction.viewpoint"), listOf("view_points")),
+        Option("vetta", "Vette", listOf("natural.mountain.peak"), listOf("mountain_peaks")),
+        Option("lago", "Laghi", emptyList(), listOf("natural")),
+        Option("cascata", "Cascate", emptyList(), listOf("natural")),
+        Option("riserva", "Riserve", listOf("leisure.park.nature_reserve"), listOf("natural")),
+        Option("parco", "Parchi", listOf("national_park", "leisure.park"), listOf("natural")),
+        Option("giardino", "Giardini", listOf("leisure.park.garden"), emptyList()),
+        Option("archeologia", "Siti archeologici", listOf("tourism.sights.archaeological_site"), listOf("archaeology")),
+        Option("rovine", "Rovine", listOf("tourism.sights.ruines"), listOf("ruins")),
+        Option("monumento", "Monumenti", listOf("tourism.sights.memorial.monument"), emptyList()),
+        Option("attrazione", "Attrazioni", listOf("tourism.attraction"), emptyList()),
         Option("bar_cafe", "Bar e caffetterie", emptyList(), emptyList()),
         Option("distributori", "Distributori", emptyList(), emptyList())
     )
@@ -187,6 +199,19 @@ internal object RoadDnaCategories {
             tags.any { it == key || it.startsWith(key + ".") }
         }
         return when (id) {
+            "castello" -> has("tourism.sights.castle", "castles")
+            "museo" -> has("entertainment.museum", "museums")
+            "belvedere" -> has("tourism.attraction.viewpoint", "view_points", "viewpoints")
+            "vetta" -> has("natural.mountain.peak", "mountain_peaks")
+            "giardino" -> has("leisure.park.garden")
+            "lago" -> has("lakes")
+            "cascata" -> has("waterfalls")
+            "riserva" -> has("leisure.park.nature_reserve", "nature_reserves", "natural_reserves")
+            "parco" -> has("national_park", "leisure.park", "national_parks", "parks")
+            "archeologia" -> has("tourism.sights.archaeological_site", "archaeology", "archaeological_sites")
+            "rovine" -> has("tourism.sights.ruines", "ruins")
+            "monumento" -> has("tourism.sights.memorial.monument")
+            "attrazione" -> has("tourism.attraction")
             "spiagge" -> has("beach", "beaches", "sand_beaches",
                 "natural_beaches")
             "panorami" -> has("tourism.attraction.viewpoint",
@@ -301,6 +326,38 @@ internal object RoadDnaOnline {
             if (partial) "Risultati parziali: massimo 200 POI per richiesta; " +
                 "riduci il raggio per approfondire la zona."
             else "Ricerca nella zona completata", categoryId)
+    }
+
+    // One bounded supplementary request. Keep the existing OTM contract (2 km, 25 items).
+    suspend fun tripZone(context: Context, lat: Double, lon: Double, radiusKm: Int,
+        categoryId: String): List<RoadDnaOnlinePoi> {
+        require(radiusKm in 1..20 && RoadDnaCategories.usesOpenTripMap(categoryId))
+        val key = RoadDnaApiKeys.read(context, "opentripmap") ?: return emptyList()
+        val radius = minOf(radiusKm * 1000, 2000)
+        currentCoroutineContext().ensureActive()
+        val raw = fetch(tripRadiusUrl(lat, lon, key, radius = radius,
+            rate = if (categoryId == "consigliati") 2 else 1, categoryId = categoryId))
+        currentCoroutineContext().ensureActive()
+        return parseTrip(JSONArray(raw)).mapNotNull { poi ->
+            if (!RoadDnaCategories.matches(categoryId, poi)) return@mapNotNull null
+            val d = RoadDnaAnalysis.distanceMeters(poi.latitude to poi.longitude, lat to lon, lat to lon)
+            if (d <= radius) poi.copy(distanceMeters = d.toInt()) else null
+        }
+    }
+
+    internal fun mergeZone(geo: RoadDnaOnlineResult?, trip: List<RoadDnaOnlinePoi>,
+        categoryId: String): RoadDnaOnlineResult {
+        val merged = geo?.places.orEmpty().toMutableList()
+        for (poi in trip) {
+            val point = poi.latitude to poi.longitude
+            if (merged.none { other ->
+                (poi.xid != null && other.xid == poi.xid) ||
+                    (other.name.trim().equals(poi.name.trim(), ignoreCase = true) &&
+                        RoadDnaAnalysis.distanceMeters(other.latitude to other.longitude, point, point) <= 40.0)
+            }) merged.add(poi)
+        }
+        return RoadDnaOnlineResult(selectZonePlaces(rankPlaces(merged), categoryId), true,
+            "OpenTripMap parziale · entro 2 km, massimo 25 punti", categoryId)
     }
 
     internal fun selectZonePlaces(ranked: List<RoadDnaOnlinePoi>,

@@ -1044,6 +1044,7 @@ fun NavigationScreen(
     roadDnaZoneOffline: List<RoadDnaPoi> = emptyList(),
     roadDnaZoneLoading: Boolean = false,
     roadDnaZoneError: String? = null,
+    onTouristZoneSearch: (Pair<Double, Double>?, Int, String, Boolean) -> Unit = { _, _, _, _ -> },
     onRoadDnaZoneSearch: (Double, Double, Int, String) -> Unit = { _, _, _, _ -> },
     onRoadDnaZoneClear: () -> Unit = {},
     onRoadDnaNearbySearch: (Int, String) -> Unit = { _, _ -> },
@@ -1619,10 +1620,8 @@ fun NavigationScreen(
                                 maxLines = 2)
                         }
                     }
-                    if (!geoapifyConfigured) {
-                        Text("Geoapify non configurato · MotoPack offline",
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1)
+                    roadDnaZone?.takeIf { it.partial }?.let {
+                        Text(it.message, style = MaterialTheme.typography.bodySmall)
                     }
                     val focus = roadDnaZoneFocus
                     if (focus != null &&
@@ -1948,30 +1947,44 @@ fun NavigationScreen(
                             if (zoneMapMode) "dal centro della zona"
                             else "dalla rotta",
                             style = MaterialTheme.typography.bodySmall)
-                        Text(if (routePreview == null)
-                            "Posizione online indicativa: verifica l'accesso " +
-                                "stradale. Il punto scelto diventerà una destinazione " +
-                                "e Valhalla calcolerà il percorso."
-                            else "Posizione online indicativa: verifica " +
-                                "l'accesso motociclistico prima di aggiungere la tappa.",
-                            style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = {
-                            val place = PlaceSearchResult(
-                                name = poi.name,
-                                address = poi.category + " · " + poi.source,
-                                displayArea = "Road DNA online",
-                                latitude = poi.latitude,
-                                longitude = poi.longitude
-                            )
-                            if (routePreview == null) onRouteSelected(place)
-                            else onAddWaypoint(place)
-                            showOnlineSuggestionsMap = false
-                            selectedOnlineSuggestion = null
-                            showRoadDnaResults = false
-                            showRoadDnaDialog = false
-                            onRoadDnaZoneClear()
-                        }) { Text(if (routePreview == null)
-                            "Imposta come destinazione" else "Aggiungi come tappa") }
+                        val area = listOf("spiagge", "lago").any {
+                            RoadDnaCategories.matches(it, poi)
+                        } || "natural.water.inland" in poi.categoryTags
+                        if (area) {
+                            Text("Punto indicativo dell'area. Scegli un accesso stradale.",
+                                style = MaterialTheme.typography.bodySmall)
+                            if (geoapifyConfigured) {
+                                OutlinedButton(onClick = {
+                                    onRoadDnaAreaAccessSearch(RoadDnaPoi(poi.name, poi.category,
+                                        true, poi.distanceMeters, poi.latitude, poi.longitude))
+                                }) { Text("Cerca parcheggi e punti informativi online") }
+                            }
+                        } else {
+                            Text(if (routePreview == null)
+                                "Posizione online indicativa: verifica l'accesso " +
+                                    "stradale. Il punto scelto diventerà una destinazione " +
+                                    "e Valhalla calcolerà il percorso."
+                                else "Posizione online indicativa: verifica " +
+                                    "l'accesso motociclistico prima di aggiungere la tappa.",
+                                style = MaterialTheme.typography.bodySmall)
+                            Button(onClick = {
+                                val place = PlaceSearchResult(
+                                    name = poi.name,
+                                    address = poi.category + " · " + poi.source,
+                                    displayArea = "Road DNA online",
+                                    latitude = poi.latitude,
+                                    longitude = poi.longitude
+                                )
+                                if (routePreview == null) onRouteSelected(place)
+                                else onAddWaypoint(place)
+                                showOnlineSuggestionsMap = false
+                                selectedOnlineSuggestion = null
+                                showRoadDnaResults = false
+                                showRoadDnaDialog = false
+                                onRoadDnaZoneClear()
+                            }) { Text(if (routePreview == null)
+                                "Imposta come destinazione" else "Aggiungi come tappa") }
+                        }
                     }
 
                     }
@@ -3446,8 +3459,36 @@ fun NavigationScreen(
     val c7EffectivePreferences = aiTestUiState.c7RouteContext?.let {
         com.motogps.android.ai.C7ProfilePolicy.forRoute(defaultRoutePreferences,it.intent,it.explicitPreferences)
     }
+    val runTouristSearch: (com.motogps.android.viewmodel.TouristZone, Boolean) -> Unit = { zone, trip ->
+        val center = zone.center?.let { it.latitude to it.longitude }
+        if (showAiTestDialog) onAiResetSession() else onAiDismissVoiceSheet()
+        showAiTestDialog = false
+        showAiVoiceSheet = false
+        contextVoiceAnchor = null
+        showRoadDnaDialog = false
+        showRoadDnaResults = false
+        zoneMapMode = true
+        nearbySearchMode = center == null
+        zonePickedCenter = center
+        zoneCategoryId = zone.category
+        zoneSearchStarted = true
+        onlineSuggestionsForMap = emptyList()
+        selectedOnlineSuggestion = null
+        selectedNearbyOffline = null
+        selectedOnlineRoadDnaAccess = null
+        zoneMapRef = null
+        showOnlineSuggestionsMap = false
+        showRoadDnaCenterPicker = false
+        showRoadDnaSearchParams = true
+        onRoadDnaZoneClear()
+        if (center == null) gpsMapRecenterId++
+        onTouristZoneSearch(center, zoneRadiusKm, zone.category, trip)
+    }
     if (showAiTestDialog) {
         MotoAiTestScreen(
+            touristGeo = geoapifyConfigured,
+            touristTrip = opentripmapConfigured,
+            onTouristSearch = runTouristSearch,
             state = aiTestUiState,
             isNavigating = isNavigating,
             onInitialize = onAiInitialize,
@@ -3491,6 +3532,9 @@ fun NavigationScreen(
 
     if (showAiVoiceSheet && (!isNavigating || contextVoiceAnchor != null)) {
         MotoAiVoiceSheet(
+            touristGeo = geoapifyConfigured,
+            touristTrip = opentripmapConfigured,
+            onTouristSearch = runTouristSearch,
             onVoiceChoice = onAiVoiceChoice,
             state = aiTestUiState,
             isNavigating = isNavigating,

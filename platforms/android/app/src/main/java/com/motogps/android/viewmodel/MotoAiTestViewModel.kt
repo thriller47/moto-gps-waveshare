@@ -58,7 +58,10 @@ enum class AiVoicePhase {
     ERROR
 }
 
+data class TouristZone(val category: String, val center: PlaceSearchResult?)
+
 data class MotoAiTestUiState(
+    val touristZone: TouristZone? = null,
     val c7Enabled: Boolean = false,
     val c7RouteContext: C7RouteContext? = null,
     val c7ProfileChange: com.motogps.android.ai.C7ProfileChange? = null,
@@ -255,7 +258,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         streamedOutput = "",
                         inferenceDurationMs = null,
                         jsonValid = null,
-                        parsedIntent = null, c7RouteContext = null, c7ProfileChange = null,
+                        parsedIntent = null, c7RouteContext = null, c7ProfileChange = null, touristZone = null,
                         placeValidation = AiPlaceValidation.Pending,
                         dnaSelection = null,
                         poiSelection = null,
@@ -328,7 +331,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     fun startVoiceSheetFlow(forceRetryInit: Boolean = false, contextual: Boolean = false) {
         val previousVoiceJobs = cancelActiveWorkForNewRecording()
         // Clear any previous confirmed interpretation before a new sheet can render it.
-        _uiState.update { it.copy(parsedIntent = null, c7RouteContext = null, c7ProfileChange = null, contextualCommand = null,
+        _uiState.update { it.copy(parsedIntent = null, c7RouteContext = null, c7ProfileChange = null, touristZone = null, contextualCommand = null,
             voicePhase = AiVoicePhase.IDLE, errorMessage = null, parseError = null) }
 
         voiceFlowJob = viewModelScope.launch {
@@ -347,7 +350,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     streamedOutput = "",
                     inferenceDurationMs = null,
                     jsonValid = null,
-                    parsedIntent = null, c7RouteContext = null, c7ProfileChange = null,
+                    parsedIntent = null, c7RouteContext = null, c7ProfileChange = null, touristZone = null,
                     contextualCommand = null,
                     placeValidation = AiPlaceValidation.Pending,
                     dnaSelection = null,
@@ -429,7 +432,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             it.copy(
                 voicePhase = resetPhase,
                 contextualCommand = null,
-                c7RouteContext = null, c7ProfileChange = null,
+                c7RouteContext = null, c7ProfileChange = null, touristZone = null,
                 parsedIntent = if (it.c7Enabled) null else it.parsedIntent,
                 isRecordingAudio = false,
                 recordingSeconds = 0,
@@ -468,7 +471,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     streamedOutput = "",
                     inferenceDurationMs = null,
                     jsonValid = null,
-                    parsedIntent = null, c7RouteContext = null, c7ProfileChange = null,
+                    parsedIntent = null, c7RouteContext = null, c7ProfileChange = null, touristZone = null,
                     contextualCommand = null,
                     placeValidation = AiPlaceValidation.Pending,
                     dnaSelection = null,
@@ -968,7 +971,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         val c7 = _uiState.value.c7Enabled
         _uiState.update { it.copy(voicePhase=AiVoicePhase.PLANNING,isGenerating=true,lastInputWasAudio=isAudio,
             placeOptions=emptyList(),selectedPlaces=chosen,placeQuery="",
-            recognizedText=text,rawSttTranscript=rawAudio,parsedIntent=null,c7RouteContext=null,c7ProfileChange=null,contextualCommand=null,
+            recognizedText=text,rawSttTranscript=rawAudio,parsedIntent=null,c7RouteContext=null,c7ProfileChange = null, touristZone = null,contextualCommand=null,
             placeValidation=AiPlaceValidation.Pending,
             dnaSelection=null,poiSelection=null,routeComparison=null,nluReview=emptyList(),streamedOutput="",
             jsonValid=null,parseError=null,errorMessage=null,weatherBriefing=null,weatherCompactSummary=null,weatherError=null,
@@ -1003,6 +1006,25 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                     _uiState.update { it.copy(c7ProfileChange=change,voicePhase=AiVoicePhase.READY,
                         isGenerating=false,jsonValid=true,statusMessage="Conferma il nuovo profilo predefinito",
                         streamedOutput=JSONObject().put("engine","C7").put("profile_change",change.summary()).withStt().toString(2)) }
+                    return
+                }
+            }
+            if (c7) {
+                val search = com.motogps.android.ai.C7TouristSearch.parse(text)
+                if (search != null) {
+                    val center = search.town?.let { query ->
+                        chosen[query] ?: withContext(Dispatchers.IO) {
+                            val options = OfflinePhotonPlaceSearch.exactC7Options(appContext, query)
+                            if (options.size > 1) throw ChoosePlace(query, options)
+                            options.singleOrNull() ?: throw IllegalArgumentException(
+                                "Località «$query» non trovata nell'indice offline. Ripeti il nome.")
+                        }
+                    }
+                    _uiState.update { it.copy(touristZone = TouristZone(search.category, center),
+                        voicePhase = AiVoicePhase.READY, isGenerating = false, jsonValid = true,
+                        statusMessage = "Conferma la ricerca turistica",
+                        streamedOutput = JSONObject().put("engine","C7").put("zone",search.category)
+                            .put("center",search.town ?: "GPS").withStt().toString(2)) }
                     return
                 }
             }
@@ -1093,10 +1115,10 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 streamedOutput=debug,statusMessage="${if(c7) "C7" else "BERTino"} · $elapsed ms · verifica anteprima") }
             refreshPreviewEnrichmentAsync(intent)
         } catch(e: CancellationException) {
-            _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.IDLE,parsedIntent=null,c7RouteContext=null,c7ProfileChange=null) }
+            _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.IDLE,parsedIntent=null,c7RouteContext=null,c7ProfileChange=null,touristZone=null) }
             throw e
         } catch(t: Throwable) {
-            _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.ERROR,parsedIntent=null,c7RouteContext=null,c7ProfileChange=null,jsonValid=false,
+            _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.ERROR,parsedIntent=null,c7RouteContext=null,c7ProfileChange = null, touristZone = null,jsonValid=false,
                 placeOptions=(t as? ChoosePlace)?.choices.orEmpty(), placeQuery=(t as? ChoosePlace)?.query.orEmpty(),
                 streamedOutput=if (c7 && isAudio) JSONObject().put("engine","C7").put("transcript",text)
                     .put("error",t.message ?: "Errore NLU").withStt().toString(2) else it.streamedOutput,
@@ -1116,7 +1138,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 isSearchingPoi = false,
                 isComparingRoutes = false,
                 placeValidation = AiPlaceValidation.Pending,
-                c7RouteContext = null, c7ProfileChange = null,
+                c7RouteContext = null, c7ProfileChange = null, touristZone = null,
                 parsedIntent = if (it.c7Enabled) null else it.parsedIntent,
                 statusMessage = "Generazione annullata"
             )
