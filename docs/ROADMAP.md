@@ -1,11 +1,17 @@
 # Moto Chat GPS — Roadmap operativa
 
+## MN11 · prova senza pacchetti attivi del 25/12/2026
+
+- [x] Audit residui V4, esclusione reversibile, verifica conflitti su host e misure dei tempi di coda.
+- [ ] Verificare su Samsung Isola, anteprima, navigazione libera e guidata, rotatorie, limiti, ricalcolo, arrivo e Ripristina.
+- [ ] Prima di ridurre il MotoPack aggiornare generatore, validatori, installazione unificata, copertura OpenFreeMap e testi UI. Verificare installazione pulita con TAR e delta compatibili.
+
 ## MN10 · contesto autonomo del 24/12/2026
 
 - [x] Servire android e ble_context con Next dalla prima richiesta valida, senza letture comparative né ripiego automatico su V4. Conservare audit diretto, controllo geometrico e ripristino manuale.
 - [x] Verificare su JVM il percorso autonomo e gli errori con lettore simulato.
 - [ ] Provare da fermo lo stato e la presenza delle strade su entrambi i dispositivi. Verificare il ripristino manuale V4 e il ritorno a Next dopo riavvio.
-- [ ] Ripetere il giro con V4 installata, confrontare latenze, ricalcoli, rotatorie e limiti. Escludere soste e post-arrivo dagli FPS. Verificare assenza di legacy_ms, qualification, cache_parity e timeout.
+- [x] Ripetere il giro con V4 installata, confrontare latenze, ricalcoli, rotatorie e limiti. Escludere soste e post-arrivo dagli FPS. Verificare assenza di legacy_ms, qualification, cache_parity e timeout.
 - [ ] Valutare la rimozione fisica di V4 solo dopo aver verificato separatamente gli altri usi del pacchetto.
 
 ## MN09b · geometrie coincidenti del 23/12/2026

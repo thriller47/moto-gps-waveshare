@@ -2,6 +2,27 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
+**25/12/2026 · debug-gemini · MN11, integrazione valhalla in sospeso.**
+Prova reversibile senza pacchetti MotoMap nella directory attiva. Prossimo
+passo, installare con `moto-android debug-gemini -Mn06`, avviare e verificare
+ready, poi seguire il §9 per Isola. Host JVM e shell Linux superati,
+PowerShell, build Android, ADB e collaudo MN11 pendenti. Nessuna CI.
+
+## 25/12/2026 · MN11 e risultato MN10
+
+MN10 su strada confermata dall'utente, 228 richieste Next nell'intera
+sessione, 26 controlli diretti concordi. Nessun blocco. La richiesta 120
+ha richiesto 249,71 ms complessivi, inclusi 110,47 ms Next e 37,81 ms
+di controllo diretto. MN11 separa attesa del worker e consegna del risultato.
+Audit dei 147 sorgenti Kotlin principali su ed783cd e del generatore
+MotoPack. Le due letture live usano Next. Restano dipendenze V4 nella
+gestione archivi, nella copertura OpenFreeMap e nel formato MotoPack.
+Isola e Ripristina spostano l'intera cartella compressa sullo stesso
+filesystem privato. Non importare pacchetti durante la prova. Nessun
+risparmio di spazio in questa fase. Nessuna modifica a BLE o firmware.
+
+## Cronologia · consegna MN10
+
 **24/12/2026 · debug-gemini · MN10, integrazione valhalla in sospeso.**
 Modalità autonoma per android e ble_context nella debug ARM64 con -Mn06.
 V4 solo su scelta manuale in questa modalità. Conservare il pacchetto.

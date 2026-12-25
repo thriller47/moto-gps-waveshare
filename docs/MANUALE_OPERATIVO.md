@@ -11,7 +11,7 @@ Aprire **PowerShell Windows** (prompt PS), non CMD o Ubuntu. I launcher aggiorna
 | Operazione | PowerShell Windows |
 | --- | --- |
 | Android stabile: test, build, installazione | moto-android valhalla |
-| Android MN10 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
+| Android MN11 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
 | Soltanto build Android | moto-android debug-gemini -Mn06 -BuildOnly |
 | ESP32 stabile: build, flash e monitor | moto-esp32 valhalla COM4 |
 | Soltanto build ESP32 | moto-esp32 valhalla -BuildOnly |
@@ -615,7 +615,7 @@ Importare il SQLite da Mappe offline → SpeedPack Italia, senza altre importazi
 
 Nessuna chiave per navigazione o Road DNA offline. Per i servizi facoltativi ottenere chiavi personali Geoapify/OpenTripMap dai rispettivi portali; nell'app menu API Road DNA, salvare e verificare. Non mettere chiavi o log sensibili nel repository. La ricerca online richiede rete e invia coordinate solo per la ricerca richiesta. Il meteo lungo percorso si carica in anteprima via rete: la mancanza di dati non significa assenza rischio.
 
-## 9. MN10, Home compatta e C7b.6.5 · debug ARM64
+## 9. MN11, Home compatta e C7b.6.5 · debug ARM64
 
 Usare il launcher globale già configurato con il checkout principale. Da PowerShell, anche fuori dal repository, basta il comando seguente.
 
@@ -632,9 +632,9 @@ Set-Location C:\MotoGPS\moto-gps-waveshare
 .\mn09.ps1 Stato
 ~~~
 
-**MN10 sperimentale, da verificare sul telefono.** Usare lo script nel
+**MN11 sperimentale, da verificare sul telefono.** Usare lo script nel
 checkout aggiornato. Conservare TAR, delta MN08c e MotoMap V4 installati.
-Controllare il suffisso MN10-C7b6.5 e attendere preflight MN10,
+Controllare il suffisso MN11-C7b6.5 e attendere preflight MN11,
 `mode=next_only` e `ready`. Controllare ora e processo. La versione debug
 ARM64 con -Mn06 sceglie Next automaticamente salvo marker V4. Avviare la
 diagnostica completa con Offload Parity disattivata e provare da fermo.
@@ -651,6 +651,38 @@ non è arrivato nuovo contesto. Un timeout, un errore del lettore o una
 discordanza bloccano Next. Una scena precedente può restare visibile.
 Se il preflight fallisce può rimanere un vecchio file. Non partire con
 contesto assente o bloccato. Esportare da fermo e ripristinare V4.
+
+**MN11 · prova facoltativa senza archivi attivi.** Da fermo salvare
+lo ZIP precedente. Avviare MN11 e attendere ready. Dal checkout aggiornato
+
+~~~powershell
+Set-Location C:\MotoGPS\moto-gps-waveshare
+.\mn09.ps1 Stato
+.\mn09.ps1 Isola
+~~~
+
+Isola arresta l'app e rinomina files/maps/.osm_packages in files/.mn11-packages
+tramite run-as. Include tutti i pacchetti compressi. Non disinstallare,
+cancellare dati o importare mappe durante la prova. TAR, delta, Photon,
+tile locali e cache OpenFreeMap restano presenti. Il conteggio tile
+mancanti in anteprima può salire perché OpenFreeMapRouteCorridor legge
+la copertura V4. Evitare download durante il confronto.
+
+Riaprire l'app e ripetere Stato. Richiesti v4_dir=false, v4_held=true,
+ready e strade visibili su entrambi i display. Provare anteprima, modalità
+libera e guidata. Esportare lo ZIP completo da fermo. queue_ms misura
+l'attesa dopo l'invio, worker_ms comprende next_ms e direct_ms, handoff_ms
+misura la restituzione al chiamante. Non sommare tempi inclusi nel worker.
+Per ripristinare tutti i pacchetti, anche se la prova fallisce
+
+~~~powershell
+.\mn09.ps1 Ripristina
+~~~
+
+Ripristina arresta l'app e riposiziona la cartella, senza cambiare lettore.
+Se ci sono due cartelle non sovrascrivere nulla. In caso di conflitto
+conservare entrambe per la verifica. Solo dopo il ripristino usare V4.
+Test Linux della parte shell dalla radice con `python3 test_mn11.py`.
 
 **Ripristino manuale.** A navigazione ferma esportare prima lo ZIP,
 arrestare l'app dalle impostazioni Android, eseguire dalla radice del

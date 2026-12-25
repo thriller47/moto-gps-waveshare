@@ -57,7 +57,7 @@ internal class Mn08Slot {
     fun release(){busy.set(false)}
 }
 
-/** MN10 debug. Existing entry point retained for application startup. */
+/** MN11 debug. Existing entry point retained for application startup. */
 internal object Mn08Shadow {
     private const val SHA="5deea9567028added7884db3574689c2017f9823a5ac57312a49736fc8f141f3"
     private const val MAX=1800
@@ -87,20 +87,22 @@ internal object Mn08Shadow {
         try {
             val ext=checkNotNull(context.getExternalFilesDir(null))
             val root=File(ext,"motomap-next")
+            val archiveDir=File(context.filesDir,"maps/.osm_packages")
+            val heldDir=File(context.filesDir,".mn11-packages")
             disabledMarker=File(root,"mn08-shadow.disabled")
             forceV4=File(root,"mn09-v4")
             if(disabled()) {
                 autonomous=false
-                DiagnosticLog.event("MN10","mode=manual_v4")
+                DiagnosticLog.event("MN11","mode=manual_v4")
                 return
             }
-            DiagnosticLog.event("MN10","mode=next_only preflight=start")
+            DiagnosticLog.event("MN11","mode=next_only preflight=start")
             val trial=File(root,"valhalla_tiles.tar")
             tar=if(trial.isFile)trial else File(ext,"routing/valhalla_tiles.tar")
             delta=File(root,MnFormat.COMPACT.dbName)
             // 2. Verify archives exist BEFORE creating/rotating logs or hashing the 1.9 GB TAR.
             if(!tar.isFile || !delta.isFile) {
-                DiagnosticLog.event("MN10","unavailable=missing_archives")
+                DiagnosticLog.event("MN11","unavailable=missing_archives")
                 return
             }
             if(!root.isDirectory) check(root.mkdirs())
@@ -133,13 +135,14 @@ internal object Mn08Shadow {
                             check(reportFile.renameTo(previous))
                         }
                         report=reportFile
-                        row(JSONObject().put("event","preflight").put("version","MN10").put("mode","next_only")
+                        row(JSONObject().put("event","preflight").put("version","MN11").put("mode","next_only")
+                            .put("v4_dir",archiveDir.exists()).put("v4_held",heldDir.isDirectory)
                             .put("pid",Process.myPid()).put("started_ms",System.currentTimeMillis()))
                         row(JSONObject().put("event","ready").put("tar_sha256",Mn06Provider.TAR)
                             .put("delta_sha256",SHA).put("preflight_ms",ms(start)))
                     }
                     ready=true
-                    DiagnosticLog.event("MN10","mode=next_only ready=true")
+                    DiagnosticLog.event("MN11","mode=next_only ready=true")
                 } catch(e: Exception) { stop("preflight",e) }
                   catch(e: LinkageError) { stop("preflight",e) }
             }
@@ -247,11 +250,17 @@ internal object Mn08Shadow {
         if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper()) return emptyList()
         val start=System.nanoTime()
         val q=MnBox(w,s,e,n)
+        var submitted=0L
+        var returned=0L
         fun done(reason:String,log:JSONObject=JSONObject(),roads:List<MapRoadSegment>?=null):List<MapRoadSegment>{
             val selected=roads.orEmpty()
+            val beforeLock=System.nanoTime()
             try {
                 synchronized(this) {
                     if(samples<MAX || (samples==MAX && reason in setOf("reader_error","cache_parity","timeout"))) {
+                        log.put("log_wait_ms",ms(beforeLock))
+                        if(submitted!=0L) log.put("dispatch_ms",(submitted-start)/1e6)
+                        if(returned!=0L) log.put("post_ms",(beforeLock-returned)/1e6)
                         log.put("reader","next_only").put("blocked",gate.blocked)
                         log.put("wall_ms",System.currentTimeMillis())
                         row(log.put("event","sample").put("seq",samples+1).put("source",source)
@@ -265,7 +274,7 @@ internal object Mn08Shadow {
                 }
             } catch(ex:Exception){
                 gate.block()
-                Log.w("MN10","Log failed, Next blocked",ex)
+                Log.w("MN11","Log failed, Next blocked",ex)
                 return emptyList()
             }
             return selected
@@ -276,7 +285,14 @@ internal object Mn08Shadow {
         try {
             val trace=Mn09ReadTrace()
             val result=try {
-                worker.submit<Candidate>{read(i,q,trace)}.get(250,java.util.concurrent.TimeUnit.MILLISECONDS)
+                submitted=System.nanoTime()
+                worker.submit<Candidate>{
+                    val entered=System.nanoTime()
+                    val candidate=read(i,q,trace)
+                    candidate.log.put("queue_ms",(entered-submitted)/1e6)
+                        .put("worker_ms",ms(entered))
+                    candidate
+                }.get(250,java.util.concurrent.TimeUnit.MILLISECONDS)
             } catch(_:java.util.concurrent.TimeoutException) {
                 gate.block()
                 return done("timeout",JSONObject().put("phase",trace.phase))
@@ -287,11 +303,14 @@ internal object Mn08Shadow {
             } catch(ex:Exception) {
                 gate.block()
                 val cause=ex.cause ?: ex
-                Log.w("MN10","Next blocked",cause)
+                Log.w("MN11","Next blocked",cause)
                 return done(if(cause.message=="cache_parity")"cache_parity" else "reader_error",
                     trace.failure(cause).put("reader_ms",ms(start)))
             }
+            returned=System.nanoTime()
             val log=result.log
+            log.put("handoff_ms",((returned-submitted)/1e6 -
+                log.getDouble("queue_ms") - log.getDouble("worker_ms")).coerceAtLeast(0.0))
             if(result.roads.isEmpty()) return done("empty",log)
             if(disabled()) return done("manual",log)
             try { checkUnchanged() } catch(_:Exception){ gate.block();return done("input_changed",log) }
@@ -302,8 +321,8 @@ internal object Mn08Shadow {
 
     private fun stop(reason: String,error: Throwable?) {
         ready=false
-        Log.w("MN10","Next unavailable: "+reason,error)
-        DiagnosticLog.event("MN10","unavailable=$reason error=${error?.javaClass?.simpleName}")
+        Log.w("MN11","Next unavailable: "+reason,error)
+        DiagnosticLog.event("MN11","unavailable=$reason error=${error?.javaClass?.simpleName}")
         caches=emptyList()
         try { provider?.close() } catch(_: Exception) {} finally { provider=null;worker.shutdown() }
     }
