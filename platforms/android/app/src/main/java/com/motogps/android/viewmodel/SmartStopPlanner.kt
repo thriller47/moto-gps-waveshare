@@ -8,8 +8,21 @@ import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import kotlin.math.*
 
-enum class SmartStopKind(val label: String) {
-    FUEL("Benzina"), COFFEE("Caffè"), FOOD("Pranzo"), VIEWPOINT("Belvedere")
+enum class SmartStopKind(val label: String, val tourist: Set<String> = emptySet()) {
+    FUEL("Benzina"), COFFEE("Caffè"), FOOD("Pranzo"), VIEWPOINT("Belvedere", setOf("belvedere")),
+    HOTEL("Pernottamento"),
+    LAKE("Lago", setOf("lago")), BEACH("Spiaggia", setOf("spiaggia")),
+    CASTLE("Castello", setOf("castello")), WATERFALL("Cascata", setOf("cascata")),
+    PEAK("Vetta", setOf("vetta")), PARK("Parco", setOf("parco")),
+    RESERVE("Riserva", setOf("riserva")), GARDEN("Giardino", setOf("giardino")),
+    MUSEUM("Museo", setOf("museo")), ARCHAEOLOGY("Archeologia", setOf("archeologia")),
+    RUINS("Rovine", setOf("rovine")), MONUMENT("Monumento", setOf("monumento")),
+    ATTRACTION("Attrazione", setOf("attrazione")),
+    SPA("Terme", setOf("terme_naturali", "terme_stabilimento")),
+    NATURE("Natura", setOf("riserva","parco","lago","cascata","vetta","giardino")),
+    CULTURE("Cultura", setOf("museo","archeologia","monumento","attrazione")),
+    PANORAMA("Panorami", setOf("belvedere","vetta","cascata")),
+    RECOMMENDED("Consigliati", setOf("belvedere","cascata","castello","archeologia","rovine","riserva","lago","museo","attrazione","terme_naturali"))
 }
 enum class SmartStopWhen(val label: String) {
     SOON("Appena possibile"), TIME("Tra minuti"), DISTANCE("Tra km"), HALF("A metà percorso"), LOCATION("Località")
@@ -188,7 +201,7 @@ internal object SmartStopPlanner {
     private suspend fun named(
         request: SmartStopRequest, destination: PlaceSearchResult, pending: List<PlaceSearchResult>,
         route: suspend (List<PlaceSearchResult>) -> SmartStopRoute,
-        lookup: suspend (SmartStopKind, Pair<Double,Double>, Int) -> List<PlaceSearchResult>
+        lookup: suspend (SmartStopKind, Pair<Double,Double>, Int, SmartStopRoute) -> List<PlaceSearchResult>
     ): SmartStopResult {
         val centre = requireNotNull(request.anchor)
         val index = if (pending.isEmpty()) 0 else {
@@ -209,7 +222,7 @@ internal object SmartStopPlanner {
         for ((radius, cap) in listOf(1 to 3, 3 to 6, 5 to MAX_ROUTE_TESTS)) {
             currentCoroutineContext().ensureActive()
             val found = mutableListOf<SmartStopCandidate>()
-            val candidates = lookup(request.kind,centre.point,radius).take(60).filter { p ->
+            val candidates = lookup(request.kind,centre.point,radius,via).take(60).filter { p ->
                 val point = p.latitude to p.longitude
                 !p.requiresRoadAccess && centre.contains(point,radius) &&
                     fixed.none { SmartStopRoute.metres(it.latitude to it.longitude,point) < 50 }
@@ -245,6 +258,18 @@ internal object SmartStopPlanner {
         route: suspend (List<PlaceSearchResult>) -> SmartStopRoute,
         lookup: suspend (SmartStopKind, Pair<Double,Double>, Int) -> List<PlaceSearchResult>
     ): SmartStopResult {
+        return searchAlongRoute(request,destination,pending,route) { kind, centre, radius, _ ->
+            lookup(kind,centre,radius)
+        }
+    }
+
+    suspend fun searchAlongRoute(
+        request: SmartStopRequest,
+        destination: PlaceSearchResult,
+        pending: List<PlaceSearchResult>,
+        route: suspend (List<PlaceSearchResult>) -> SmartStopRoute,
+        lookup: suspend (SmartStopKind, Pair<Double,Double>, Int, SmartStopRoute) -> List<PlaceSearchResult>
+    ): SmartStopResult {
         request.validate()
         require(pending.size < ValhallaRouteLocations.MAX_STOPS) { "Non ci sono posti liberi per nuove tappe" }
         if (request.anchor != null) return named(request,destination,pending,route,lookup)
@@ -275,7 +300,7 @@ internal object SmartStopPlanner {
         val places=mutableListOf<PlaceSearchResult>()
         for(m in anchors) {
             currentCoroutineContext().ensureActive()
-            for(p in lookup(request.kind,baseline.pointAt(m),QUERY_RADIUS_KM).take(60)) {
+            for(p in lookup(request.kind,baseline.pointAt(m),QUERY_RADIUS_KM,baseline).take(60)) {
                 if(!SmartStopRoute.valid(p.latitude to p.longitude) || p.requiresRoadAccess) continue
                 if((pending+destination).any { SmartStopRoute.metres(it.latitude to it.longitude,p.latitude to p.longitude)<50 }) continue
                 if(places.any { SmartStopRoute.metres(it.latitude to it.longitude,p.latitude to p.longitude)<35 }) continue

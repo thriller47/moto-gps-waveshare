@@ -16,6 +16,22 @@ internal object C7Parser {
     private val wsRegex = Regex("\\S+")
     private val spacesRegex = Regex(" +")
     private val andRegex = Regex(" e ")
+    // Only inside an explicit stop clause. Never mask a place such as Lago di Garda.
+    private val purposes = mapOf(
+        "dormire" to "hotel", "pernottare" to "hotel", "passare la notte" to "hotel",
+        "notte" to "hotel", "pernottamento" to "hotel", "alloggio" to "hotel",
+        "lago" to "lake", "spiaggia" to "beach", "castello" to "castle",
+        "cascata" to "waterfall", "vetta" to "peak", "parco" to "park",
+        "riserva" to "reserve", "riserva naturale" to "reserve", "giardino" to "garden",
+        "museo" to "museum", "sito archeologico" to "archaeology", "rovine" to "ruins",
+        "monumento" to "monument", "attrazione" to "attraction", "terme" to "spa",
+        "natura" to "nature", "cultura" to "culture", "panorama" to "panorama",
+        "posto consigliato" to "recommended", "punto di interesse" to "recommended"
+    )
+    private val visit = """(?:visitare |vedere |andare )?(?:un |una |il |la |le |al |alla |alle |a un |a una )?"""
+    private val purposePattern = "(?:" + G.STOP_VERBS + "|" + G.ARTICLE + G.SERVICE +
+        "|" + visit + purposes.keys.sortedByDescending { it.length }.joinToString("|","(?:","))") { Regex.escape(it) }
+    private val visitPrefix = Regex("^" + visit)
     private val articlePrefixRegex = Regex("^(?:un|una|il|la|del|della) ")
     private val gerundClauseRegex = Regex("""\b\p{L}{4,}(?:ndoci|ndosi) (?:per )?""")
     private val stopEvidence = Regex("""(?:${G.SERVICE_WORD}|\b(?:${G.STOP_VERBS})\b|^(?:a|ad|in|presso|al|alla|alle|allo|agli|ai) .+ per .+)""")
@@ -79,21 +95,20 @@ internal object C7Parser {
         }
     private fun service(s:String,allowLocation:Boolean=false):Map<String,Any>{
         val bm=search("(?:^| )"+G.BUDGET+" ",s)
-        val body=if(bm==null)s else s.substring(0,bm.range.first).trim()
+        val body=(if(bm==null)s else s.substring(0,bm.range.first).trim())
+            .replace(Regex("""^(a meta (?:strada|percorso)|(?:tra|fra) [a-z0-9]+ (?:minuti|ore|km|chilometri)) (al |alla |alle |a un |a una )"""), "$1 per $2")
         val b=budget(if(bm==null)"" else s.substring(bm.range.last+1))
-        val purpose="(?:"+G.STOP_VERBS+"|"+G.ARTICLE+G.SERVICE+")"
+        val purpose=purposePattern
         val m=full("("+purpose+")(?: (.+))?",body)
         val cat:String;val whenText:String
-        fun category(phrase:String)=stopCategory(phrase.replaceFirst(articlePrefixRegex,""))
+        fun category(phrase:String)=purposes[phrase.replaceFirst(visitPrefix,"")] ?: stopCategory(phrase.replaceFirst(articlePrefixRegex,""))
         if(m!=null){cat=category(m.groupValues[1]);whenText=m.groupValues[2]}
         else {val x=full("(.+) per ("+purpose+")",body)?:throw Rejected("service_syntax")
             cat=category(x.groupValues[2]);whenText=x.groupValues[1]}
-        need(cat!="hotel"||allowLocation,"unsupported_smart_stop_category")
         if(allowLocation&&full("(?:a|ad|in|presso) @s@",whenText)!=null){
             need((b["budget_explicit"] as List<*>).isEmpty(),"location_budget_not_supported")
             return mapOf("category" to cat,"timing" to "location","value" to 0)+b
         }
-        need(cat!="hotel","unsupported_smart_stop_category")
         return mapOf("category" to if(cat=="bar")"coffee" else cat)+timing(whenText)+b
     }
     private fun prefs(s:String):Pair<String,Map<String,Any>>{
@@ -175,7 +190,7 @@ internal object C7Parser {
             val tail=body.substring(stop.range.last+1)
             try{service(tail,true)}catch(e:Rejected){
                 if(e.message=="location_budget_not_supported") throw e
-                val purpose="(?:"+G.STOP_VERBS+"|"+G.ARTICLE+G.SERVICE+")"
+                val purpose=purposePattern
                 val locRange=full(purpose+" (?:a|ad|in|presso) (.+)",tail)?.groups?.get(1)?.range
                     ?: full("(?:a|ad|in|presso) (.+) per "+purpose,tail)?.groups?.get(1)?.range
                 val start=a+stop.range.last+1
@@ -264,9 +279,9 @@ internal object C7Parser {
         need(marker==null,"route_service_without_route")
         if(empty&&p.isEmpty()){
             val m=full(G.STOP_HEAD+" "+G.STOP_OBJECT+"(.+)",s)
-            val m2=if(m==null)full("(.+?) (?:vorrei|prendiamo|facciamo|fermiamoci per) ("+G.ARTICLE+G.SERVICE+"(?: .*)?)",s) else null
+            val m2=if(m==null)full("(.+?) (?:vorrei|prendiamo|facciamo|fermiamoci per) ("+purposePattern+"(?: .*)?)",s) else null
             val tail=m?.groupValues?.get(1)?:m2?.let{it.groupValues[2]+" "+it.groupValues[1]}
-            if(tail!=null){val v=service(tail);need(v["category"] in setOf("coffee","fuel","food","viewpoint"),"unsupported_smart_stop_category");return kind("smart_stop")+v}
+            if(tail!=null){val v=service(tail);need(v["category"] in setOf("coffee","fuel","food","viewpoint","hotel") || v["category"] in purposes.values,"unsupported_smart_stop_category");return kind("smart_stop")+v}
         }
         throw Rejected("unrecognized_or_unconsumed_syntax")
     }

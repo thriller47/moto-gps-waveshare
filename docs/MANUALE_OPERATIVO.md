@@ -707,6 +707,24 @@ l'app. Per il solo log corrente resta facoltativo `./mn09.ps1 Esporta`.
 
 Selezionare C7 per i comandi vocali. Verificare la differenza tra «andiamo a torino fermandoci a fossano» e «andiamo a torino fermandoci per un caffè a fossano». Il primo comando aggiunge una tappa, il secondo cerca un servizio. Usare l'editor per il riordino delle tappe.
 
+**C9.3.1 · Soste offline** (JVM verificata, collaudo telefono pendente)
+
+Selezionare C7 e provare da fermo. In alternativa aprire Soste intelligenti
+e scegliere la categoria nel menu. Esempi vocali
+
+- «Andiamo a Reggio Calabria fermandoci a metà strada per dormire»
+- «Portami a Torino fermandoci a metà strada per visitare un castello»
+- «Andiamo a Savona fermandoci a metà strada per una spiaggia»
+- Nell'editor «aggiungi una sosta per un lago tra 30 km»
+
+Pernottamento usa l'indice POI Photon e può includere più tipi di alloggio.
+Non verifica disponibilità o prenotazioni. Le categorie turistiche richiedono
+Tourist Road DNA. Un risultato “sosta stradale” indica un punto sul percorso
+vicino alla zona, senza garanzia di parcheggio, accesso o visibilità.
+Verificare il punto sulla mappa prima di confermare. Se mancano risultati,
+controllare gli indici e i margini di deviazione. Per una destinazione
+specifica pronunciare il nome completo, ad esempio «portami al lago di Garda».
+
 Prove C9.3 da fermo, verificate su JVM e da confermare sul telefono.
 Il suffisso della build resta invariato. Controllare il commit installato dal launcher.
 

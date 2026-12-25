@@ -542,27 +542,31 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         smartStopJob = viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    SmartStopPlanner.search(request, destination, pending,
+                    SmartStopPlanner.searchAlongRoute(request, destination, pending,
                         route = { stops ->
                             val response = offlineSmartRoute(context, capture.origin, destination,
                                 stops, capture.preferences, capture.navigating, capture.bearing)
                             SmartStopRoute.fromJson(response.getJSONObject("route"), stops.size + 1)
                         },
-                        lookup = { kind, center, radius ->
-                            if (kind == SmartStopKind.VIEWPOINT) {
+                        lookup = { kind, center, radius, reference ->
+                            if (kind.tourist.isNotEmpty()) {
                                 require(OfflineTouristPlaceSearch.file(context).isFile) {
                                     "Indice Tourist Road DNA non installato"
                                 }
-                                RoadDnaAnalysis.nearby(context, center.first, center.second, radius, "panorami")
-                                    .filter { it.category == "belvedere" && it.exactLocation && !it.approximateArea }
-                                    .map { PlaceSearchResult(it.name, "Belvedere", "Road DNA",
-                                        it.latitude, it.longitude) }
+                                val points = reference.points.filter {
+                                    SmartStopRoute.metres(it, center) <= radius * 1000.0
+                                }
+                                RoadDnaAnalysis.nearby(context, center.first, center.second, radius,
+                                    "smart_stop", kind).mapNotNull { poi ->
+                                    TouristStopAccess.resolve(kind, poi, points)
+                                }
                             } else {
                                 val kinds = when (kind) {
                                     SmartStopKind.FUEL -> listOf("fuel")
                                     SmartStopKind.COFFEE -> listOf("cafe", "bar")
                                     SmartStopKind.FOOD -> listOf("restaurant")
-                                    SmartStopKind.VIEWPOINT -> emptyList()
+                                    SmartStopKind.HOTEL -> listOf("hotel")
+                                    else -> error("Categoria sosta non supportata")
                                 }
                                 kinds.flatMap { category ->
                                     val found = OfflinePoiCategorySearch.searchExactCategory(context,

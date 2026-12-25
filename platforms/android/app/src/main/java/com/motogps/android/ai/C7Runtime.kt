@@ -58,7 +58,9 @@ internal object C7Runtime {
         "food" -> SmartStopKind.FOOD
         "fuel" -> SmartStopKind.FUEL
         "viewpoint" -> SmartStopKind.VIEWPOINT
-        else -> throw IllegalArgumentException("Categoria sosta non supportata dal pianificatore")
+        else -> SmartStopKind.entries.firstOrNull {
+            (it == SmartStopKind.HOTEL || it.tourist.isNotEmpty()) && it.name.equals(category, true)
+        } ?: throw IllegalArgumentException("Categoria sosta non supportata dal pianificatore")
     }
 
     // STT only chooses text. The normal route pipeline must resolve a named

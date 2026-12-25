@@ -26,7 +26,7 @@ internal object SmartStopBudget {
         if (proposed.legs.size != baseline.legs.size + addedLegs ||
             insertAt !in 0 until proposed.legs.lastIndex) return null
         val snap = proposed.points[proposed.legs[insertAt].endIndex]
-        val maxSnap = if (request.kind == SmartStopKind.VIEWPOINT) 100.0 else 300.0
+        val maxSnap = if (request.kind.tourist.isNotEmpty()) 100.0 else 300.0
         if (SmartStopRoute.metres(snap, place.latitude to place.longitude) > maxSnap) return null
         val extraM = proposed.distanceM - baseline.distanceM
         val extraS = proposed.seconds - baseline.seconds

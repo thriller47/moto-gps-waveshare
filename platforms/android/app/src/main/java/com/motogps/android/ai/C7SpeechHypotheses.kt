@@ -60,6 +60,8 @@ internal object C7SpeechHypotheses {
             }
             val route = C7AndroidBridge.proposal(normText,false) as? C7AndroidBridge.Proposal.RouteWithStop
                 ?: continue
+            // New categories require an explicit primary transcript.
+            if (route.pendingStop.category !in setOf("coffee","bar","fuel","food","viewpoint")) continue
             if (C7Runtime.supportedStopSyntax(route.pendingStop)) return Choice(text,reason)
         }
         return Choice(primary, "no_safe_alternative")

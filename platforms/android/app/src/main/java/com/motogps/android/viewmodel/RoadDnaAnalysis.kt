@@ -242,7 +242,7 @@ internal object RoadDnaAnalysis {
      * Tourist area centroids are descriptive only, never verified access points.
      */
     fun nearby(context: Context, latitude: Double, longitude: Double,
-               radiusKm: Int, categoryId: String): List<RoadDnaPoi> {
+               radiusKm: Int, categoryId: String, stopKind: SmartStopKind? = null): List<RoadDnaPoi> {
         require(latitude.isFinite() && longitude.isFinite() &&
             latitude in -90.0..90.0 && longitude in -180.0..180.0 &&
             radiusKm in 1..20)
@@ -276,13 +276,15 @@ internal object RoadDnaAnalysis {
                 west.toString(), east.toString())).use { rows ->
                 while (rows.moveToNext()) {
                     val category = rows.getString(0) ?: continue
-                    if (!RoadDnaOfflineFilter.categoryMatches(categoryId, category))
+                    if (stopKind != null) {
+                        if (category !in stopKind.tourist) continue
+                    } else if (!RoadDnaOfflineFilter.categoryMatches(categoryId, category))
                         continue
                     val lat = rows.getDouble(2)
                     val lon = rows.getDouble(3)
                     val distance = distanceMeters(lat to lon,
                         latitude to longitude, latitude to longitude)
-                    if (distance > radius) continue
+                    if (distance > radius && (stopKind == null || rows.getString(9) == "exact")) continue
                     candidates.add(RoadDnaPoi(
                         rows.getString(1).orEmpty(), category,
                         rows.getString(8) == "area", distance.toInt(),
@@ -292,6 +294,7 @@ internal object RoadDnaAnalysis {
                 }
             }
         }
+        if (stopKind != null) return candidates.sortedBy { it.distanceMeters }.take(100)
         return RoadDnaOfflineFilter.select(candidates, categoryId,
             if (categoryId == "consigliati") 15 else 60)
     }

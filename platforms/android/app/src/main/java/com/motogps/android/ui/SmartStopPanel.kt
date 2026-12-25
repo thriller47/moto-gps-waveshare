@@ -61,6 +61,13 @@ internal fun SmartStopPanel(
             SmartStopChoice(kind.label, SmartStopKind.entries.map { it.label }, fieldsEditable) {
                 kind = SmartStopKind.entries[it]; onCancel()
             }
+            if (kind.tourist.isNotEmpty()) {
+                Text("Le soste stradali sono indicative. Controlla la mappa prima di confermare. Parcheggio e accesso pedonale non verificati.",
+                    style = MaterialTheme.typography.bodySmall)
+            } else if (kind == SmartStopKind.HOTEL) {
+                Text("Alloggi nell’indice offline. Verifica apertura e disponibilità prima di partire.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
             val manualTimings = SmartStopWhen.entries.filterNot { it == SmartStopWhen.LOCATION }
             val timingLabel = lockedRequest?.anchor?.let { "Raggi 1, 3 e 5 km dal centro di ${it.name}" } ?: timing.label
             SmartStopChoice(timingLabel, manualTimings.map { it.label }, fieldsEditable) {

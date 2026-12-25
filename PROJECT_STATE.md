@@ -2,10 +2,26 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**25/12/2026 · debug-gemini · C9.3 su 6d98d75, integrazione valhalla in sospeso.**
-Prossimo passo, `moto-android debug-gemini -Mn06`, selezionare C7
-e provare da fermo gli esempi del §9. MN11 e C9.2 restano da verificare
-su strada. MN11.1 aperto dopo il download delle mappe.
+**25/12/2026 · debug-gemini · C9.3.1 su 3ae0ce2, integrazione valhalla in sospeso.**
+Prossimo passo, `moto-android debug-gemini -Mn06`, selezionare C7 e provare
+pernottamento e mete turistiche da fermo (§9). Restano i collaudi C9.3,
+MN11 su strada e il lavoro MN11.1. Nessuna CI.
+
+## 25/12/2026 · C9.3.1 soste e pernottamento
+
+Aggiunte categorie vocali e manuali. Pernottamento usa la categoria hotel
+di Photon. Mete turistiche da Tourist v1, filtrate prima del limite.
+Le aree usano un vertice esterno del percorso di riferimento entro 350 m
+dai limiti geografici. Anche i punti lago e spiaggia richiedono la strada.
+Le proposte sono indicative e richiedono la scelta dell'utente.
+Nessuna variazione al firmware, ai dati, ai margini o ai modelli.
+
+Host JVM con stub, estratti delle funzioni Road DNA e dati sintetici.
+128 casi congelati, 29 verifiche, test C9.2, C9.3, profili e C9.3.1 superati.
+Storico 100/100, C8 159/163, supplemento 32/32, nessun esito cambiato.
+Verificate le due frasi Reggio Calabria, esclusione dei punti interni
+e budget temporale simulato. Ancora da verificare build Android,
+riconoscitore, copertura degli indici installati e percorsi reali.
 
 ## 25/12/2026 · C9.3 normalizzazione vocale
 
