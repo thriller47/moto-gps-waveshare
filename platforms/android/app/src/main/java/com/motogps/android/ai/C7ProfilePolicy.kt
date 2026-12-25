@@ -35,7 +35,7 @@ object C7ProfilePolicy {
 
     fun parse(text: String): C7ProfileChange? {
         val s=C7Runtime.normalizedInput(text)
-        val m=Regex("""^(?:imposta|seleziona|usa come predefinito) (?:il )?(?:profilo |percorso )?(touring(?: moto)?|panoramico|(?:(?:piu|più) )?rapido|(?:(?:piu|più) )?breve|strade secondarie)$""").matchEntire(s)
+        val m=Regex("""^(?:imposta(?: come predefinito)?|seleziona|usa come predefinito|usa(?= (?:il )?(?:profilo|percorso) )) (?:il |le )?(?:profilo |percorso )?(touring(?: moto)?|panoramico|(?:(?:piu|più) )?rapido|(?:(?:piu|più) )?breve|strade secondarie)$""").matchEntire(s)
         if(m != null) {
             val style=when(m.groupValues[1]) {
                 "touring","touring moto" -> RouteStyle.TOURING
@@ -46,9 +46,9 @@ object C7ProfilePolicy {
             }
             return C7ProfileChange(style=style)
         }
-        if(Regex("""^(?:da ora|d ora in poi) (?:evita|escludi) (?:le )?autostrade$""").matches(s))
+        if(Regex("""^(?:da ora|da oggi|d ora in poi) (?:evita|escludi|niente) (?:le )?autostrad[ae]$""").matches(s))
             return C7ProfileChange(avoidHighways=true)
-        if(Regex("""^(?:da ora|d ora in poi) (?:consenti|usa pure) (?:le )?autostrade$""").matches(s))
+        if(Regex("""^(?:da ora|da oggi|d ora in poi) (?:consenti|usa pure) (?:le )?autostrade$""").matches(s))
             return C7ProfileChange(avoidHighways=false)
         return null
     }

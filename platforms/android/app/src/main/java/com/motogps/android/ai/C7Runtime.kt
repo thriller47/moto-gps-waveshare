@@ -15,14 +15,43 @@ data class C7RouteContext(
 )
 
 internal object C7Runtime {
-    // Normalize only harmless layout and apostrophes between letters. Keep
-    // numeric punctuation/signs and compound delimiters for fail-closed parsing.
-    fun normalizedInput(text: String): String = text.lowercase(java.util.Locale.ROOT)
-        .replace(Regex("""(?<=\p{L})['’](?=\p{L})"""), " ")
-        // Comma only at a recognised stop-clause boundary; preserve decimal
-        // commas and all unrelated punctuation for fail-closed parsing.
-        .replace(Regex(""",\s*(?=(?:e )?(?:fermandoci|fermiamoci|(?:con|facendo|facciamo) (?:una )?(?:sosta|pausa)) )"""), " ")
-        .replace(Regex("""[\s\p{Z}]+"""), " ").trim()
+    // Never strip decimal punctuation, signs, numeric ranges or sentence boundaries.
+    private const val street = """(?:via|viale|piazza|piazzale|corso|vicolo|largo|strada|borgata|frazione)"""
+    private val civic = Regex("""\b($street(?: \p{L}+){1,8}?) (?:al )?(?:numero|civico|numero civico) ([1-9]\d{0,3})(?= |$)""")
+    private val way = Regex("""\bpassando (?:prima )?(?:dal|dallo|dalla|dalle|dagli|dai|dall) """)
+    private val sequence = Regex("""^facciamo tappa (?:a|ad|in) ([\p{L} ]+) prima di arrivare (?:a|ad|in) ([\p{L} ]+)$""")
+    fun normalizedInput(text: String): String {
+        if (text.length > 500) return ""
+        val s = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC)
+            .lowercase(java.util.Locale.ROOT).trim()
+            .replace(Regex("""(?<=[\p{L}\d])\.$"""), "")
+            .replace(Regex("""\ball['’](?=\p{L})"""), "a l ")
+            .replace(Regex("""(?<=\p{L})['’‐‑-](?=\p{L})"""), " ")
+            .replace(Regex("""[\s\p{Z}]+"""), " ")
+            .replace(Regex(""", *(?=(?:e )?(?:passando|fermandoci|fermiamoci|(?:con|facendo|facciamo) (?:una )?(?:sosta|pausa|tappa)|evitando|senza|solo asfalto) )"""), " ")
+            .replace(Regex("""\b($street(?: \p{L}+){1,8}), *(?=(?:al )?(?:numero |civico )?[1-9]\d{0,3}(?: |$))"""), "$1 ")
+            .replace(Regex("""\bsenza prendere (?:le |l )?autostrad[ae]\b"""), "senza autostrada")
+            .replace(Regex("""\bper un boccone$"""), "per mangiare un boccone")
+            .replace(Regex("""^aggiungi una sosta panoramica (?=tra |fra )"""), "aggiungi una sosta per un punto panoramico ")
+            .replace(Regex("""\bpassando prima (da|per) """), "passando $1 ")
+            .replace(way, "passando da ")
+            .replace(Regex("""\b(e poi|poi) (?:da|per) """), "$1 ")
+            .replace(civic, "$1 $2")
+        return sequence.matchEntire(s)?.let {
+            "passiamo da "+it.groupValues[1]+" per andare a "+it.groupValues[2]
+        } ?: s
+    }
+
+    fun clarification(text: String, reason: String): String = when {
+        normalizedInput(text).endsWith(" evitando") -> "Non ho capito cosa vuoi evitare. Ripeti il comando."
+        reason == "ambiguous_number" -> "Indica un solo numero civico, per esempio «via Roma 12 a Torino»."
+        reason == "via_ambiguous" -> "Indica la via con il comune oppure usa «passando da» per una tappa."
+        reason == "unresolved_stop_clause" || reason == "service_tail" ->
+            "Non ho capito la sosta. Ripeti la richiesta usando «con una sosta a…»."
+        reason == "dangling_connector" -> "Il comando sembra incompleto. Ripetilo per intero."
+        reason == "ambiguous_query_conjunction" -> "Indica una sola destinazione e specifica le eventuali tappe."
+        else -> "Non ho capito il comando. Ripeti la richiesta specificando la destinazione o il servizio."
+    }
 
     private fun stopKind(category: String) = when (category) {
         "coffee", "bar" -> SmartStopKind.COFFEE

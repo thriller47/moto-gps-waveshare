@@ -997,9 +997,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                                     isRoundTrip=false,maxDurationMin=null,transcript=text)
                             }
                             is C7AndroidBridge.Proposal.Clarify -> throw IllegalArgumentException(
-                                if (proposal.reason == "unresolved_stop_clause")
-                                    "Non ho capito la sosta. Ripeti la richiesta usando «con una sosta a…»."
-                                else "Comando C7 da chiarire: " + proposal.reason)
+                                C7Runtime.clarification(text, proposal.reason))
                             else -> throw IllegalArgumentException("Apri prima un itinerario da modificare")
                         }
                         NluMapped(candidate, emptyList())

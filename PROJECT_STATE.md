@@ -2,10 +2,28 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**25/12/2026 · debug-gemini · C9.2 su c6a1a4d, integrazione valhalla in sospeso.**
-Prossimo passo, build con `moto-android debug-gemini -Mn06` e collaudo
-C7 da fermo. MN11 installato, ready e richiesta BLE Next confermati
-dall'utente. Verificare stato mappe dopo download e tenere aperta MN11.1.
+**25/12/2026 · debug-gemini · C9.3 su 6d98d75, integrazione valhalla in sospeso.**
+Prossimo passo, `moto-android debug-gemini -Mn06`, selezionare C7
+e provare da fermo gli esempi del §9. MN11 e C9.2 restano da verificare
+su strada. MN11.1 aperto dopo il download delle mappe.
+
+## 25/12/2026 · C9.3 normalizzazione vocale
+
+C9.2 da fermo, l'utente conferma il rifiuto della frase tronca e nessun
+distributore nei margini sul percorso scelto. Margini invariati.
+C9.3 riconosce punto finale, virgole in contesti delimitati, apostrofi,
+trattini fra lettere, civici con indicatore, concatenazioni di tappe e
+varianti dei profili. Messaggi leggibili per le richieste da chiarire.
+Nessun dizionario fonetico o training.
+
+Replay JVM host con fixture Photon. Contratti congelati 128, verifiche
+JVM 29, test profili, C9.2 e C9.3 superati. Storico 100/100, supplemento
+32/32. C8 da 148 a 159/163, 134 positivi esatti e 25 negativi respinti.
+Nessun caso già corretto è peggiorato. C8 usato per sviluppo.
+Scarti 86 e 87, evitare autostrade conserva Rapido invece di passare a
+Secondarie. Caso 95, “prossima fermata” resta bloccato come richiesto
+da C7ConsolidationTest. Caso 153, “via Parma” ambiguo nelle fixture.
+Nessuna build Android o CI. Da provare STT reale, Photon Italia e UI.
 
 ## 25/12/2026 · C9.2 integrità comandi vocali
 

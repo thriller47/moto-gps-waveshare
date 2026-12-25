@@ -121,6 +121,7 @@ internal object C7Parser {
             val x=s.substring(a,b);val w=x.split(" ")
             need(w.size<=16&&x.length<=140&&x.any{it.isLetter()},"query_shape")
             need(w.first() !in setOf("a","ad","in","da","per","e","o","poi","con","verso","al","alla","allo","ai","agli","alle","un","una","uno")&&w.last() !in G.EDGE,"dangling_connector")
+            need(search("""\b\d+ +\d+\b|\b(?:civico|numero)\b""",x)==null,"ambiguous_number")
             need("evitando" !in w && search(G.BAD_NAME,x)==null&&search(G.RESIDUAL,x)==null,"query_contains_residual_command")
             need(search(G.CONJ,x)==null,"ambiguous_query_conjunction")
             // The marker may be mistranscribed. At this stage the locality

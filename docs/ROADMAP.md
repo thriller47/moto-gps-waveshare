@@ -4,7 +4,8 @@
 
 - [x] C9.2 codice e JVM. Asfalto esplicito, integrità STT, posizione reale, contesto e tappe multiple.
 - [ ] C9.2 telefono. Provare Rapido con e senza asfalto, ricalcolo, sosta HALF con due tappe, assenza fix, pausa e interruzione rete.
-- [ ] C9.3 Normalizzazione, civici, apostrofi, profili e clausole residue.
+- [x] C9.3 codice e JVM. Normalizzazione, civici, profili, messaggi di chiarimento. C8 159/163.
+- [ ] C9.3 telefono. Verificare §9 e discutere i quattro scarti C8 prima di cambiare le regole.
 - [ ] C9.4 Alternative selezionabili, omonimie ed errori persistenti.
 - [ ] C9.5 Dettatura locale e latenza. C9.6 Photon e passi alpini.
 - [ ] C9.7 Valutare rimozione BERTino solo dopo confronto e collaudo.

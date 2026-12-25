@@ -707,6 +707,14 @@ l'app. Per il solo log corrente resta facoltativo `./mn09.ps1 Esporta`.
 
 Selezionare C7 per i comandi vocali. Verificare la differenza tra «andiamo a torino fermandoci a fossano» e «andiamo a torino fermandoci per un caffè a fossano». Il primo comando aggiunge una tappa, il secondo cerca un servizio. Usare l'editor per il riordino delle tappe.
 
+Prove C9.3 da fermo, verificate su JVM e da confermare sul telefono.
+Il suffisso della build resta invariato. Controllare il commit installato dal launcher.
+
+- «Portami in via Verdi numero 6 a Novara» deve mantenere il civico nella ricerca.
+- «Andiamo a Pinerolo passando prima da Saluzzo e poi da Busca» deve conservare entrambe le tappe in ordine.
+- «Usa il profilo touring moto» propone il cambio di profilo. Confermare solo se desiderato.
+- «Portami a Torino evitando» deve chiedere cosa evitare. Per saltare una tappa usare «salta la prossima tappa» nell'editor.
+
 ## 10. Simulatore LVGL/WASM in WSL
 
 ### Prima installazione Emscripten
