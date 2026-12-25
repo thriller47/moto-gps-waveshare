@@ -231,8 +231,13 @@ class MotoSpeechRecognizerHelper(context: Context) {
 
             is SttSegmentDecision.FinalizeHypotheses -> {
                 val callback = activeOnHypotheses
+                val failure = activeOnError
                 resetSessionLocked()
-                callback?.invoke(decision.hypotheses)
+                if (decision.interrupted) {
+                    failure?.invoke(rawErrorCode, "Dettatura interrotta. Ripeti il comando completo.")
+                } else {
+                    callback?.invoke(decision.hypotheses)
+                }
             }
 
             is SttSegmentDecision.FailNoSpeech -> {

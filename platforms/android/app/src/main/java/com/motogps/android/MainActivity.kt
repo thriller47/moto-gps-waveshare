@@ -469,8 +469,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             val valhallaStatus = viewModel.valhallaStatus.collectAsState().value
             val aiTestUiState = aiTestViewModel.uiState.collectAsState().value
 
-            LaunchedEffect(currentLocation) {
-                aiTestViewModel.updateCurrentLocation(currentLocation.first, currentLocation.second)
+            LaunchedEffect(viewModel, aiTestViewModel) {
+                viewModel.voiceLocation.collect { fix ->
+                    if (fix != null) aiTestViewModel.updateCurrentLocation(fix.first, fix.second)
+                }
             }
 
             var mapsUpdateTrigger by remember { mutableStateOf(0) }

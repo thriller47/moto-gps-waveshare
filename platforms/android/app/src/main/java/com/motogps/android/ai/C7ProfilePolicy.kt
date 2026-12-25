@@ -64,6 +64,8 @@ object C7ProfilePolicy {
         if ("avoid_highways" in explicit) {
             next=C7ProfileChange(avoidHighways=intent.avoidHighways).applyTo(next)
         }
+        if ("asphalt_only" in explicit && intent.asphaltOnly)
+            next = next.copy(excludeUnpaved = true)
         // SHORTEST ignores penalties in the existing Valhalla contract.
         if (next.style==RouteStyle.SHORTEST && next.avoidHighways)
             next=next.copy(style=RouteStyle.SECONDARY)

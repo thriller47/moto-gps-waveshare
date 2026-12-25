@@ -24,7 +24,8 @@ sealed interface SttSegmentDecision {
      * concatenated phrase when multi-segment in legacy mode) to NLU.
      */
     data class FinalizeHypotheses(
-        val hypotheses: List<String>
+        val hypotheses: List<String>,
+        val interrupted: Boolean = false
     ) : SttSegmentDecision
 
     /**
@@ -145,6 +146,11 @@ class MotoSttSegmentAccumulator(
             }
         }
 
+        if (hypotheses.isEmpty()) {
+            finalized = true
+            inGraceWindow = false
+            return SttSegmentDecision.FinalizeHypotheses(listOf(segmentText), interrupted = true)
+        }
         val segmentHypotheses = hypotheses.ifEmpty { listOf(segmentText) }
         appendSegment(segmentText, segmentHypotheses)
 
@@ -152,7 +158,7 @@ class MotoSttSegmentAccumulator(
         if (segments.size >= maxSegments || remainingMs <= 0L) {
             inGraceWindow = false
             finalized = true
-            return SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+            return SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses(), interrupted = remainingMs <= 0L)
         }
 
         val graceTimeoutMs = minOf(graceWindowMs, remainingMs)
@@ -194,7 +200,7 @@ class MotoSttSegmentAccumulator(
     fun onSessionDeadlineExpired(): SttSegmentDecision {
         if (finalized) {
             return if (segments.isNotEmpty()) {
-                SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+                SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses(), interrupted = true)
             } else {
                 SttSegmentDecision.FailNoSpeech(errorCode = 0)
             }
@@ -203,7 +209,7 @@ class MotoSttSegmentAccumulator(
         finalized = true
         commitPartialIfPresent()
         return if (segments.isNotEmpty()) {
-            SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+            SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses(), interrupted = true)
         } else {
             SttSegmentDecision.FailNoSpeech(errorCode = 0)
         }
@@ -222,7 +228,7 @@ class MotoSttSegmentAccumulator(
     ): SttSegmentDecision {
         if (finalized) {
             return if (segments.isNotEmpty()) {
-                SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+                SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses(), interrupted = true)
             } else {
                 SttSegmentDecision.FailNoSpeech(errorCode)
             }
@@ -238,7 +244,7 @@ class MotoSttSegmentAccumulator(
         ) {
             commitPartialIfPresent()
             finalized = true
-            return SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses())
+            return SttSegmentDecision.FinalizeHypotheses(buildFinalHypotheses(), interrupted = true)
         }
         finalized = true
         return SttSegmentDecision.FailNoSpeech(errorCode)

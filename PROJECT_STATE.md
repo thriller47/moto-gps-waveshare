@@ -2,11 +2,27 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**25/12/2026 · debug-gemini · MN11, integrazione valhalla in sospeso.**
-Prova reversibile senza pacchetti MotoMap nella directory attiva. Prossimo
-passo, installare con `moto-android debug-gemini -Mn06`, avviare e verificare
-ready, poi seguire il §9 per Isola. Host JVM e shell Linux superati,
-PowerShell, build Android, ADB e collaudo MN11 pendenti. Nessuna CI.
+**25/12/2026 · debug-gemini · C9.2 su c6a1a4d, integrazione valhalla in sospeso.**
+Prossimo passo, build con `moto-android debug-gemini -Mn06` e collaudo
+C7 da fermo. MN11 installato, ready e richiesta BLE Next confermati
+dall'utente. Verificare stato mappe dopo download e tenere aperta MN11.1.
+
+## 25/12/2026 · C9.2 integrità comandi vocali
+
+Preferenza asfalto esplicita nella richiesta Valhalla del viaggio C7.
+I ricalcoli e le soste usano le preferenze attive. Nessuna modifica ai
+profili salvati. Il preflight vocale riceve solo posizioni accettate,
+senza usare il centro mappa iniziale. Il contesto viene acquisito prima
+di chiudere il foglio. Blocco delle code residue con “evitando”.
+Errori con testo accumulato, scadenza totale e risultati solo parziali
+senza finale richiedono di ripetere. Pausa normale e invio manuale restano validi.
+
+JVM host con fixture Photon e stub Android, 128 casi congelati, 29 contratti,
+storico 100/100, C8 148/163 (14 blocchi, 1 condizionato), supplemento 32/32.
+Risultati identici a C9.1. C92IntegrityTest superato su JSON dei profili,
+interruzioni, comandi troncati e due tappe con sosta HALF. Da verificare
+su dispositivo GPS iniziale, errori del riconoscitore, ricalcolo e posizione
+effettiva della sosta su grafo. Nessuna build Android, CI o modifica firmware.
 
 ## 25/12/2026 · MN11 e risultato MN10
 

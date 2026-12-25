@@ -1,5 +1,14 @@
 # Moto Chat GPS — Roadmap operativa
 
+## Ricerca vocale C9
+
+- [x] C9.2 codice e JVM. Asfalto esplicito, integrità STT, posizione reale, contesto e tappe multiple.
+- [ ] C9.2 telefono. Provare Rapido con e senza asfalto, ricalcolo, sosta HALF con due tappe, assenza fix, pausa e interruzione rete.
+- [ ] C9.3 Normalizzazione, civici, apostrofi, profili e clausole residue.
+- [ ] C9.4 Alternative selezionabili, omonimie ed errori persistenti.
+- [ ] C9.5 Dettatura locale e latenza. C9.6 Photon e passi alpini.
+- [ ] C9.7 Valutare rimozione BERTino solo dopo confronto e collaudo.
+
 ## MN11.1 · copertura Next e cache OpenFreeMap
 
 - [ ] In anteprima verificare la copertura effettiva del percorso tramite Next anche con V4 isolata. Evitare proposte di download per tratti già coperti e mantenere il download manuale per quelli scoperti. Distinguere la copertura incerta.

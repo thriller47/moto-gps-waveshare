@@ -3539,9 +3539,10 @@ fun NavigationScreen(
                 val normal = contextVoiceAnchor == null
                 showAiVoiceSheet = false
                 contextVoiceAnchor = null
-                onAiDismissVoiceSheet()
                 val c7 = aiTestUiState.c7RouteContext?.takeIf { it.intent == intent }
-                if (normal && (!aiTestUiState.c7Enabled || c7 != null))
+                val canApply = normal && (!aiTestUiState.c7Enabled || c7 != null)
+                onAiDismissVoiceSheet()
+                if (canApply)
                     onAiApplyRouteIntent(intent, preselectedDna, selectedServicePoi, selectedComparisonOption,c7)
             },
             onDismiss = {

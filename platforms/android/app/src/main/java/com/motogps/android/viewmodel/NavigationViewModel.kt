@@ -3755,6 +3755,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         _selectedRouteIndex.value = 0
     }
 
+    // The map's initial camera position is not a geocoding bias.
+    private val _voiceLocation = MutableStateFlow<Pair<Double, Double>?>(null)
+    val voiceLocation: StateFlow<Pair<Double, Double>?> = _voiceLocation
     private val _currentLocation = MutableStateFlow<Pair<Double, Double>>(Pair(41.9028, 12.4964))
     val currentLocation: StateFlow<Pair<Double, Double>> = _currentLocation
 
@@ -3847,6 +3850,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         if (context != null) navigationMapsContext = context.applicationContext
         hasFirstFix = true
         _currentLocation.value = Pair(latitude, longitude)
+        _voiceLocation.value = latitude to longitude
         val now = SystemClock.elapsedRealtime()
         lastLocationElapsedMs = now
 
