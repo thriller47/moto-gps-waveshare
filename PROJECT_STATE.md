@@ -3,10 +3,24 @@
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
 **26/12/2026 · debug-gemini · MN12 su base MN11/C9.4.2, valhalla invariato.**
-MN12 verificato su JVM host, nessuna build Android/CI. Prossimo passo:
-`moto-android debug-gemini -Mn06`, collaudo §9 e ZIP dopo deviazioni.
+MN12 verificato su JVM host; prima build locale utente: 677/678 test,
+bloccata dal contratto meteo C9.2 obsoleto. Corretto solo il test (JVM host).
+Prossimo passo: `moto-android debug-gemini -Mn06`, poi collaudo §9 e ZIP.
 C9.4.2 resta da collaudare; MN11.1 resta aperto. C10.6 è un esperimento
 separato in attesa di audit, non integrato qui.
+
+## 26/12/2026 · allineamento test C9.2 a C9.4.2 (base MN12 6d6dfbd)
+
+Build locale utente: 678 test, un errore in C92IntegrityTest.kt:11.
+Riprodotto su JVM con C7Runtime corrente e fixture host. La preferenza
+meteo completa è supportata da C9.4.2, mentre il vecchio test richiedeva
+ancora il rifiuto. Rimane il rifiuto di "evitando" senza complemento.
+Nuovo explicitWeatherOnly verifica Biella, avoidBadWeather e preferenza
+esplicita esclusivamente meteo, profilo invariato, assenza di meteo
+non richiesto e comando meteo senza destinazione. Tutti e tre i metodi
+C92IntegrityTest passano su JVM host. Nessuna modifica al codice app,
+a C10.6 o a MN12. Nessuna build Android/CI qui; ripetere il launcher
+locale (679 test attesi). Procedura del manuale invariata.
 
 ## 26/12/2026 · MN12 recupero dopo timeout
 

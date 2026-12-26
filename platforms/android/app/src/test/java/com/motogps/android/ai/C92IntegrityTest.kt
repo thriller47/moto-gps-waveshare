@@ -8,7 +8,6 @@ class C92IntegrityTest {
     @Test fun explicitSurfaceOnly() {
         fun parse(text: String) = C7Runtime.routeProposal(text, { null }) { _, _ -> false }
         check(parse("portami a biella evitando") is C7AndroidBridge.Proposal.Clarify)
-        check(parse("portami a biella evitando maltempo") is C7AndroidBridge.Proposal.Clarify)
         val stop = parse("andiamo a torino passando da alba e asti fermandoci a metà strada per un caffè")
             as C7AndroidBridge.Proposal.RouteWithStop
         check(stop.baseIntent.waypoints == listOf("alba", "asti"))
@@ -22,6 +21,18 @@ class C92IntegrityTest {
             val opts = json.optJSONObject("costing_options")?.optJSONObject(json.getString("costing"))
             check((opts?.optBoolean("exclude_unpaved") == true) == (base.motorcycle || suffix.isNotEmpty()))
         }
+    }
+
+    @Test fun explicitWeatherOnly() {
+        fun parse(text: String) = C7Runtime.routeProposal(text, { null }) { _, _ -> false }
+        val p = parse("portami a biella evitando maltempo") as C7AndroidBridge.Proposal.Route
+        check(p.intent.destination == "biella" && p.intent.avoidBadWeather)
+        check(p.explicitPreferences == setOf("avoid_bad_weather"))
+        val base = RoutePreferences(style = RouteStyle.FASTEST)
+        check(C7ProfilePolicy.forRoute(base, p.intent, p.explicitPreferences) == base)
+        val ordinary = parse("portami a biella") as C7AndroidBridge.Proposal.Route
+        check(!ordinary.intent.avoidBadWeather && "avoid_bad_weather" !in ordinary.explicitPreferences)
+        check(parse("portami evitando maltempo") is C7AndroidBridge.Proposal.Clarify)
     }
 
     @Test fun interruptedSpeech() {
