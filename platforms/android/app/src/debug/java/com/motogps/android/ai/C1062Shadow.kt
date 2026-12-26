@@ -35,7 +35,7 @@ internal class C1062Shadow(context: Context) {
     private var modelReady = false
     private var hybridDisabled = false
 
-    init { if (mode != null) report("mode=$mode start revision=1.2") }
+    init { if (mode != null) report("mode=$mode start revision=1.3") }
 
     fun setPreferencesSource(value: () -> RoutePreferences) { if (mode != null) preferences = value }
     fun invalidate() { if (mode != null) generation.incrementAndGet() }
@@ -86,6 +86,8 @@ internal class C1062Shadow(context: Context) {
                                 unresolved = true; null
                             }, streetConflict = { _, _ ->
                                 unresolved = true; true
+                            }, localityCount = {
+                                unresolved = true; -1
                             })
                         }
                         var conflicts = 0

@@ -1,5 +1,12 @@
 # Moto Chat GPS — Roadmap operativa
 
+## Shadow 1.3 · ordine naturale e tappe adiacenti (26/12/2026)
+
+- [x] Accettare durata/distanza prima o dopo direzione cardinale.
+- [x] Segmentare solo tappe anelli espliciti con partizione univoca secondo Photon; interi nomi composti preservati, lookup limitati e shadow senza I/O.
+- [ ] Verifica Android: Dogliani Murazzano e Montezemolo, entrambe le forme direzionali, Bastia Mondovì, Ceriale. ZIP marker 1.3.
+- [ ] BERTino Mini M1 dopo collaudo; non promuovere C10.6.2.
+
 ## Shadow 1.2 · anelli vincolati e direzioni (26/12/2026)
 
 - [x] Shadow 1.1: 22 completati, 7 astensioni, nessun errore/disattivazione; 15 confronti hybrid pari, nessun lift dimostrato.

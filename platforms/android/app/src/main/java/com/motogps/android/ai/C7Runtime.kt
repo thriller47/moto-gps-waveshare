@@ -1,6 +1,7 @@
 package com.motogps.android.ai
 
 import com.motogps.android.viewmodel.PlaceSearchResult
+import com.motogps.android.routing.ValhallaRouteLocations
 import com.motogps.android.viewmodel.StopAnchor
 import com.motogps.android.viewmodel.SmartStopKind
 import com.motogps.android.viewmodel.SmartStopRequest
@@ -57,6 +58,8 @@ internal object C7Runtime {
         normalizedInput(text).endsWith(" evitando") -> "Non ho capito cosa vuoi evitare. Ripeti il comando."
         reason == "ambiguous_number" -> "Indica un solo numero civico, per esempio «via Roma 12 a Torino»."
         reason == "via_ambiguous" -> "Indica la via con il comune oppure usa «passando da» per una tappa."
+        reason == "loop_waypoints_ambiguous" -> "Separa le località del giro con «e» e specifica eventuali omonimi."
+        reason == "too_many_loop_waypoints" -> "Il giro contiene troppe tappe. Indicane al massimo ${ValhallaRouteLocations.MAX_STOPS}."
         reason == "unresolved_stop_clause" || reason == "service_tail" ->
             "Non ho capito la sosta. Ripeti la richiesta usando «con una sosta a…»."
         reason == "dangling_connector" -> "Il comando sembra incompleto. Ripetilo per intero."
@@ -111,10 +114,20 @@ internal object C7Runtime {
 
     // A standalone "via" between two place names may also introduce a street.
     // The preview must show both names. Never split numbered street addresses.
+    // Keep the original API (including trailing-lambda callers).
     fun routeProposal(
         text: String,
         exact: (String) -> PlaceSearchResult?,
         streetConflict: (String,String) -> Boolean
+    ): C7AndroidBridge.Proposal = routeProposal(text, exact, streetConflict, null)
+
+    fun routeProposal(
+        text: String,
+        exact: (String) -> PlaceSearchResult?,
+        streetConflict: (String,String) -> Boolean,
+        // Exact settlement count: 0 missing, 1 unique, >1 homonyms, <0 unknown.
+        // Nullable so purely syntactic replay and shadow remain free of I/O.
+        localityCount: ((String) -> Int)?
     ): C7AndroidBridge.Proposal {
         val normalized = normalizedInput(text)
         val primary = C7AndroidBridge.proposal(normalized, false)
@@ -132,6 +145,16 @@ internal object C7Runtime {
                     return C7AndroidBridge.Proposal.Clarify("stop_locality_ambiguous")
             }
         }
+        if (primary is C7AndroidBridge.Proposal.Route && intent.isRoundTrip &&
+            intent.poiCategory == null && localityCount != null && intent.waypoints.isNotEmpty()) {
+            val expanded = expandLoopWaypoints(intent.waypoints, localityCount)
+                ?: return C7AndroidBridge.Proposal.Clarify("loop_waypoints_ambiguous")
+            if (expanded != intent.waypoints) {
+                if (expanded.size > ValhallaRouteLocations.MAX_STOPS)
+                    return C7AndroidBridge.Proposal.Clarify("too_many_loop_waypoints")
+                return primary.copy(intent = intent.copy(waypoints = expanded))
+            }
+        }
         val q = intent.destination ?: return primary
         if (" via " !in q || intent.poiCategory != null || q.any(Char::isDigit) ||
             q.startsWith("via ") || " in via " in q) return primary
@@ -142,6 +165,51 @@ internal object C7Runtime {
         val split = C7AndroidBridge.proposal(normalized.replaceFirst(q,parts.joinToString(" passando da ")),false)
         return if (split is C7AndroidBridge.Proposal.Route || split is C7AndroidBridge.Proposal.RouteWithStop)
             split else C7AndroidBridge.Proposal.Clarify("via_ambiguous")
+    }
+
+    // Resolve only within parser-confirmed waypoint spans of an explicit loop.
+    // Prefer a whole exact settlement (including homonyms) over any split.
+    // Never use fuzzy ranking or infer a split from an unavailable lookup.
+    private val localityWords = Regex("""\p{L}+(?: \p{L}+){1,5}""")
+    private val explicitRoad = Regex("""^(?:$street|lungomare|contrada) """)
+    private fun expandLoopWaypoints(
+        waypoints: List<String>, localityCount: (String) -> Int
+    ): List<String>? {
+        val memo = mutableMapOf<String,Int>()
+        val lookupBudget = 24
+        fun count(name: String): Int = memo[name] ?: if (memo.size >= lookupBudget) -1
+            else localityCount(name).also { memo[name] = it }
+        val result = mutableListOf<String>()
+        for (name in waypoints) {
+            if (!localityWords.matches(name) || explicitRoad.containsMatchIn(name) || count(name) != 0) {
+                result.add(name)
+                continue
+            }
+            val words = name.split(' ')
+            val partitions = mutableListOf<Pair<List<String>,Boolean>>()
+            var unknown = false
+            fun visit(start: Int, parts: List<String>, unique: Boolean) {
+                if (partitions.size >= 2 || unknown) return
+                if (start == words.size) {
+                    if (parts.size >= 2) partitions.add(parts to unique)
+                    return
+                }
+                for (end in start+1..words.size) {
+                    if (start==0 && end==words.size) continue
+                    val piece = words.subList(start,end).joinToString(" ")
+                    if (explicitRoad.containsMatchIn(piece)) continue
+                    val matches = count(piece)
+                    if (matches < 0) { unknown = true; return }
+                    if (matches > 0) visit(end, parts + piece, unique && matches == 1)
+                    if (partitions.size >= 2 || unknown) return
+                }
+            }
+            visit(0, emptyList(), true)
+            if (unknown || partitions.isEmpty()) result.add(name)
+            else if (partitions.size != 1 || !partitions.single().second) return null
+            else result.addAll(partitions.single().first)
+        }
+        return result
     }
 
     private val stopMarker = Regex(C7Grammar.STOP_MARK)

@@ -2,18 +2,45 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**26/12/2026 · debug-gemini · Shadow 1.2 + MN12/C9.4.2, valhalla invariato.**
-Shadow 1.1 provata sul Samsung (utente): 22/22 completati, 15 concordanze
-hybrid, 7 astensioni, zero guasti/disattivazioni, 6 POI nominati selezionati.
-Nessun vantaggio neurale dimostrato in questo piccolo campione.
-Anello a una tappa: scarto 4547 m sulla seconda tappa (utente conferma
-punto in mare); Shadow 1.2 rigenera soltanto il punto automatico
-su errore di accesso identificato. C7 supporta direzione cardinale esplicita.
-Shadow OFF di default, C7 unico operativo; candidato/pesi congelati.
-Verifiche JVM host nuove e regressioni; Android/CI non eseguiti qui.
-MN12 collaudo stradale pendente; MN11.1 aperto. Prossimo: `moto-android debug-gemini -Mn06`,
-ripetere anello costiero, comandi direzionali, POI, ZIP Shadow 1.2; poi prova strada.
+**26/12/2026 · debug-gemini · Shadow 1.3 + MN12/C9.4.2, valhalla invariato.**
+Shadow 1.2 provata sul Samsung (utente): durata prima della direzione e
+tappe con congiunzioni OK. Direzione prima della durata e tappe adiacenti
+senza «e» non comprese. Shadow 1.3 accetta entrambi gli ordini e
+segmenta solo tappe di anelli espliciti con località Photon univoche.
+C7 operativo, osservatore OFF di default, pesi/candidato congelati.
+Verifiche JVM host nuove e regressioni; nessuna build Android/CI qui.
+Anello costiero (fix 1.2), MN12 strada e MN11.1 ancora da verificare.
+Prossimo: `moto-android debug-gemini -Mn06`, ripetere le quattro frasi
+del test utente, anello Ceriale e ZIP Shadow 1.3.
 Nessun training, promozione o merge.
+
+## 26/12/2026 · Shadow 1.3 (base 64812dd)
+
+Test utente 1.2: «giro ad anello di due ore verso est» OK,
+«giro ad anello verso est di due ore» non compreso; «giro ad anello
+passando da Dogliani Murazzano e Montezemolo» fallisce la ricerca,
+con «Dogliani e Murazzano e Montezemolo» OK.
+- C7Parser: quantità e direzione in entrambi gli ordini, stessi vincoli
+  e preferenze. Nessuna estensione a costruzioni discorsive.
+- C7Runtime: nelle sole tappe di un anello esplicito, dopo il parsing
+  conserva sempre il nome intero quando esiste nell'indice Photon
+  (anche omonimo). Se assente, segmenta una sequenza alfabetica di
+  massimo 6 parole soltanto in caso di un'unica partizione completa,
+  con ogni segmento esattamente univoco; ambiguità -> chiarimento,
+  assenza/lookup sconosciuto -> lascia originale, nessuna invenzione.
+  Indirizzi espliciti e destinazioni normali invariati; massimo 24
+  lookup distinti per richiesta, massimo tappe Valhalla esistente.
+  Non presume che due parole rappresentino due comuni (Bastia Mondovì,
+  La Morra e nomi composti conservati se riconosciuti per intero).
+- MotoAiTestViewModel usa exactC7Options (solo indice locale).
+  Shadow riusa il risultato operativo e, in riparsing differente,
+  marca l'evidenza geografica non disponibile; nessuna ricerca shadow
+  aggiuntiva. Marker 1.3. C10.6.2 e BERTino V7.2 invariati.
+
+Test host: 5 nuovi test, 10 Shadow 1.1/1.2 + smoke astensione, 128 C6/C7/B2, 448 confronti audit C10.6.2 identici, 2860 catalogo + 70 lift + 18 mirati.
+Il test locale usa conteggi Photon simulati, non l'indice Italia del
+telefono; confermare presenza/unicità delle località e risultati reali.
+Gradle Android, MN12 e prova strada pendenti.
 
 ## 26/12/2026 · Shadow 1.2 (base 084f669)
 

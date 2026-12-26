@@ -793,7 +793,7 @@ Il suffisso della build resta invariato. Controllare il commit installato dal la
 - «Usa il profilo touring moto» propone il cambio di profilo. Confermare solo se desiderato.
 - «Portami a Torino evitando» deve chiedere cosa evitare. Per saltare una tappa usare «salta la prossima tappa» nell'editor.
 
-### Shadow 1.2 C10.6.2 — sola osservazione (debug)
+### Shadow 1.3 C10.6.2 — sola osservazione (debug)
 
 Dopo l'aggiornamento con `moto-android debug-gemini -Mn06`, avviare l'app
 almeno una volta, selezionare **C7** e provare da fermo. Nessun cambio
@@ -863,6 +863,16 @@ nome luogo, coordinate o risultato viene aggiunto dalla shadow.
 PSS è dell'intero processo, non misura isolata del modello. Lo ZIP
 diagnostico ordinario resta distinto e può contenere dati consueti.
 Non promuovere C10.6.2 operativo in base a questa sola prova.
+
+**Revisione 1.3 (26/12).** Stessi launcher e marker; verificare
+`C1062Shadow mode=hybrid start revision=1.3`. Da fermo confrontare
+«giro ad anello di due ore verso est» con «giro ad anello verso est
+di due ore»; poi «giro ad anello passando da Dogliani Murazzano e
+Montezemolo» con la versione separata da «e». Controllare le tre
+tappe in ordine e che «Bastia Mondovì» rimanga un unico nome.
+La segmentazione richiede riscontri univoci nell'indice Photon locale:
+in presenza di ambiguità, pronunciare separatamente le località o
+specificarle meglio. Ripetere anche la prova costiera 1.2.
 
 **Revisione 1.2 (26/12).** Stessi comandi marker e launcher. Attendere
 `C1062Shadow mode=hybrid start revision=1.2` prima di misurare.

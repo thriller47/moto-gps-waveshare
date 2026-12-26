@@ -259,10 +259,13 @@ internal object C7Parser {
         if(full(G.EDIT_ADD+"@w@|"+G.EDIT_SUFFIX+"@w@ (?:come tappa|tra le tappe)",s)!=null){need(p.isEmpty()&&w.size==1,"edit_preferences");return kind("add_place","place" to w.single())}
         if(full("(?:"+G.EDIT_REPLACE+")@d@",s)!=null){need(p.isEmpty()&&d.size==1,"edit_preferences");return kind("replace_destination","destination" to d.single())}
         // Cardinal orientation is a tour parameter, not a place to geocode.
-        full(G.LOOP_DEFAULT+"(?: (?:di|da) (.+?))? verso (nord|est|sud|ovest)",s)?.let {
+        val directionAfterTarget=full(G.LOOP_DEFAULT+"(?: (?:di|da) (.+?))? verso (nord|est|sud|ovest)",s)
+        val directionBeforeTarget=full(G.LOOP_DEFAULT+" verso (nord|est|sud|ovest)(?: (?:di|da) (.+))?",s)
+        (directionAfterTarget ?: directionBeforeTarget)?.let {
             need(empty,"loop_unexpected_place")
-            val bearing=mapOf("nord" to 0,"est" to 90,"sud" to 180,"ovest" to 270).getValue(it.groupValues[2])
-            val quantityText=it.groupValues[1]
+            val word=if(directionAfterTarget!=null) it.groupValues[2] else it.groupValues[1]
+            val bearing=mapOf("nord" to 0,"est" to 90,"sud" to 180,"ovest" to 270).getValue(word)
+            val quantityText=if(directionAfterTarget!=null) it.groupValues[1] else it.groupValues[2]
             val fields=kind("round_trip","waypoints" to w,"preferences" to p,"orientation" to bearing).toMutableMap()
             if(quantityText.isNotEmpty()){
                 val q=quantity(quantityText)?:throw Rejected("loop_target")

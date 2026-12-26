@@ -1068,7 +1068,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                             exact = { OfflinePhotonPlaceSearch.exactC7Locality(appContext,it) },
                             streetConflict = { town, street ->
                                 OfflinePhotonPlaceSearch.c7StreetConflict(appContext,town,street)
-                            })
+                            },
+                            localityCount = { OfflinePhotonPlaceSearch.exactC7Options(appContext,it).size })
                         runCatching { shadow?.route(proposal) }
                         val candidate = when(proposal) {
                             is C7AndroidBridge.Proposal.Route -> { explicitPreferences=proposal.explicitPreferences; proposal.intent }
