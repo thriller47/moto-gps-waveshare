@@ -1,5 +1,12 @@
 # Moto Chat GPS — Roadmap operativa
 
+## MN12 · recupero lettore Next del 26/12/2026
+
+- [x] Timeout e busy recuperabili; lettore esclusivo fino al termine effettivo, nessuna coda o cancellazione JNI. Riutilizzo limitato alla stessa finestra fresca.
+- [x] Audit diretto preservato anche a fine tardiva e blocco su discordanza/errore reale. Log per correlare richiesta e fine tardiva. Test JVM host.
+- [ ] Telefono e display: aggiornare con V4 ancora isolata, verificare ready, ripetere percorso e deviazioni; esportare ZIP. Cercare timeout/busy con blocked=false, late_completion e successive letture next. Misurare tempi e cause di letture lente.
+- [ ] Verificare che un blocco reale o un JNI che non termina richiedano ancora intervento manuale e che Ripristina conservi i pacchetti. Nessuna rimozione definitiva di V4.
+
 ## Ricerca vocale C9
 
 - [x] C9.2 codice e JVM. Asfalto esplicito, integrità STT, posizione reale, contesto e tappe multiple.

@@ -72,10 +72,10 @@ internal fun mn09Roads(keys: Set<MnSegmentKey>): List<MapRoadSegment> {
     return result
 }
 
-/** First two and every tenth accepted request per source get a direct native check.
+/** First two and every tenth completed, nonempty validated request per source get a direct native check.
  * No qualification phase. A mismatch or reader failure latches both sources off. */
 internal class Mn10Gate {
-    private val served = IntArray(2)
+    private val served = IntArray(2) // completed validated reads (including late completion)
     @Volatile var blocked = false
         private set
     fun block() { blocked = true }

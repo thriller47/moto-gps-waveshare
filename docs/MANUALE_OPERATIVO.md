@@ -11,7 +11,7 @@ Aprire **PowerShell Windows** (prompt PS), non CMD o Ubuntu. I launcher aggiorna
 | Operazione | PowerShell Windows |
 | --- | --- |
 | Android stabile: test, build, installazione | moto-android valhalla |
-| Android MN11 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
+| Android MN12 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
 | Soltanto build Android | moto-android debug-gemini -Mn06 -BuildOnly |
 | ESP32 stabile: build, flash e monitor | moto-esp32 valhalla COM4 |
 | Soltanto build ESP32 | moto-esp32 valhalla -BuildOnly |
@@ -615,7 +615,7 @@ Importare il SQLite da Mappe offline → SpeedPack Italia, senza altre importazi
 
 Nessuna chiave per navigazione o Road DNA offline. Per i servizi facoltativi ottenere chiavi personali Geoapify/OpenTripMap dai rispettivi portali; nell'app menu API Road DNA, salvare e verificare. Non mettere chiavi o log sensibili nel repository. La ricerca online richiede rete e invia coordinate solo per la ricerca richiesta. Il meteo lungo percorso si carica in anteprima via rete: la mancanza di dati non significa assenza rischio.
 
-## 9. MN11, Home compatta e C7b.6.5 · debug ARM64
+## 9. MN12, Home compatta e C7b.6.5 · debug ARM64
 
 Usare il launcher globale già configurato con il checkout principale. Da PowerShell, anche fuori dal repository, basta il comando seguente.
 
@@ -632,9 +632,9 @@ Set-Location C:\MotoGPS\moto-gps-waveshare
 .\mn09.ps1 Stato
 ~~~
 
-**MN11 sperimentale, da verificare sul telefono.** Usare lo script nel
+**MN12 sperimentale, da verificare sul telefono.** Usare lo script nel
 checkout aggiornato. Conservare TAR, delta MN08c e MotoMap V4 installati.
-Controllare il suffisso MN11-C7b6.5 e attendere preflight MN11,
+Controllare il suffisso MN12-C7b6.5 e attendere preflight MN12,
 `mode=next_only` e `ready`. Controllare ora e processo. La versione debug
 ARM64 con -Mn06 sceglie Next automaticamente salvo marker V4. Avviare la
 diagnostica completa con Offload Parity disattivata e provare da fermo.
@@ -643,17 +643,24 @@ Stato mostra solo l'ultima richiesta. Nello ZIP i nomi restano
 `mn09/mn09.jsonl` e `mn09/mn09.previous.jsonl` per compatibilità.
 
 Per android e ble_context il controllo diretto confronta la cache con
-il lettore nativo, sulle prime due richieste e ogni decima per sorgente.
+il lettore nativo, sulle prime due letture completate, validate e non vuote, e ogni decima per sorgente.
 Verificare `direct_exact=true` sui campioni controllati, nessun campo
 `legacy_ms` e nessuna qualifica V4. Conservare il controllo
 `drawable_keys + zero_length_skipped = next_keys`. In caso di `selected=none`
-non è arrivato nuovo contesto. Un timeout, un errore del lettore o una
-discordanza bloccano Next. Una scena precedente può restare visibile.
-Se il preflight fallisce può rimanere un vecchio file. Non partire con
-contesto assente o bloccato. Esportare da fermo e ripristinare V4.
+non è arrivato nuovo contesto. In MN12 timeout e busy non bloccano
+Next da soli: una lettura tardiva termina senza essere cancellata e la
+richiesta successiva può ripartire. `request_id` associa il timeout a
+`late_completion`; `reuse_exact=true` indica una lettura già accettata,
+della stessa finestra e sorgente, vecchia al massimo 10 s. Su una finestra
+diversa può restare visibile soltanto la scena precedente. Un errore reale
+o una discordanza, anche tardivi, bloccano Next. Se il lettore resta
+occupato senza termine o il preflight fallisce, fermarsi in sicurezza,
+esportare e riavviare/ripristinare V4. Non partire con contesto assente
+o bloccato.
 
-**MN11 · prova facoltativa senza archivi attivi.** Da fermo salvare
-lo ZIP precedente. Avviare MN11 e attendere ready. Dal checkout aggiornato
+**MN11/MN12 · prova facoltativa senza archivi attivi.** Da fermo salvare
+lo ZIP precedente. Avviare MN12 e attendere ready. Se V4 è già isolata
+(v4_dir=false, v4_held=true), non ripetere Isola. Altrimenti, dal checkout aggiornato
 
 ~~~powershell
 Set-Location C:\MotoGPS\moto-gps-waveshare

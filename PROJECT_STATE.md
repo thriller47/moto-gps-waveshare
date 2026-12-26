@@ -2,10 +2,39 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**26/12/2026 · debug-gemini · C9.4.2 su 0a6aa50, integrazione valhalla in sospeso.**
-C9.4.1 provata dall'utente, spiagge ancora problematiche. C9.4.2 verificata
-su JVM host, nessuna build Android o CI. Prossimo passo, `moto-android debug-gemini -Mn06`
-e collaudo §9. MN11.1 resta aperto.
+**26/12/2026 · debug-gemini · MN12 su base MN11/C9.4.2, valhalla invariato.**
+MN12 verificato su JVM host, nessuna build Android/CI. Prossimo passo:
+`moto-android debug-gemini -Mn06`, collaudo §9 e ZIP dopo deviazioni.
+C9.4.2 resta da collaudare; MN11.1 resta aperto. C10.6 è un esperimento
+separato in attesa di audit, non integrato qui.
+
+## 26/12/2026 · MN12 recupero dopo timeout
+
+Nel test MN11 con V4 isolata, 158 letture riuscite; alla 159 il controllo
+diretto supera il limite di attesa (251,6 ms). Seguono 181 richieste
+bloccate fino alla fine; i due ricalcoli locali Valhalla riescono
+(114 e 92 ms). Il blocco permanente era quindi distinto dal routing.
+La causa della durata della lettura resta da identificare.
+
+MN12 conserva il limite di attesa di 250 ms, ma timeout e busy sono
+transitori. Una sola lettura nativa in volo tra android e ble_context,
+nessuna coda di richieste live e nessuna cancellazione JNI. Alla fine
+del lavoro la richiesta successiva può ripartire automaticamente.
+Una lettura tardiva non viene consegnata al vecchio chiamante; i controlli
+diretti restano sulle prime due letture completate e validate non vuote
+e ogni decima per sorgente. Errori reali, parità, archivi cambiati e
+guasti di logging restano bloccanti; nessun ripiego automatico su V4.
+Durante timeout/busy è riusabile soltanto un risultato già accettato
+della medesima sorgente e finestra esatta, di età massima 10 s.
+Diagnostica con request_id, late_completion, fase e tempi. Un JNI
+che non termina resta occupato: esportare e riavviare/ripristinare
+da fermo, non avviare un secondo lettore concorrente.
+
+JVM host: 31 controlli superati, inclusi 60 letture live simulate,
+ritardo cache e audit diretto, recupero, busy concorrente, discordanza
+tardiva bloccante, identità/freschezza della finestra e race del lease.
+Nessuna build Android o prova su dispositivo; V4 isolata reversibile,
+stessa cartella .mn11-packages. Nessun cambio a Valhalla, ESP32 o NLU.
 
 ## 26/12/2026 · C9.4.2 turismo diretto e preferenze meteo
 

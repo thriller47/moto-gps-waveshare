@@ -20,7 +20,7 @@ function Set-Mn11Packages([string]$Operation) {
     $package='com.motogps.android'
     if ($Operation -eq 'Isola') {
         $info=Invoke-Mn09Adb @('shell','dumpsys','package',$package)
-        if (-not ($info -match 'versionName=.*-MN11-')) { throw 'Installare MN11 con -Mn06.' }
+        if (-not ($info -match 'versionName=.*-MN1[12]-')) { throw 'Installare MN11 o MN12 con -Mn06.' }
         $files=Invoke-Mn09Adb @('shell','ls','-1',$root)
         if ($files -contains 'mn09-v4' -or $files -contains 'mn08-shadow.disabled') { throw 'Next disabilitato.' }
         $header=Invoke-Mn09Adb @('shell','head','-n','2',$log)
@@ -28,8 +28,8 @@ function Set-Mn11Packages([string]$Operation) {
         $pre=$header[0] | ConvertFrom-Json
         $ready=$header[1] | ConvertFrom-Json
         $proc=Invoke-Mn09Adb @('shell','pidof',$package)
-        if ($pre.version -ne 'MN11' -or $pre.mode -ne 'next_only' -or $ready.event -ne 'ready' -or
-            ([string]$proc -split '\s+') -notcontains [string]$pre.pid) { throw 'Avviare MN11 e attendere ready.' }
+        if ($pre.version -notin @('MN11','MN12') -or $pre.mode -ne 'next_only' -or $ready.event -ne 'ready' -or
+            ([string]$proc -split '\s+') -notcontains [string]$pre.pid) { throw 'Avviare MN11/MN12 e attendere ready.' }
     }
     Invoke-Mn09Adb @('shell','run-as',$package,'id')
     Invoke-Mn09Adb @('shell','am','force-stop',$package)
@@ -73,7 +73,7 @@ switch ($Azione) {
     'Ripristina' { Set-Mn11Packages 'Ripristina' }
     'V4' {
         $info=Invoke-Mn09Adb @('shell','dumpsys','package','com.motogps.android')
-        if ($info -match 'versionName=.*-MN11-') {
+        if ($info -match 'versionName=.*-MN1[12]-') {
             Invoke-Mn09Adb @('shell','run-as','com.motogps.android','test','!','-e','files/.mn11-packages')
         }
         Invoke-Mn09Adb @('shell','mkdir','-p',$root)
@@ -105,11 +105,11 @@ switch ($Azione) {
         if ($files -notcontains 'mn09.jsonl') { Write-Host 'Nessun log Next. Verificare avvio e preflight.'; return }
         $first=@(Invoke-Mn09Adb @('shell','head','-n','2',$log))
         $first
-        if ($info -match 'versionName=.*MN1[01]') {
+        if ($info -match 'versionName=.*MN1[012]') {
             if ($first.Count -lt 2) { Write-Warning 'Preflight incompleto.'; return }
             $start=$first[0] | ConvertFrom-Json
             $ready=$first[1] | ConvertFrom-Json
-            if ($start.version -notin @('MN10','MN11') -or $start.mode -ne 'next_only' -or $ready.event -ne 'ready') {
+            if ($start.version -notin @('MN10','MN11','MN12') -or $start.mode -ne 'next_only' -or $ready.event -ne 'ready') {
                 Write-Warning 'Sessione Next non confermata. Attendere il preflight e riprovare.'
                 return
             }
@@ -124,6 +124,9 @@ switch ($Azione) {
         if ($obj.event -eq 'sample') {
             if ($obj.blocked) { Write-Warning 'Next bloccato. Salvare lo ZIP e ripristinare V4 da fermo.' }
             Write-Host "Ultima richiesta registrata: $($obj.source) -> $($obj.selected) ($($obj.reason))"
+        } elseif ($obj.event -eq 'late_completion') {
+            if ($obj.blocked) { Write-Warning 'Next bloccato dopo una lettura tardiva. Salvare lo ZIP e ripristinare V4 da fermo.' }
+            Write-Host "Ultima lettura tardiva: $($obj.source) ($($obj.reason)), request_id=$($obj.request_id)"
         } else { Write-Host "Ultimo evento: $($obj.event)" }
         Write-Host 'Controllare started_ms e orario del telefono. ready indica solo preflight superato.'
     }
