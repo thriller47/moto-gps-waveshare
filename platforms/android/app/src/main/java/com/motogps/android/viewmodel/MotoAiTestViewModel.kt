@@ -120,6 +120,10 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     private val appContext = context.applicationContext
     private val speechRecognizer = MotoSpeechRecognizerHelper(appContext)
     private val nlu = MotoNluEngine(appContext)
+    private val c1062Shadow = com.motogps.android.ai.C1062Shadow(appContext)
+
+    internal fun bindShadowPreferences(value: StateFlow<com.motogps.android.routing.RoutePreferences>) =
+        c1062Shadow.setPreferencesSource { value.value }
 
     private var generationJob: Job? = null
     private var audioRecordingJob: Job? = null
@@ -191,6 +195,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         if (s.c7Enabled == enabled || s.isRecordingAudio || s.isGenerating ||
             voiceFlowJob?.isActive == true || generationJob?.isActive == true ||
             dnaPreviewJob?.isActive == true || weatherCheckJob?.isActive == true) return
+        if (enabled) c1062Shadow.invalidate() else c1062Shadow.close()
         enginePrefs.edit().putBoolean("c7_enabled", enabled).apply()
         _uiState.value = MotoAiTestUiState(c7Enabled = enabled)
         refreshModelAvailability()
@@ -239,6 +244,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     fun initializeModel() = refreshModelAvailability()
 
     fun resetSession() {
+        c1062Shadow.invalidate()
         cancelAudioRecording()
         voiceFlowJob?.cancel()
         weatherCheckJob?.cancel()
@@ -308,6 +314,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     private fun cancelActiveWorkForNewRecording(): Pair<Job?, Job?> {
+        c1062Shadow.invalidate()
         val previousAudioJob = audioRecordingJob
         val previousVoiceJob = voiceFlowJob
         audioRecordingJob = null
@@ -411,6 +418,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     fun dismissVoiceSheet() {
+        c1062Shadow.invalidate()
         cancelAudioRecording()
         voiceFlowJob?.cancel()
         voiceFlowJob = null
@@ -969,6 +977,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             }
         }
         val c7 = _uiState.value.c7Enabled
+        val shadow = if (c7) runCatching { c1062Shadow.begin(text, contextual) }.getOrNull() else null
         _uiState.update { it.copy(voicePhase=AiVoicePhase.PLANNING,isGenerating=true,lastInputWasAudio=isAudio,
             placeOptions=emptyList(),selectedPlaces=chosen,placeQuery="",
             recognizedText=text,rawSttTranscript=rawAudio,parsedIntent=null,c7RouteContext=null,c7ProfileChange = null, touristZone = null,contextualCommand=null,
@@ -983,7 +992,11 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 // Explicit editor context: never reinterpret an unsupported
                 // edit as a fresh V7.2 navigation request.
                 val command = if(c7) {
-                    val edit = C7Runtime.edit(text)
+                    val edit = try { C7Runtime.edit(text) } catch (e: IllegalArgumentException) {
+                        runCatching { shadow?.editorRefusal() }
+                        throw e
+                    }
+                    runCatching { shadow?.editor(edit) }
                     if (edit is ContextualRouteCommand.FindStop) {
                         val spec = C7AndroidBridge.proposal(C7Runtime.normalizedInput(text),true) as C7AndroidBridge.Proposal.EditStop
                         ContextualRouteCommand.FindStop(stopMemory.read(edit.request.kind).applyTo(edit.request,spec.request.explicitBudget))
@@ -1003,6 +1016,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             if (c7) {
                 val change = com.motogps.android.ai.C7ProfilePolicy.parse(text)
                 if (change != null) {
+                    runCatching { shadow?.profile(change) }
                     _uiState.update { it.copy(c7ProfileChange=change,voicePhase=AiVoicePhase.READY,
                         isGenerating=false,jsonValid=true,statusMessage="Conferma il nuovo profilo predefinito",
                         streamedOutput=JSONObject().put("engine","C7").put("profile_change",change.summary()).withStt().toString(2)) }
@@ -1012,6 +1026,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             if (c7) {
                 val search = com.motogps.android.ai.C7TouristSearch.parse(text)
                 if (search != null) {
+                    runCatching { shadow?.tourist(search) }
                     val center = search.town?.let { query ->
                         chosen[query] ?: withContext(Dispatchers.IO) {
                             val options = OfflinePhotonPlaceSearch.exactC7Options(appContext, query)
@@ -1045,6 +1060,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                             streetConflict = { town, street ->
                                 OfflinePhotonPlaceSearch.c7StreetConflict(appContext,town,street)
                             })
+                        runCatching { shadow?.route(proposal) }
                         val candidate = when(proposal) {
                             is C7AndroidBridge.Proposal.Route -> { explicitPreferences=proposal.explicitPreferences; proposal.intent }
                             is C7AndroidBridge.Proposal.RouteWithStop -> {
@@ -1115,9 +1131,11 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 streamedOutput=debug,statusMessage="${if(c7) "C7" else "BERTino"} · $elapsed ms · verifica anteprima") }
             refreshPreviewEnrichmentAsync(intent)
         } catch(e: CancellationException) {
+            runCatching { shadow?.cancel() }
             _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.IDLE,parsedIntent=null,c7RouteContext=null,c7ProfileChange=null,touristZone=null) }
             throw e
         } catch(t: Throwable) {
+            runCatching { shadow?.unavailable() }
             _uiState.update { it.copy(isGenerating=false,voicePhase=AiVoicePhase.ERROR,parsedIntent=null,c7RouteContext=null,c7ProfileChange = null, touristZone = null,jsonValid=false,
                 placeOptions=(t as? ChoosePlace)?.choices.orEmpty(), placeQuery=(t as? ChoosePlace)?.query.orEmpty(),
                 streamedOutput=if (c7 && isAudio) JSONObject().put("engine","C7").put("transcript",text)
@@ -1127,6 +1145,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     fun cancelInference() {
+        c1062Shadow.invalidate()
         voiceFlowJob?.cancel()
         generationJob?.cancel()
         dnaPreviewJob?.cancel()
@@ -1146,6 +1165,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     override fun onCleared() {
+        c1062Shadow.close()
         cancelAudioRecording()
         voiceFlowJob?.cancel()
         weatherCheckJob?.cancel()

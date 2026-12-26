@@ -1,5 +1,14 @@
 # Moto Chat GPS — Roadmap operativa
 
+## Shadow 1 · C10.6.2 (26/12/2026)
+
+- [x] GO Motolab per sola osservazione, non attivazione operativa; candidato JVM mantenuto, contatore GPS/centro legacy.
+- [x] Adapter debug OFF per default, release inerte, C7 unico operativo durante la prova. Confronto typed in memoria, nessuna ricerca aggiuntiva, coda comandi assente.
+- [x] Regressione catalogo/lift C10.6.2 e cinque test semantici host; istruzioni §9.
+- [ ] Build/test Android locale e verifica OFF vs CRF vs HYBRID da fermo; C7 invariato. Raccogliere 40–60 richieste quotidiane, anche servizi/turismo presso località, profili, soste, indirizzi, tappe e giri.
+- [ ] Analisi indipendente della latenza cold/warm, PSS, divergenze, conflitti GPS, unresolved e cancellazioni. Confrontare CRF/ibrido sullo stesso input.
+- [ ] Solo dopo prova da fermo positiva: breve prova stradale monitorando fluidità, BLE, standby, MN12. Nessuna promozione automatica.
+
 ## MN12 · recupero lettore Next del 26/12/2026
 
 - [x] Timeout e busy recuperabili; lettore esclusivo fino al termine effettivo, nessuna coda o cancellazione JNI. Riutilizzo limitato alla stessa finestra fresca.

@@ -1,6 +1,6 @@
 # Moto Chat GPS — Manuale operativo
 
-**Aggiornato:** 22 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Stabile:** valhalla · **Esperimento corrente:** debug-gemini.
+**Aggiornato:** 26 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Stabile:** valhalla · **Esperimento corrente:** debug-gemini.
 
 Guida pratica per ricreare gli ambienti su un PC nuovo, aggiornare i checkout, compilare, installare, generare i dati offline e raccogliere diagnostica. Per decisioni, risultati e collaudi consultare [PROJECT_STATE.md](../PROJECT_STATE.md) e [ROADMAP.md](ROADMAP.md). Le procedure di laboratorio stanno in [MOTOMAP_NEXT.md](MOTOMAP_NEXT.md), [VALHALLA_NEXT.md](VALHALLA_NEXT.md), [ANDROID_RENDER_OFFLOAD.md](ANDROID_RENDER_OFFLOAD.md) e [ESP32_E0_BASELINE.md](ESP32_E0_BASELINE.md). Il [manuale precedente integrale (19/12)](https://github.com/thriller47/moto-gps-waveshare/blob/591df2864995cd8fcd8e37cc89347b5edfff65e9/docs/MANUALE_OPERATIVO.md) conserva i comandi e i risultati storici rimossi da questa guida.
 
@@ -792,6 +792,77 @@ Il suffisso della build resta invariato. Controllare il commit installato dal la
 - «Andiamo a Pinerolo passando prima da Saluzzo e poi da Busca» deve conservare entrambe le tappe in ordine.
 - «Usa il profilo touring moto» propone il cambio di profilo. Confermare solo se desiderato.
 - «Portami a Torino evitando» deve chiedere cosa evitare. Per saltare una tappa usare «salta la prossima tappa» nell'editor.
+
+### Shadow 1 C10.6.2 — sola osservazione (debug)
+
+Dopo l'aggiornamento con `moto-android debug-gemini -Mn06`, avviare l'app
+almeno una volta, selezionare **C7** e provare da fermo. Nessun cambio
+di mappe, pacchetti o firmware. Senza marker la shadow è OFF; la release
+è sempre inerte. Per attivarla usare PowerShell con il telefono collegato:
+
+~~~powershell
+$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
+& $adb devices
+$serial = "R5CXA3SF4QT"  # sostituire se diverso
+$pkg = "com.motogps.android"
+
+# CRF: C10.6.2 senza BERTino; operativamente sempre C7
+& $adb -s $serial shell am force-stop $pkg
+& $adb -s $serial shell "run-as $pkg sh -c 'echo crf > files/c1062-shadow.mode'"
+~~~
+
+Riaprire l'app normalmente. Per il confronto ibrido sulla stessa frase:
+
+~~~powershell
+& $adb -s $serial shell am force-stop $pkg
+& $adb -s $serial shell "run-as $pkg sh -c 'echo hybrid > files/c1062-shadow.mode'"
+~~~
+
+Riaprire l'app, mantenere C7. Il primo comando può caricare e verificare
+V7.2, senza bloccare C7: in caso di budget superato rimane un dato cold,
+non una decisione valida. Il budget 3 s è cooperativo, non interrompe
+un'inferenza nativa in corso; una nuova richiesta può essere saltata se
+il worker è occupato. Non cambiare motore durante la prova.
+Sempre da fermo, per tornare OFF:
+
+~~~powershell
+& $adb -s $serial shell am force-stop $pkg
+& $adb -s $serial shell run-as $pkg rm -f files/c1062-shadow.mode
+~~~
+
+Riaprire l'app. Il marker viene letto all'avvio, non dalla schermata.
+Non disinstallare l'app o cancellare dati. Il force-stop interrompe la
+navigazione: usare questi comandi solo a moto ferma e navigazione terminata.
+
+Prova: prima 5–10 richieste di controllo OFF, poi 15–20 CRF e 25–40
+HYBRID. Frasi normali, non casi linguistici artificiosi; es. «andiamo a
+Torino», «andiamo a Torino passando da Alba», «cerca un bar vicino a
+Fossano», «cerca un museo a Torino», «cerca un distributore in zona»,
+«portami in via Roma a Cuneo», «andiamo ad Alba fermandoci per un caffè
+a Fossano», «giro ad anello di due ore». Verificare che l'app mostri sempre
+la decisione C7. Attendere qualche secondo tra utteranze per la fase
+hybrid, senza confermare percorsi sbagliati. Aggiungere comandi in editor
+solo se normalmente utilizzati.
+
+Per leggere le sole righe dell'osservatore (es. dopo ogni modalità):
+
+~~~powershell
+& $adb -s $serial shell run-as $pkg cat files/diagnostics/previous.log 2>$null |
+    Select-String "C1062Shadow" | Out-File -Encoding utf8 .\C1062-shadow.txt
+& $adb -s $serial shell run-as $pkg cat files/diagnostics/current.log |
+    Select-String "C1062Shadow" | Out-File -Append -Encoding utf8 .\C1062-shadow.txt
+~~~
+
+Rinominare il file per ogni sessione. Le righe contengono sample anonimo,
+mode, crf_ms, hybrid_ms, bert_ms, cold, PSS prima/dopo, compare, ablation,
+gps_conflict, chiarimenti, timeout, errori, busy, baseline_unavailable e cancellazioni.
+`unresolved` indica evidenza geografica non disponibile; non è errore
+di comprensione. `equal` indica parità di proposta, non prova del luogo
+o della correttezza di entrambi gli interpreti. Nessun testo personale,
+nome luogo, coordinate o risultato viene aggiunto dalla shadow.
+PSS è dell'intero processo, non misura isolata del modello. Lo ZIP
+diagnostico ordinario resta distinto e può contenere dati consueti.
+Non promuovere C10.6.2 operativo in base a questa sola prova.
 
 ## 10. Simulatore LVGL/WASM in WSL
 

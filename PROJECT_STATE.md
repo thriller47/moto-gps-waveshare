@@ -2,12 +2,44 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**26/12/2026 · debug-gemini · MN12 su base MN11/C9.4.2, valhalla invariato.**
-MN12 verificato su JVM host; prima build locale utente: 677/678 test,
-bloccata dal contratto meteo C9.2 obsoleto. Corretto solo il test (JVM host).
-Prossimo passo: `moto-android debug-gemini -Mn06`, poi collaudo §9 e ZIP.
-C9.4.2 resta da collaudare; MN11.1 resta aperto. C10.6 è un esperimento
-separato in attesa di audit, non integrato qui.
+**26/12/2026 · debug-gemini · Shadow 1 C10.6.2 + MN12/C9.4.2, valhalla invariato.**
+Motolab: GO per sola osservazione Android, non per l'uso operativo.
+Shadow debug OFF per default; C7 resta l'unico interprete operativo durante la prova.
+MN12 verificato su JVM host; prima build locale utente 677/678, test C9.2
+allineato a C9.4.2 nel commit precedente. Build Android da ripetere.
+Prossimo passo: `moto-android debug-gemini -Mn06`, prova da fermo §9
+(OFF, CRF, HYBRID) e log C1062Shadow; poi collaudo MN12 e ZIP.
+C9.4.2 resta da collaudare; MN11.1 resta aperto. Nessuna promozione del candidato.
+
+## 26/12/2026 · Shadow 1 C10.6.2 (base daef50e)
+
+Candidato congelato C10.6.2, con il solo hook contatore del conflitto
+GPS vs centro concreto legacy richiesto da Motolab (decisione invariata).
+Sorgenti candidato in src/debug, stub in release. Il marker privato
+`files/c1062-shadow.mode` è letto all'avvio, valori crf/hybrid, OFF se
+assente o invalido. C7 deve essere selezionato: BERTino operativo non
+viene osservato; lasciando C7 l'osservatore si chiude fino al riavvio.
+La modalità hybrid misura sia C10.6.2 senza neurale sia con V7.2 INT8
+sulla stessa trascrizione scelta da C7. Nessun campo shadow raggiunge
+l'UI, il router, il geocoder, la memoria soste, l'editor o il BLE.
+Snapshot preferenze predefinite al comando, proposta C7 catturata prima
+della risoluzione/arricchimento successivi e prima della memoria soste.
+Il confronto riguarda proposte, non correttezza geografica o risultati
+di ricerca; riusa la proposta effettiva per lo stesso testo. Per
+riparsing diverso, lookup indisponibili -> unresolved, senza I/O geografico.
+Una esecuzione in volo, nessuna coda di comandi, invalidazione su nuovo
+comando/annullamento/chiusura; 3 s budget cooperativo, non timeout JNI
+forzato. Primo caricamento può eccedere; misurare cold e warm separati.
+Errori del neurale disattivano la parte hybrid per la sessione; errore
+fatale disattiva shadow. Non si può intercettare una terminazione nativa.
+Log C1062Shadow solo etichette, contatori, durate e PSS del processo,
+nessun testo, coordinate, risultato, eccezione o nome luogo introdotto
+dall'osservatore. Diagnostica ordinaria invariata. ONNX mantiene il normale
+gate fixture sintetico e la cache del modello.
+JVM host: 2.860 valutazioni catalogo, 70 lift, 18 controlli focalizzati,
+5 nuovi test semantici dell'adapter, più smoke OFF/marker invalido/CRF
+senza log di input (stub Android). Nessuna build Android
+o prova su telefono in questa sede. Nessun merge, CI o cambio MN12.
 
 ## 26/12/2026 · allineamento test C9.2 a C9.4.2 (base MN12 6d6dfbd)
 

@@ -389,6 +389,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             }
         })
 
+        aiTestViewModel.bindShadowPreferences(viewModel.defaultRoutePreferences)
         setContent {
             var coffeeTimeoutMinutes by remember {
                 mutableStateOf(bleManager.getCoffeeTimeoutMinutes())
