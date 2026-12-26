@@ -4057,6 +4057,10 @@ fun NavigationScreen(
                                         Text("Durata stimata superiore al limite richiesto di ${option.aiMaxDurationMin} min (senza soste).",
                                             style = MaterialTheme.typography.bodySmall, color = MotoChatColors.Warning)
                                     }
+                                    option.aiWeatherNotice?.let { notice ->
+                                        Text(notice, style = MaterialTheme.typography.bodySmall,
+                                            color = if (option.aiWeatherCaution) MotoChatColors.Warning else MotoChatColors.TextMuted)
+                                    }
                                     val metrics = option.explorerMetrics
                                     if (metrics != null) {
                                         Text("MotoScore indicativo: ${metrics.score}/100",

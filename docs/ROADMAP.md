@@ -1,5 +1,12 @@
 # Moto Chat GPS — Roadmap operativa
 
+## Shadow 1.4 · Explorer con meteo (26/12/2026)
+
+- [x] Anello libero C7 con meteo via Explorer senza tappe DNA imposte; direzione esplicita o quattro settori, budget routing invariato.
+- [x] Confronto finalisti su campioni reali agli ETA; dati incompleti non classificati favorevoli, avviso per opzione.
+- [ ] Gradle e telefono: anello meteo libero, verso est/ovest, assenza rete, anello normale e vincolato, ZIP marker 1.4.
+- [ ] BERTino Mini M1 dopo collaudo; nessuna promozione C10.6.2.
+
 ## Shadow 1.3 · ordine naturale e tappe adiacenti (26/12/2026)
 
 - [x] Accettare durata/distanza prima o dopo direzione cardinale.

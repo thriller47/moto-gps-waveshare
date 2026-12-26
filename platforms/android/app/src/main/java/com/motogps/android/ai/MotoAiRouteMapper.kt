@@ -785,13 +785,18 @@ object MotoAiRouteMapper {
         intent.isRoundTrip && intent.waypoints.isEmpty() && intent.destination.isNullOrBlank()
 
     /** Free circular query: Explorer should rank real loops; no guessed
-     * road or tourist POI is elevated to an obligatory stop. Explicit POI,
-     * weather, hairpins or waypoints keep the existing constrained pipeline. */
+     * road or tourist POI is elevated to an obligatory stop. Weather-only
+     * loops use isWeatherExplorerRequest; explicit POI, hairpins or waypoints
+     * retain the existing constrained pipeline. */
     fun isFreeExplorerRequest(intent: AiRouteIntent): Boolean =
         isExploratoryRequest(intent) && intent.poiCategory == null &&
             intent.poiStopLocation == null && !intent.serviceAlongRoute &&
             intent.touristCategories.isEmpty() && !intent.preferHairpins &&
             !intent.avoidBadWeather
+
+    /** Weather is a ranking criterion for a free loop, not an obligatory DNA stop. */
+    fun isWeatherExplorerRequest(intent: AiRouteIntent): Boolean =
+        intent.avoidBadWeather && isFreeExplorerRequest(intent.copy(avoidBadWeather = false))
 
     /**
      * Resolves everyday service POIs (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`) directly

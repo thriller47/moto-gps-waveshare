@@ -102,7 +102,9 @@ data class RouteOption(
     val rawRouteJson: JSONObject,
     val explorerStops: List<PlaceSearchResult>? = null,
     val explorerMetrics: ExplorerMetrics? = null,
-    val aiMaxDurationMin: Int? = null
+    val aiMaxDurationMin: Int? = null,
+    val aiWeatherNotice: String? = null,
+    val aiWeatherCaution: Boolean = false
 ) {
     val exceedsAiDuration: Boolean get() = aiMaxDurationMin?.let { durationSeconds > it * 60L } ?: false
 }
@@ -2478,7 +2480,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     private fun previewRoadDnaExplorerInternal(distanceKm: Int, orientationDegrees: Int, profile: ExplorerProfile,
                                                useRoadIndex: Boolean, maxDurationMin: Int?,
-                                               voicePreferences: RoutePreferences? = null) {
+                                               voicePreferences: RoutePreferences? = null,
+                                               weatherRequested: Boolean = false,
+                                               wideDirections: Boolean = false) {
         if (_isNavigating.value || _isLoading.value || _isDownloadingMap.value) return
         val context = appContext ?: navigationMapsContext
         if (context == null || !OfflineValhallaRouter.hasTiles(context)) {
@@ -2497,7 +2501,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             return
         }
         val plans = try {
-            RoadDnaExplorer.stopPlans(lat, lon, distanceKm, orientationDegrees, mandatory)
+            RoadDnaExplorer.stopPlans(lat, lon, distanceKm, orientationDegrees, mandatory, wideDirections)
         } catch (e: IllegalArgumentException) {
             _errorMessage.value = "Parametri Explorer non validi: ${e.message}"
             return
@@ -2577,12 +2581,23 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     val near = candidates.filter {
                         kotlin.math.abs(it.first.distanceMeters / 1000.0 - distanceKm) <= distanceKm * 0.25
                     }.ifEmpty { candidates }
-                    for (candidate in near.sortedByDescending { it.first.explorerMetrics?.score ?: 0 }) {
+                    val byScore = near.sortedByDescending { it.first.explorerMetrics?.score ?: 0 }
+                    // Keep a representative of each available cardinal sector before filling
+                    // the shortlist by MotoScore. The first four base plans are cardinal.
+                    if (wideDirections) for (sector in 0..3) {
+                        val candidate = byScore.firstOrNull {
+                            val index = it.first.id.removePrefix("explorer-").toIntOrNull()
+                            index != null && index < plans.size && index % 4 == sector
+                        } ?: continue
+                        if (shortlist.none { RoadDnaExplorer.similarity(it.second, candidate.second) >= RoadDnaExplorer.MAX_SIMILARITY })
+                            shortlist.add(candidate)
+                    }
+                    for (candidate in byScore) {
                         if (shortlist.none { RoadDnaExplorer.similarity(it.second, candidate.second) >= RoadDnaExplorer.MAX_SIMILARITY })
                             shortlist.add(candidate)
                         if (shortlist.size >= RoadDnaExplorer.FINALISTS) break
                     }
-                    shortlist.map { (option, footprint) ->
+                    val ranked = shortlist.map { (option, footprint) ->
                         currentCoroutineContext().ensureActive()
                         val tourism = try {
                             RoadDnaExplorer.touristCount(RoadDnaAnalysis.analyze(context, option), profile)
@@ -2596,8 +2611,35 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         DiagnosticLog.event("ROAD_DNA_EXPLORER_FINALIST",
                             "id=${option.id} score=${metrics.score} tourism=$tourism repeated=${metrics.repeatedPercent}")
                         option.copy(explorerMetrics = metrics)
-                    }.sortedByDescending { it.explorerMetrics?.score ?: 0 }.take(3)
-                        .mapIndexed { index, option -> option.copy(name = "Explorer ${profile.label} · ${index + 1}" +
+                    }.sortedByDescending { it.explorerMetrics?.score ?: 0 }
+                    val weatherRanked = if (weatherRequested && ranked.isNotEmpty()) {
+                        try {
+                            currentCoroutineContext().ensureActive()
+                            val weatherPlans = ranked.map { option ->
+                                ExplorerWeather.Plan(option.name, ExplorerWeather.sample(
+                                    RoadDnaAnalysis.geometry(option.rawRouteJson), option.durationSeconds,
+                                    minIntervals = 4))
+                            }
+                            val results = ExplorerWeather.rankLoopWeather(weatherPlans, lat to lon,
+                                System.currentTimeMillis() / 1000L) { points, epochs ->
+                                ExplorerWeather.fetchQuickReadings(points, epochs, timeoutMs = 3_000)
+                            }
+                            currentCoroutineContext().ensureActive()
+                            DiagnosticLog.event("ROAD_DNA_EXPLORER_WEATHER",
+                                "finalists=${ranked.size} known=${results.count { it.risk.riskLevel != ExplorerWeather.RiskLevel.UNKNOWN }} best=${results.firstOrNull()?.risk?.riskLevel ?: ExplorerWeather.RiskLevel.UNKNOWN}")
+                            results.map { result ->
+                                ranked[result.index].copy(aiWeatherNotice = result.notice,
+                                    aiWeatherCaution = result.risk.riskLevel != ExplorerWeather.RiskLevel.NONE)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            DiagnosticLog.event("ROAD_DNA_EXPLORER_WEATHER", "finalists=${ranked.size} known=0 outcome=unavailable")
+                            ranked.map { it.copy(aiWeatherNotice = "Meteo non verificato: previsioni non disponibili",
+                                aiWeatherCaution = true) }
+                        }
+                    } else ranked
+                    weatherRanked.take(3).mapIndexed { index, option -> option.copy(name = "Explorer ${profile.label} · ${index + 1}" +
                             if (option.explorerStops.orEmpty().any { it.displayArea == "DNA stradale" }) " · Mirato" else "") }
                 }
                 if (options.isEmpty()) throw IllegalStateException("Nessun anello trovato nel grafo locale")
@@ -2752,9 +2794,15 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 _searchResults.value = emptyList()
                 val offlineReady = OfflineValhallaRouter.hasTiles(context.applicationContext)
                 // Free C7 loops go through the existing bounded multi-candidate
-                // Explorer. Explicit stops and weather/tourism constraints continue
-                // through the existing mandatory-stop pipeline.
-                if (c7 != null && MotoAiRouteMapper.isFreeExplorerRequest(intent)) {
+                // Explorer. Explicit stops and tourism/hairpin constraints continue
+                // through the existing mandatory-stop pipeline. Free weather loops
+                // compare forecast samples along actual candidate geometry instead.
+                val weatherExplorer = c7 != null && MotoAiRouteMapper.isWeatherExplorerRequest(intent)
+                if (c7 != null && (MotoAiRouteMapper.isFreeExplorerRequest(intent) || weatherExplorer)) {
+                    if (weatherExplorer && !offlineReady) {
+                        failureChannel.value = "Il confronto meteo degli anelli richiede Valhalla offline. Installa il MotoPack."
+                        return
+                    }
                     if (!hasFirstFix) {
                         failureChannel.value = "Attendi un fix GPS valido per creare il tour circolare"
                         return
@@ -2770,12 +2818,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     val orientation = explicitOrientation ?: c7FreeLoopOrientationDegrees
                     if (explicitOrientation == null) c7FreeLoopOrientationDegrees = (orientation + 90) % 360
                     DiagnosticLog.event("AI_ROUTE_INTENT",
-                        "type=round_trip stops=0 km=${action.distanceKm} explorer=$offlineReady orientation=$orientation explicit_orientation=${explicitOrientation != null}")
+                        "type=round_trip stops=0 km=${action.distanceKm} explorer=$offlineReady orientation=$orientation explicit_orientation=${explicitOrientation != null} weather=$weatherExplorer")
                     sendAiBriefBleConfirmation("Giro ad anello ${action.distanceKm} km")
                     if (offlineReady) {
                         previewRoadDnaExplorerInternal(action.distanceKm,orientation,action.explorerProfile,
                             useRoadIndex = _roadIndexBytes.value > 0L,
-                            maxDurationMin = intent.maxDurationMin, voicePreferences = preferences)
+                            maxDurationMin = intent.maxDurationMin, voicePreferences = preferences,
+                            weatherRequested = weatherExplorer,
+                            wideDirections = weatherExplorer && explicitOrientation == null)
                     } else {
                         previewCircularTourInternal(action.distanceKm,orientation,intent.maxDurationMin)
                     }

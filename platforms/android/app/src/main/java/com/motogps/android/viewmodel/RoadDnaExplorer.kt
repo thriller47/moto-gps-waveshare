@@ -19,11 +19,16 @@ internal object RoadDnaExplorer {
     const val MAX_SIMILARITY = 0.75
 
     fun stopPlans(lat: Double, lon: Double, km: Int, orientation: Int,
-                  mandatory: List<PlaceSearchResult>): List<List<PlaceSearchResult>> {
+                  mandatory: List<PlaceSearchResult>, wideDirections: Boolean = false): List<List<PlaceSearchResult>> {
         require(km in 30..300 && orientation in 0..359)
         val coordinates = mandatory.map { it.latitude to it.longitude }
-        return listOf(0 to 0.8, 0 to 1.0, -35 to 0.8, 35 to 0.8,
-            -65 to 0.7, 65 to 0.7, -25 to 1.0, 25 to 1.0).take(MAX_ATTEMPTS)
+        val patterns = if (wideDirections && mandatory.isEmpty()) {
+            // Same routing budget, one candidate in every quadrant at each scale.
+            listOf(0, 90, 180, 270).map { it to 1.0 } +
+                listOf(0, 90, 180, 270).map { it to 0.8 }
+        } else listOf(0 to 0.8, 0 to 1.0, -35 to 0.8, 35 to 0.8,
+            -65 to 0.7, 65 to 0.7, -25 to 1.0, 25 to 1.0)
+        return patterns.take(MAX_ATTEMPTS)
             .map { (offset, scale) ->
                 CircularTourPlanner.planStops(lat, lon, (km * scale).roundToInt().coerceIn(30, 300),
                     (orientation + offset + 360) % 360, coordinates)

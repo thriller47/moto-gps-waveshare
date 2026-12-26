@@ -35,7 +35,7 @@ internal class C1062Shadow(context: Context) {
     private var modelReady = false
     private var hybridDisabled = false
 
-    init { if (mode != null) report("mode=$mode start revision=1.3") }
+    init { if (mode != null) report("mode=$mode start revision=1.4") }
 
     fun setPreferencesSource(value: () -> RoutePreferences) { if (mode != null) preferences = value }
     fun invalidate() { if (mode != null) generation.incrementAndGet() }

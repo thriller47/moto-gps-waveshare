@@ -270,6 +270,67 @@ internal object ExplorerWeather {
         return worstAssessment
     }
 
+    data class LoopWeatherRank(val index: Int, val risk: RiskAssessment, val maxProbability: Double?) {
+        val notice: String get() = when (risk.riskLevel) {
+            RiskLevel.NONE -> "Meteo campionato: nessuna criticità rilevata"
+            RiskLevel.UNKNOWN -> "Meteo non verificato: " + (risk.warningLabel ?: "dati incompleti")
+            else -> "Meteo campionato: " + (risk.warningLabel ?: "possibili criticità")
+        }
+    }
+
+    /**
+     * Compare at most six already-routable loops. Three interior route samples per
+     * loop, plus a shared departure/return location, fit one 19-point request.
+     * Each reading is selected at that route's estimated passage time.
+     * Ranking is worst sampled risk, then precipitation probability, then the
+     * incoming MotoScore order. Missing data never counts as benign conditions.
+     */
+    fun rankLoopWeather(
+        plans: List<Plan>, origin: Pair<Double, Double>, departure: Long,
+        fetch: (List<Pair<Double,Double>>, List<Long>) -> List<List<Reading?>>
+    ): List<LoopWeatherRank> {
+        require(plans.size <= 6)
+        if (plans.isEmpty()) return emptyList()
+        val points = mutableListOf(origin)
+        val times = linkedSetOf(departure)
+        val requests = plans.map { plan ->
+            val samples = plan.samples
+            if (samples.size < 5) emptyList() else {
+                val interior = listOf(1,2,3).map { part ->
+                    samples[(samples.lastIndex * part / 4.0).roundToInt()]
+                }
+                val checks = mutableListOf(0 to departure)
+                for (sample in interior) {
+                    val pointIndex = points.size
+                    points.add(sample.lat to sample.lon)
+                    val eta = departure + sample.elapsed
+                    times.add(eta)
+                    checks.add(pointIndex to eta)
+                }
+                val arrival = departure + samples.last().elapsed
+                times.add(arrival)
+                checks.add(0 to arrival)
+                checks
+            }
+        }
+        check(points.size <= MAX_POINTS)
+        val epochs = times.toList()
+        val timeIndices = epochs.withIndex().associate { it.value to it.index }
+        val readings = if (points.size > 1) fetch(points, epochs) else emptyList()
+        return requests.mapIndexed { index, checks ->
+            val routeReadings = checks.map { (point, eta) ->
+                readings.getOrNull(point)?.getOrNull(timeIndices.getValue(eta))
+            }
+            LoopWeatherRank(index, assessWindowRisk(routeReadings),
+                routeReadings.filterNotNull().maxOfOrNull { it.probability })
+        }.sortedWith(compareBy<LoopWeatherRank> { it.risk.riskLevel.rank }
+            .thenBy { it.risk.riskScore }
+            // Partial readings never favour an unverified route.
+            .thenBy { if (it.risk.riskLevel == RiskLevel.UNKNOWN) Double.POSITIVE_INFINITY
+                else it.maxProbability ?: Double.POSITIVE_INFINITY }
+            .thenBy { it.index })
+    }
+
     fun formatCompactPointSummary(label: String, reading: Reading?): String {
         if (reading == null) return "$label: n.d."
         val temp = reading.temperature.roundToInt()

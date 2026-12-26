@@ -2,17 +2,57 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**26/12/2026 · debug-gemini · Shadow 1.3 + MN12/C9.4.2, valhalla invariato.**
-Shadow 1.2 provata sul Samsung (utente): durata prima della direzione e
-tappe con congiunzioni OK. Direzione prima della durata e tappe adiacenti
-senza «e» non comprese. Shadow 1.3 accetta entrambi gli ordini e
-segmenta solo tappe di anelli espliciti con località Photon univoche.
+**26/12/2026 · debug-gemini · Shadow 1.4 + MN12/C9.4.2, valhalla invariato.**
+Utente: anello con bel tempo ripropone percorso ripetuto, anche direzionato.
+Shadow 1.4: anelli liberi C7 con solo vincolo meteo passano per Explorer,
+senza tappe DNA obbligatorie; direzione esplicita, altrimenti quattro settori.
+Confronto previsioni campionando geometrie effettive; avviso su dati
+mancanti/criticità. Richiede Valhalla offline, meteo esplicito solo.
 C7 operativo, osservatore OFF di default, pesi/candidato congelati.
-Verifiche JVM host nuove e regressioni; nessuna build Android/CI qui.
-Anello costiero (fix 1.2), MN12 strada e MN11.1 ancora da verificare.
-Prossimo: `moto-android debug-gemini -Mn06`, ripetere le quattro frasi
-del test utente, anello Ceriale e ZIP Shadow 1.3.
+Verifiche JVM host nuove e regressioni; Android/CI non eseguiti qui.
+Anello costiero, Shadow 1.3 sul telefono, MN12 strada e MN11.1 pendenti.
+Prossimo: `moto-android debug-gemini -Mn06`, confronto anelli meteo
+liberi e verso punti cardinali, poi ZIP Shadow 1.4.
 Nessun training, promozione o merge.
+
+## 26/12/2026 · Shadow 1.4 (base e5bb09e)
+
+Utente segnala «giro ad anello di 2 ore dove c'è bel tempo» con lo
+stesso giro ripetitivo, anche cambiando direzione. Causa nella logica:
+isFreeExplorerRequest escludeva avoidBadWeather e il preflight
+promuoveva eventuali punti RoadDNA/meteo e turistici a tappe obbligatorie;
+il planner a due tappe non applicava orientamento. Il meteo riguardava
+i punti DNA, non le geometrie complete.
+- Solo anelli liberi C7 con richiesta meteo: bypass selezione DNA
+  obbligatoria; uso di Explorer e preferenze conservate. Con direzione
+  esplicita, stessa ricerca orientata; senza, fino a 8 piani in 4 settori
+  (due scale), rappresentanti in shortlist quando disponibili e diversi
+  rispettando la fascia di distanza esistente. Targeted road index
+  invariato (fino a 4 piani in più), massimo 6 finalisti.
+- Un solo batch meteo esplicito Open-Meteo: massimo 19 punti, 3 campioni
+  interni per finalista più posizione comune partenza/ritorno, verifica
+  agli ETA stimati; compare peggior rischio campionato, probabilità
+  precipitazioni, poi ordine MotoScore. Non è verifica meteorologica
+  continua, previsione di fondo stradale o garanzia di sicurezza.
+  Dati mancanti -> UNKNOWN, non favorevoli. Se API non disponibile
+  rimane ordine MotoScore con avviso visibile per ogni opzione; nessun
+  tentativo online di routing aggiuntivo. Senza grafo offline, errore
+  esplicito invece di un tour presentato come verificato.
+  Timeout HTTP esistente 3 s connect/read, nessuna nuova query senza
+  richiesta meteo. Limiti durata esistenti, distanza indicativa.
+- C7: frase meteo prima della direzione cardinale, oltre alle forme con
+  meteo in coda, per loop liberi. Conservati campo avoidBadWeather e
+  preferenze. Percorsi con POI/tappe/tornanti/turismo espliciti e BERTino
+  operativo legacy invariati. Marker Shadow 1.4.
+- UI cartelle varianti: breve esito meteo per percorso, non impatta
+  schermata BLE, navigazione o rendering. Log ROAD_DNA_EXPLORER_WEATHER
+  solo contatori/livello, nessuna coordinata nuova nei log.
+
+Test host: 5 nuovi test parser, direzioni e ranking meteo simulato; 15 precedenti + smoke astensione; 128 C6/C7/B2; 448 replay audit C10.6.2 identici; 2860 catalogo + 70 lift + 18 mirati.
+Da provare sul telefono: direzioni, meteo reale, disconnessione API,
+durata richiesta e opzioni, regressione anello semplice/obbligatorio.
+Nessuna chiamata meteo reale durante i test; gli ETA sono stime.
+Gradle Android (nuovo test mapper) e CI non eseguiti.
 
 ## 26/12/2026 · Shadow 1.3 (base 64812dd)
 

@@ -780,7 +780,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             return
         }
         if (_uiState.value.parsedIntent != intent) return
-        val freeC7Explorer = _uiState.value.c7Enabled && MotoAiRouteMapper.isFreeExplorerRequest(intent)
+        val freeC7Explorer = _uiState.value.c7Enabled &&
+            (MotoAiRouteMapper.isFreeExplorerRequest(intent) || MotoAiRouteMapper.isWeatherExplorerRequest(intent))
         val needsDna = !freeC7Explorer && intent.hasRouteTarget && center != null && (
             MotoAiRouteMapper.isExploratoryRequest(intent) ||
                 intent.preferHairpins ||

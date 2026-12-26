@@ -23,7 +23,10 @@ internal object C7Runtime {
     private val way = Regex("""\bpassando (?:prima )?(?:dal|dallo|dalla|dalle|dagli|dai|dall) """)
     private val sequence = Regex("""^facciamo tappa (?:a|ad|in) ([\p{L} ]+) prima di arrivare (?:a|ad|in) ([\p{L} ]+)$""")
     // Only complete weather clauses. Keep the existing avoidBadWeather semantics.
-    private val goodWeather = Regex("""\b(?:(?:con (?:il )?|dove (?:c [eè]|fa|ci sia) |cercando (?:il )?)(?:bel tempo|tempo bello|buon tempo)|(?:evitando|evita|senza) (?:il )?maltempo|(?:evitando|evita|senza) (?:la )?pioggia|dove non piove)(?: e senza (?:il )?vento forte)?(?=$| (?:e )?(?:senza|con|evita|evitando|fermandoci|facendo|passando) )""")
+    private val goodWeather = Regex("""\b(?:(?:con (?:il )?|dove (?:c [eè]|fa|ci sia) |cercando (?:il )?)(?:bel tempo|tempo bello|buon tempo)|(?:evitando|evita|senza) (?:il )?maltempo|(?:evitando|evita|senza) (?:la )?pioggia|dove non piove)(?: e senza (?:il )?vento forte)?(?=$| (?:e )?(?:(?:senza|con|evita|evitando|fermandoci|facendo|passando) |verso (?:nord|est|sud|ovest)(?= |$)))""")
+    private val loopWeatherBeforeDirection = Regex(
+        """^(${C7Grammar.LOOP_DEFAULT}(?: (?:di|da) .+?)?) evita maltempo (verso (?:nord|est|sud|ovest)(?: (?:di|da) .+)?)(?:$)""")
+
     fun normalizedInput(text: String): String {
         if (text.length > 500) return ""
         val s = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC)
@@ -43,6 +46,7 @@ internal object C7Runtime {
                 "$1 di $3 $2")
             .replace(Regex("""(?:, *| )(?:con )?strade (?:molto )?guidate$"""), " con tante curve")
             .replace(goodWeather, "evita maltempo")
+            .replace(loopWeatherBeforeDirection, "$1 $2 evita maltempo")
             .replace(Regex("""\bcon belle curve(?= (?:e )?evita maltempo|$)"""), "con tante curve")
             .replace(way, "passando da ")
             .replace(Regex("""\b(e poi|poi) (?:da|per) """), "$1 ")
