@@ -1,5 +1,13 @@
 # Moto Chat GPS — Roadmap operativa
 
+## Shadow 1.2 · anelli vincolati e direzioni (26/12/2026)
+
+- [x] Shadow 1.1: 22 completati, 7 astensioni, nessun errore/disattivazione; 15 confronti hybrid pari, nessun lift dimostrato.
+- [x] Anello con una tappa: alternative sintetiche limitate dopo mismatch esatto, tappa obbligatoria invariata; con grafo locale retry offline.
+- [x] Direzioni cardinali semplici C7 → mapper → Explorer; marker 1.2 e confronto orientamento.
+- [ ] Gradle su PC e test utente: anello costiero (Ceriale), anelli direzionali, ripetizioni, POI; esportare ZIP. Non promuovere C10.6.2.
+- [ ] BERTino Mini M1: holdout congelato, corpus essenziale e confronto indipendente prima di ogni promozione.
+
 ## Shadow 1.1 · correzioni prova reale (26/12/2026)
 
 - [x] Analizzato ZIP Shadow 1: 41 CRF, 24 hybrid, 2 errori/15 successivi senza neurale. Rifiuto semantico separato da guasto.

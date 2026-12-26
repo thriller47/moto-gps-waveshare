@@ -793,7 +793,7 @@ Il suffisso della build resta invariato. Controllare il commit installato dal la
 - «Usa il profilo touring moto» propone il cambio di profilo. Confermare solo se desiderato.
 - «Portami a Torino evitando» deve chiedere cosa evitare. Per saltare una tappa usare «salta la prossima tappa» nell'editor.
 
-### Shadow 1.1 C10.6.2 — sola osservazione (debug)
+### Shadow 1.2 C10.6.2 — sola osservazione (debug)
 
 Dopo l'aggiornamento con `moto-android debug-gemini -Mn06`, avviare l'app
 almeno una volta, selezionare **C7** e provare da fermo. Nessun cambio
@@ -863,6 +863,20 @@ nome luogo, coordinate o risultato viene aggiunto dalla shadow.
 PSS è dell'intero processo, non misura isolata del modello. Lo ZIP
 diagnostico ordinario resta distinto e può contenere dati consueti.
 Non promuovere C10.6.2 operativo in base a questa sola prova.
+
+**Revisione 1.2 (26/12).** Stessi comandi marker e launcher. Attendere
+`C1062Shadow mode=hybrid start revision=1.2` prima di misurare.
+Da fermo provare «giro ad anello passando da Ceriale» e altre località
+costiere, «giro ad anello verso sud», «giro ad anello verso nord»,
+«giro ad anello di 100 km verso est senza autostrade» e anelli liberi.
+Controllare sulla mappa la conservazione della tappa, la chiusura del
+percorso e le preferenze. `CIRCULAR_TOUR_RETRY` segnala ri-generazione
+solo su mismatch della tappa automatica: massimo due alternative,
+`outcome=accepted` solo se Valhalla ha accettato il nuovo piano.
+`AI_ROUTE_INTENT` registra orientamento esplicito e Explorer.
+Ripetere i controlli POI, esportare entrambi i log e non mescolare
+metriche revisioni diverse. L'esito reale va confermato sul dispositivo;
+non rimuovere i dati offline né disattivare i controlli di accesso.
 
 **Revisione 1.1 (26/12).** Comandi marker invariati: dopo il launcher
 verificare in log `C1062Shadow mode=hybrid start revision=1.1`.

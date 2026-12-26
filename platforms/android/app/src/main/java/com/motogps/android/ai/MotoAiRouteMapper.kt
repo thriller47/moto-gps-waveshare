@@ -1293,6 +1293,10 @@ object MotoAiRouteMapper {
             intent.targetDistanceKm in CircularTourPlanner.MIN_DISTANCE_KM..CircularTourPlanner.MAX_DISTANCE_KM)) {
             "Distanza del giro non valida: scegli 30–300 km oppure una durata."
         }
+        require(intent.roundTripOrientationDegrees == null ||
+            (intent.isRoundTrip && intent.roundTripOrientationDegrees in setOf(0, 90, 180, 270))) {
+            "Orientamento del giro non valido."
+        }
         val preferences = toRoutePreferences(intent, basePreferences)
         val waypointQueries = intent.waypoints
             .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
@@ -1300,7 +1304,7 @@ object MotoAiRouteMapper {
             MappedAiRouteAction.CircularTourPlan(
                 preferences = preferences,
                 distanceKm = (intent.targetDistanceKm ?: estimateRoundTripDistanceKm(intent.maxDurationMin, intent.curvyLevel)),
-                orientationDegrees = 0,
+                orientationDegrees = intent.roundTripOrientationDegrees ?: 0,
                 explorerProfile = toExplorerProfile(intent.curvyLevel),
                 curvyLevel = intent.curvyLevel,
                 waypointQueries = waypointQueries

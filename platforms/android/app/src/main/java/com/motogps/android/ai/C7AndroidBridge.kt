@@ -81,7 +81,8 @@ internal object C7AndroidBridge {
             avoidBadWeather=p["avoid_bad_weather"] as? Boolean?:false,
             transcript=text,rawSttTranscript=text,poiCategory=poi,
             targetDistanceKm=(d["target"] as? Int).takeIf{d["target_unit"]=="km"},
-            nearbyNamedAnchor=kind=="service_near_anchor")
+            nearbyNamedAnchor=kind=="service_near_anchor",
+            roundTripOrientationDegrees=d["orientation"] as? Int)
         val explicit=p.keys.filterIsInstance<String>().toSet()
         return if(srv==null)Proposal.Route(intent,explicit) else Proposal.RouteWithStop(intent,srv,explicit)
     }

@@ -258,6 +258,19 @@ internal object C7Parser {
         full(G.POI_REQUEST+" (?:a|ad|in) @d@",s)?.let{need(p.isEmpty()&&cat(it)!="viewpoint"&&d.size==1,"destination_service_preferences");return kind("service_at_destination","category" to cat(it),"destination" to d.single())}
         if(full(G.EDIT_ADD+"@w@|"+G.EDIT_SUFFIX+"@w@ (?:come tappa|tra le tappe)",s)!=null){need(p.isEmpty()&&w.size==1,"edit_preferences");return kind("add_place","place" to w.single())}
         if(full("(?:"+G.EDIT_REPLACE+")@d@",s)!=null){need(p.isEmpty()&&d.size==1,"edit_preferences");return kind("replace_destination","destination" to d.single())}
+        // Cardinal orientation is a tour parameter, not a place to geocode.
+        full(G.LOOP_DEFAULT+"(?: (?:di|da) (.+?))? verso (nord|est|sud|ovest)",s)?.let {
+            need(empty,"loop_unexpected_place")
+            val bearing=mapOf("nord" to 0,"est" to 90,"sud" to 180,"ovest" to 270).getValue(it.groupValues[2])
+            val quantityText=it.groupValues[1]
+            val fields=kind("round_trip","waypoints" to w,"preferences" to p,"orientation" to bearing).toMutableMap()
+            if(quantityText.isNotEmpty()){
+                val q=quantity(quantityText)?:throw Rejected("loop_target")
+                need(q.second in (if(q.first=="km")30..300 else 30..480),"loop_range")
+                fields["target_unit"]=q.first;fields["target"]=q.second
+            }
+            return fields
+        }
         full(G.LOOP+"(.+?)(?: ("+G.WAY_CHAIN+"))?",s)?.let{
             val q=quantity(it.groupValues[1])?:throw Rejected("loop_target")
             need(q.second in (if(q.first=="km")30..300 else 30..480),"loop_range")

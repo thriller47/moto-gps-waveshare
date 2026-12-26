@@ -35,7 +35,7 @@ internal class C1062Shadow(context: Context) {
     private var modelReady = false
     private var hybridDisabled = false
 
-    init { if (mode != null) report("mode=$mode start revision=1.1") }
+    init { if (mode != null) report("mode=$mode start revision=1.2") }
 
     fun setPreferencesSource(value: () -> RoutePreferences) { if (mode != null) preferences = value }
     fun invalidate() { if (mode != null) generation.incrementAndGet() }
@@ -192,6 +192,7 @@ internal object C1062ShadowComparison {
         put("dest",literal(i.destination) ?: JSONObject.NULL)
         put("wp",JSONArray(i.waypoints.map(::literal)))
         put("stop",literal(i.poiStopLocation) ?: JSONObject.NULL)
+        i.roundTripOrientationDegrees?.let { put("orientation",it) }
     }
     private fun preferenceFields(p: RoutePreferences) = JSONObject()
         .put("style",p.style.name).put("avoidHighways",p.avoidHighways)

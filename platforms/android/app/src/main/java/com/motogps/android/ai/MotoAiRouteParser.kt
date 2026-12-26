@@ -27,7 +27,9 @@ data class AiRouteIntent(
     val noAction: Boolean = false,
     /** Explicit indicative road-loop distance; never interpreted as minutes. */
     val targetDistanceKm: Int? = null,
-    val nearbyNamedAnchor: Boolean = false
+    val nearbyNamedAnchor: Boolean = false,
+    /** Geographic centre bearing of an explicitly oriented circular request. */
+    val roundTripOrientationDegrees: Int? = null
 ) {
     val hasRouteTarget: Boolean
         get() = !noAction && (isRoundTrip || !destination.isNullOrBlank() || poiCategory != null)

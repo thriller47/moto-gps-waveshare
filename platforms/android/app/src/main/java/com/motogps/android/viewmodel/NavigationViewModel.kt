@@ -2457,7 +2457,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             DiagnosticLog.event("CIRCULAR_TOUR",
                 "requested_km=$distanceKm orientation=$orientationDegrees " +
                     "mandatory=${mandatory.size} automatic=${stops.size - mandatory.size}")
-            previewRouteInternal(start, maxDurationMin)
+            val alternatives = CircularTourPlanner.singleStopAlternatives(
+                lat, lon, distanceKm, orientationDegrees, coordinates).map { points ->
+                points.mapIndexed { index, point ->
+                    mandatory.getOrNull(index) ?: PlaceSearchResult(
+                        "Tappa automatica ${index + 1}", "", "Tour automatico", point.first, point.second)
+                }
+            }
+            previewRouteInternal(start, maxDurationMin, alternatives)
         } catch (e: IllegalArgumentException) {
             _errorMessage.value = "Tour circolare non valido: ${e.message}"
         }
@@ -2759,10 +2766,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     _circularMandatoryStops.value = emptyList()
                     // Rotate the centre of the candidate set for successive requests,
                     // while Explorer still compares geometry, distance and repetition.
-                    val orientation = c7FreeLoopOrientationDegrees
-                    c7FreeLoopOrientationDegrees = (orientation + 90) % 360
+                    val explicitOrientation = intent.roundTripOrientationDegrees
+                    val orientation = explicitOrientation ?: c7FreeLoopOrientationDegrees
+                    if (explicitOrientation == null) c7FreeLoopOrientationDegrees = (orientation + 90) % 360
                     DiagnosticLog.event("AI_ROUTE_INTENT",
-                        "type=round_trip stops=0 km=${action.distanceKm} explorer=$offlineReady orientation=$orientation")
+                        "type=round_trip stops=0 km=${action.distanceKm} explorer=$offlineReady orientation=$orientation explicit_orientation=${explicitOrientation != null}")
                     sendAiBriefBleConfirmation("Giro ad anello ${action.distanceKm} km")
                     if (offlineReady) {
                         previewRoadDnaExplorerInternal(action.distanceKm,orientation,action.explorerProfile,
@@ -3273,7 +3281,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
-    private fun previewRouteInternal(place: PlaceSearchResult, maxDurationMin: Int?) {
+    private fun previewRouteInternal(place: PlaceSearchResult, maxDurationMin: Int?,
+                                     circularAlternatives: List<List<PlaceSearchResult>> = emptyList()) {
         clearSmartStops()
         invalidateRoadDna()
         _routeAccessIssue.value = null
@@ -3303,9 +3312,38 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         routePreviewJob = viewModelScope.launch(AiPipelineTrace.inherited("route")) {
             _isLoading.value = true
             try {
-                val options = withContext(Dispatchers.IO) {
-                    AiPipelineTrace.measure("AI_ROUTE_PREVIEW") { fetchRouteOptions(place) }
+                val (options, acceptedStops) = withContext(Dispatchers.IO) {
+                    AiPipelineTrace.measure("AI_ROUTE_PREVIEW") {
+                        val plans = listOf(requestedStops) + circularAlternatives
+                        val origin = previewOriginOverride ?: currentLocation.value
+                        val context = appContext ?: navigationMapsContext
+                        val retryOffline = circularAlternatives.isNotEmpty() &&
+                            context != null && OfflineValhallaRouter.hasTiles(context)
+                        var accepted: Pair<List<RouteOption>, List<PlaceSearchResult>>? = null
+                        for ((attempt, stops) in plans.withIndex()) {
+                            currentCoroutineContext().ensureActive()
+                            try {
+                                accepted = fetchRouteOptions(place, stops, origin,
+                                    offlineOnly = attempt > 0 && retryOffline) to stops
+                                if (attempt > 0) DiagnosticLog.event("CIRCULAR_TOUR_RETRY",
+                                    "attempt=$attempt outcome=accepted")
+                                break
+                            } catch (e: ValhallaAccessMismatch) {
+                                if (circularAlternatives.isEmpty() ||
+                                    !CircularTourPlanner.isAutomaticAccessFailure(
+                                        stops.map { it.latitude to it.longitude }, 1,
+                                        e.locationIndex, e.requested)) throw e
+                                DiagnosticLog.event("CIRCULAR_TOUR_RETRY",
+                                    "attempt=$attempt outcome=automatic_access_mismatch")
+                                if (attempt == plans.lastIndex) throw IllegalStateException(
+                                    "Nessuna tappa automatica raggiungibile per questo anello", e)
+                            }
+                        }
+                        checkNotNull(accepted)
+                    }
                 }
+                // Update only after the actual route has passed endpoint checks.
+                if (acceptedStops != requestedStops) _routeWaypoints.value = acceptedStops
                 AiPipelineTrace.event("AI_ROUTE_READY","options=${options.size}")
                 _routeOptions.value = options.map { it.copy(aiMaxDurationMin = maxDurationMin) }
                 DiagnosticLog.event("ROUTE_PREVIEW",
@@ -4880,7 +4918,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         originLat: Double, originLon: Double, place: PlaceSearchResult,
         isReroute: Boolean = false, bearing: Float? = null,
         waypoints: List<PlaceSearchResult> = _routeWaypoints.value,
-        strictBearing: Boolean = false
+        strictBearing: Boolean = false,
+        offlineOnly: Boolean = false
     ): JSONObject {
         var localError = "nessuna regione Valhalla installata"
         var localAccessMismatch: ValhallaAccessMismatch? = null
@@ -4912,6 +4951,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         // anomalous local reroute into a long public-server request.
         if (strictBearing) throw IllegalStateException(
             "Nessuna rotta offline disponibile con partenza orientata")
+        if (offlineOnly) throw (localAccessMismatch ?: IllegalStateException(
+            "Alternativa circolare non disponibile nel grafo locale"))
         return try {
             val result = OnlineValhallaRouter.route(
                 originLat, originLon, place.latitude, place.longitude, isReroute, bearing,
@@ -4937,14 +4978,16 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
-    private fun fetchRouteOptions(place: PlaceSearchResult): List<RouteOption> {
+    private fun fetchRouteOptions(place: PlaceSearchResult,
+                                  stops: List<PlaceSearchResult>,
+                                  origin: Pair<Double, Double>,
+                                  offlineOnly: Boolean = false): List<RouteOption> {
         if (!hasFirstFix && previewOriginOverride == null)
             throw IllegalStateException("Attendi un fix GPS valido prima del calcolo")
-        val (lat, lon) = previewOriginOverride ?: currentLocation.value
-        val stops = _routeWaypoints.value.toList()
+        val (lat, lon) = origin
         val response = if (stops.any { it.smartStopRequest != null })
             checkedSmartRoute(lat to lon, place, stops, _routePreferences.value, false, null)
-        else resolveRoute(lat, lon, place, waypoints = stops)
+        else resolveRoute(lat, lon, place, waypoints = stops, offlineOnly = offlineOnly)
         return listOf(routeOptionFromResponse(place, response))
     }
 

@@ -2,18 +2,62 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**26/12/2026 · debug-gemini · Shadow 1.1 + MN12/C9.4.2, valhalla invariato.**
-Shadow 1 provata sul Samsung (utente); ZIP: 41 CRF, 24 coppie hybrid,
-2 errori hybrid (mapper probabile) che hanno disattivato l'ibrido.
-Shadow 1.1 distingue l'astensione, corregge anello senza quantità e
-ricerca POI nominata; Explorer per anelli C7 liberi. C7 resta operativo,
-C10.6.2 in sola osservazione, OFF per default.
-JVM host: 128 regressioni C6/C7/B2, 448 confronti audit C10.6.2,
-matrice catalogo/lift e nuovi test core verdi. Build Android/CI non
-eseguita qui; due test routing aggiunti da eseguire in Gradle.
+**26/12/2026 · debug-gemini · Shadow 1.2 + MN12/C9.4.2, valhalla invariato.**
+Shadow 1.1 provata sul Samsung (utente): 22/22 completati, 15 concordanze
+hybrid, 7 astensioni, zero guasti/disattivazioni, 6 POI nominati selezionati.
+Nessun vantaggio neurale dimostrato in questo piccolo campione.
+Anello a una tappa: scarto 4547 m sulla seconda tappa (utente conferma
+punto in mare); Shadow 1.2 rigenera soltanto il punto automatico
+su errore di accesso identificato. C7 supporta direzione cardinale esplicita.
+Shadow OFF di default, C7 unico operativo; candidato/pesi congelati.
+Verifiche JVM host nuove e regressioni; Android/CI non eseguiti qui.
 MN12 collaudo stradale pendente; MN11.1 aperto. Prossimo: `moto-android debug-gemini -Mn06`,
-ripetere §9 Shadow 1.1 da fermo, esportare log; poi prova strada.
-Nessuna promozione di C10.6.2, nessun training o merge.
+ripetere anello costiero, comandi direzionali, POI, ZIP Shadow 1.2; poi prova strada.
+Nessun training, promozione o merge.
+
+## 26/12/2026 · Shadow 1.2 (base 084f669)
+
+Log 1.1 isolato dal marker di avvio: 22 richieste C7/CRF pari, 15 confronti
+hybrid pari anche in ablation, 7 astensioni recuperate (32%), nessun
+errore tecnico Shadow, timeout, busy o disattivazione. Tre chiarimenti
+C7/CRF. Mediana CRF 8 ms, BERT caldo 10 ms, policy hybrid 5,5 ms,
+BERT+policy caldo sulle 14 coppie 16,5 ms. Cold 663 ms, incremento PSS
+processo ~193 MiB. Il campione non prova correttezza né assenza di
+vantaggi del neurale su altri input; nessuna promozione.
+6/6 POI con selezione e indice disponibile; due Explorer liberi
+orientamento 0/90 con tre alternative ciascuno. Utente conferma
+l'anello fallito con punto in mare: req 12, 1 tappa obbligatoria,
+1 automatica, 128 km adattati; Valhalla offline e online rifiutano
+la seconda tratta (scarto arrivo 4547 m). Il log non contiene il
+testo esatto né coordinate della tappa: causa geometrica molto plausibile.
+
+- CircularTourPlanner: conservare l'anello originale per una sola tappa;
+  in caso di mismatch sull'esatto punto sintetico provare al massimo due
+  alternative (lato opposto e detour ridotto verso la partenza).
+  Mai sopprimere o spostare la tappa obbligatoria, né modificare
+  limiti Valhalla. Pubblicare le alternative solo con rotta validata;
+  con grafo offline, tentativi aggiuntivi solo locali; senza grafo,
+  routing normale (massimo 3 piani totali). Nessun retry su errore
+  di accesso a origine/tappa obbligatoria/ritorno o errore non tipizzato.
+  Non copre i loop con POI inserito nel riferimento né il fallback
+  geometrico libero. Non garantisce un anello percorribile in ogni
+  area o la distanza esatta; errore esplicito se tutti i punti automatici
+  risultano lontani dalla rete.
+- C7: comandi liberi «giro ad anello verso nord/est/sud/ovest»
+  eventualmente con quantità e preferenze note. Direzione typed nell'intent
+  e usata dal mapper/Explorer; non è una località. Orientamento esplicito
+  non interviene nella rotazione libera. Non esteso a combinazioni con
+  tappe e direzione nella stessa frase. La direzione orienta il centro
+  dei candidati, non una garanzia di azimut per ogni strada.
+  Shadow confronta anche il nuovo campo, senza addestrare o cambiare
+  il candidato C10.6.2.
+- C1062Shadow marker revision=1.2; log CIRCULAR_TOUR_RETRY con esito
+  e tentativo, nessuna nuova coordinata o trascrizione diagnostica.
+
+Test host: 5 nuovi test parser/alternative; 5 Shadow 1.1 + smoke abstain; 128 regressioni C6/C7/B2; 448 replay audit C10.6.2 identici; 2860 catalogo + 70 lift + 18 mirati. JVM con stub Android, non build del ViewModel.
+Da provare sul dispositivo con grafo reale: Ceriale e altri anelli
+costieri/di confine, conservazione tappa e partenza, preferenze, direzioni;
+test Gradle (incluso nuovo test mapper direzionale non eseguito qui) e nuova prova Shadow. MN12 e ramo stabile invariati.
 
 ## 26/12/2026 · Shadow 1.1 (base 554457f)
 

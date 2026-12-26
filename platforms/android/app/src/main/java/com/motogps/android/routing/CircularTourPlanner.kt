@@ -66,6 +66,34 @@ internal object CircularTourPlanner {
         return listOf(mandatoryPoint, detour)
     }
 
+    /**
+     * Bounded alternatives for one mandatory stop. Rotate the synthetic detour
+     * to the opposite side first (e.g. coastal/inland), then a shorter detour
+     * back towards the departure. None is considered road-accessible until
+     * the router validates it. The mandatory point is never changed.
+     */
+    fun singleStopAlternatives(
+        latitude: Double, longitude: Double, distanceKm: Int,
+        orientationDegrees: Int, mandatory: List<Pair<Double, Double>>
+    ): List<List<Pair<Double, Double>>> {
+        if (mandatory.size != 1) return emptyList()
+        val point = mandatory.single()
+        val first = planStops(latitude, longitude, distanceKm, orientationDegrees, mandatory)
+        val back = bearing(point, latitude to longitude)
+        return listOf(
+            destination(point.first, point.second, ((orientationDegrees + 270) % 360).toDouble(), distanceKm * 125.0),
+            destination(point.first, point.second, (back + 35.0) % 360.0, distanceKm * 62.5)
+        ).map { listOf(point, it) }.distinct().filter { it != first }
+    }
+
+    /** Location index includes origin at index 0. Only an exact synthetic
+     * waypoint can trigger regeneration; never touch a mandatory stop or return. */
+    fun isAutomaticAccessFailure(stops: List<Pair<Double, Double>>, mandatoryCount: Int,
+                                 locationIndex: Int, requested: Pair<Double, Double>): Boolean {
+        val index = locationIndex - 1
+        return index in mandatoryCount until stops.size && stops[index] == requested
+    }
+
     /** Minimum possible distance to visit all compulsory points and return.
      * Used only as a lower bound, not as an estimate of road-network length.
      */
@@ -85,6 +113,14 @@ internal object CircularTourPlanner {
                 cos(lat1) * cos(lat2) * sin(dLon / 2) * sin(dLon / 2)
             2.0 * 6371.0 * asin(kotlin.math.sqrt(h.coerceIn(0.0, 1.0)))
         }
+    }
+
+    private fun bearing(from: Pair<Double, Double>, to: Pair<Double, Double>): Double {
+        val lat1 = from.first * PI / 180.0
+        val lat2 = to.first * PI / 180.0
+        val deltaLon = (to.second - from.second) * PI / 180.0
+        return (atan2(sin(deltaLon) * cos(lat2),
+            cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(deltaLon)) * 180.0 / PI + 360.0) % 360.0
     }
 
     private fun destination(lat: Double, lon: Double, bearingDeg: Double, meters: Double)
