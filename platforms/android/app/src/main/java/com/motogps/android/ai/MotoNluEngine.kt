@@ -198,6 +198,6 @@ internal class MotoNluEngine(context: Context) : AutoCloseable {
             verified=true
         }
         val prediction=run(env,session,normalized.text,tokenizer.encode(normalized.text))
-        return NluIntentMapper.map(original,prediction,normalized).copy(raw=prediction)
+        return NluIntentMapper.mapEnginePrediction(original,prediction,normalized)
     }
 }

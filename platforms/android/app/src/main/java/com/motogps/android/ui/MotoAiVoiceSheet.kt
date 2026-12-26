@@ -310,7 +310,14 @@ internal fun AiDnaStopsBlock(
             valueColor = MotoChatColors.Green
         )
     } else {
+        val directNamedPoi = !parsedIntent.isRoundTrip && parsedIntent.poiCategory != null &&
+            !parsedIntent.isIntermediatePoiStop && !parsedIntent.destination.isNullOrBlank()
+        if (directNamedPoi) {
+            AiIntentSummaryRow(label = "Centro ricerca", value = parsedIntent.destination.orEmpty(),
+                valueColor = MotoChatColors.Text)
+        }
         val destinationLabel = when {
+            directNamedPoi -> selectedServicePoi?.name ?: "Seleziona un servizio"
             parsedIntent.destination != null -> parsedIntent.destination
             parsedIntent.isRoundTrip -> "Partenza GPS (anello)"
             selectedServicePoi != null -> selectedServicePoi.name
@@ -321,13 +328,13 @@ internal fun AiDnaStopsBlock(
         AiIntentSummaryRow(
             label = "Destinazione",
             value = destinationLabel,
-            valueColor = if (parsedIntent.destination == null && selectedServicePoi != null) {
+            valueColor = if ((directNamedPoi || parsedIntent.destination == null) && selectedServicePoi != null) {
                 MotoChatColors.Green
             } else {
                 MotoChatColors.Text
             }
         )
-        if (selectedServicePoi != null && (parsedIntent.destination != null || parsedIntent.isRoundTrip)) {
+        if (selectedServicePoi != null && !directNamedPoi && (parsedIntent.destination != null || parsedIntent.isRoundTrip)) {
             val distancePart = selectedServicePoi.distanceLabel.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
             AiIntentSummaryRow(
                 label = if (parsedIntent.isRoundTrip) "Sosta POI a metà giro" else "Sosta POI",
@@ -1488,8 +1495,7 @@ fun MotoAiVoiceSheet(
 
                             val missingPoiTarget = parsedIntent.poiCategory != null &&
                                 !parsedIntent.isRoundTrip &&
-                                selectedServicePoi == null &&
-                                (parsedIntent.destination.isNullOrBlank() || parsedIntent.isIntermediatePoiStop)
+                                selectedServicePoi == null
 
                             Button(
                                 onClick = {

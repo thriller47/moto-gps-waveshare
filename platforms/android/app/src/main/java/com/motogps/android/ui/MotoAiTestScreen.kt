@@ -687,8 +687,7 @@ fun MotoAiTestScreen(
 
                             val missingPoiTarget = parsedIntent.poiCategory != null &&
                                 !parsedIntent.isRoundTrip &&
-                                selectedServicePoi == null &&
-                                (parsedIntent.destination.isNullOrBlank() || parsedIntent.isIntermediatePoiStop)
+                                selectedServicePoi == null
 
                             Button(
                                 onClick = {

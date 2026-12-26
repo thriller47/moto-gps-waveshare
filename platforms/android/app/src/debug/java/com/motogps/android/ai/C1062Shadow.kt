@@ -35,7 +35,7 @@ internal class C1062Shadow(context: Context) {
     private var modelReady = false
     private var hybridDisabled = false
 
-    init { if (mode != null) report("mode=$mode start") }
+    init { if (mode != null) report("mode=$mode start revision=1.1") }
 
     fun setPreferencesSource(value: () -> RoutePreferences) { if (mode != null) preferences = value }
     fun invalidate() { if (mode != null) generation.incrementAndGet() }
@@ -74,6 +74,7 @@ internal class C1062Shadow(context: Context) {
                     fun expired() = (System.nanoTime()-started)/1_000_000L > 3000L
                     fun stale() = closed.get() || generation.get()!=id
                     var inHybrid = false
+                    var stage = "crf"
                     try {
                         if (stale()) { log("mode=$mode cancelled=1"); return@execute }
                         attempts++
@@ -107,7 +108,21 @@ internal class C1062Shadow(context: Context) {
                             val cold = !modelReady
                             val pssBefore = Debug.getPss()
                             val bertStart = System.nanoTime()
-                            val neural = (engine ?: MotoNluEngine(app).also { engine=it }).infer(text)
+                            stage = "bert_infer"
+                            val neural = try {
+                                (engine ?: MotoNluEngine(app).also { engine=it }).infer(text)
+                            } catch (_: NluSemanticRejection) {
+                                // The model/fixture gate ran successfully; only this
+                                // prediction abstained. Do not retry or disable ONNX.
+                                modelReady = true
+                                val bertMs = (System.nanoTime()-bertStart)/1_000_000L
+                                val pssAfter = Debug.getPss()
+                                if (stale()) { log("mode=$mode cancelled=1"); return@execute }
+                                if (expired()) { log("mode=$mode timeout=1 cold=$cold bert_ms=$bertMs"); return@execute }
+                                log("mode=$mode bert_abstains=1 cold=$cold bert_ms=$bertMs pss_before_kb=$pssBefore pss_after_kb=$pssAfter")
+                                log("mode=$mode completed=1 attempts=$attempts")
+                                return@execute
+                            }
                             modelReady = true
                             val bertMs = (System.nanoTime()-bertStart)/1_000_000L
                             val pssAfter = Debug.getPss()
@@ -116,6 +131,7 @@ internal class C1062Shadow(context: Context) {
                             // its result in this case; keep the loaded model for the next trial.
                             if (expired()) { log("mode=$mode timeout=1 cold=$cold bert_ms=$bertMs pss_before_kb=$pssBefore pss_after_kb=$pssAfter"); return@execute }
                             conflicts = 0
+                            stage = "hybrid_policy"
                             val hybridStart = System.nanoTime()
                             val (hybrid, hybridUnresolved) = evaluate(neural)
                             val hybridMs = (System.nanoTime()-hybridStart)/1_000_000L
@@ -134,7 +150,7 @@ internal class C1062Shadow(context: Context) {
                             runCatching { engine?.close() }
                             engine = null
                         }
-                        log("mode=$mode error=1")
+                        log("mode=$mode error=1 stage=$stage")
                     } catch (_: Throwable) {
                         // An unrecoverable model/runtime error disables the entire
                         // observer. Native process termination cannot be intercepted.

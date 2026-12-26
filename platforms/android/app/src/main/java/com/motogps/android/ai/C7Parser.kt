@@ -186,6 +186,11 @@ internal object C7Parser {
             need(quantity(body.substring(m.range.last+1,w.range.first))!=null,"loop_target")
             chain(v,a+w.range.last+1,b);return
         }
+        head(G.LOOP_DEFAULT+"(?= |$)",body)?.let { m ->
+            val w=search(G.WAY,body) ?: throw Rejected("loop_target_or_waypoints")
+            need(w.range.first==m.range.last+1,"loop_target_or_waypoints")
+            chain(v,a+w.range.last+1,b);return
+        }
         search(G.STOP_MARK,body)?.let{stop->
             val tail=body.substring(stop.range.last+1)
             try{service(tail,true)}catch(e:Rejected){
@@ -257,6 +262,10 @@ internal object C7Parser {
             val q=quantity(it.groupValues[1])?:throw Rejected("loop_target")
             need(q.second in (if(q.first=="km")30..300 else 30..480),"loop_range")
             return kind("round_trip","target_unit" to q.first,"target" to q.second,"waypoints" to w,"preferences" to p)
+        }
+        full(G.LOOP_DEFAULT+"(?: "+G.WAY_CHAIN+")?",s)?.let {
+            need(d.isEmpty()&&z.isEmpty(),"loop_unexpected_place")
+            return kind("round_trip","waypoints" to w,"preferences" to p)
         }
         val marker=search(G.STOP_MARK,s)
         val srv=marker?.let {

@@ -5,7 +5,17 @@ import com.motogps.android.routing.CircularTourPlanner
 
 /** Conservative Kotlin policy: no invented place, no silent conflicting anchors. */
 internal data class NluMapped(val intent: AiRouteIntent, val review: List<String>, val raw: NluPrediction? = null)
+/** An actual model prediction was decoded, but its linguistic fields
+ * cannot be mapped safely. This is abstention, NOT an ONNX/session failure.
+ * Keep IllegalArgumentException compatibility for the existing UI. */
+internal class NluSemanticRejection(cause: IllegalArgumentException) :
+    IllegalArgumentException(cause.message, cause)
+
 internal object NluIntentMapper {
+    fun mapEnginePrediction(original: String, pred: NluPrediction, normalized: NluInput): NluMapped =
+        try { map(original,pred,normalized).copy(raw=pred) }
+        catch (e: IllegalArgumentException) { throw NluSemanticRejection(e) }
+
     private val numbers=mapOf("un" to 1,"uno" to 1,"una" to 1,"due" to 2,"tre" to 3,"quattro" to 4,
         "cinque" to 5,"sei" to 6,"sette" to 7,"otto" to 8,"nove" to 9,"dieci" to 10,
         "quindici" to 15,"venti" to 20,"trenta" to 30,"quaranta" to 40,"quarantacinque" to 45,"sessanta" to 60)

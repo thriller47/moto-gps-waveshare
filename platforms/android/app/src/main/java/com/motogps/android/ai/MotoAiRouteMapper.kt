@@ -774,13 +774,24 @@ object MotoAiRouteMapper {
                 selectedPoi = selectedServicePoi,
                 destination = destination
             )
-            intent.poiCategory != null && selectedServicePoi != null -> baseStops to selectedServicePoi
+            intent.poiCategory != null -> baseStops to requireNotNull(selectedServicePoi) {
+                "Seleziona un servizio trovato prima di calcolare il percorso."
+            }
             else -> baseStops to destination
         }
     }
 
     fun isExploratoryRequest(intent: AiRouteIntent): Boolean =
         intent.isRoundTrip && intent.waypoints.isEmpty() && intent.destination.isNullOrBlank()
+
+    /** Free circular query: Explorer should rank real loops; no guessed
+     * road or tourist POI is elevated to an obligatory stop. Explicit POI,
+     * weather, hairpins or waypoints keep the existing constrained pipeline. */
+    fun isFreeExplorerRequest(intent: AiRouteIntent): Boolean =
+        isExploratoryRequest(intent) && intent.poiCategory == null &&
+            intent.poiStopLocation == null && !intent.serviceAlongRoute &&
+            intent.touristCategories.isEmpty() && !intent.preferHairpins &&
+            !intent.avoidBadWeather
 
     /**
      * Resolves everyday service POIs (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`) directly

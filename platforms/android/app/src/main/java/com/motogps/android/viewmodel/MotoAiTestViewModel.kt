@@ -753,14 +753,15 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                 voicePhase = AiVoicePhase.DNA_SEARCHING
             ) else state
         }
+        suspend fun searchPlaces(query: String, bias: Pair<Double, Double>?): List<PlaceSearchResult> {
+            val ctx = _uiState.value.c7RouteContext?.takeIf { it.intent == intent }
+            val pinned = ctx?.selectedPlaces?.get(query) ?: ctx?.bareTarget?.takeIf { query == intent.destination }
+            return if (pinned != null) listOf(pinned)
+            else OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+        }
         val validation = withContext(Dispatchers.IO) {
             AiPipelineTrace.measure("AI_VALIDATE","stops=${intent.waypoints.size}") {
-                MotoAiRouteMapper.validateExplicitPlaces(intent, center) { query, bias ->
-                    val ctx = _uiState.value.c7RouteContext?.takeIf { it.intent == intent }
-                    val pinned = ctx?.selectedPlaces?.get(query) ?: ctx?.bareTarget?.takeIf { query == intent.destination }
-                    if (pinned != null) listOf(pinned)
-                    else OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
-                }
+                MotoAiRouteMapper.validateExplicitPlaces(intent, center, ::searchPlaces)
             }
         }
         if (validation !is AiPlaceValidation.Resolved) {
@@ -779,7 +780,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             return
         }
         if (_uiState.value.parsedIntent != intent) return
-        val needsDna = intent.hasRouteTarget && center != null && (
+        val freeC7Explorer = _uiState.value.c7Enabled && MotoAiRouteMapper.isFreeExplorerRequest(intent)
+        val needsDna = !freeC7Explorer && intent.hasRouteTarget && center != null && (
             MotoAiRouteMapper.isExploratoryRequest(intent) ||
                 intent.preferHairpins ||
                 intent.avoidBadWeather ||
@@ -860,7 +862,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                             gpsCenter = center,
                             roundTripMandatoryStops = loopMandatoryStops
                         ) { query, bias ->
-                            OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+                            searchPlaces(query, bias)
                         }
                     }
                 } catch (e: CancellationException) {
@@ -884,7 +886,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                                 intent = intent,
                                 gpsCenter = center
                             ) { query, bias ->
-                                OfflinePhotonPlaceSearch.searchHybridPlaces(appContext, query, bias)
+                                searchPlaces(query, bias)
                             }
                         } catch (e: CancellationException) {
                             throw e
@@ -927,6 +929,12 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             }
         }
 
+        if (needsPoi) {
+            val ctx = _uiState.value.c7RouteContext?.takeIf { it.intent == intent }
+            val pinned = intent.destination?.let { it in ctx?.selectedPlaces.orEmpty() } == true
+            AiPipelineTrace.event("AI_POI_RESULT",
+                "named=${!intent.destination.isNullOrBlank()} near=${intent.nearbyNamedAnchor} pinned=$pinned candidates=${poiSelection?.candidates?.size ?: 0} selected=${poiSelection?.selectedPlace != null} index=${poiSelection?.indexAvailable == true} error=${poiSelection?.errorMessage != null}")
+        }
         _uiState.update { state ->
             if (state.parsedIntent == intent) {
                 state.copy(
@@ -1046,6 +1054,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             var explicitPreferences: Set<String> = emptySet()
             var requiredStop: SmartStopRequest? = null
             var bareTarget: PlaceSearchResult? = null
+            var confirmedPoiCenter: Pair<String,PlaceSearchResult>? = null
             val mapped=withContext(Dispatchers.IO+AiPipelineTrace.context(trace,"nlu")) {
                 AiPipelineTrace.measure("AI_NLU") {
                     if (!c7) nlu.infer(text) else {
@@ -1079,6 +1088,15 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                                 C7Runtime.clarification(text, proposal.reason))
                             else -> throw IllegalArgumentException("Apri prima un itinerario da modificare")
                         }
+                        // A named direct POI has a search centre, not a city
+                        // destination. Prefer the same exact settlement selection
+                        // as tourist search; retain address/landmark fallback.
+                        if (!candidate.isRoundTrip && candidate.poiCategory != null &&
+                            !candidate.isIntermediatePoiStop) {
+                            candidate.destination?.let { query ->
+                                exact(query)?.let { confirmedPoiCenter = query to it }
+                            }
+                        }
                         if (!candidate.isRoundTrip && candidate.poiCategory == null) {
                             for (name in candidate.waypoints + listOfNotNull(candidate.destination)) {
                                 if (name.all { it.isLetter() || it == ' ' }) exact(name)
@@ -1090,7 +1108,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             }
             val intent=mapped.intent.copy(rawSttTranscript=rawAudio,
                 transcript=if(c7) text else mapped.intent.transcript)
-            val c7Context = if(c7) C7RouteContext(intent,requiredStop,bareTarget,explicitPreferences,chosen) else null
+            val c7Context = if(c7) C7RouteContext(intent,requiredStop,bareTarget,explicitPreferences,
+                confirmedPoiCenter?.let { chosen + it } ?: chosen) else null
             AiPipelineTrace.attach(intent,trace)
             if(intent.noAction) {
                 _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isGenerating=false,jsonValid=true,

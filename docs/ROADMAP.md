@@ -1,11 +1,20 @@
 # Moto Chat GPS — Roadmap operativa
 
+## Shadow 1.1 · correzioni prova reale (26/12/2026)
+
+- [x] Analizzato ZIP Shadow 1: 41 CRF, 24 hybrid, 2 errori/15 successivi senza neurale. Rifiuto semantico separato da guasto.
+- [x] C7 loop senza quantità, waypoint conservati; Explorer per anello libero C7 con preferenze conservate e orientamento variato per richieste successive.
+- [x] Centro POI esatto riusato quando disponibile, destinazione solo servizio selezionato, conferma bloccata senza POI. Nuovo log AI_POI_RESULT.
+- [x] 128 regressioni C6/C7/B2; 448 replay audit C10.6.2; catalogo/lift invariati; smoke abstain->successo JVM.
+- [ ] Build/test Android locale: due nuovi test routing più suite; collaudo da fermo (POI vicino/a, loop libero ripetuto e con tappe, rifiuto neurale seguito da richiesta valida). Comparare revisioni separatamente.
+- [ ] BERTino-mini: definire corpus essenziale e holdout congelato; autorizzare training solo dopo piano e controllo dati. Nessuna promozione automatica.
+
 ## Shadow 1 · C10.6.2 (26/12/2026)
 
 - [x] GO Motolab per sola osservazione, non attivazione operativa; candidato JVM mantenuto, contatore GPS/centro legacy.
 - [x] Adapter debug OFF per default, release inerte, C7 unico operativo durante la prova. Confronto typed in memoria, nessuna ricerca aggiuntiva, coda comandi assente.
 - [x] Regressione catalogo/lift C10.6.2 e cinque test semantici host; istruzioni §9.
-- [ ] Build/test Android locale e verifica OFF vs CRF vs HYBRID da fermo; C7 invariato. Raccogliere 40–60 richieste quotidiane, anche servizi/turismo presso località, profili, soste, indirizzi, tappe e giri.
+- [x] Build e prova Android utente da fermo con HYBRID; 41 campioni CRF e 24 accoppiati. OFF/CRF separati non provati sul telefono.
 - [ ] Analisi indipendente della latenza cold/warm, PSS, divergenze, conflitti GPS, unresolved e cancellazioni. Confrontare CRF/ibrido sullo stesso input.
 - [ ] Solo dopo prova da fermo positiva: breve prova stradale monitorando fluidità, BLE, standby, MN12. Nessuna promozione automatica.
 

@@ -131,6 +131,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     val savedCircularTours: StateFlow<List<SavedCircularTour>> = _savedCircularTours
     private var circularRequestedKm = 100
     private var circularOrientationDegrees = 0
+    private var c7FreeLoopOrientationDegrees = 0
     private var previewOriginOverride: Pair<Double, Double>? = null
 
     fun loadSavedCircularTours(context: Context) {
@@ -2469,7 +2470,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     private fun previewRoadDnaExplorerInternal(distanceKm: Int, orientationDegrees: Int, profile: ExplorerProfile,
-                                               useRoadIndex: Boolean, maxDurationMin: Int?) {
+                                               useRoadIndex: Boolean, maxDurationMin: Int?,
+                                               voicePreferences: RoutePreferences? = null) {
         if (_isNavigating.value || _isLoading.value || _isDownloadingMap.value) return
         val context = appContext ?: navigationMapsContext
         if (context == null || !OfflineValhallaRouter.hasTiles(context)) {
@@ -2494,7 +2496,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             return
         }
         val start = PlaceSearchResult("Ritorno al punto di partenza", "", "Tour circolare", lat, lon)
-        val preferences = _routePreferences.value.copy(
+        // A voice request already has an explicit/default preference snapshot.
+        // Explorer ranks candidates; it must not silently overwrite that snapshot.
+        val preferences = voicePreferences ?: _routePreferences.value.copy(
             style = if (profile == ExplorerProfile.PANORAMA) RouteStyle.PANORAMIC else RouteStyle.TOURING,
             curveLevel = if (profile == ExplorerProfile.CURVES) 3 else 1)
         _routeAccessIssue.value = null
@@ -2740,6 +2744,36 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             is MappedAiRouteAction.CircularTourPlan -> {
                 _searchResults.value = emptyList()
                 val offlineReady = OfflineValhallaRouter.hasTiles(context.applicationContext)
+                // Free C7 loops go through the existing bounded multi-candidate
+                // Explorer. Explicit stops and weather/tourism constraints continue
+                // through the existing mandatory-stop pipeline.
+                if (c7 != null && MotoAiRouteMapper.isFreeExplorerRequest(intent)) {
+                    if (!hasFirstFix) {
+                        failureChannel.value = "Attendi un fix GPS valido per creare il tour circolare"
+                        return
+                    }
+                    clearRoutePreview()
+                    val preferences = if (action.preferences.style == RouteStyle.FASTEST)
+                        action.preferences.copy(style=RouteStyle.PANORAMIC) else action.preferences
+                    applyTripPreferences(context,preferences,true)
+                    _circularMandatoryStops.value = emptyList()
+                    // Rotate the centre of the candidate set for successive requests,
+                    // while Explorer still compares geometry, distance and repetition.
+                    val orientation = c7FreeLoopOrientationDegrees
+                    c7FreeLoopOrientationDegrees = (orientation + 90) % 360
+                    DiagnosticLog.event("AI_ROUTE_INTENT",
+                        "type=round_trip stops=0 km=${action.distanceKm} explorer=$offlineReady orientation=$orientation")
+                    sendAiBriefBleConfirmation("Giro ad anello ${action.distanceKm} km")
+                    if (offlineReady) {
+                        previewRoadDnaExplorerInternal(action.distanceKm,orientation,action.explorerProfile,
+                            useRoadIndex = _roadIndexBytes.value > 0L,
+                            maxDurationMin = intent.maxDurationMin, voicePreferences = preferences)
+                    } else {
+                        previewCircularTourInternal(action.distanceKm,orientation,intent.maxDurationMin)
+                    }
+                    if (_routePreview.value == null) restoreC7Default()
+                    return
+                }
                 val needsDna = preselectedDna != null ||
                     intent.preferHairpins ||
                     intent.avoidBadWeather ||
@@ -3003,7 +3037,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                         intent = effectiveIntent,
                                         gpsCenter = initialBias
                                     ) { query, bias ->
-                                        searchPhotonPlaces(query, signal, bias)
+                                        val pinned = c7?.selectedPlaces?.get(query) ?: c7?.bareTarget?.takeIf { query == intent.destination }
+                                        if (pinned != null) listOf(pinned)
+                                        else searchPhotonPlaces(query, signal, bias)
                                     }
                                     poiLookup?.selectedPlace.also { hit ->
                                         if (hit == null) {

@@ -10,6 +10,9 @@ internal object C7Grammar {
     val EDIT_ADD = """(?:aggiungi|inserisci|metti)(?:mi)?(?: (?:una|come))? (?:tappa(?: intermedia)?|fermata)(?: (?:a|ad|in))? """
     val EDIT_REPLACE = """(?:(?:cambia|sostituisci|imposta)(?: solo| soltanto)? (?:la )?(?:destinazione|meta)(?: (?:a|ad|in|con))?|nuova destinazione(?: (?:a|ad|in))?|(?:come nuova destinazione|al posto della destinazione) (?:metti|imposta)) """
     val EDIT_SUFFIX = """(?:aggiungi|inserisci|metti)(?:mi)?(?: anche)? """
+    // A circular request without an explicit target uses the planner default,
+    // never a destination string. "giro" alone is intentionally not implicit.
+    val LOOP_DEFAULT = """(?:(?:facciamo|fammi|organizza|vorrei|crea|proponimi) )?(?:un )?(?:giro (?:ad anello|circolare)|anello|circuito|percorso circolare)"""
     val LOOP = """(?:(?:facciamo|fammi|organizza|vorrei|crea|proponimi) )?(?:un )?(?:giro(?: ad anello| circolare)?|anello|circuito|percorso circolare) (?:di|da) """
     val NEAR_ANCHOR = """(?:vicino (?:a|ad|al|alla|ai|agli|alle)|(?:nei pressi|dalle parti) (?:di|del|della|dei|degli|delle))"""
     const val SEARCH = """(?:cerca|trova|trovami|cerco|mi serve|mi trovi|mi cerchi)"""

@@ -2,14 +2,84 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**26/12/2026 · debug-gemini · Shadow 1 C10.6.2 + MN12/C9.4.2, valhalla invariato.**
-Motolab: GO per sola osservazione Android, non per l'uso operativo.
-Shadow debug OFF per default; C7 resta l'unico interprete operativo durante la prova.
-MN12 verificato su JVM host; prima build locale utente 677/678, test C9.2
-allineato a C9.4.2 nel commit precedente. Build Android da ripetere.
-Prossimo passo: `moto-android debug-gemini -Mn06`, prova da fermo §9
-(OFF, CRF, HYBRID) e log C1062Shadow; poi collaudo MN12 e ZIP.
-C9.4.2 resta da collaudare; MN11.1 resta aperto. Nessuna promozione del candidato.
+**26/12/2026 · debug-gemini · Shadow 1.1 + MN12/C9.4.2, valhalla invariato.**
+Shadow 1 provata sul Samsung (utente); ZIP: 41 CRF, 24 coppie hybrid,
+2 errori hybrid (mapper probabile) che hanno disattivato l'ibrido.
+Shadow 1.1 distingue l'astensione, corregge anello senza quantità e
+ricerca POI nominata; Explorer per anelli C7 liberi. C7 resta operativo,
+C10.6.2 in sola osservazione, OFF per default.
+JVM host: 128 regressioni C6/C7/B2, 448 confronti audit C10.6.2,
+matrice catalogo/lift e nuovi test core verdi. Build Android/CI non
+eseguita qui; due test routing aggiunti da eseguire in Gradle.
+MN12 collaudo stradale pendente; MN11.1 aperto. Prossimo: `moto-android debug-gemini -Mn06`,
+ripetere §9 Shadow 1.1 da fermo, esportare log; poi prova strada.
+Nessuna promozione di C10.6.2, nessun training o merge.
+
+## 26/12/2026 · Shadow 1.1 (base 554457f)
+
+Prima prova Android utente: 41 valutazioni CRF (40 parità con C7,
+1 accettazione aggiuntiva); 24 confronti hybrid (20 parità,
+4 chiarimenti aggiuntivi, non tutti accertabili come corretti).
+CRF mediana/p95 8/17 ms; hybrid caldo BERT+policy 20/32 ms.
+Due caricamenti freddi 784/586 ms; incremento PSS processo 133/201 MiB,
+non memoria isolata del modello. Due errori hybrid, 15 campioni successivi
+senza neurale; nessun timeout/busy registrato. Utente segnala anelli ripetuti,
+anello passando da Dogliani letto come destinazione, ricerca ristorante
+vicino a Saluzzo. Riprodotto su JVM il primo errore grammaticale e rifiuto
+del mapper V7.2 per alcune richieste POI; i log privati anonimi non
+identificano con certezza le due frasi delle eccezioni.
+
+- MotoNluEngine / NluIntentMapper: solo l'errore di mappatura semantica
+  dopo l'inferenza diventa NluSemanticRejection (compatibile con
+  IllegalArgumentException). In shadow, bert_abstains=1 è un campione
+  non confrontabile hybrid, non un guasto; modello mantenuto per il
+  comando successivo. Errori tecnici continuano a disabilitare hybrid;
+  stage fisso diagnostico, nessuna trascrizione o eccezione nel log.
+  C1062Shadow start revision=1.1, marker invariato.
+- C7Grammar/C7Parser: loop ad anello/circolare senza quantità esplicita
+  con eventuali tappe e preferenze; nessuna destinazione inventata,
+  nessuna durata o distanza esplicita inventata. Mapper applica il
+  default 100 km e il precedente adattamento alle tappe; clausole
+  incomplete rifiutate.
+- Anelli C7 liberi (senza tappe/POI/meteo/turismo/tornanti specifici):
+  evitare le due tappe RoadDNA automaticamente obbligatorie viste
+  nel log (119/195/130 km, orientation=0, mandatory=2, automatic=0).
+  Con grafo offline, usare Explorer già esistente con ricerca limitata,
+  shortlist di percorsi diversi, orientamento ruotato di 90° ad ogni
+  nuova richiesta libera della sessione e preferenze del viaggio
+  conservate. Senza grafo, planner geometrico precedente. Non
+  garantisce lo stesso numero di alternative o geometrie diverse in
+  ogni area. I percorsi vincolati mantengono il flusso esistente.
+- POI diretto presso una località: preferire centro Photon esatto
+  (scelta esplicita in caso di omonimi; fallback indirizzi/landmark),
+  riusato nel preflight e nella ricerca. Centro non destinazione:
+  mostrare separatamente il servizio scelto; conferma disabilitata
+  senza servizio valido, anche con centro nominato. Il mapper rifiuta
+  il ripiego su località. Conservati raggi e protezioni preesistenti.
+  AI_POI_RESULT registra quantità, stato indice e centro fissato,
+  senza nome luogo. Il bug completo Saluzzo non è ancora riprodotto
+  sul telefono; serve verifica reale.
+- Candidato C10.6.2, asset V7.2 e benchmark congelati invariati.
+  Il nuovo C7 cambia la baseline: non mescolare metriche 1/1.1.
+
+Verifiche host: 5 test nuovi parser/mapping; smoke astensione seguita
+da inferenza riuscita (stub Android/ONNX); 128 righe C6/C7/B2
+identiche (risorse verificate al commit base); 2.860 valutazioni
+catalogo + 70 lift + 18 mirati, 224 replay audit identici per ciascuna
+modalità (448 totali, output neurali congelati). Due test Android
+routing aggiunti ma non eseguiti qui. Nessuna UI/Valhalla/ESP32
+build o prova su dispositivo; no CI, no merge. Nessun aggiornamento pesi.
+
+Prossimo esperimento BERTino-mini pianificato, non avviato: corpus
+piccolo di comandi reali (destinazione, indirizzo, tappe, POI, soste,
+anello, preferenze esplicite, editor davvero usato), poche varianti
+naturali con località e numeri diversi. Eliminare concatenazioni
+correttive artificiose, mantenere esclusioni funzionali (es.
+senza autostrade) e rifiuti rappresentativi. Congelare holdout separato
+prima di selezionare/modificare corpus; non usare esempi di prova
+reale come training. Confrontare con V7.2 e C7 su stessa prova,
+ablation e prestazioni. Pochi esempi non riducono automaticamente
+parametri/RAM del modello.
 
 ## 26/12/2026 · Shadow 1 C10.6.2 (base daef50e)
 

@@ -793,7 +793,7 @@ Il suffisso della build resta invariato. Controllare il commit installato dal la
 - «Usa il profilo touring moto» propone il cambio di profilo. Confermare solo se desiderato.
 - «Portami a Torino evitando» deve chiedere cosa evitare. Per saltare una tappa usare «salta la prossima tappa» nell'editor.
 
-### Shadow 1 C10.6.2 — sola osservazione (debug)
+### Shadow 1.1 C10.6.2 — sola osservazione (debug)
 
 Dopo l'aggiornamento con `moto-android debug-gemini -Mn06`, avviare l'app
 almeno una volta, selezionare **C7** e provare da fermo. Nessun cambio
@@ -863,6 +863,29 @@ nome luogo, coordinate o risultato viene aggiunto dalla shadow.
 PSS è dell'intero processo, non misura isolata del modello. Lo ZIP
 diagnostico ordinario resta distinto e può contenere dati consueti.
 Non promuovere C10.6.2 operativo in base a questa sola prova.
+
+**Revisione 1.1 (26/12).** Comandi marker invariati: dopo il launcher
+verificare in log `C1062Shadow mode=hybrid start revision=1.1`.
+`bert_abstains=1` indica una previsione decodificata ma semanticamente
+ambigua; non è un confronto hybrid completato e non spegne il modello.
+Inviare una richiesta valida successiva e verificare un nuovo
+`ablation`. Un vero errore tecnico rimane `error=1 stage=...`.
+Non sommare campioni abstain al conteggio confronti hybrid.
+Controllare anche `AI_POI_RESULT` (near, pinned, candidates, selected,
+index, error) e `AI_ROUTE_INTENT`/ `ROAD_DNA_EXPLORER`.
+Provare gli anelli senza durata (default 100 km, indicativo), con una
+tappa esplicita e due/tre richieste libere successive a stesso GPS:
+con grafo offline Explorer propone alternative classificate e varia
+l'orientamento della ricerca per sessione; non impone POI RoadDNA.
+Confrontare distanze reali, tappe e varietà, senza dare per scontato che
+ogni regione abbia tre anelli distinti. «Cerca un ristorante vicino a
+Saluzzo» / «a Saluzzo» devono mostrare centro ricerca e servizio scelto
+separati; senza servizio disponibile il pulsante resta disabilitato.
+Se ci sono omonimi scegliere il centro corretto. I raggi diversi restano
+validi (vicino = più stretto). Ripetere per altre categorie supportate.
+Esportare current.log e previous.log via adb anche senza ESP32 come
+descritto per Shadow 1; nessuna nuova registrazione necessaria.
+
 
 ## 10. Simulatore LVGL/WASM in WSL
 
