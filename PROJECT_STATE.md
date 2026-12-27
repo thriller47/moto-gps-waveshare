@@ -2,18 +2,41 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**26/12/2026 · debug-gemini · Shadow 1.4 + MN12/C9.4.2, valhalla invariato.**
-Utente: anello con bel tempo ripropone percorso ripetuto, anche direzionato.
-Shadow 1.4: anelli liberi C7 con solo vincolo meteo passano per Explorer,
-senza tappe DNA obbligatorie; direzione esplicita, altrimenti quattro settori.
-Confronto previsioni campionando geometrie effettive; avviso su dati
-mancanti/criticità. Richiede Valhalla offline, meteo esplicito solo.
-C7 operativo, osservatore OFF di default, pesi/candidato congelati.
-Verifiche JVM host nuove e regressioni; Android/CI non eseguiti qui.
-Anello costiero, Shadow 1.3 sul telefono, MN12 strada e MN11.1 pendenti.
-Prossimo: `moto-android debug-gemini -Mn06`, confronto anelli meteo
-liberi e verso punti cardinali, poi ZIP Shadow 1.4.
+**27/12/2026 · debug-gemini · MN13 + Shadow 1.4, valhalla invariato.**
+Prova MN12: ESP32 OK anche dopo deviazioni; su Android strade grigie
+assenti circa 13:54–13:55. Diagnosi: Android 13/77 letture Next,
+64 busy; BLE 90/103 Next, 13 busy; 8/8 ricalcoli e 14/14 audit esatti.
+MN13 sfasa Android di 60 ms e ritenta ogni 20 ms, budget ammissione
+160 ms; BLE non attende, singola lease e timeout nativo 250 ms invariati.
+C7 operativo, Shadow 1.4 invariato, BERTino congelato. Prossimo:
+`moto-android debug-gemini -Mn06`, prova Android/ESP32 e ZIP diagnostico
+con V4 ancora isolata; verificare anche gli anelli meteo Shadow 1.4.
 Nessun training, promozione o merge.
+
+## 27/12/2026 · MN13 (base 3248ae8)
+
+Diagnostica MN12: nessun timeout/blocco permanente, 20 busy Android
+consecutivi fra i successi distanti 123,1 s. Il contesto Android
+precedente supera il raggio di validità di 1200 m, quindi non viene
+disegnato; la polilinea rimane. Età mediana del lettore al busy 1 ms:
+contesa a pari cadenza GPS, non durata nativa anomala.
+- Solo Next debug: fase iniziale Android 60 ms, retry ogni 20 ms fino
+  a 160 ms di ammissione; BLE tentativo immediato senza attesa aggiunta.
+  Nessuna coda di lavoro nativo, nessuna cancellazione JNI o nuova
+  richiesta dati; lease MN12 e timeout di esecuzione 250 ms invariati.
+  Tentativi interrotti su gate/marker o interrupt. Android paga una
+  latenza iniziale anche senza BLE. Non è garanzia di equità assoluta
+  con reader lento/bloccato o schedulazione OS ritardata.
+- Nuovi campi admission_wait_ms, admission_attempts,
+  admission_recovered (lease acquisita dopo più tentativi);
+  dispatch_ms include ammissione. Suffisso MN13-C7b6.5 e preflight
+  MN13; script mn09 compatibile con le versioni precedenti.
+- Test JVM host con stub Android/JNI, test deterministici di
+  ammissione, regressioni MN12; build Android e strada da verificare.
+- Collaudo: con V4 isolata, nessuna scomparsa di strade grigie;
+  confrontare tassi busy/next e massimo intervallo fra letture
+  Android valide, latenze BLE, tutti gli audit direct_exact e ricalcoli.
+  Non allargare artificialmente la validità spaziale delle scene.
 
 ## 26/12/2026 · Shadow 1.4 (base e5bb09e)
 

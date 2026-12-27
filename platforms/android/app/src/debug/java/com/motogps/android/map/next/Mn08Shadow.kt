@@ -57,7 +57,7 @@ internal class Mn08Slot {
     fun release(){busy.set(false)}
 }
 
-/** MN12 debug. Existing entry point retained for application startup. */
+/** MN13 debug. Existing entry point retained for application startup. */
 internal object Mn08Shadow {
     private const val SHA="5deea9567028added7884db3574689c2017f9823a5ac57312a49736fc8f141f3"
     private const val MAX=1800
@@ -96,16 +96,16 @@ internal object Mn08Shadow {
             forceV4=File(root,"mn09-v4")
             if(disabled()) {
                 autonomous=false
-                DiagnosticLog.event("MN12","mode=manual_v4")
+                DiagnosticLog.event("MN13","mode=manual_v4")
                 return
             }
-            DiagnosticLog.event("MN12","mode=next_only preflight=start")
+            DiagnosticLog.event("MN13","mode=next_only preflight=start")
             val trial=File(root,"valhalla_tiles.tar")
             tar=if(trial.isFile)trial else File(ext,"routing/valhalla_tiles.tar")
             delta=File(root,MnFormat.COMPACT.dbName)
             // 2. Verify archives exist BEFORE creating/rotating logs or hashing the 1.9 GB TAR.
             if(!tar.isFile || !delta.isFile) {
-                DiagnosticLog.event("MN12","unavailable=missing_archives")
+                DiagnosticLog.event("MN13","unavailable=missing_archives")
                 return
             }
             if(!root.isDirectory) check(root.mkdirs())
@@ -138,14 +138,14 @@ internal object Mn08Shadow {
                             check(reportFile.renameTo(previous))
                         }
                         report=reportFile
-                        row(JSONObject().put("event","preflight").put("version","MN12").put("mode","next_only")
+                        row(JSONObject().put("event","preflight").put("version","MN13").put("mode","next_only")
                             .put("v4_dir",archiveDir.exists()).put("v4_held",heldDir.isDirectory)
                             .put("pid",Process.myPid()).put("started_ms",System.currentTimeMillis()))
                         row(JSONObject().put("event","ready").put("tar_sha256",Mn06Provider.TAR)
                             .put("delta_sha256",SHA).put("preflight_ms",ms(start)))
                     }
                     ready=true
-                    DiagnosticLog.event("MN12","mode=next_only ready=true")
+                    DiagnosticLog.event("MN13","mode=next_only ready=true")
                 } catch(e: Exception) { stop("preflight",e) }
                   catch(e: LinkageError) { stop("preflight",e) }
             }
@@ -218,7 +218,7 @@ internal object Mn08Shadow {
             }
         } catch(ex:Exception) {
             block()
-            Log.w("MN12","Late log failed, Next blocked",ex)
+            Log.w("MN13","Late log failed, Next blocked",ex)
         }
     }
 
@@ -275,6 +275,7 @@ internal object Mn08Shadow {
         val requestId=requests.incrementAndGet()
         var submitted=0L
         var returned=0L
+        val admission=Mn13Admission()
         fun done(reason:String,log:JSONObject=JSONObject(),roads:List<MapRoadSegment>?=null):List<MapRoadSegment>{
             val selected=roads.orEmpty()
             val beforeLock=System.nanoTime()
@@ -282,6 +283,9 @@ internal object Mn08Shadow {
                 synchronized(this) {
                     if(samples<MAX || (samples==MAX && reason in setOf("reader_error","cache_parity","timeout"))) {
                         log.put("log_wait_ms",ms(beforeLock))
+                        log.put("admission_wait_ms",admission.waitMs)
+                            .put("admission_attempts",admission.attempts)
+                            .put("admission_recovered",admission.attempts>1 && submitted!=0L)
                         if(submitted!=0L) log.put("dispatch_ms",(submitted-start)/1e6)
                         if(returned!=0L) log.put("post_ms",(beforeLock-returned)/1e6)
                         log.put("reader","next_only").put("blocked",gate.blocked).put("request_id",requestId)
@@ -297,7 +301,7 @@ internal object Mn08Shadow {
                 }
             } catch(ex:Exception){
                 block()
-                Log.w("MN12","Log failed, Next blocked",ex)
+                Log.w("MN13","Log failed, Next blocked",ex)
                 return emptyList()
             }
             return selected
@@ -314,7 +318,14 @@ internal object Mn08Shadow {
 
         if(gate.blocked) return done("blocked")
         if(disabled()) return done("manual")
-        val lease=slot.acquire(start,::late) ?: return temporary("busy",
+        val lease=try {
+            admission.acquire(i==0, { !gate.blocked && !disabled() }) { now ->
+                slot.acquire(now,::late)
+            }
+        } catch(_:InterruptedException) {
+            Thread.currentThread().interrupt()
+            return done("interrupted")
+        } ?: return temporary("busy",
             JSONObject().put("worker_age_ms",slot.ageMs(System.nanoTime())?:0))
         var abandoned=false
         try {
@@ -343,7 +354,7 @@ internal object Mn08Shadow {
                     } catch(cause:Throwable) {
                         block() // includes a mismatch/error that occurs after caller timeout
                         val reason=if(cause.message=="cache_parity") "cache_parity" else "reader_error"
-                        Log.w("MN12","Next blocked",cause)
+                        Log.w("MN13","Next blocked",cause)
                         val log=trace.failure(cause).put("queue_ms",(entered-submitted)/1e6)
                             .put("worker_ms",ms(entered))
                         completion=JSONObject(log.toString()).put("request_id",requestId)
@@ -393,8 +404,8 @@ internal object Mn08Shadow {
 
     private fun stop(reason: String,error: Throwable?) {
         ready=false
-        Log.w("MN12","Next unavailable: "+reason,error)
-        DiagnosticLog.event("MN12","unavailable=$reason error=${error?.javaClass?.simpleName}")
+        Log.w("MN13","Next unavailable: "+reason,error)
+        DiagnosticLog.event("MN13","unavailable=$reason error=${error?.javaClass?.simpleName}")
         caches=emptyList()
         try { provider?.close() } catch(_: Exception) {} finally { provider=null;worker.shutdown() }
     }

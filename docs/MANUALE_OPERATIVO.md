@@ -1,6 +1,6 @@
 # Moto Chat GPS — Manuale operativo
 
-**Aggiornato:** 26 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Stabile:** valhalla · **Esperimento corrente:** debug-gemini.
+**Aggiornato:** 27 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Stabile:** valhalla · **Esperimento corrente:** debug-gemini.
 
 Guida pratica per ricreare gli ambienti su un PC nuovo, aggiornare i checkout, compilare, installare, generare i dati offline e raccogliere diagnostica. Per decisioni, risultati e collaudi consultare [PROJECT_STATE.md](../PROJECT_STATE.md) e [ROADMAP.md](ROADMAP.md). Le procedure di laboratorio stanno in [MOTOMAP_NEXT.md](MOTOMAP_NEXT.md), [VALHALLA_NEXT.md](VALHALLA_NEXT.md), [ANDROID_RENDER_OFFLOAD.md](ANDROID_RENDER_OFFLOAD.md) e [ESP32_E0_BASELINE.md](ESP32_E0_BASELINE.md). Il [manuale precedente integrale (19/12)](https://github.com/thriller47/moto-gps-waveshare/blob/591df2864995cd8fcd8e37cc89347b5edfff65e9/docs/MANUALE_OPERATIVO.md) conserva i comandi e i risultati storici rimossi da questa guida.
 
@@ -11,7 +11,7 @@ Aprire **PowerShell Windows** (prompt PS), non CMD o Ubuntu. I launcher aggiorna
 | Operazione | PowerShell Windows |
 | --- | --- |
 | Android stabile: test, build, installazione | moto-android valhalla |
-| Android MN12 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
+| Android MN13 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
 | Soltanto build Android | moto-android debug-gemini -Mn06 -BuildOnly |
 | ESP32 stabile: build, flash e monitor | moto-esp32 valhalla COM4 |
 | Soltanto build ESP32 | moto-esp32 valhalla -BuildOnly |
@@ -615,7 +615,7 @@ Importare il SQLite da Mappe offline → SpeedPack Italia, senza altre importazi
 
 Nessuna chiave per navigazione o Road DNA offline. Per i servizi facoltativi ottenere chiavi personali Geoapify/OpenTripMap dai rispettivi portali; nell'app menu API Road DNA, salvare e verificare. Non mettere chiavi o log sensibili nel repository. La ricerca online richiede rete e invia coordinate solo per la ricerca richiesta. Il meteo lungo percorso si carica in anteprima via rete: la mancanza di dati non significa assenza rischio.
 
-## 9. MN12, Home compatta e C7b.6.5 · debug ARM64
+## 9. MN13, Home compatta e C7b.6.5 · debug ARM64
 
 Usare il launcher globale già configurato con il checkout principale. Da PowerShell, anche fuori dal repository, basta il comando seguente.
 
@@ -632,9 +632,9 @@ Set-Location C:\MotoGPS\moto-gps-waveshare
 .\mn09.ps1 Stato
 ~~~
 
-**MN12 sperimentale, da verificare sul telefono.** Usare lo script nel
+**MN13 sperimentale, da verificare sul telefono.** Usare lo script nel
 checkout aggiornato. Conservare TAR, delta MN08c e MotoMap V4 installati.
-Controllare il suffisso MN12-C7b6.5 e attendere preflight MN12,
+Controllare il suffisso MN13-C7b6.5 e attendere preflight MN13,
 `mode=next_only` e `ready`. Controllare ora e processo. La versione debug
 ARM64 con -Mn06 sceglie Next automaticamente salvo marker V4. Avviare la
 diagnostica completa con Offload Parity disattivata e provare da fermo.
@@ -658,8 +658,17 @@ occupato senza termine o il preflight fallisce, fermarsi in sicurezza,
 esportare e riavviare/ripristinare V4. Non partire con contesto assente
 o bloccato.
 
-**MN11/MN12 · prova facoltativa senza archivi attivi.** Da fermo salvare
-lo ZIP precedente. Avviare MN12 e attendere ready. Se V4 è già isolata
+MN13 sfalsa la richiesta Android di 60 ms per lasciare precedenza
+a BLE; ritenta ogni 20 ms entro 160 ms senza occupare il lettore durante
+l'attesa. BLE non attende. Il timeout della lettura resta 250 ms.
+Nel log confrontare `admission_wait_ms`, `admission_attempts`,
+`admission_recovered`, `reason` e sequenze `selected=next` per sorgente.
+`dispatch_ms` include l'ammissione. Verificare assenza di lacune grigie
+anche dopo deviazioni, BLE invariato e audit esatti. Non serve cambiare
+archivi, firmware ESP32 o marker già configurati.
+
+**MN11/MN12/MN13 · prova facoltativa senza archivi attivi.** Da fermo salvare
+lo ZIP precedente. Avviare MN13 e attendere ready. Se V4 è già isolata
 (v4_dir=false, v4_held=true), non ripetere Isola. Altrimenti, dal checkout aggiornato
 
 ~~~powershell

@@ -1,5 +1,12 @@
 # Moto Chat GPS — Roadmap operativa
 
+## MN13 · sfalsamento Android/BLE (27/12/2026)
+
+- [x] Prova MN12: ESP32 funzionante, 64/77 busy Android, 13/103 BLE; 14/14 audit esatti; 8/8 ricalcoli. Lacuna scena Android per scadenza spaziale.
+- [x] Fase Android 60 ms, retry limitati 160 ms; BLE immediato. Lease, timeout e parità MN12 invariati. Nuovi campi diagnostici e test host.
+- [ ] Build/test Android locale; da fermo verificare ready su MN13-C7b6.5, V4 isolata. Ripetere percorso e deviazioni; nessuna scomparsa; confrontare busy, intervallo massimo fra successi Android, latenza BLE e audit.
+- [ ] Se restano lacune, verificare gli intervalli reali e i tempi di ammissione prima di modificare raggio/cadenza. Nessun merge automatico.
+
 ## Shadow 1.4 · Explorer con meteo (26/12/2026)
 
 - [x] Anello libero C7 con meteo via Explorer senza tappe DNA imposte; direzione esplicita o quattro settori, budget routing invariato.
@@ -44,7 +51,7 @@
 
 - [x] Timeout e busy recuperabili; lettore esclusivo fino al termine effettivo, nessuna coda o cancellazione JNI. Riutilizzo limitato alla stessa finestra fresca.
 - [x] Audit diretto preservato anche a fine tardiva e blocco su discordanza/errore reale. Log per correlare richiesta e fine tardiva. Test JVM host.
-- [ ] Telefono e display: aggiornare con V4 ancora isolata, verificare ready, ripetere percorso e deviazioni; esportare ZIP. Cercare timeout/busy con blocked=false, late_completion e successive letture next. Misurare tempi e cause di letture lente.
+- [x] Prova MN12 del 27/12 con V4 isolata: BLE OK e ricalcoli OK, Android con lacuna strade; diagnosi contesa e correzione MN13 sopra.
 - [ ] Verificare che un blocco reale o un JNI che non termina richiedano ancora intervento manuale e che Ripristina conservi i pacchetti. Nessuna rimozione definitiva di V4.
 
 ## Ricerca vocale C9
