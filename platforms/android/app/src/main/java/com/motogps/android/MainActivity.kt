@@ -719,6 +719,9 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     onImportOsmPack = {
                         importOsmPackLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
                     },
+                    onDeleteOpenFreeMap = { fileName ->
+                        viewModel.deleteOpenFreeMapCache(this@MainActivity,fileName)
+                    },
                     onDeleteMap = { fileName ->
                         viewModel.deleteSavedMap(this@MainActivity, fileName)
                         mapsUpdateTrigger++

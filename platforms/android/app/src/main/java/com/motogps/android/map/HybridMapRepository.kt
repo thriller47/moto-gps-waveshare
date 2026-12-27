@@ -15,7 +15,9 @@ data class SavedMapInfo(
     val lastModifiedMs: Long,
     /** true for a compressed, imported .motomap.zip (not an individual tile). */
     val isPackage: Boolean = false
-)
+) {
+    val isOpenFreeMapCache: Boolean get() = !isPackage && OpenFreeMapCache.isTileName(fileName)
+}
 
 data class MapRoadSegment(
     val roadClass: Int,
@@ -96,7 +98,12 @@ class HybridMapRepository(
         return (packages + individual).sortedByDescending { it.lastModifiedMs }
     }
 
+    internal fun deleteOpenFreeMapCache(name:String?): OpenFreeMapCache.Removal =
+        OpenFreeMapCache.remove(mapsDir,name).also { if(it.removed>0) clearTileCache() }
+
     fun deleteSavedMap(fileName: String): Boolean {
+        if (OpenFreeMapCache.isTileName(fileName))
+            return deleteOpenFreeMapCache(fileName).removed == 1
         // Only accept a displayed basename; never allow a path supplied by a
         // caller to traverse maps/ or .osm_packages/.
         if (fileName.isBlank() || fileName != File(fileName).name ||

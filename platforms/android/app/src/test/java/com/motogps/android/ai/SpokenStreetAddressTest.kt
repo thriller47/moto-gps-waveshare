@@ -103,4 +103,17 @@ class SpokenStreetAddressTest {
         assertEquals("Via San Francesco d'Assisi, Reggio Calabria",
             SpokenStreetAddress.parse("Via San Francesco d'Assisi a Reggio Calabria")?.qualifiedQuery)
     }
+    @Test fun singleCivicSeparatesMunicipalityWithoutPreposition() = runBlocking {
+        val address=PlaceSearchResult("Via delle Magnolie 24","Via delle Magnolie 24, Borgo San Dalmazzo","Borgo San Dalmazzo, Piemonte",44.39,7.82)
+        val query="via delle magnolie 24 borgo san dalmazzo"
+        assertEquals("via delle magnolie 24, borgo san dalmazzo",SpokenStreetAddress.parse(query)?.qualifiedQuery)
+        val calls=mutableListOf<String>()
+        val result=MotoAiRouteMapper.validateExplicitPlaces(intent(query)) { q,_ ->
+            calls.add(q);listOf(address)
+        }
+        assertEquals(listOf("via delle magnolie 24, borgo san dalmazzo"),calls)
+        assertEquals(address,(result as AiPlaceValidation.Resolved).destination)
+        for(q in listOf("Via 4 Novembre Mondovì","Via Roma 4 5 Mondovì","Via Roma 4","Via Roma Mondovì"))
+            assertNull(q,SpokenStreetAddress.parse(q))
+    }
 }

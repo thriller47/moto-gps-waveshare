@@ -172,10 +172,14 @@ internal object C7Parser {
     }
     private const val plainStopForbidden =
         """\b(?:a|ad|per|via|presso|in|con|e|o|poi|prima|dopo|tra|fra|meta|strada|percorso|tragitto|fare|prendere|bere|mangiare|pranzare|cenare|massimo|minuti|km|sosta|pausa|tappa)\b"""
-    private fun extract(v:View){
+    // Operational grammar only: a street designator, name and locality.
+    // The full untouched query still passes View.add and normal geocoding.
+    private val directAddress = Regex("""(?:via|viale|corso|piazza|piazzale|strada|vicolo|largo|traversa|lungomare|salita|contrada) +\p{L}+(?: +\p{L}+)*(?: +[1-9]\d{0,3})? +\p{L}+(?: +\p{L}+)*""")
+    private fun extract(v:View,allowDirectAddress:Boolean){
         val s=v.s;var a=head("(?:per favore|moto chat|senti) ",s)?.range?.last?.plus(1)?:0
         var b=s.length;if(s.endsWith(" per favore"))b-=11
         b=a+prefs(s.substring(a,b)).first.length
+        val bareEnd=b
         var body=s.substring(a,b)
         head(G.EDIT_ADD,body)?.let{v.add("WAYPOINT",a+it.range.last+1,b);return}
         full(G.EDIT_SUFFIX+"(.+) (?:come tappa|tra le tappe)",body)?.let{val r=it.groups[1]!!.range;v.add("WAYPOINT",a+r.first,a+r.last+1);return}
@@ -235,7 +239,7 @@ internal object C7Parser {
             return
         }
         val h=head(G.HEAD,body);val start=a+(h?.range?.last?.plus(1)?:0);val w=search(G.WAY,body)
-        need(h!=null||w!=null,"explicit_route_anchor_required")
+        need(h!=null||w!=null||(allowDirectAddress && directAddress.matches(body) && b==bareEnd), "explicit_route_anchor_required")
         if(w!=null){need(a+w.range.first>start,"missing_destination");v.add("DESTINATION",start,a+w.range.first);chain(v,a+w.range.last+1,b)}
         else v.add("DESTINATION",start,b)
     }
@@ -310,11 +314,11 @@ internal object C7Parser {
         }
         throw Rejected("unrecognized_or_unconsumed_syntax")
     }
-    fun parse(text:String,editable:Boolean=false):Result {
+    fun parse(text:String,editable:Boolean=false,allowDirectAddress:Boolean=false):Result {
         try{
             need(text.length in 1..500&&text==norm(text)&&'@' !in text,"not_normalized")
             val v=View(text);var slots=mapOf("D" to emptyList<String>(),"W" to emptyList(),"S" to emptyList())
-            val draft=try{classify(v.s,slots)}catch(e:Rejected){extract(v);val m=v.mask();slots=m.second;classify(m.first,slots)}
+            val draft=try{classify(v.s,slots)}catch(e:Rejected){extract(v,allowDirectAddress && !editable);val m=v.mask();slots=m.second;classify(m.first,slots)}
             val k=draft.getValue("kind")
             need(k !in setOf("smart_stop","add_place","replace_destination")||editable,"editable_route_required")
             val count=when(k){"new_route"->1+(draft["waypoints"] as List<*>).size+if((draft["service"] as? Map<*,*>)?.get("timing")=="location")1 else 0

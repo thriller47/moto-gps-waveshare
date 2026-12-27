@@ -1,10 +1,17 @@
 # Moto Chat GPS — Roadmap operativa
 
+## Shadow 1.5 · indirizzi diretti (27/12/2026)
+
+- [x] C7 operativo e STT: accetta indirizzi con prefisso stradale anche senza verbo; civico e comune preservati; verifica qualificata senza preposizione.
+- [x] Clarify distinto da errore motore; nuovi test lessicali e marker 1.5. Nessun training.
+- [ ] Telefono: indirizzo diretto con civico/comune, via senza civico, corso/piazza, civico ambiguo, comando incompleto; verifica anteprima e ZIP.
+
 ## MN13 · sfalsamento Android/BLE (27/12/2026)
 
 - [x] Prova MN12: ESP32 funzionante, 64/77 busy Android, 13/103 BLE; 14/14 audit esatti; 8/8 ricalcoli. Lacuna scena Android per scadenza spaziale.
 - [x] Fase Android 60 ms, retry limitati 160 ms; BLE immediato. Lease, timeout e parità MN12 invariati. Nuovi campi diagnostici e test host.
-- [ ] Build/test Android locale; da fermo verificare ready su MN13-C7b6.5, V4 isolata. Ripetere percorso e deviazioni; nessuna scomparsa; confrontare busy, intervallo massimo fra successi Android, latenza BLE e audit.
+- [x] ZIP 7 strada: 50/50 Android, 120/120 BLE, 21/21 audit, 4/4 ricalcoli; zero busy/timeout. V4 isolata.
+- [ ] Conferma visiva utente e ripetizione dopo MN11.1.
 - [ ] Se restano lacune, verificare gli intervalli reali e i tempi di ammissione prima di modificare raggio/cadenza. Nessun merge automatico.
 
 ## Shadow 1.4 · Explorer con meteo (26/12/2026)
@@ -73,10 +80,11 @@
 
 ## MN11.1 · copertura Next e cache OpenFreeMap
 
-- [ ] In anteprima verificare la copertura effettiva del percorso tramite Next anche con V4 isolata. Evitare proposte di download per tratti già coperti e mantenere il download manuale per quelli scoperti. Distinguere la copertura incerta.
-- [ ] In Mappe offline → Avanzate raggruppare le tile in «Cache stradale OpenFreeMap» con numero, spazio totale ed elenco espandibile.
-- [ ] Riprodurre il problema del cestino. Spiegare quando è disabilitato durante navigazione, download o importazione. Consentire eliminazione singola e svuotamento con conferma, aggiornare i conteggi e segnalare eventuali errori anche parziali.
-- [ ] Verificare che la pulizia riguardi solo le tile OpenFreeMap. Preservare V4 anche isolata, TAR, delta, Photon e ogni altro archivio. Provare su Samsung con V4 isolata e ripristinata.
+- [x] Campionamento reale Next all'avvio da anteprima, su IO; esito positivo evita il download anche con V4 isolata. Distinguere mancante/ignoto; download esplicito per V4 soltanto.
+- [x] Raggruppare le tile z14 in «Cache stradale OpenFreeMap» con numero, spazio ed elenco espandibile.
+- [x] Cestino singolo, svuotamento con conferma, feedback parziale e protezioni su operazioni concorrenti e nomi/link; host test.
+- [ ] Gradle e Samsung: percorso corto coperto, percorso lungo/lettore non pronto (incerto), strada mancante, eliminazione singola e svuotamento con pacchetti attivi/isolati, verifica blocchi UI e conteggio. Verificare visivamente anche MN13.
+- [ ] La prova è campionata, non certificazione totale del corridoio; eventuale integrazione OFM come fallback Next richiede decisione separata.
 
 ## MN11 · prova senza pacchetti attivi del 25/12/2026
 

@@ -720,6 +720,8 @@ fun OfflineMapsDialog(
     onCancelValhalla: () -> Unit,
     onDeleteValhalla: () -> Unit,
     onDeleteMap: (String) -> Unit,
+    onDeleteOpenFreeMap: (String?) -> Unit,
+    managementBlockedReason: String? = null,
     onImportOsmPack: () -> Unit,
     onImportUnifiedPack: () -> Unit,
     downloadStatus: String? = null,
@@ -729,7 +731,18 @@ fun OfflineMapsDialog(
     onDismiss: () -> Unit
 ) {
     var showAdvancedImports by remember { mutableStateOf(false) }
-    val canManage = !isDownloadingMap && !photonImporting && !valhallaImporting && !isNavigating
+    val canManage = managementBlockedReason==null && !isDownloadingMap && !photonImporting && !valhallaImporting && !isNavigating
+    val ofmTiles=savedMaps.filter { it.isOpenFreeMapCache }
+    val otherMaps=savedMaps.filterNot { it.isOpenFreeMapCache }
+    var cacheExpanded by remember { mutableStateOf(false) }
+    var confirmCacheClear by remember { mutableStateOf(false) }
+    if(confirmCacheClear) AlertDialog(
+        onDismissRequest={confirmCacheClear=false},
+        title={Text("Svuotare la cache OpenFreeMap?")},
+        text={Text("Verranno eliminate solo le tile OpenFreeMap scaricate. I pacchetti MotoMap, Valhalla e gli altri dati offline restano intatti.")},
+        confirmButton={TextButton(enabled=canManage,onClick={confirmCacheClear=false;onDeleteOpenFreeMap(null)}) { Text("Svuota cache") }},
+        dismissButton={TextButton(onClick={confirmCacheClear=false}) { Text("Annulla") }}
+    )
     val motoMapBytes = savedMaps.filter { it.isPackage }.sumOf { it.sizeBytes }
     val components = listOf(
         Triple("MotoMap", "Strade e contesto offline", motoMapBytes),
@@ -885,9 +898,34 @@ fun OfflineMapsDialog(
                     Text("Dati © OpenStreetMap contributors — ODbL 1.0",
                         style = MaterialTheme.typography.labelSmall)
 
-                if (savedMaps.isNotEmpty()) {
-                    Text("Mappe stradali salvate", style = MaterialTheme.typography.titleSmall)
-                    savedMaps.forEach { mapInfo ->
+                HorizontalDivider()
+                Text("Cache stradale OpenFreeMap", style=MaterialTheme.typography.titleSmall)
+                Text("${ofmTiles.size} tile · "+String.format("%.2f MiB",ofmTiles.sumOf { it.sizeBytes }/(1024.0*1024.0)),
+                    style=MaterialTheme.typography.bodySmall)
+                if(!canManage) Text(managementBlockedReason ?: "Gestione sospesa durante navigazione, download o importazione.",
+                    style=MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick={cacheExpanded=!cacheExpanded},enabled=ofmTiles.isNotEmpty(),modifier=Modifier.weight(1f)) {
+                        Text(if(cacheExpanded) "Nascondi tile" else "Mostra tile")
+                    }
+                    OutlinedButton(onClick={confirmCacheClear=true},enabled=canManage && ofmTiles.isNotEmpty(),modifier=Modifier.weight(1f)) {
+                        Text("Svuota cache")
+                    }
+                }
+                if(cacheExpanded) ofmTiles.forEach { tile ->
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tile.fileName,style=MaterialTheme.typography.bodySmall)
+                            Text("${tile.sizeBytes/1024} KiB",style=MaterialTheme.typography.labelSmall)
+                        }
+                        IconButton(onClick={onDeleteOpenFreeMap(tile.fileName)},enabled=canManage) {
+                            Icon(Icons.Default.Delete,contentDescription="Elimina tile OpenFreeMap")
+                        }
+                    }
+                }
+                if (otherMaps.isNotEmpty()) {
+                    Text("Altre mappe stradali salvate", style = MaterialTheme.typography.titleSmall)
+                    otherMaps.forEach { mapInfo ->
                         val mbStr = String.format("%.2f MB", mapInfo.sizeBytes / (1024.0 * 1024.0))
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -1110,9 +1148,10 @@ fun NavigationScreen(
     onBackToSearch: () -> Unit,
     onImportOsmPack: () -> Unit = {},
     onImportUnifiedPack: () -> Unit = {},
-    onCorridorTileCount: () -> Int = { 0 },
+    onCorridorTileCount: suspend () -> Int = { 0 },
     onDownloadCorridor: () -> Unit = {},
     onDeleteMap: (String) -> Unit = {},
+    onDeleteOpenFreeMap: (String?) -> Unit = {},
     downloadStatus: String? = null,
     downloadProgress: Float = 0f,
     isDownloadingMap: Boolean = false,
@@ -2823,15 +2862,28 @@ fun NavigationScreen(
     }
     var searchQuery by remember { mutableStateOf("") }
     var showOfflineDialog by remember { mutableStateOf(false) }
-    var corridorConfirmation by remember { mutableStateOf<Int?>(null) }
-    var corridorDestination by remember { mutableStateOf<PlaceSearchResult?>(null) }
+    var corridorConfirmation by remember(routePreview,routeOptions,selectedRouteIndex) { mutableStateOf<Int?>(null) }
+    var corridorDestination by remember(routePreview,routeOptions,selectedRouteIndex) { mutableStateOf<PlaceSearchResult?>(null) }
+    var corridorCheckRequest by remember(routePreview,routeOptions,selectedRouteIndex) { mutableStateOf<PlaceSearchResult?>(null) }
+    LaunchedEffect(routePreview,routeOptions,selectedRouteIndex,isNavigating,corridorCheckRequest) {
+        val destination=corridorCheckRequest ?: return@LaunchedEffect
+        if(isNavigating) { corridorCheckRequest=null;return@LaunchedEffect }
+        val count=onCorridorTileCount()
+        corridorCheckRequest=null
+        if(count==0) onStartNavigation(destination)
+        else { corridorDestination=destination; corridorConfirmation=count }
+    }
     if (corridorConfirmation != null && corridorDestination != null) {
         val count = corridorConfirmation!!
         CenteredSettingsDialog(
             onDismissRequest = { corridorConfirmation = null; corridorDestination = null },
-            title = { Text("Prepara strade OpenFreeMap") },
+            title = { Text(if(count == -2 || count == -3) "Copertura stradale MotoMap Next" else "Prepara strade OpenFreeMap") },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(
-                if (count < 0) "Corridoio troppo grande o geometria non disponibile. " +
+                if (count == -2) "MotoMap Next: almeno un campione del percorso senza strada vicina. " +
+                    "Il download OpenFreeMap prepara la cache per il lettore V4; non modifica il lettore Next."
+                else if (count == -3) "Copertura MotoMap Next non verificata (lettore occupato, percorso lungo o dati non disponibili). " +
+                    "Puoi avviare senza download oppure preparare manualmente la cache per V4."
+                else if (count < 0) "Corridoio troppo grande o geometria non disponibile. " +
                     "Puoi navigare senza scaricare: importa un pacchetto MotoMap ZIP per le strade."
                 else "Scaricare ${count} tile mancanti del corridoio per uso offline? " +
                     "Limite: 3000 tile / 50 MB, una richiesta alla volta. " +
@@ -2844,8 +2896,8 @@ fun NavigationScreen(
                     corridorConfirmation = null
                     corridorDestination = null
                     onStartNavigation(destination)
-                    if (count > 0) onDownloadCorridor()
-                }) { Text(if (count > 0) "Avvia e scarica" else "Avvia navigazione") }
+                    if (count > 0 || count == -2 || count == -3) onDownloadCorridor()
+                }) { Text(if (count == -2 || count == -3) "Avvia e scarica per V4" else if (count > 0) "Avvia e scarica" else "Avvia navigazione") }
             },
             dismissButton = {
                 TextButton(onClick = {
@@ -3446,6 +3498,13 @@ fun NavigationScreen(
             onCancelValhalla = onCancelValhalla,
             onDeleteValhalla = onDeleteValhalla,
             onDeleteMap = onDeleteMap,
+            onDeleteOpenFreeMap = onDeleteOpenFreeMap,
+            managementBlockedReason = when {
+                isNavigating || freeNavigation -> "Arresta la navigazione prima di gestire le mappe."
+                isLoading -> "Attendi il completamento del calcolo."
+                isDownloadingMap || photonImporting || valhallaImporting -> "Attendi la fine del download o dell’importazione."
+                else -> null
+            },
             onImportOsmPack = onImportOsmPack,
             onImportUnifiedPack = onImportUnifiedPack,
             downloadStatus = downloadStatus,
@@ -4262,25 +4321,15 @@ fun NavigationScreen(
                         }
                         Button(
                             onClick = {
-                                val missingTiles = onCorridorTileCount()
-                                if (missingTiles == 0) {
-                                    // All route tiles cached: avoid a redundant dialog.
-                                    corridorDestination = null
-                                    corridorConfirmation = null
-                                    onStartNavigation(routePreview)
-                                } else {
-                                    // Positive = download choice; negative = geometry/error warning.
-                                    corridorDestination = routePreview
-                                    corridorConfirmation = missingTiles
-                                }
+                                corridorCheckRequest = routePreview
                             },
-                            enabled = selectedRoute != null && geoPoints.size >= 2 && !isLoading && !c7StopPending,
+                            enabled = selectedRoute != null && geoPoints.size >= 2 && !isLoading && !c7StopPending && corridorCheckRequest==null,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
                                 .height(56.dp)
                         ) {
-                            Text("AVVIA NAVIGAZIONE", style = MaterialTheme.typography.labelLarge)
+                            Text(if(corridorCheckRequest!=null) "VERIFICA COPERTURA..." else "AVVIA NAVIGAZIONE", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }

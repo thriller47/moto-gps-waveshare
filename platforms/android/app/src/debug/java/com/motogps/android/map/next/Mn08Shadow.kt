@@ -402,6 +402,54 @@ internal object Mn08Shadow {
         }
     }
 
+    /** Explicit preview probe. Separate from live caches/audit cadence;
+     * one nonqueued lease per window, same timeout/late-owner rule as MN13. */
+    fun coverageRoads(w:Int,s:Int,e:Int,n:Int):List<MapRoadSegment>? {
+        if(!autonomous || !ready || gate.blocked || disabled() ||
+            android.os.Looper.myLooper()==android.os.Looper.getMainLooper()) return null
+        val requestId=requests.incrementAndGet()
+        val lease=slot.acquire(System.nanoTime(),::late) ?: return null
+        var abandoned=false
+        try {
+            val future=try {
+                worker.submit<List<MapRoadSegment>> {
+                    var reason="coverage_error"
+                    try {
+                        checkUnchanged()
+                        check(!gate.blocked)
+                        val q=MnBox(w,s,e,n)
+                        val raw=checkNotNull(provider).queryStructured(q)
+                        val roads=mn09Roads(raw.keys)
+                        mn09RoundTrip(raw.keys,mn08Legacy(roads,q))
+                        checkUnchanged()
+                        reason="coverage_ok"
+                        roads
+                    } catch(t:Throwable) {
+                        block()
+                        throw t
+                    } finally {
+                        lease.workerFinished(JSONObject().put("source","preview_coverage").put("request_id",requestId).put("reason",reason))
+                    }
+                }
+            } catch(e:Exception) {
+                block()
+                lease.workerFinished(JSONObject().put("source","preview_coverage").put("request_id",requestId).put("reason","submission_error"))
+                return null
+            }
+            return try {
+                future.get(250,java.util.concurrent.TimeUnit.MILLISECONDS).takeUnless { gate.blocked || disabled() }
+            } catch(_:java.util.concurrent.TimeoutException) {
+                abandoned=true;null
+            } catch(_:InterruptedException) {
+                abandoned=true;Thread.currentThread().interrupt();null
+            } catch(_:Exception) {
+                null
+            }
+        } finally {
+            lease.callerFinished(abandoned)
+        }
+    }
+
     private fun stop(reason: String,error: Throwable?) {
         ready=false
         Log.w("MN13","Next unavailable: "+reason,error)

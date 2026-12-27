@@ -40,13 +40,13 @@ internal object C7SpeechHypotheses {
         val primary = hypotheses.firstOrNull().orEmpty()
         if (contextual) return Choice(primary, "contextual_primary")
         val normPrimary = normalized(primary)
-        val first = C7Parser.parse(normPrimary)
+        val first = C7Parser.parse(normPrimary,allowDirectAddress=true)
         if (first.status in validStatuses || C7ProfilePolicy.parse(primary) != null)
             return Choice(primary, "primary_valid")
         val valid = hypotheses.drop(1).take(MotoSttSegmentAccumulator.MAX_C7_HYPOTHESES - 1)
             .map { text ->
                 val normText = normalized(text)
-                Triple(text, normText, C7Parser.parse(normText))
+                Triple(text, normText, C7Parser.parse(normText,allowDirectAddress=true))
             }
         val semantic = valid.filter { it.third.status in validStatuses }
         if (semantic.map { it.third.status to it.third.draft }.distinct().size > 1 ||

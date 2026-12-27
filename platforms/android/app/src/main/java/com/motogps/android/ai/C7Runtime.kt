@@ -134,7 +134,7 @@ internal object C7Runtime {
         localityCount: ((String) -> Int)?
     ): C7AndroidBridge.Proposal {
         val normalized = normalizedInput(text)
-        val primary = C7AndroidBridge.proposal(normalized, false)
+        val primary = C7AndroidBridge.proposal(normalized, false, allowDirectAddress=true)
         val intent = when (primary) {
             is C7AndroidBridge.Proposal.Route -> primary.intent
             is C7AndroidBridge.Proposal.RouteWithStop -> primary.baseIntent

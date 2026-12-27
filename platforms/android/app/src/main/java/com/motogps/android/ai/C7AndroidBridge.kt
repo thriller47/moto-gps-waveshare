@@ -35,8 +35,8 @@ internal object C7AndroidBridge {
         val location=x["location"]?.let { it as? String ?: return null }
         return StopSpec(category,timing,value,maxExtraMinutes,maxExtraKm,explicitBudget,location)
     }
-    fun proposal(text:String,editable:Boolean):Proposal{
-        val result=C7Parser.parse(text,editable)
+    fun proposal(text:String,editable:Boolean,allowDirectAddress:Boolean=false):Proposal{
+        val result=C7Parser.parse(text,editable,allowDirectAddress)
         val d=result.draft?:return Proposal.Clarify(result.reason)
         if(result.status=="conditional") {
             val dest=d["destination"] as? String ?: return Proposal.Clarify("invalid_draft_schema")

@@ -680,9 +680,20 @@ Set-Location C:\MotoGPS\moto-gps-waveshare
 Isola arresta l'app e rinomina files/maps/.osm_packages in files/.mn11-packages
 tramite run-as. Include tutti i pacchetti compressi. Non disinstallare,
 cancellare dati o importare mappe durante la prova. TAR, delta, Photon,
-tile locali e cache OpenFreeMap restano presenti. Il conteggio tile
-mancanti in anteprima può salire perché OpenFreeMapRouteCorridor legge
-la copertura V4. Evitare download durante il confronto.
+tile locali e cache OpenFreeMap restano presenti. MN11.1 verifica
+la copertura Next al pulsante Avvia, senza usare V4: verifica campionata
+ogni 1 km, fino a 96 campioni e circa 4 s. Se tutti positivi, avvia
+senza dialogo download. Se un campione manca o la prova è incerta
+(lettore occupato, oltre budget o non pronto), compare avviso e scelta
+manuale per preparare la cache V4. Le tile OFM non sono fallback del
+lettore Next-only. Evitare download durante il confronto.
+
+In Mappe offline → Avanzate → Cache stradale OpenFreeMap:
+controllare numero e spazio; espandere elenco, cestino per singola
+tile oppure Svuota cache con conferma. Da fermo e fuori da navigazione
+libera/guidata, calcolo, download o importazioni. Verificare il messaggio
+rimosse/non rimosse e aggiornamento conteggi. La pulizia non tocca
+pacchetti V4, archivi Next, Valhalla, Photon, DNA o altri dati.
 
 Riaprire l'app e ripetere Stato. Richiesti v4_dir=false, v4_held=true,
 ready e strade visibili su entrambi i display. Provare anteprima, modalità
@@ -802,7 +813,10 @@ Il suffisso della build resta invariato. Controllare il commit installato dal la
 - «Usa il profilo touring moto» propone il cambio di profilo. Confermare solo se desiderato.
 - «Portami a Torino evitando» deve chiedere cosa evitare. Per saltare una tappa usare «salta la prossima tappa» nell'editor.
 
-### Shadow 1.4 C10.6.2 — sola osservazione (debug)
+### Shadow 1.5 C10.6.2 — sola osservazione (debug)
+
+Provare anche indirizzi diretti senza verbo (con e senza civico);
+verificare comune/civico in anteprima. Rifiuto sintattico: AI_NLU_CLARIFY.
 
 Dopo l'aggiornamento con `moto-android debug-gemini -Mn06`, avviare l'app
 almeno una volta, selezionare **C7** e provare da fermo. Nessun cambio
@@ -874,7 +888,7 @@ diagnostico ordinario resta distinto e può contenere dati consueti.
 Non promuovere C10.6.2 operativo in base a questa sola prova.
 
 **Revisione 1.4 (26/12).** Stessi launcher e marker, attendere
-`C1062Shadow mode=hybrid start revision=1.4`. Con Valhalla offline
+`C1062Shadow mode=hybrid start revision=1.5`. Con Valhalla offline
 installato e da fermo provare «giro ad anello di 2 ore dove c'è bel tempo»,
 «giro ad anello di 2 ore verso est dove c'è bel tempo» e «giro ad anello
 di 2 ore dove c'è bel tempo verso ovest». Controllare varianti, direzioni,

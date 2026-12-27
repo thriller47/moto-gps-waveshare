@@ -1527,6 +1527,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     private var mapDownloadJob: Job? = null
     private var standaloneComponentImport = false
+    private var ofmCacheClearing = false
     private val _elevationInstalledBytes = MutableStateFlow(0L)
     val elevationInstalledBytes: StateFlow<Long> = _elevationInstalledBytes
     private val _photonInstalledBytes = MutableStateFlow(0L)
@@ -3483,6 +3484,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     )
 
     fun startNavigation(place: PlaceSearchResult) {
+        if(ofmCacheClearing) { _errorMessage.value="Attendi la fine della pulizia cache";return }
         if (!com.motogps.android.ai.C7Runtime.satisfied(_c7RequiredStop.value,_routeWaypoints.value)) {
             _errorMessage.value = "Seleziona prima una sosta C7 verificata oppure annulla l'anteprima."
             return
@@ -4344,17 +4346,36 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     /** Only route-preview user action may begin this download. */
-    fun corridorTileCount(context: Context): Int {
-        val selected = _routeOptions.value.getOrNull(_selectedRouteIndex.value)
-            ?: return 0
-        return try {
-            val plan = OpenFreeMapRouteCorridor.plan(selected.rawRouteJson)
-            if (plan.isEmpty()) -1
-            else OpenFreeMapRouteCorridor.missing(context.applicationContext, plan).size
-        } catch (e: Exception) {
-            DiagnosticLog.event("OFM_CORRIDOR_ERROR", "plan: " + e.message)
-            -1
+    suspend fun corridorTileCount(context: Context): Int {
+        val selected = _routeOptions.value.getOrNull(_selectedRouteIndex.value) ?: return -1
+        val result=withContext(Dispatchers.IO) {
+            val job=kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+            try {
+                val next=com.motogps.android.map.next.Mn08Shadow
+                if(next.autonomous) {
+                    if(componentImportBlocked()) return@withContext -3
+                    val evidence=com.motogps.android.map.NextRouteCoverage.check(selected.rawRouteJson) { box ->
+                        if(job?.isActive==false || componentImportBlocked() ||
+                            _routeOptions.value.getOrNull(_selectedRouteIndex.value)!==selected) null
+                        else next.coverageRoads(box.w,box.s,box.e,box.n)
+                    }
+                    DiagnosticLog.event("MN11_1_COVERAGE","state=$evidence")
+                    when(evidence) {
+                        com.motogps.android.map.NextRouteCoverage.State.COVERED_SAMPLES -> 0
+                        com.motogps.android.map.NextRouteCoverage.State.MISSING_SAMPLE -> -2
+                        com.motogps.android.map.NextRouteCoverage.State.UNKNOWN -> -3
+                    }
+                } else {
+                    val plan=OpenFreeMapRouteCorridor.plan(selected.rawRouteJson)
+                    if(plan.isEmpty()) -1 else OpenFreeMapRouteCorridor.missing(context.applicationContext,plan).size
+                }
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) {
+                DiagnosticLog.event("OFM_CORRIDOR_ERROR","plan: "+e.javaClass.simpleName)
+                -1
+            }
         }
+        return if(_routeOptions.value.getOrNull(_selectedRouteIndex.value)===selected) result else -3
     }
 
     fun downloadOpenFreeMapCorridor(context: Context) {
@@ -4557,6 +4578,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     fun cancelMapDownload() {
+        if (ofmCacheClearing) {
+            _downloadStatus.value="Pulizia cache in corso: attendi il completamento"
+            return
+        }
         if (standaloneComponentImport) {
             _downloadStatus.value = "Annullamento importazione..."
             mapDownloadJob?.cancel()
@@ -4776,7 +4801,32 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
     }
 
+    fun deleteOpenFreeMapCache(context:Context,name:String?) {
+        if(componentImportBlocked()) {
+            _errorMessage.value="Arresta navigazione, calcolo, download e importazioni prima di pulire la cache"
+            return
+        }
+        ofmCacheClearing=true
+        _isDownloadingMap.value=true
+        _downloadStatus.value="Pulizia cache OpenFreeMap"
+        _downloadProgress.value=0f
+        viewModelScope.launch {
+            try {
+                val result=withContext(Dispatchers.IO) { getOrCreateRepo(context).deleteOpenFreeMapCache(name) }
+                _downloadStatus.value="Cache OpenFreeMap: ${result.removed} tile eliminate, ${result.failed} non eliminate"
+                if(result.failed>0) _errorMessage.value=_downloadStatus.value
+                refreshSavedMaps(context)
+            } catch(e:CancellationException) { throw e }
+            catch(e:Exception) {
+                _downloadStatus.value="Pulizia cache OpenFreeMap non completata"
+                _errorMessage.value=_downloadStatus.value
+                refreshSavedMaps(context)
+            } finally { ofmCacheClearing=false;_isDownloadingMap.value=false }
+        }
+    }
+
     fun deleteSavedMap(context: Context, fileName: String): Boolean {
+        if(componentImportBlocked()) return false
         val result = getOrCreateRepo(context).deleteSavedMap(fileName)
         refreshSavedMaps(context)
         return result

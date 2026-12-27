@@ -2,16 +2,55 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**27/12/2026 · debug-gemini · MN13 + Shadow 1.4, valhalla invariato.**
-Prova MN12: ESP32 OK anche dopo deviazioni; su Android strade grigie
-assenti circa 13:54–13:55. Diagnosi: Android 13/77 letture Next,
-64 busy; BLE 90/103 Next, 13 busy; 8/8 ricalcoli e 14/14 audit esatti.
-MN13 sfasa Android di 60 ms e ritenta ogni 20 ms, budget ammissione
-160 ms; BLE non attende, singola lease e timeout nativo 250 ms invariati.
-C7 operativo, Shadow 1.4 invariato, BERTino congelato. Prossimo:
-`moto-android debug-gemini -Mn06`, prova Android/ESP32 e ZIP diagnostico
-con V4 ancora isolata; verificare anche gli anelli meteo Shadow 1.4.
+**27/12/2026 · debug-gemini · Shadow 1.5 + MN13/MN11.1; valhalla invariato.**
+MN13 strada (ZIP 7): 50/50 Android e 120/120 BLE, zero busy/timeout,
+21/21 audit, 4/4 ricalcoli; distanza stimata massima 358 m fra
+refresh Android (raggio 1200 m). Conferma visiva ancora attesa.
+Shadow 1.5: indirizzi diretti C7 senza verbo e civico senza «a»,
+rifiuto sintattico gestito senza eccezione; pesi e benchmark congelati.
+MN11.1: copertura Next campionata in anteprima, gestione cache OFM.
+Host JVM verificato con stub Android/JNI; Gradle/telefono ancora da provare.
+Prossimo: `moto-android debug-gemini -Mn06`, provare indirizzi,
+anteprima Next con V4 isolata, rimozione tile OFM e svuotamento.
 Nessun training, promozione o merge.
+
+## 27/12/2026 · Shadow 1.5 + MN11.1 (base 0f7a216)
+
+Utente: indirizzo diretto con civico e comune rifiutato, con
+verbo introduttivo e preposizione OK. Il parser richiedeva ancora anchor esplicito; il rifiuto
+Clarify veniva trasformato in IllegalArgumentException dal ViewModel.
+- Solo percorso operativo C7/STT: grammatica per indirizzo diretto
+  con prefisso stradale, nome e località, civico facoltativo; span
+  originale, controlli residui e geocoding/anteprima invariati.
+  Forma senza verbo non diventa modifica contestuale; parser frozen
+  mantiene il default precedente. C7 Runtime abilita il nuovo ramo.
+  Singolo civico dopo nome stradale disambigua il comune anche senza
+  «a», con risoluzione qualificata e verifica esatta esistente;
+  senza civico/preposizione non si inventa la separazione.
+  Clarify genera AI_NLU_CLARIFY e UI di richiesta incompleta, non
+  errore motore; shadow revision 1.5, pesi C10.6.2 invariati.
+- MN11.1: verifica su IO al pulsante Avvia; punti iniziale, finale
+  e ogni 1 km della geometria, fino a 96, budget nominale 4 s,
+  strada entro 100 m. Probe Next diretto sul lettore esclusivo
+  MN13 (timeout 250 ms, completamento tardivo mantiene lease);
+  nessuna alterazione cache live, cadenza audit, firmware o archivi.
+  Tutti i campioni positivi -> niente proposta di download;
+  assenza campionata != copertura incerta (busy, cap, timeout).
+  Non certifica ogni strada/tile fra i campioni; percorsi lunghi
+  possono risultare non verificati. Download manuale per V4 resta
+  possibile: in modalità Next-only le tile OFM non sono un fallback
+  di rendering e non modificano la copertura Next.
+- Mappe offline / Avanzate: sezione cache OpenFreeMap con conteggio,
+  spazio, espansione, cestino e conferma svuotamento. Solo nomi
+  z14 finalizzati validi; link rifiutati, esiti parziali segnalati,
+  blocco durante navigazione libera/guidata, calcolo e import/download;
+  nessun accesso a TAR, delta, pacchetti V4 attivi/isolati o Photon.
+- Test host: 4 indirizzo/STT + 3 STT esistenti, 5 Shadow 1.3,
+  5 Shadow 1.2, 70 vincoli span, matrice 2860 + 18 verifiche C10.6.2;
+  448 replay canonici CRF/ibrido invariati rispetto a Shadow 1.3.
+  41 controlli MotoMap con stub, inclusi campionamento, cancellazione
+  selettiva (symlink) e smoke MN13. Gradle, Compose, Photon reale e
+  lettore JNI sul telefono da verificare.
 
 ## 27/12/2026 · MN13 (base 3248ae8)
 

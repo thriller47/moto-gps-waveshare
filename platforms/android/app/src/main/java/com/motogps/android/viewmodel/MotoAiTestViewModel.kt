@@ -1056,6 +1056,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             var requiredStop: SmartStopRequest? = null
             var bareTarget: PlaceSearchResult? = null
             var confirmedPoiCenter: Pair<String,PlaceSearchResult>? = null
+            var clarification: String? = null
             val mapped=withContext(Dispatchers.IO+AiPipelineTrace.context(trace,"nlu")) {
                 AiPipelineTrace.measure("AI_NLU") {
                     if (!c7) nlu.infer(text) else {
@@ -1086,8 +1087,11 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                                 AiRouteIntent(destination=proposal.query,avoidHighways=false,curvyLevel=com.motogps.android.ai.CurvyLevel.LOW,
                                     isRoundTrip=false,maxDurationMin=null,transcript=text)
                             }
-                            is C7AndroidBridge.Proposal.Clarify -> throw IllegalArgumentException(
-                                C7Runtime.clarification(text, proposal.reason))
+                            is C7AndroidBridge.Proposal.Clarify -> {
+                                clarification = C7Runtime.clarification(text, proposal.reason)
+                                AiPipelineTrace.event("AI_NLU_CLARIFY","reason=${proposal.reason}")
+                                return@measure null
+                            }
                             else -> throw IllegalArgumentException("Apri prima un itinerario da modificare")
                         }
                         // A named direct POI has a search centre, not a city
@@ -1107,6 +1111,14 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
                         NluMapped(candidate, emptyList())
                     }
                 }
+            }
+            if (mapped == null) {
+                _uiState.update { it.copy(voicePhase=AiVoicePhase.ERROR,isGenerating=false,jsonValid=false,
+                    errorMessage=clarification ?: "Ripeti la richiesta.",
+                    statusMessage="Richiesta da chiarire · nessun percorso avviato",
+                    streamedOutput=JSONObject().put("engine","C7").put("transcript",text)
+                        .put("clarification",clarification ?: "Ripeti la richiesta.").withStt().toString(2)) }
+                return
             }
             val intent=mapped.intent.copy(rawSttTranscript=rawAudio,
                 transcript=if(c7) text else mapped.intent.transcript)
