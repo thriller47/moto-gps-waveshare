@@ -200,6 +200,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         _circularMandatoryStops.value = tour.mandatory.toList()
         resumeOriginSession = null
         _routeWaypoints.value = tour.via.toList()
+        previewDurationBudget.clear()
         setTripPreferences(tour.preferences)
         previewOriginOverride = if (fromCurrentPosition) null else tour.departure
         val destination = if (fromCurrentPosition) currentLocation.value else tour.departure
@@ -265,6 +266,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             return
         }
         if (c7DefaultBeforeTrip != null || _c7RequiredStop.value != null) clearRoutePreview()
+        previewDurationBudget.clear()
         setTripPreferences(checkpoint.preferences)
         resumeOriginSession = checkpoint
         _routeWaypoints.value = checkpoint.pendingStops
@@ -945,6 +947,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private val routePreferencesLoadGate = RoutePreferencesLoadGate()
     val routePreferences: StateFlow<RoutePreferences> = _routePreferences
     private var routePreviewJob: Job? = null
+    private val previewDurationBudget = PreviewDurationBudget()
 
     fun loadRoutePreferences(context: Context) = routePreferencesLoadGate.loadOnce {
         val saved = context.applicationContext.getSharedPreferences(
@@ -1961,10 +1964,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 val fresh=!NavigationFixFreshness.isStaleWithSkewTolerance(hasFirstFix,now-fix)
                 val (lat,lon)=currentLocation.value
                 if(fresh && hasFirstFix) refreshAndroidRoadContext(lat,lon,context)
-                val roads=androidRoadContext?.takeIf {
-                    calculateDistanceMeters(lat,lon,it.center.latitudeE6/1e6,
-                        it.center.longitudeE6/1e6)<=1200.0
-                }?.roads.orEmpty()
+                val roads=visibleAndroidRoadContext(lat, lon)?.roads.orEmpty()
                 if(fresh && hasFirstFix && (fix!=limitFix || roads!==limitRoads)) {
                     // Same local road evidence as guided mode, but do not
                     // inherit a speed limit from a completed itinerary.
@@ -2107,6 +2107,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private var androidRoadAttemptMs = 0L
     private var androidRoadSuccessMs = 0L
 
+    private fun visibleAndroidRoadContext(lat: Double, lon: Double): AndroidRoadContext? =
+        androidRoadContext?.takeIf {
+            AndroidRoadContextPolicy.visible(
+                com.motogps.android.map.next.Mn08Shadow.contextInvalidated,
+                calculateDistanceMeters(lat, lon, it.center.latitudeE6 / 1e6,
+                    it.center.longitudeE6 / 1e6))
+        }
+
     private fun resetAndroidRoadContext() {
         androidZoomWindow = null
         androidMarkerRoute=null
@@ -2121,6 +2129,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     private fun refreshAndroidRoadContext(lat: Double, lon: Double, context: Context) {
+        if (com.motogps.android.map.next.Mn08Shadow.contextInvalidated) {
+            androidRoadContext = null
+            return
+        }
         if (!androidCameraActive() || androidRoadJob?.isActive == true) return
         val now = SystemClock.elapsedRealtime()
         val previous = androidRoadContext
@@ -2150,7 +2162,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 }
                 if (session != navigationSessionId || !androidCameraActive() ||
                     free != _freeNavigation.value) return@launch
-                if (roads.isNotEmpty()) {
+                if (com.motogps.android.map.next.Mn08Shadow.contextInvalidated) {
+                    androidRoadContext = null
+                } else if (roads.isNotEmpty()) {
                     androidRoadContext = AndroidRoadContext(center, roads)
                     androidRoadSuccessMs = SystemClock.elapsedRealtime()
                     DiagnosticLog.event("ANDROID_ROAD_SCENE",
@@ -2199,10 +2213,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         val (lat, lon) = currentLocation.value
         val origin = GeoPointE6((lat * 1e6).roundToInt(), (lon * 1e6).roundToInt())
         // Reject distant cached context after a GPS jump, but retain the route.
-        val context = androidRoadContext?.takeIf {
-            calculateDistanceMeters(lat, lon, it.center.latitudeE6 / 1e6,
-                it.center.longitudeE6 / 1e6) <= 1200.0
-        }
+        val context = visibleAndroidRoadContext(lat, lon)
         val zoomWindow = androidZoomWindow?.takeIf {
             it.routeToken == snapshot.routeToken && it.routeGeneration == snapshot.routeGeneration &&
                 calculateDistanceMeters(lat, lon, it.viewOrigin.latitudeE6 / 1e6,
@@ -2366,6 +2377,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         OfflineCoordinateSearch.parse(query)?.let { destination ->
             _searchResults.value = listOf(destination)
             _errorMessage.value = null
+            previewDurationBudget.clear()
             _routePreview.value = null
             _routeOptions.value = emptyList()
             _routePreviewError.value = null
@@ -2377,6 +2389,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         destinationSearchJob = viewModelScope.launch(AiPipelineTrace.context(trace,"search")) {
             _isLoading.value = true
             _errorMessage.value = null
+            previewDurationBudget.clear()
             _routePreview.value = null
 
             try {
@@ -2502,9 +2515,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         val start = PlaceSearchResult("Ritorno al punto di partenza", "", "Tour circolare", lat, lon)
         // A voice request already has an explicit/default preference snapshot.
         // Explorer ranks candidates; it must not silently overwrite that snapshot.
-        val preferences = voicePreferences ?: _routePreferences.value.copy(
-            style = if (profile == ExplorerProfile.PANORAMA) RouteStyle.PANORAMIC else RouteStyle.TOURING,
-            curveLevel = if (profile == ExplorerProfile.CURVES) 3 else 1)
+        val preferences = ExplorerRoutingPreferences.resolve(_routePreferences.value, profile, voicePreferences)
         _routeAccessIssue.value = null
         invalidateRoadDna()
         resetRoutePreviewElevation()
@@ -2515,6 +2526,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         circularOrientationDegrees = orientationDegrees
         _routePreferences.value = preferences
         _routeWaypoints.value = plans.firstOrNull().orEmpty()
+        previewDurationBudget.begin(maxDurationMin)
         _routePreview.value = start
         _routeOptions.value = emptyList()
         _selectedRouteIndex.value = 0
@@ -2576,6 +2588,15 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         kotlin.math.abs(it.first.distanceMeters / 1000.0 - distanceKm) <= distanceKm * 0.25
                     }.ifEmpty { candidates }
                     val byScore = near.sortedByDescending { it.first.explorerMetrics?.score ?: 0 }
+                    if (maxDurationMin != null) {
+                        // Prefer a distance-fitting candidate, but preserve a
+                        // feasible seed even when the distance filter excluded it.
+                        val feasible = ExplorerDurationPolicy.within(byScore, maxDurationMin) { it.first.durationSeconds }
+                            .ifEmpty { ExplorerDurationPolicy.within(
+                                candidates.sortedByDescending { it.first.explorerMetrics?.score ?: 0 },
+                                maxDurationMin) { it.first.durationSeconds } }
+                        feasible.firstOrNull()?.let { shortlist.add(it) }
+                    }
                     // Keep a representative of each available cardinal sector before filling
                     // the shortlist by MotoScore. The first four base plans are cardinal.
                     if (wideDirections) for (sector in 0..3) {
@@ -2633,7 +2654,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 aiWeatherCaution = true) }
                         }
                     } else ranked
-                    weatherRanked.take(3).mapIndexed { index, option -> option.copy(name = "Explorer ${profile.label} · ${index + 1}" +
+                    ExplorerDurationPolicy.takeKeepingFeasible(weatherRanked, 3, maxDurationMin) { it.durationSeconds }
+                        .mapIndexed { index, option -> option.copy(name = "Explorer ${profile.label} · ${index + 1}" +
                             if (option.explorerStops.orEmpty().any { it.displayArea == "DNA stradale" }) " · Mirato" else "") }
                 }
                 if (options.isEmpty()) throw IllegalStateException("Nessun anello trovato nel grafo locale")
@@ -3000,7 +3022,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 orientationDegrees = action.orientationDegrees,
                                 profile = action.explorerProfile,
                                 useRoadIndex = _roadIndexBytes.value > 0L,
-                                maxDurationMin = intent.maxDurationMin
+                                maxDurationMin = intent.maxDurationMin,
+                                voicePreferences = action.preferences.takeIf { c7 != null }
                             )
                         } else {
                             previewCircularTourInternal(
@@ -3273,7 +3296,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         AiPipelineTrace.scoped(trace,"route") {
             AiPipelineTrace.event("AI_CONFIRM")
             previewRouteInternal(place,
-                _routeAccessIssue.value?.takeIf { _routePreview.value == place }?.maxDurationMin)
+                previewDurationBudget.forReplan(_routePreview.value == place))
         }
     }
 
@@ -3333,6 +3356,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         resetRoutePreviewElevation()
         routePreviewJob?.cancel()
         DiagnosticLog.event("ROUTE_PREVIEW", "begin stops=${_routeWaypoints.value.size}")
+        previewDurationBudget.begin(maxDurationMin)
         _routePreview.value = place
         _routeOptions.value = emptyList()
         _selectedRouteIndex.value = 0
@@ -3461,6 +3485,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         _waypointSearching.value = false
         _waypointSearchError.value = null
         routePreviewJob = null
+        previewDurationBudget.clear()
         _routePreview.value = null
         _routeOptions.value = emptyList()
         _selectedRouteIndex.value = 0
@@ -3907,6 +3932,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         sendNavigationSnapshotWithStops(stopSnapshot)
 
         restoreC7Default()
+        previewDurationBudget.clear()
         _routePreview.value = null
         _routeOptions.value = emptyList()
         _selectedRouteIndex.value = 0

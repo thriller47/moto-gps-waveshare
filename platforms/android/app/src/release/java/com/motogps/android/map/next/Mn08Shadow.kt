@@ -8,6 +8,7 @@ import com.motogps.android.map.MapRoadSegment
 internal object Mn08Shadow {
     val ready=false
     val autonomous=false
+    val contextInvalidated=false
     fun exportLogs(context: Context, zip: java.util.zip.ZipOutputStream) = ""
     fun init(context: Context) {}
     fun coverageRoads(w:Int,s:Int,e:Int,n:Int): List<MapRoadSegment>? = null

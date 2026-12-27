@@ -47,18 +47,33 @@ internal data class SpokenStreetAddress(val street: String, val municipality: St
                 if(PhotonOfflineRanking.words(road).size < 2 || !locality.matches(city)) return null
                 return SpokenStreetAddress(road,city)
             }
+            // A unique civic following a named street is stronger evidence
+            // than the last "a/ad", which may be part of the municipality.
+            val numbers=Regex("""\b[1-9]\d{0,3}\b""").findAll(query).toList()
+            val civic=numbers.singleOrNull()
+            if (civic != null) {
+                val before=query.substring(0,civic.range.first).trim()
+                val end=civic.range.last+1
+                if (PhotonOfflineRanking.words(before).size>=2 && before.none(Char::isDigit) &&
+                    end<query.length && query[end].isWhitespace()) {
+                    val tail=query.substring(end).trim()
+                    val suffix=Regex("^(bis|ter|quater)\\s+(?:a|ad)\\s+(.+)$", RegexOption.IGNORE_CASE)
+                        .matchEntire(tail)
+                    if (suffix!=null)
+                        return qualified(query.substring(0,end)+" "+suffix.groupValues[1],suffix.groupValues[2])
+                    if (Regex("^(bis|ter|quater)(?:\\s|$)", RegexOption.IGNORE_CASE).containsMatchIn(tail))
+                        return null // uncertain civic suffix: use ordinary search
+                    if (tail.equals("a",true) || tail.equals("ad",true)) return null
+                    val city=tail.replaceFirst(Regex("^(?:a|ad)\\s+",RegexOption.IGNORE_CASE),"")
+                    return qualified(query.substring(0,end),city)
+                }
+            }
+            // No clear civic boundary: retain the existing explicit separator
+            // fallback, subject to strict Photon address/municipality matching.
             separator.findAll(query).lastOrNull()?.let { split ->
                 qualified(query.substring(0,split.range.first),query.substring(split.range.last+1))?.let { return it }
             }
-            // A single civic after a named road separates the municipality
-            // even when STT omits "a". Do not guess for numeric street names,
-            // multiple numbers, or an unnumbered ambiguous query.
-            val numbers=Regex("""\b[1-9]\d{0,3}\b""").findAll(query).toList()
-            val civic=numbers.singleOrNull() ?: return null
-            val before=query.substring(0,civic.range.first).trim()
-            if(PhotonOfflineRanking.words(before).size<2 || before.any(Char::isDigit)) return null
-            if(civic.range.last+1>=query.length || !query[civic.range.last+1].isWhitespace()) return null
-            return qualified(query.substring(0,civic.range.last+1),query.substring(civic.range.last+1))
+            return null
         }
     }
 }

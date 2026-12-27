@@ -105,11 +105,12 @@ switch ($Azione) {
         if ($files -notcontains 'mn09.jsonl') { Write-Host 'Nessun log Next. Verificare avvio e preflight.'; return }
         $first=@(Invoke-Mn09Adb @('shell','head','-n','2',$log))
         $first
-        if ($info -match 'versionName=.*MN1[012]') {
+        $versionMatch=[regex]::Match(($info -join [Environment]::NewLine), 'versionName=[^\r\n]*?\b(MN1[0123])(?:[-\s]|$)')
+        if ($versionMatch.Success) {
             if ($first.Count -lt 2) { Write-Warning 'Preflight incompleto.'; return }
             $start=$first[0] | ConvertFrom-Json
             $ready=$first[1] | ConvertFrom-Json
-            if ($start.version -notin @('MN10','MN11','MN12','MN13') -or $start.mode -ne 'next_only' -or $ready.event -ne 'ready') {
+            if ($start.version -ne $versionMatch.Groups[1].Value -or $start.mode -ne 'next_only' -or $ready.event -ne 'ready') {
                 Write-Warning 'Sessione Next non confermata. Attendere il preflight e riprovare.'
                 return
             }

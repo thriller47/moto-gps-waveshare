@@ -83,6 +83,8 @@ jobs:
               - 'platforms/web/**'
               - 'scripts/offline_map/**'
               - 'scripts/diagnostics/**'
+              - 'mn09.ps1'
+              - 'test_mn11.py'
               - 'third_party/**'
             android:
               - '.github/workflows/project-build.yml'
@@ -150,6 +152,11 @@ jobs:
         run: |
           bash -n scripts/diagnostics/prepare_20261115_replay_ab.sh
           python3 -m unittest discover -s scripts/diagnostics -p 'test_*.py'
+          python3 -m unittest discover -s scripts/diagnostics/motomap_next/mn05c -p 'test_*.py'
+          python3 -m unittest discover -s scripts/diagnostics/motomap_next/native -p 'test_*.py'
+          g++ -std=c++17 -O2 scripts/diagnostics/motomap_next/native/test_mn07_wire.cpp -o "$RUNNER_TEMP/test_mn07_wire"
+          "$RUNNER_TEMP/test_mn07_wire"
+          python3 test_mn11.py
 
       - name: Verify MotoMap v3 converter contract
         run: python3 -m unittest discover -s scripts/offline_map -p 'test_motomap_v4.py'
@@ -284,17 +291,24 @@ jobs:
       - name: Verify 16 KiB ELF and APK ZIP alignment
         run: |
           set -euo pipefail
-          apk="platforms/android/app/build/outputs/apk/debug/app-debug.apk"
-          python3 scripts/offline_nlu/verify_android_bundle.py --apk "$apk"
-          python3 scripts/diagnostics/check_android_16k_elf.py "$apk"
-          python3 scripts/diagnostics/valhalla_next_bundle.py verify --apk "$apk"
+          debug="platforms/android/app/build/outputs/apk/debug/app-debug.apk"
+          release="platforms/android/app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -f "$release" ]]; then
+            release="platforms/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          fi
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           zipalign=$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -name zipalign -type f | sort -V | tail -n 1)
           if [[ -z "$zipalign" || ! -x "$zipalign" ]]; then
             echo "::error::Android zipalign not found"
             exit 1
           fi
-          "$zipalign" -c -P 16 -v 4 "$apk"
+          for apk in "$debug" "$release"; do
+            test -f "$apk"
+            python3 scripts/offline_nlu/verify_android_bundle.py --apk "$apk"
+            python3 scripts/diagnostics/check_android_16k_elf.py "$apk"
+            python3 scripts/diagnostics/valhalla_next_bundle.py verify --apk "$apk"
+            "$zipalign" -c -P 16 -v 4 "$apk"
+          done
 
       - name: Upload APK
         if: ${{ hashFiles('platforms/android/app/build/outputs/apk/debug/app-debug.apk') != '' }}

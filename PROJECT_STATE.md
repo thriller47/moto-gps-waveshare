@@ -2,16 +2,86 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**27/12/2026 · debug-gemini · RC2 (comportamento navigazione); valhalla invariato.**
-Audit pre-merge Motolab sul pin 123bd31: NO-GO temporaneo. RC1 P1-01/02/04;
-RC2 P1-03/05/06 e correzione candidata P1-07. Test host RC2 28/28
-(11 nuovi, 17 regressioni), non build Android/ESP-IDF o prova su strada.
-MN13, MN11.1, Shadow 1.5, pesi e flag invariati. MN13 strada (ZIP 7,
-utente): 50/50 Android, 120/120 BLE, zero busy/timeout, 21/21 audit,
-4/4 ricalcoli; conferma visiva ancora attesa.
-Prossimo RC3: P2 indispensabili; RC4 build e collaudo consolidati;
-RC5 audit indipendente prima di autorizzare merge. Ripristinare V4
-prima di build senza MN06. Nessun training, promozione, CI o merge in RC2.
+**27/12/2026 · debug-gemini · RC3 (correzioni mirate P2); valhalla invariato.**
+Audit pre-merge Motolab 123bd31: NO-GO temporaneo; RC1/RC2 P1 corretti
+nel codice, P1-07 ancora candidato da collaudare. RC3 P2-01/02/03/04/05/06/08/09
+e P2-17 (config CI futura). Host RC3: 19/19 JVM, 14/14 Python MN05/MN06,
+MN07 wire PASS, isolamento/ripristino MN11 e guardia statica Stato PASS.
+Nessuna build Android/ESP-IDF o CI, nessuna prova hardware; branch stabile
+valhalla resta 38232c70. MN13 strada ZIP 7 (utente): 50/50 Android,
+120/120 BLE, zero busy/timeout, 21/21 audit, 4/4 ricalcoli; conferma visiva
+ancora attesa. Pesi/flag/firmware invariati.
+Prossimo **RC4**: da fermo esportare diagnostica e ripristinare V4 PRIMA
+di cambiare APK/flag; poi build/test consolidati standard e collaudo
+Android/ESP32, gate sperimentali separati. RC5 audit indipendente e
+autorizzazione utente prima del merge. P2 non urgenti in backlog;
+nessun training, promozione, CI o merge in RC3.
+
+## 27/12/2026 · RC3 — consolidamento P2 (base RC2 e005126)
+
+- P2-01: latch permanente Next `contextInvalidated` (debug, release false);
+  un mismatch tardivo/input_changed invalida il contesto Android anche da
+  fermi, sia free che in navigazione. Non rimuove la polilinea o le tappe,
+  né invalida un semplice busy/timeout. Nessun fallback V4 automatico,
+  modifica alla geometria condivisa o cambiamento del budget MN13.
+- P2-02: Stato in mn09.ps1 controlla versione MN10–MN13 del preflight
+  contro la versione installata e PID prima di mostrare l'ultima richiesta.
+  Isola/Ripristina invariati; prova statica regex e precedenza controllo,
+  non è esecuzione PowerShell/ADB (da fare RC4, con log precedente).
+- P2-03: dedup V4 tramite uguaglianza strutturale MapRoadSegment, nelle
+  letture raw/checkpoint/ZIP e cache calda. Stesso way/estremi/numero
+  punti con attributi o geometria/nodi differenti non viene soppresso.
+  Non sceglie quale versione di un pack sovrapposto sia autorevole;
+  verificare tempi/heap e conflitti limite se due pack sovrapposti discordano.
+- P2-04: unico lettore strutturale OFM cache per copertura e rendering,
+  formato prodotto (interi E6, bbox esatto, righe/punti limitati).
+  Zero byte, file privo di strade, riga corrotta -> tile mancante; non
+  pubblica parzialmente il file invalido. Copertura V4 di celle vuote
+  certificate preservata. La cache OFM non è un formato con checksum;
+  nessuna validazione di provenienza oltre la struttura.
+- P2-05: se esiste una soluzione entro il cap, preservare un candidato
+  anche fuori dal filtro distanza, prima della diversificazione e nel
+  taglio finale a tre. Non sceglie automaticamente un percorso meteo
+  peggiore: conserva ordine e avvisi degli altri, riserva uno slot se
+  necessario. Se tutte superano il cap resta l'avviso esistente.
+  Nessun aumento del budget Valhalla o chiamate meteo.
+- P2-06: snapshot preferenze C7 anche nel giro con tappe (MEDIUM -> 2,
+  use_curvature 0,8), fallback manuale/legacy invariato. Completata inoltre
+  la marcatura P1-07 delle tappe sintetiche del giro base con sosta POI
+  in MotoAiRouteMapper, senza promuovere le tappe richieste dall'utente.
+- P2-08: cap durata nel ciclo di vita della stessa anteprima, anche senza
+  opzioni (errore o calcolo); modifiche e preferenze lo mantengono,
+  meteo non riutilizzato dopo nuovo calcolo. Nuova ricerca/chiusura/tour
+  aperto o ripreso resettano il cap; non è una nuova persistenza.
+- P2-09: con civico univoco dopo nome strada, preservare anche il comune
+  composto con a/ad (es. Borgo a Mozzano); suffissi senza delimitatore
+  certo non qualificati, ricerca ordinaria invariata. Rimane necessaria
+  verifica Photon reale, matching esatto non allentato.
+- P2-17: workflow futuro esegue test annidati MN05c/MN06, MN07 C++,
+  MN11 isolamento e controlli bundle/ELF/ZIP 16KiB per debug e release
+  standard (anche unsigned solo strutturale). Non cambiare flag opt-in
+  e non avviare CI ancora. Manuale aggiornato per Stato e comandi RC4.
+
+**Verifica host:** 19/19 Kotlin/JVM (10 nuovi, 9 preesistenti: ZIP raw
+  checkpoint con 6 record differenti cold/warm; cache vuota/corrotta/valida
+  e cella vuota V4; ranking meteo reale con letture finte, 118/120 vs
+  121/128/132 min; budget stessa anteprima; profilo C7 MEDIUM/costing;
+  latch late mismatch; comune composto e civico; flag anello con POI).
+  Sorgenti reali dei helper, reader V4/OFM, weather; estratti testabili
+  da sorgenti per gate/ranking Photon, mapper e manifest; stub Android,
+  JUnit, Mockito e funzioni non chiamate (nessun provider). 14/14 unittest
+  Python (10 MN05c + 4 MN06), C++17 MN07 wire PASS, shell MN11 fixture
+  isolamento/ripristino PASS, guardia statica versione/PID PASS, YAML
+  parsato e diff check. Non suite Gradle, CI, SDK o flash.
+
+**Rinviati consapevolmente:** P2-07 omonimi tappe vocali, P2-10 compromesso
+  profilo breve/penalità, P2-11 generation guard voce (gate separati prima
+  della promozione C7); P2-12 watchdog GATT dopo prova stabile; P2-13/14
+  diagnostica/UI a rotazione; P2-15 RC1 ha già guardie import/start e
+  lease ma non atomicità intero MotoPack: prova esito parziale e ripristino
+  RC4 (altre mutazioni fuori gate da valutare separatamente); P2-16
+  controlli offload sperimentali ancora opt-in, nessuna promozione.
+  Non dichiararli risolti. La release resta candidata, non GO.
 
 ## 27/12/2026 · RC2 — navigazione e persistenza (base RC1 110e706)
 

@@ -89,7 +89,7 @@ class OpenFreeMapMixedCoverageTest {
         assertTrue(tiles.isNotEmpty())
         val dir = File(temporaryFiles.root, "maps")
         assertTrue(dir.mkdirs())
-        for (tile in tiles) File(dir, tile.filename).writeText("roads\n")
+        for (tile in tiles) File(dir, tile.filename).writeText("3,50|45000000,6900000,45000100,6900100|45000000,6900000;45000100,6900100\n")
         assertTrue(OpenFreeMapRouteCorridor.missing(context, tiles).isEmpty())
     }
 }

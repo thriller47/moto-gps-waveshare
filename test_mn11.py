@@ -30,3 +30,24 @@ with tempfile.TemporaryDirectory() as root:
     held.symlink_to(live)
     run("Isola", False)
     print("PASS MN11 archive isolation and restore")
+
+
+# Static regression guard for the Stato dispatch on Linux (PowerShell/ADB
+# device smoke remains required). Extract the actual installed-version regex.
+import re
+source = Path(__file__).with_name("mn09.ps1").read_text()
+state = source.split("    'Stato' {", 1)[1]
+match = re.search(r"\$versionMatch=\[regex\]::Match\([^\n]*, '([^']+)'\)", state)
+assert match, "Stato must validate the current MN version"
+pattern = re.compile(match.group(1))
+for version in ("MN10", "MN11", "MN12", "MN13"):
+    found = pattern.search(f"versionName=1.0-{version}-C7b6.5")
+    assert found and found.group(1) == version
+assert pattern.search("versionName=1.0-MN13").group(1) == "MN13"
+assert not pattern.search("versionName=1.0-MN130")
+assert not pattern.search("versionName=1.0-C7b6.5")
+assert "$start.version -ne $versionMatch.Groups[1].Value" in state
+assert "pidof com.motogps.android" in state
+assert "-notcontains [string]$start.pid" in state
+assert state.index("pidof com.motogps.android") < state.index("'tail','-n','1'")
+print("PASS MN10–MN13 Stato version and stale PID guard (static)")

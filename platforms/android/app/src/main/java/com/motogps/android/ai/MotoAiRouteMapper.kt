@@ -563,7 +563,8 @@ object MotoAiRouteMapper {
                 address = "",
                 displayArea = "Tour automatico",
                 latitude = point.first,
-                longitude = point.second
+                longitude = point.second,
+                automaticRouteHint = true
             )
         }
     }

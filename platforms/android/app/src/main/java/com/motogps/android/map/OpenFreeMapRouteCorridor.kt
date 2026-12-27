@@ -92,7 +92,7 @@ internal object OpenFreeMapRouteCorridor {
 
     fun missing(context: Context, tiles: List<Tile>): List<Tile> {
         val dir = HybridMapRepository.getSharedMapsDir(context)
-        val candidates = tiles.filter { !File(dir, it.filename).isFile }
+        val candidates = tiles.filter { OpenFreeMapCachedTile.read(File(dir, it.filename)) == null }
         val cached = tiles.size - candidates.size
         if (candidates.isEmpty()) {
             DiagnosticLog.event("OFM_COVERAGE", "planned=${tiles.size} cached=$cached motoMap=0 missing=0")

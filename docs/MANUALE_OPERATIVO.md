@@ -187,6 +187,35 @@ py -3 scripts\diagnostics\check_android_16k_elf.py platforms\android\app\build\o
 
 Adattare versione build-tools e percorso SDK. Attesi PASS per ogni ELF 64 bit, zero LOAD non validi, zipalign riuscito. L'audit frozen per la build stabile è descritto in [VALHALLA_NEXT.md](VALHALLA_NEXT.md); non applicare il pin ARM64 frozen all'APK debug MN06/MN08, che contiene volutamente una JNI sperimentale.
 
+Per RC4 e successive verifiche consolidate ripetere su APK **release** (build
+standard, non MN06). Da PowerShell, nella root repo, senza installare nulla:
+~~~powershell
+Push-Location platforms\android
+.\gradlew.bat testDebugUnitTest assembleDebug assembleRelease
+$buildExit = $LASTEXITCODE
+Pop-Location
+if ($buildExit -ne 0) { throw "Build RC4 fallita: $buildExit" }
+$release = "platforms\android\app\build\outputs\apk\release\app-release.apk"
+if (-not (Test-Path $release)) {
+    $release = "platforms\android\app\build\outputs\apk\release\app-release-unsigned.apk"
+}
+if (-not (Test-Path $release)) { throw "APK release mancante" }
+py -3 scripts\offline_nlu\verify_android_bundle.py --apk $release
+if ($LASTEXITCODE -ne 0) { throw "Bundle BERTino non valido" }
+py -3 scripts\diagnostics\check_android_16k_elf.py $release
+if ($LASTEXITCODE -ne 0) { throw "ELF release non valido" }
+py -3 scripts\diagnostics\valhalla_next_bundle.py verify --apk $release
+if ($LASTEXITCODE -ne 0) { throw "Bundle Valhalla non valido" }
+& "$env:LOCALAPPDATA\Android\Sdk\build-tools\36.0.0\zipalign.exe" -c -P 16 -v 4 $release
+if ($LASTEXITCODE -ne 0) { throw "ZIP release non allineato" }
+~~~
+Un APK unsigned serve solo alla verifica strutturale, non all'installazione.
+Il collaudo installazione release richiede la firma compatibile con l'APK
+già installato; non disinstallare per aggirarla. **Ripristinare V4 prima
+di cambiare build/flag o tentare rollback** (sezione MN13). I controlli
+release sono da eseguire in RC4, non già superati in RC3.
+
+
 ## 4. ESP32: ambiente Windows e firmware
 
 ### Installazione ESP-IDF 5.5.6
@@ -639,7 +668,7 @@ Controllare il suffisso MN13-C7b6.5 e attendere preflight MN13,
 ARM64 con -Mn06 sceglie Next automaticamente salvo marker V4. Avviare la
 diagnostica completa con Offload Parity disattivata e provare da fermo.
 Verificare strade sul telefono e sul display collegato e `selected=next`.
-Stato mostra solo l'ultima richiesta. Nello ZIP i nomi restano
+Stato verifica che il preflight MN10–MN13 appartenga alla versione installata e al PID corrente prima di mostrare l'ultima richiesta. Un avviso di log precedente richiede un nuovo preflight; non interpretare il vecchio ready come valido. Nello ZIP i nomi restano
 `mn09/mn09.jsonl` e `mn09/mn09.previous.jsonl` per compatibilità.
 
 Per android e ble_context il controllo diretto confronta la cache con
@@ -653,7 +682,7 @@ richiesta successiva può ripartire. `request_id` associa il timeout a
 `late_completion`; `reuse_exact=true` indica una lettura già accettata,
 della stessa finestra e sorgente, vecchia al massimo 10 s. Su una finestra
 diversa può restare visibile soltanto la scena precedente. Un errore reale
-o una discordanza, anche tardivi, bloccano Next. Se il lettore resta
+o una discordanza, anche tardivi, bloccano Next; dal prossimo render Android rimuove il contesto stradale obsoleto senza cancellare la polilinea. Se il lettore resta
 occupato senza termine o il preflight fallisce, fermarsi in sicurezza,
 esportare e riavviare/ripristinare V4. Non partire con contesto assente
 o bloccato.

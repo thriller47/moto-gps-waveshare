@@ -57,9 +57,6 @@ class HybridMapRepository(
             return dir
         }
 
-        private fun v4DedupKey(seg: MapRoadSegment): String =
-            "v4:${seg.osmWayId}:${seg.points.firstOrNull()}:${seg.points.lastOrNull()}:${seg.points.size}"
-
         private fun validLatE6(latE6: Int): Boolean = latE6 in -90_000_000..90_000_000
         private fun validLonE6(lonE6: Int): Boolean = lonE6 in -180_000_000..180_000_000
     }
@@ -175,7 +172,7 @@ class HybridMapRepository(
             nearTiles.map { tile -> File(folder, "tile_${tile.key}.motomap") }
                 .filter { it.isFile && it.length() > 0L }
         }.orEmpty()
-        val seenRoads = HashSet<String>()
+        val seenRoads = HashSet<MapRoadSegment>()
         // ZipFile resolves individual tile names using the ZIP central directory:
         // no extraction and no scan of every Italian road on each GPS update.
         val packageDir = MotomapPackImporter.packagesDir(context)
@@ -193,7 +190,7 @@ class HybridMapRepository(
                     for (seg in cached) {
                         if (seg.maxLatE6 >= queryMinLatE6 && seg.minLatE6 <= queryMaxLatE6 &&
                             seg.maxLonE6 >= queryMinLonE6 && seg.minLonE6 <= queryMaxLonE6) {
-                            if (seenRoads.add(v4DedupKey(seg))) results.add(seg)
+                            if (seenRoads.add(seg)) results.add(seg)
                         }
                     }
                 } else {
@@ -218,7 +215,7 @@ class HybridMapRepository(
                                 continue
                             }
                             val tileRoads = ArrayList<MapRoadSegment>()
-                            val tileSeen = HashSet<String>()
+                            val tileSeen = HashSet<MapRoadSegment>()
                             tileText.lineSequence().forEach { line ->
                                 parseRoadLine(line, Int.MIN_VALUE, Int.MIN_VALUE,
                                     Int.MAX_VALUE, Int.MAX_VALUE, tileSeen, tileRoads)
@@ -227,7 +224,7 @@ class HybridMapRepository(
                             for (seg in tileRoads) {
                                 if (seg.maxLatE6 >= queryMinLatE6 && seg.minLatE6 <= queryMaxLatE6 &&
                                     seg.maxLonE6 >= queryMinLonE6 && seg.minLonE6 <= queryMaxLonE6) {
-                                    if (seenRoads.add(v4DedupKey(seg))) results.add(seg)
+                                    if (seenRoads.add(seg)) results.add(seg)
                                 }
                             }
                         }
@@ -237,23 +234,25 @@ class HybridMapRepository(
                 Log.e("HybridMapRepository", "Error reading pack ${archive.name}: ${e.message}")
             }
         }
-        val ofmFileSet = openFreeMapFiles.toHashSet()
-        for (file in mapFiles + checkpointFiles + openFreeMapFiles) {
+        for (file in mapFiles + checkpointFiles) {
             try {
-                val fromOpenFreeMap = file in ofmFileSet
                 file.bufferedReader().useLines { lines ->
                     for (line in lines) {
-                        if (fromOpenFreeMap) {
-                            parseOpenFreeMapLine(line, queryMinLatE6, queryMinLonE6,
-                                queryMaxLatE6, queryMaxLonE6, seenRoads, results)
-                        } else {
-                            parseRoadLine(line, queryMinLatE6, queryMinLonE6,
-                                queryMaxLatE6, queryMaxLonE6, seenRoads, results)
-                        }
+                        parseRoadLine(line, queryMinLatE6, queryMinLonE6,
+                            queryMaxLatE6, queryMaxLonE6, seenRoads, results)
                     }
                 }
             } catch (e: Exception) {
                 Log.e("HybridMapRepository", "Error reading file ${file.name}: ${e.message}")
+            }
+        }
+        for (file in openFreeMapFiles) {
+            // Validate before publishing anything: a truncated/malformed file
+            // cannot be both partial road evidence and complete coverage.
+            for (seg in OpenFreeMapCachedTile.read(file).orEmpty()) {
+                if (seg.maxLatE6 >= queryMinLatE6 && seg.minLatE6 <= queryMaxLatE6 &&
+                    seg.maxLonE6 >= queryMinLonE6 && seg.minLonE6 <= queryMaxLonE6 &&
+                    seenRoads.add(seg)) results.add(seg)
             }
         }
         return results
@@ -275,51 +274,10 @@ class HybridMapRepository(
         }
     }
 
-    /**
-     * OpenFreeMap MVT geometry is genuine but does not contain original OSM
-     * way/node IDs. It may draw grey roads but must not invent topology.
-     * This parser is called only for ofm_trial_14_x_y.motomap cache files;
-     * the MotoMap v4 ZIP parser remains strict and does NOT accept v3 rows.
-     */
-    private fun parseOpenFreeMapLine(
-        line: String, queryMinLatE6: Int, queryMinLonE6: Int,
-        queryMaxLatE6: Int, queryMaxLonE6: Int,
-        seenRoads: MutableSet<String>, results: MutableList<MapRoadSegment>
-    ) {
-        val trimmed = line.trim()
-        if (trimmed.isEmpty() || trimmed.startsWith("#")) return
-        val parts = trimmed.split("|", limit = 3)
-        if (parts.size != 3) return
-        val header = parts[0].split(",")
-        if (header.size != 2) return
-        val roadClass = header[0].toIntOrNull()?.takeIf { it in 0..3 } ?: return
-        val speed = header[1].toIntOrNull()?.takeIf { it in 5..140 } ?: return
-        val bbox = parts[1].split(",")
-        if (bbox.size != 4) return
-        val minLatE6 = bbox[0].toIntOrNull() ?: return
-        val minLonE6 = bbox[1].toIntOrNull() ?: return
-        val maxLatE6 = bbox[2].toIntOrNull() ?: return
-        val maxLonE6 = bbox[3].toIntOrNull() ?: return
-        if (minLatE6 > maxLatE6 || minLonE6 > maxLonE6 ||
-            !validLatE6(minLatE6) || !validLatE6(maxLatE6) ||
-            !validLonE6(minLonE6) || !validLonE6(maxLonE6)) return
-        if (maxLatE6 < queryMinLatE6 || minLatE6 > queryMaxLatE6 ||
-            maxLonE6 < queryMinLonE6 || minLonE6 > queryMaxLonE6) return
-        val points = parseCoordinates(parts[2])
-        if (points.size < 2 || !seenRoads.add("ofm:$trimmed")) return
-        results.add(MapRoadSegment(
-            roadClass = roadClass, maxSpeedKph = speed,
-            minLatE6 = minLatE6, minLonE6 = minLonE6,
-            maxLatE6 = maxLatE6, maxLonE6 = maxLonE6,
-            points = points
-            // osmWayId=null, nodeIds empty, junctionKind=0 (no false exits).
-        ))
-    }
-
     private fun parseRoadLine(
         line: String, queryMinLatE6: Int, queryMinLonE6: Int,
         queryMaxLatE6: Int, queryMaxLonE6: Int,
-        seenRoads: MutableSet<String>, results: MutableList<MapRoadSegment>
+        seenRoads: MutableSet<MapRoadSegment>, results: MutableList<MapRoadSegment>
     ) {
         val trimmed = line.trim()
         if (trimmed.isEmpty() || trimmed.startsWith("#")) return
@@ -384,23 +342,8 @@ class HybridMapRepository(
             nodeIds = nodeIds,
             junctionKind = junctionKind
         )
-        if (!seenRoads.add(v4DedupKey(segment))) return
+        if (!seenRoads.add(segment)) return
         results.add(segment)
-    }
-
-    private fun parseCoordinates(coordStr: String): List<GeoPointE6> {
-        val points = mutableListOf<GeoPointE6>()
-        val pairs = coordStr.split(";")
-        for (pair in pairs) {
-            val coords = pair.split(",")
-            if (coords.size < 2) continue
-            val lat = parseCoordComponent(coords[0])
-            val lon = parseCoordComponent(coords[1])
-            if (lat != null && lon != null && validLatE6(lat) && validLonE6(lon)) {
-                points.add(GeoPointE6(lat, lon))
-            }
-        }
-        return points
     }
 
     private fun parseCoordComponent(str: String): Int? {

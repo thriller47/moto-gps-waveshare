@@ -4,9 +4,17 @@
 
 - [x] RC1: P1-01 PSRAM radio RAII; P1-02 lifetime ONNX operativo; P1-04 lease download/import/purge e check cancellazione OFM. Test host specifici 500 casi C++ e 7 JVM, non build dispositivo.
 - [x] RC2: codice P1-03/05/06 e correzione candidata P1-07 (28/28 test JVM host). Rotazione, ACK reale, badge V4/Next e avanzamento hint Explorer restano gate RC4; nessuna promozione Explorer C7.
-- [ ] RC3: correzioni P2 strettamente necessarie al consolidamento; niente nuove funzionalità.
+- [x] RC3: P2-01/02/03/04/05/06/08/09 + copertura CI futura P2-17 e completamento marker P1-07 per anello con POI. Host 19/19 JVM, 14/14 Python, MN07 wire e fixture MN11 PASS; CI/Gradle/hardware non eseguiti. P2 residui sotto, non promozioni.
 - [ ] RC4: build/test Android debug/release e ESP32 standard; collaudo da fermo e strada, gate separati Next/offload/shadow. Ripristinare MotoMap V4 prima di disattivare MN06 o installare APK senza MN06.
 - [ ] RC5: audit Motolab sul pin finale, autorizzazione utente, merge in valhalla e CI consolidata. Nessuna promozione sperimentale implicita.
+
+### Debito P2 rinviato / gate RC4–RC5
+
+- [ ] P2-07/10/11: omonimi tappe, compromesso Breve/penalità, terminali async voce. Gate separato prima promozione C7.
+- [ ] P2-12: watchdog GATT solo dopo collaudo stabile e test callback mancanti/tardivi.
+- [ ] P2-13/14: diagnostica e UI a rotazione (dopo collaudo RC4).
+- [ ] P2-15: RC1 guardie/lease; MotoPack non atomico, test esito parziale e ripristino prima merge.
+- [ ] P2-16: offload accessibile opt-in, nessuna promozione; decisione separata su esposizione release.
 
 ## Shadow 1.5 · indirizzi diretti (27/12/2026)
 

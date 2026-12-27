@@ -62,6 +62,7 @@ internal object Mn08Shadow {
     private const val SHA="5deea9567028added7884db3574689c2017f9823a5ac57312a49736fc8f141f3"
     private const val MAX=1800
     private val gate=Mn10Gate()
+    val contextInvalidated: Boolean get() = autonomous && gate.blocked
     private val slot=Mn12Slot<JSONObject>()
     private val lastGood=List(2){Mn12LastGood<List<MapRoadSegment>>()}
     private val requests=AtomicLong()
