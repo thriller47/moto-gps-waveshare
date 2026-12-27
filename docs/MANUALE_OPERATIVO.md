@@ -4,6 +4,8 @@
 
 Guida pratica per ricreare gli ambienti su un PC nuovo, aggiornare i checkout, compilare, installare, generare i dati offline e raccogliere diagnostica. Per decisioni, risultati e collaudi consultare [PROJECT_STATE.md](../PROJECT_STATE.md) e [ROADMAP.md](ROADMAP.md). Le procedure di laboratorio stanno in [MOTOMAP_NEXT.md](MOTOMAP_NEXT.md), [VALHALLA_NEXT.md](VALHALLA_NEXT.md), [ANDROID_RENDER_OFFLOAD.md](ANDROID_RENDER_OFFLOAD.md) e [ESP32_E0_BASELINE.md](ESP32_E0_BASELINE.md). Il [manuale precedente integrale (19/12)](https://github.com/thriller47/moto-gps-waveshare/blob/591df2864995cd8fcd8e37cc89347b5edfff65e9/docs/MANUALE_OPERATIVO.md) conserva i comandi e i risultati storici rimossi da questa guida.
 
+**RC4 pre-merge:** seguire [piano collaudo RC4](RC4_COLLAUDO.md) prima di cambiare APK/firmware. Standard senza MN06, senza shadow/offload; ripristinare V4 prima di installare un APK privo di MN06.
+
 ## 1. Comandi quotidiani e configurazione di riferimento
 
 Aprire **PowerShell Windows** (prompt PS), non CMD o Ubuntu. I launcher aggiornano il checkout selezionato e interrompono la procedura se un passaggio fallisce.
@@ -12,9 +14,11 @@ Aprire **PowerShell Windows** (prompt PS), non CMD o Ubuntu. I launcher aggiorna
 | --- | --- |
 | Android stabile: test, build, installazione | moto-android valhalla |
 | Android MN13 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
-| Soltanto build Android | moto-android debug-gemini -Mn06 -BuildOnly |
+| RC4 soltanto build Android standard (prima scelta) | moto-android debug-gemini -BuildOnly |
+| Soltanto build Android sperimentale MN13 | moto-android debug-gemini -Mn06 -BuildOnly |
 | ESP32 stabile: build, flash e monitor | moto-esp32 valhalla COM4 |
-| Soltanto build ESP32 | moto-esp32 valhalla -BuildOnly |
+| RC4 soltanto build ESP32 standard | moto-esp32 debug-gemini -BuildOnly |
+| Soltanto build ESP32 stabile | moto-esp32 valhalla -BuildOnly |
 | Generazione MotoPack stabile | moto-motopack valhalla |
 | Ripresa MotoPack (stesso branch/ambiente) | moto-motopack valhalla -Resume |
 | Verifica e copia MotoPack già pronto | moto-motopack valhalla -CopyOnly |
@@ -213,7 +217,9 @@ Un APK unsigned serve solo alla verifica strutturale, non all'installazione.
 Il collaudo installazione release richiede la firma compatibile con l'APK
 già installato; non disinstallare per aggirarla. **Ripristinare V4 prima
 di cambiare build/flag o tentare rollback** (sezione MN13). I controlli
-release sono da eseguire in RC4, non già superati in RC3.
+release sono da eseguire in RC4, non già superati dal preflight host.
+Per evitare duplicazioni dopo il launcher BuildOnly eseguire soltanto
+assembleRelease con i flag standard espliciti come nel [piano RC4](RC4_COLLAUDO.md).
 
 
 ## 4. ESP32: ambiente Windows e firmware

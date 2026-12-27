@@ -5,7 +5,7 @@
 - [x] RC1: P1-01 PSRAM radio RAII; P1-02 lifetime ONNX operativo; P1-04 lease download/import/purge e check cancellazione OFM. Test host specifici 500 casi C++ e 7 JVM, non build dispositivo.
 - [x] RC2: codice P1-03/05/06 e correzione candidata P1-07 (28/28 test JVM host). Rotazione, ACK reale, badge V4/Next e avanzamento hint Explorer restano gate RC4; nessuna promozione Explorer C7.
 - [x] RC3: P2-01/02/03/04/05/06/08/09 + copertura CI futura P2-17 e completamento marker P1-07 per anello con POI. Host 19/19 JVM, 14/14 Python, MN07 wire e fixture MN11 PASS; CI/Gradle/hardware non eseguiti. P2 residui sotto, non promozioni.
-- [ ] RC4: build/test Android debug/release e ESP32 standard; collaudo da fermo e strada, gate separati Next/offload/shadow. Ripristinare MotoMap V4 prima di disattivare MN06 o installare APK senza MN06.
+- [ ] RC4: [preflight e piano collaudo](RC4_COLLAUDO.md) pronti (74 JVM host, 14 Python, BLE golden, 500 casi radio, MN07/MN11 PASS). Restano build/test Android debug/release e ESP32 standard dell’utente, collaudo da fermo e strada, gate separati Next/offload/shadow. Ripristinare MotoMap V4 prima di disattivare MN06 o installare APK senza MN06.
 - [ ] RC5: audit Motolab sul pin finale, autorizzazione utente, merge in valhalla e CI consolidata. Nessuna promozione sperimentale implicita.
 
 ### Debito P2 rinviato / gate RC4–RC5

@@ -2,20 +2,46 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**27/12/2026 · debug-gemini · RC3 (correzioni mirate P2); valhalla invariato.**
-Audit pre-merge Motolab 123bd31: NO-GO temporaneo; RC1/RC2 P1 corretti
-nel codice, P1-07 ancora candidato da collaudare. RC3 P2-01/02/03/04/05/06/08/09
-e P2-17 (config CI futura). Host RC3: 19/19 JVM, 14/14 Python MN05/MN06,
-MN07 wire PASS, isolamento/ripristino MN11 e guardia statica Stato PASS.
-Nessuna build Android/ESP-IDF o CI, nessuna prova hardware; branch stabile
-valhalla resta 38232c70. MN13 strada ZIP 7 (utente): 50/50 Android,
-120/120 BLE, zero busy/timeout, 21/21 audit, 4/4 ricalcoli; conferma visiva
-ancora attesa. Pesi/flag/firmware invariati.
-Prossimo **RC4**: da fermo esportare diagnostica e ripristinare V4 PRIMA
-di cambiare APK/flag; poi build/test consolidati standard e collaudo
-Android/ESP32, gate sperimentali separati. RC5 audit indipendente e
-autorizzazione utente prima del merge. P2 non urgenti in backlog;
-nessun training, promozione, CI o merge in RC3.
+**27/12/2026 · debug-gemini · RC4 preflight (codice RC3 b2900d89); valhalla invariato 38232c70.**
+Audit pre-merge Motolab 123bd31: NO-GO temporaneo; RC1–RC3 correzioni
+P1/P2 nel codice, P1-07 ancora candidato da collaudare. RC4 host sul
+pin: 74/74 JVM (7 RC1, 28 RC2, 19 RC3, 20 ulteriori regressioni),
+14/14 Python MN05/MN06, BLE native golden, 500 casi buffer radio,
+MN07 wire e fixture isolamento/ripristino MN11 + guardia Stato PASS.
+Host con stub/esecuzione parti pure, non suite Gradle/ESP-IDF o hardware.
+MN13 strada ZIP 7 (utente, precedente): 50/50 Android, 120/120 BLE,
+zero busy/timeout, 21/21 audit, 4/4 ricalcoli; conferma visiva ancora attesa.
+Nessuna nuova build, CI, prova hardware o promozione. RC4 resta aperta.
+**Prossimo passo (utente):** seguire [collaudo RC4](docs/RC4_COLLAUDO.md),
+salvare diagnostica e ripristinare V4 PRIMA di cambiare APK/flag; poi
+build Android debug/release e firmware ESP32 standard, prove da fermo
+e strada. RC5 audit indipendente e autorizzazione prima del merge.
+P2 residui in roadmap, in particolare esito parziale/ripristino MotoPack
+e P1-07 da verificare; esperimenti Next/offload/shadow separati.
+
+## 27/12/2026 · RC4 — preflight e consegna per build locali
+
+- Pin di codice RC3 `b2900d89dc7b51f1433c3e69cdf0e8d77e2593bb`;
+  nessuna variazione al codice, asset, flag, launcher o workflow.
+- Verificati hash Git dei file scaricati e riutilizzati (117 copie
+  dei blob del pin, incluse fixture; non checkout completo).
+- Ripetuti 7 test RC1 (owner, lease e cancel HTTP finto), 28 RC2
+  (preferenze/salvataggio/ripresa, BLE, limiti, snap e panoramic),
+  19 RC3 e 20 aggiuntivi (13 codec BLE, 7 RoutePreferences);
+  totale 74/74. Kotlin/JVM host con sorgenti reali delle unità,
+  estratti identici per adapter/dati e stub Android/JUnit/Mockito,
+  non build ViewModel/Gradle né inferenza ONNX reale.
+- C++17: test BLE protocol con fixture golden PASS, 500 casi radio
+  RAII PASS, MN07 wire PASS. Python 10 MN05c + 4 MN06 PASS.
+  MN11 fixture shell e controllo statico PowerShell versione/PID PASS;
+  non esecuzione PowerShell/ADB. Nessuna chiamata a provider.
+- [Piano RC4](docs/RC4_COLLAUDO.md): rollback V4 prima di cambiare APK;
+  debug e release standard (wrapper frozen, no MN06), ESP32 normale,
+  gate risorse, ACK, preferenze, mappe, voice e prova strada.
+  L'utente eseguirà le build e condividerà esiti. Non chiudere RC4
+  per il solo esito host. Nessun CI, merge o promozione in questa fase.
+- P1-07, P2-15 (MotoPack non atomico) e P2 residui non dichiarati risolti.
+  C7/Next/offload/shadow solo su prove separate; BERTino standard.
 
 ## 27/12/2026 · RC3 — consolidamento P2 (base RC2 e005126)
 
