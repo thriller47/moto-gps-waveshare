@@ -1,5 +1,13 @@
 # Moto Chat GPS — Roadmap operativa
 
+## Consolidamento pre-merge — RC (27/12/2026)
+
+- [x] RC1: P1-01 PSRAM radio RAII; P1-02 lifetime ONNX operativo; P1-04 lease download/import/purge e check cancellazione OFM. Test host specifici 500 casi C++ e 7 JVM, non build dispositivo.
+- [ ] RC2: persistenza/rotazione preferenze P1-03, retry idempotente salto tappa BLE P1-05, badge limite P1-06; snap tappe automatiche P1-07 prima della promozione Explorer C7.
+- [ ] RC3: correzioni P2 strettamente necessarie al consolidamento; niente nuove funzionalità.
+- [ ] RC4: build/test Android debug/release e ESP32 standard; collaudo da fermo e strada, gate separati Next/offload/shadow. Ripristinare MotoMap V4 prima di disattivare MN06 o installare APK senza MN06.
+- [ ] RC5: audit Motolab sul pin finale, autorizzazione utente, merge in valhalla e CI consolidata. Nessuna promozione sperimentale implicita.
+
 ## Shadow 1.5 · indirizzi diretti (27/12/2026)
 
 - [x] C7 operativo e STT: accetta indirizzi con prefisso stradale anche senza verbo; civico e comune preservati; verifica qualificata senza preposizione.

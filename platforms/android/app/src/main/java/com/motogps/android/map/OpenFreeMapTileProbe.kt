@@ -31,12 +31,14 @@ internal object OpenFreeMapTileProbe {
     }
 
     fun downloadTile(context: Context, z: Int, x: Int, y: Int,
-                     remainingBytes: Long = Long.MAX_VALUE): Result {
+                     remainingBytes: Long = Long.MAX_VALUE, checkActive: () -> Unit = {},
+                     openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }): Result {
+        checkActive()
         require(z == 14 && x in 0 until (1 shl z) && y in 0 until (1 shl z))
         val tile = GatewayRoadTiles.Tile(x, y)
         val url = URL("https://tiles.openfreemap.org/planet/latest/" +
             z + "/" + tile.x + "/" + tile.y + ".pbf")
-        val connection = (url.openConnection() as HttpURLConnection).apply {
+        val connection = openConnection(url).apply {
             requestMethod = "GET"
             connectTimeout = 5_000
             readTimeout = 10_000
@@ -49,6 +51,7 @@ internal object OpenFreeMapTileProbe {
         var responseLength = -1L
         var contentEncoding = ""
         try {
+            checkActive()
             if (connection.responseCode != 200)
                 throw IOException("OpenFreeMap HTTP " + connection.responseCode)
             contentType = connection.contentType.orEmpty().take(80)
@@ -61,7 +64,9 @@ internal object OpenFreeMapTileProbe {
                 val output = ByteArrayOutputStream()
                 val buf = ByteArray(8192)
                 while (true) {
+                    checkActive()
                     val n = stream.read(buf)
+                    checkActive()
                     if (n < 0) break
                     if (n > remainingBytes - output.size() ||
                         n > OpenFreeMapMvtDecoder.MAX_TILE_BYTES - output.size())
@@ -74,6 +79,7 @@ internal object OpenFreeMapTileProbe {
             connection.disconnect()
         }
 
+        checkActive()
         if (bytes.isEmpty()) throw IOException(
             "OpenFreeMap risposta HTTP 200 vuota: tile=" + tile.key +
                 " bytes=0 type=" + contentType +
@@ -96,6 +102,9 @@ internal object OpenFreeMapTileProbe {
                     " features=" + stats.features + " roads=" + stats.roads +
                     " layers=" + stats.layers + " classes=" + stats.roadClasses
             )
+            // Cancellation after a blocking HTTP read or MVT decode must not
+            // publish a late tile. The exclusive job remains held until exit.
+            checkActive()
             if (target.exists() && !target.delete()) throw IOException("Cannot replace trial tile")
             if (!temp.renameTo(target)) throw IOException("Cannot save trial tile")
             return Result(tile, bytes.size, stats, name)

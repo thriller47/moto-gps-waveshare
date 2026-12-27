@@ -1522,12 +1522,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private val _downloadStatus = MutableStateFlow<String?>(null)
     val downloadStatus: StateFlow<String?> = _downloadStatus
 
-    private val _isDownloadingMap = MutableStateFlow(false)
+    private val mapMutation = MapMutationGate()
+    private val _isDownloadingMap = mapMutation.busy
     val isDownloadingMap: StateFlow<Boolean> = _isDownloadingMap
-
-    private var mapDownloadJob: Job? = null
-    private var standaloneComponentImport = false
-    private var ofmCacheClearing = false
     private val _elevationInstalledBytes = MutableStateFlow(0L)
     val elevationInstalledBytes: StateFlow<Long> = _elevationInstalledBytes
     private val _photonInstalledBytes = MutableStateFlow(0L)
@@ -3484,7 +3481,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     )
 
     fun startNavigation(place: PlaceSearchResult) {
-        if(ofmCacheClearing) { _errorMessage.value="Attendi la fine della pulizia cache";return }
+        if (mapMutation.kind()?.let { it != MapMutationGate.Kind.DOWNLOAD } == true ||
+            _photonImporting.value || _valhallaImporting.value) {
+            _errorMessage.value = "Attendi la fine dell’importazione o della pulizia cache"
+            return
+        }
         if (!com.motogps.android.ai.C7Runtime.satisfied(_c7RequiredStop.value,_routeWaypoints.value)) {
             _errorMessage.value = "Seleziona prima una sosta C7 verificata oppure annulla l'anteprima."
             return
@@ -4379,11 +4380,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     fun downloadOpenFreeMapCorridor(context: Context) {
-        if (_isDownloadingMap.value || mapDownloadJob?.isActive == true) return
+        if (_isDownloadingMap.value || _photonImporting.value || _valhallaImporting.value) return
         val selected = _routeOptions.value.getOrNull(_selectedRouteIndex.value) ?: return
         val appContext = context.applicationContext
-        mapDownloadJob = viewModelScope.launch {
-            _isDownloadingMap.value = true
+        mapMutation.start(viewModelScope, MapMutationGate.Kind.DOWNLOAD) {
             _downloadProgress.value = 0f
             try {
                 val tiles = withContext(Dispatchers.IO) {
@@ -4394,7 +4394,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 _downloadStatus.value = "Corridoio: ${tiles.size} tile da scaricare"
                 DiagnosticLog.event("OFM_CORRIDOR", "start missing=${tiles.size}")
                 withContext(Dispatchers.IO) {
-                    OpenFreeMapRouteCorridor.download(appContext, tiles) { done, total, bytes ->
+                    val job = currentCoroutineContext()[Job]
+                    val check: () -> Unit = { job?.ensureActive() }
+                    OpenFreeMapRouteCorridor.download(appContext, tiles, check) { done, total, bytes ->
+                        check()
                         _downloadProgress.value = done.toFloat() / total.coerceAtLeast(1)
                         _downloadStatus.value = "Corridoio ${done}/${total} tile, ${bytes / 1024} KiB"
                     }
@@ -4413,9 +4416,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             } catch (e: Exception) {
                 _downloadStatus.value = "Errore corridoio: ${e.message}"
                 DiagnosticLog.event("OFM_CORRIDOR_ERROR", e.message.orEmpty())
-            } finally {
-                _isDownloadingMap.value = false
-                mapDownloadJob = null
             }
         }
     }
@@ -4578,20 +4578,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     fun cancelMapDownload() {
-        if (ofmCacheClearing) {
-            _downloadStatus.value="Pulizia cache in corso: attendi il completamento"
+        if (mapMutation.kind() == MapMutationGate.Kind.PURGE) {
+            _downloadStatus.value = "Pulizia cache in corso: attendi il completamento"
             return
         }
-        if (standaloneComponentImport) {
-            _downloadStatus.value = "Annullamento importazione..."
-            mapDownloadJob?.cancel()
-            return
+        mapMutation.cancel { kind ->
+            _downloadStatus.value = if (kind == MapMutationGate.Kind.DOWNLOAD)
+                "Annullamento download..." else "Annullamento importazione..."
         }
-        mapDownloadJob?.cancel()
-        mapDownloadJob = null
-        _isDownloadingMap.value = false
-        _downloadProgress.value = 0f
-        _downloadStatus.value = "Download annullato"
     }
 
     @Synchronized private fun getOrCreateRepo(context: Context): HybridMapRepository {
@@ -4602,7 +4596,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
 
     private fun componentImportBlocked(): Boolean =
         _freeNavigation.value || _isNavigating.value || _isLoading.value || _isDownloadingMap.value ||
-            _photonImporting.value || _valhallaImporting.value || mapDownloadJob?.isActive == true
+            _photonImporting.value || _valhallaImporting.value
 
     private fun importStandaloneComponent(context: Context, label: String,
         install: (Context, () -> Boolean) -> Unit) {
@@ -4610,11 +4604,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             _errorMessage.value = "Arrestare navigazione, calcolo e altre importazioni"
             return
         }
-        standaloneComponentImport = true
-        _isDownloadingMap.value = true
-        _downloadProgress.value = 0f
-        _downloadStatus.value = "Importazione $label..."
-        mapDownloadJob = viewModelScope.launch {
+        mapMutation.start(viewModelScope, MapMutationGate.Kind.IMPORT) {
+            _downloadProgress.value = 0f
+            _downloadStatus.value = "Importazione $label..."
             try {
                 withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext()[Job]
@@ -4631,9 +4623,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 _errorMessage.value = _downloadStatus.value
             } finally {
                 refreshSavedMaps(context)
-                standaloneComponentImport = false
-                _isDownloadingMap.value = false
-                mapDownloadJob = null
             }
         }
     }
@@ -4654,12 +4643,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         }
 
     fun importRoadDnaIndex(context: Context, uri: Uri) {
-        if (_isNavigating.value || _isLoading.value || _isDownloadingMap.value ||
-            _photonImporting.value || _valhallaImporting.value) return
-        _isDownloadingMap.value = true
-        _downloadProgress.value = 0f
-        _downloadStatus.value = "Importazione DNA stradale..."
-        mapDownloadJob = viewModelScope.launch {
+        if (componentImportBlocked()) return
+        mapMutation.start(viewModelScope, MapMutationGate.Kind.IMPORT) {
+            _downloadProgress.value = 0f
+            _downloadStatus.value = "Importazione DNA stradale..."
             try {
                 val bytes = withContext(Dispatchers.IO) {
                     val job = currentCoroutineContext()[Job]
@@ -4677,20 +4664,16 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             } catch (e: Exception) {
                 _downloadStatus.value = "DNA stradale: ${e.message}"
                 _errorMessage.value = _downloadStatus.value
-            } finally {
-                _isDownloadingMap.value = false
             }
         }
     }
 
     fun importUnifiedOfflinePack(context: Context, uri: Uri) {
-        if (_isNavigating.value || _isDownloadingMap.value ||
-            _photonImporting.value || _valhallaImporting.value) {
+        if (componentImportBlocked()) {
             _errorMessage.value = "Arrestare navigazione e altre importazioni"
             return
         }
-        mapDownloadJob = viewModelScope.launch {
-            _isDownloadingMap.value = true
+        mapMutation.start(viewModelScope, MapMutationGate.Kind.IMPORT) {
             _photonImporting.value = true
             _valhallaImporting.value = true
             _downloadProgress.value = 0f
@@ -4726,13 +4709,14 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 _downloadProgress.value = 1f
                 _downloadStatus.value = "MotoMap, Photon, DNA turistico e stradale, DEM e Valhalla installati"
             } catch (e: CancellationException) {
+                _downloadStatus.value = "Importazione pacchetto offline annullata"
+                refreshSavedMaps(context)
                 throw e
             } catch (e: Exception) {
                 _downloadStatus.value = "Pacchetto non installato completamente: ${e.message}"
                 _errorMessage.value = _downloadStatus.value
                 refreshSavedMaps(context)
             } finally {
-                _isDownloadingMap.value = false
                 _photonImporting.value = false
                 _valhallaImporting.value = false
             }
@@ -4745,9 +4729,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 else "Un download mappe è già in corso"
             return
         }
-        mapDownloadJob?.cancel()
-        mapDownloadJob = viewModelScope.launch {
-            _isDownloadingMap.value = true
+        mapMutation.start(viewModelScope, MapMutationGate.Kind.IMPORT) {
             _downloadProgress.value = 0f
             _downloadStatus.value = "Importazione pacchetto strade OSM..."
             try {
@@ -4769,8 +4751,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 com.motogps.android.diagnostics.DiagnosticLog.event("OSM_IMPORT_ERROR", "${e.javaClass.simpleName}: ${e.message}")
                 _downloadStatus.value = "Errore importazione OSM: ${e.message}"
                 _errorMessage.value = _downloadStatus.value
-            } finally {
-                _isDownloadingMap.value = false
             }
         }
     }
@@ -4806,11 +4786,9 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             _errorMessage.value="Arresta navigazione, calcolo, download e importazioni prima di pulire la cache"
             return
         }
-        ofmCacheClearing=true
-        _isDownloadingMap.value=true
-        _downloadStatus.value="Pulizia cache OpenFreeMap"
-        _downloadProgress.value=0f
-        viewModelScope.launch {
+        mapMutation.start(viewModelScope, MapMutationGate.Kind.PURGE) {
+            _downloadStatus.value="Pulizia cache OpenFreeMap"
+            _downloadProgress.value=0f
             try {
                 val result=withContext(Dispatchers.IO) { getOrCreateRepo(context).deleteOpenFreeMapCache(name) }
                 _downloadStatus.value="Cache OpenFreeMap: ${result.removed} tile eliminate, ${result.failed} non eliminate"
@@ -4821,7 +4799,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 _downloadStatus.value="Pulizia cache OpenFreeMap non completata"
                 _errorMessage.value=_downloadStatus.value
                 refreshSavedMaps(context)
-            } finally { ofmCacheClearing=false;_isDownloadingMap.value=false }
+            }
         }
     }
 

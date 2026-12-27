@@ -231,3 +231,10 @@ target_include_directories(render_local_perspective_tests PRIVATE "${CMAKE_CURRE
 target_link_libraries(render_local_perspective_tests PRIVATE moto_ble_protocol moto_nav_presenter)
 target_compile_features(render_local_perspective_tests PRIVATE cxx_std_17)
 add_test(NAME render_local_perspective_tests COMMAND render_local_perspective_tests)
+
+# RC1: PSRAM buffer lifetime on early exits (allocator fakes, no hardware).
+add_executable(signal_radio_buffers_tests signal_radio_buffers_tests.cpp)
+target_include_directories(signal_radio_buffers_tests PRIVATE
+  "${CMAKE_CURRENT_LIST_DIR}/../../platforms/esp32/main")
+target_compile_features(signal_radio_buffers_tests PRIVATE cxx_std_17)
+add_test(NAME signal_radio_buffers_tests COMMAND signal_radio_buffers_tests)

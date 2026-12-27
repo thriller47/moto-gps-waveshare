@@ -2,17 +2,55 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**27/12/2026 · debug-gemini · Shadow 1.5 + MN13/MN11.1; valhalla invariato.**
-MN13 strada (ZIP 7): 50/50 Android e 120/120 BLE, zero busy/timeout,
-21/21 audit, 4/4 ricalcoli; distanza stimata massima 358 m fra
-refresh Android (raggio 1200 m). Conferma visiva ancora attesa.
-Shadow 1.5: indirizzi diretti C7 senza verbo e civico senza «a»,
-rifiuto sintattico gestito senza eccezione; pesi e benchmark congelati.
-MN11.1: copertura Next campionata in anteprima, gestione cache OFM.
-Host JVM verificato con stub Android/JNI; Gradle/telefono ancora da provare.
-Prossimo: `moto-android debug-gemini -Mn06`, provare indirizzi,
-anteprima Next con V4 isolata, rimozione tile OFM e svuotamento.
-Nessun training, promozione o merge.
+**27/12/2026 · debug-gemini · RC1 (stabilità risorse); valhalla invariato.**
+Audit pre-merge Motolab sul pin 123bd31: NO-GO temporaneo, P1-01/02/04
+affrontati in RC1. PSRAM radio RAII; owner BERTino operativo dismesso
+off-Main al cambio motore/distruzione; lease cache fino a fine writer,
+annullamento cooperativo OFM. MN13, MN11.1, Shadow 1.5, pesi e flag invariati.
+Test host mirati: radio 500 percorsi simulati, JVM 7/7 con stub Android/JUnit
+e HTTP finto; build Android/ESP-IDF e misure hardware non eseguite.
+MN13 strada (ZIP 7, utente): 50/50 Android, 120/120 BLE, zero busy/timeout,
+21/21 audit, 4/4 ricalcoli; conferma visiva ancora attesa.
+Prossimo: RC2 (P1-03/05/06 e gate Explorer P1-07), poi build/collaudo
+consolidati e nuovo audit. Ripristinare V4 prima di build senza MN06.
+Nessun training, promozione, CI o merge in questa fase.
+
+## 27/12/2026 · RC1 — stabilità risorse (base 123bd31)
+
+Audit Motolab: perdita potenziale 20 KiB PSRAM per annullamento radio
+prima del decoder, sessione operativa ONNX senza chiusura dell'owner,
+writer OFM ancora attivo dopo cancel e reset anticipato dello stato.
+- P1-01: RAII con heap_caps_free per input MP3 e PCM, anche allocazione
+  parziale e ritorno prima del decoder. Nessuna modifica codec,
+  buffer ring, retained speaker o protocollo.
+- P1-02: OperationalNluOwner gestisce la vita della sessione operativa
+  MotoNluEngine (warm, modello e fixture invariati). Cambio BERTino→C7
+  e onCleared ritirano l'owner; chiusura off-Main serializzata con
+  l'inferenza, niente accessi successivi né nuova allocazione prima
+  della chiusura delle generazioni operative ritirate. Shadow separato.
+- P1-04: MapMutationGate riserva prima del launch e rilascia solo su
+  completamento effettivo del Job, anche se cancellato. Niente secondo
+  download/import/pulizia contemporaneo; importazione e avvio navigazione
+  incompatibili nei due versi. Download corridoio in navigazione resta
+  ammesso. Check cooperativo tra tile, durante lettura HTTP e prima
+  di pubblicazione; disconnessione nel finally (timeout esistenti).
+  Le tile completate prima del cancel non vengono eliminate. Non è
+  rollback atomico del MotoPack, né annullamento istantaneo di I/O
+  bloccante. Nessun provider interrogato.
+- Host: compilazione diretta C++17 con NDEBUG e warning-as-error,
+  100 cicli x 5 casi (normale, cancel, entrambe le allocazioni fallibili),
+  tutti con contatore allocazioni a zero; test registrato in CTest.
+  Kotlin/JVM: 4 test owner (10 cicli, inferenza attiva, owner dismesso
+  e sostituzione), 2 lease (I/O bloccante e scope già cancellato,
+  purge non cancellabile), 1 percorso reale TileProbe con HTTP finto
+  e cancel durante read. Eseguiti con librerie host già disponibili
+  e stub minimali Android/JUnit/Mockito/decoder; non suite Gradle.
+- Da verificare al gate finale: Android debug e release, firmware
+  standard, PSS/RSS dopo switch ripetuti e assenza ANR, 100 cicli radio
+  stop/cambio rete con heap PSRAM e largest block, annulla→pulizia
+  cache/import con ritardo HTTP, integrazione UI e compatibilità.
+  Nessuna procedura launcher modificata. P1-03/05/06, P1-07 e P2/P3
+  non risolti da RC1.
 
 ## 27/12/2026 · Shadow 1.5 + MN11.1 (base 0f7a216)
 

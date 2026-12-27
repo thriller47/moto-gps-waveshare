@@ -10,6 +10,7 @@
 #include "sdkconfig.h"
 
 #include "signal_serial_line.h"
+#include "signal_radio_buffers.h"
 
 #include "signal_stations.h"
 #include "signal_radio_ui.h"
@@ -267,14 +268,17 @@ RadioResult signal_radio_play_test(std::size_t station_index, moto::signal::Radi
     }
   }
 
-  uint8_t* encoded = static_cast<uint8_t*>(
-      heap_caps_malloc(kMp3Chunk, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  uint8_t* pcm = static_cast<uint8_t*>(
-      heap_caps_malloc(kPcmBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  // Own both PSRAM buffers across every exit, including pre-decoder cancel.
+  moto::signal::RadioBuffer encoded_owner(
+      static_cast<uint8_t*>(heap_caps_malloc(kMp3Chunk, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
+      heap_caps_free);
+  moto::signal::RadioBuffer pcm_owner(
+      static_cast<uint8_t*>(heap_caps_malloc(kPcmBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
+      heap_caps_free);
+  auto* encoded = encoded_owner.get();
+  auto* pcm = pcm_owner.get();
   if (!encoded || !pcm) {
     ESP_LOGE(kTag, "MP3 input/PCM PSRAM allocation failed");
-    heap_caps_free(encoded);
-    heap_caps_free(pcm);
     return RadioResult::End;
   }
 
@@ -541,8 +545,6 @@ RadioResult signal_radio_play_test(std::size_t station_index, moto::signal::Radi
   if (decoder) esp_audio_simple_dec_close(decoder);
   if (registered) esp_audio_simple_dec_unregister_default();
   if (mp3_registered) esp_audio_dec_unregister(ESP_AUDIO_TYPE_MP3);
-  heap_caps_free(encoded);
-  heap_caps_free(pcm);
 
   ESP_LOGI(kTag, "Radio playback %s: MP3 received=%llu bytes, PCM output=%llu bytes",
            user_stopped ? "stopped by user" : "ended", bytes_received, pcm_written);

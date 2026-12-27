@@ -19,6 +19,7 @@ import com.motogps.android.ai.NluMapped
 import com.motogps.android.ai.ContextualNlu
 import com.motogps.android.ai.ContextualRouteCommand
 import com.motogps.android.ai.MotoNluEngine
+import com.motogps.android.ai.OperationalNluOwner
 import com.motogps.android.ai.MotoAiRouteMapper
 import com.motogps.android.ai.MotoAiRouteParser
 import com.motogps.android.ai.MotoSpeechRecognizerHelper
@@ -119,7 +120,17 @@ data class MotoAiTestUiState(
 class MotoAiTestViewModel(context: Context) : ViewModel() {
     private val appContext = context.applicationContext
     private val speechRecognizer = MotoSpeechRecognizerHelper(appContext)
-    private val nlu = MotoNluEngine(appContext)
+    private var nlu: OperationalNluOwner<MotoNluEngine>? = null
+    private var nluDisposed = false
+    private fun operationalNlu(): OperationalNluOwner<MotoNluEngine> {
+        if (nluDisposed) throw CancellationException("ViewModel NLU dismesso")
+        return nlu ?: OperationalNluOwner { MotoNluEngine(appContext) }.also { nlu = it }
+    }
+
+    private fun retireOperationalNlu() {
+        nlu?.retire()
+        nlu = null
+    }
     private val c1062Shadow = com.motogps.android.ai.C1062Shadow(appContext)
 
     internal fun bindShadowPreferences(value: StateFlow<com.motogps.android.routing.RoutePreferences>) =
@@ -195,7 +206,10 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
         if (s.c7Enabled == enabled || s.isRecordingAudio || s.isGenerating ||
             voiceFlowJob?.isActive == true || generationJob?.isActive == true ||
             dnaPreviewJob?.isActive == true || weatherCheckJob?.isActive == true) return
-        if (enabled) c1062Shadow.invalidate() else c1062Shadow.close()
+        if (enabled) {
+            retireOperationalNlu()
+            c1062Shadow.invalidate()
+        } else c1062Shadow.close()
         enginePrefs.edit().putBoolean("c7_enabled", enabled).apply()
         _uiState.value = MotoAiTestUiState(c7Enabled = enabled)
         refreshModelAvailability()
@@ -986,6 +1000,9 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             }
         }
         val c7 = _uiState.value.c7Enabled
+        // Capture the current owner on Main before dispatch. A cancelled old
+        // request must never lazily create a session in a replacement owner.
+        val operational = if (!c7 && !contextual) operationalNlu() else null
         val shadow = if (c7) runCatching { c1062Shadow.begin(text, contextual) }.getOrNull() else null
         _uiState.update { it.copy(voicePhase=AiVoicePhase.PLANNING,isGenerating=true,lastInputWasAudio=isAudio,
             placeOptions=emptyList(),selectedPlaces=chosen,placeQuery="",
@@ -1059,7 +1076,7 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
             var clarification: String? = null
             val mapped=withContext(Dispatchers.IO+AiPipelineTrace.context(trace,"nlu")) {
                 AiPipelineTrace.measure("AI_NLU") {
-                    if (!c7) nlu.infer(text) else {
+                    if (!c7) checkNotNull(operational).useResource { it.infer(text) } else {
                         fun exact(query: String): PlaceSearchResult? {
                             chosen[query]?.let { return it }
                             val options = OfflinePhotonPlaceSearch.exactC7Options(appContext,query)
@@ -1198,6 +1215,8 @@ class MotoAiTestViewModel(context: Context) : ViewModel() {
     }
 
     override fun onCleared() {
+        nluDisposed = true
+        retireOperationalNlu()
         c1062Shadow.close()
         cancelAudioRecording()
         voiceFlowJob?.cancel()
