@@ -48,6 +48,8 @@ import com.motogps.android.routing.OnlineValhallaElevation
 import com.motogps.android.routing.ValhallaGraphImporter
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.routing.RouteStyle
+import com.motogps.android.routing.RoutePreferencesCodec
+import com.motogps.android.routing.RoutePreferencesLoadGate
 import com.motogps.android.routing.ValhallaTurnGuidance
 import com.motogps.android.routing.StreetHintRouting
 import com.motogps.android.routing.ValhallaRouteLocations
@@ -84,7 +86,9 @@ data class PlaceSearchResult(
     // Canonical Photon road metadata only; never inferred from the displayed address.
     val photonStreetHint: String? = null,
     // Temporary constraint on a proposed stop; stripped after successful navigation commit.
-    val smartStopRequest: SmartStopRequest? = null
+    val smartStopRequest: SmartStopRequest? = null,
+    // Only planner-created hints may advance at a snapped leg endpoint.
+    val automaticRouteHint: Boolean = false
 ) {
     val distanceLabel: String
         get() = distanceMeters?.takeIf { it.isFinite() && it >= 0 }?.let {
@@ -155,7 +159,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             // The preview editor can remove or reorder stops. Save the actual
             // route plan; only surviving user points remain compulsory.
             val mandatory = via.filter { waypoint ->
-                _circularMandatoryStops.value.any { chosen ->
+                !waypoint.automaticRouteHint && _circularMandatoryStops.value.any { chosen ->
                     calculateDistanceMeters(waypoint.latitude, waypoint.longitude,
                         chosen.latitude, chosen.longitude) < 60.0
                 }
@@ -196,7 +200,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         _circularMandatoryStops.value = tour.mandatory.toList()
         resumeOriginSession = null
         _routeWaypoints.value = tour.via.toList()
-        _routePreferences.value = tour.preferences
+        setTripPreferences(tour.preferences)
         previewOriginOverride = if (fromCurrentPosition) null else tour.departure
         val destination = if (fromCurrentPosition) currentLocation.value else tour.departure
         DiagnosticLog.event("CIRCULAR_TOUR_LOADED",
@@ -261,7 +265,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             return
         }
         if (c7DefaultBeforeTrip != null || _c7RequiredStop.value != null) clearRoutePreview()
-        _routePreferences.value = checkpoint.preferences
+        setTripPreferences(checkpoint.preferences)
         resumeOriginSession = checkpoint
         _routeWaypoints.value = checkpoint.pendingStops
         previewOriginOverride = null
@@ -924,35 +928,30 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private val _routePreferences = MutableStateFlow(RoutePreferences())
     private val _defaultRoutePreferences = MutableStateFlow(RoutePreferences())
     val defaultRoutePreferences: StateFlow<RoutePreferences> = _defaultRoutePreferences
-    // C7 overrides are in-memory and scoped to the current itinerary.
+    // C7 and saved/resumed tour overrides are in-memory and scoped to the current itinerary.
     private var c7DefaultBeforeTrip: RoutePreferences? = null
     private fun restoreC7Default() {
         c7DefaultBeforeTrip?.let { _routePreferences.value = it }
         c7DefaultBeforeTrip = null
     }
-    private fun applyTripPreferences(context: Context, preferences: RoutePreferences, c7: Boolean) {
-        if (c7) {
-            if (c7DefaultBeforeTrip == null) c7DefaultBeforeTrip = _defaultRoutePreferences.value
-            _routePreferences.value = preferences
-        } else persistRoutePreferences(context,preferences)
+    private fun setTripPreferences(preferences: RoutePreferences) {
+        if (c7DefaultBeforeTrip == null) c7DefaultBeforeTrip = _defaultRoutePreferences.value
+        _routePreferences.value = preferences
     }
+    private fun applyTripPreferences(context: Context, preferences: RoutePreferences, c7: Boolean) {
+        if (c7) setTripPreferences(preferences)
+        else persistRoutePreferences(context,preferences)
+    }
+    private val routePreferencesLoadGate = RoutePreferencesLoadGate()
     val routePreferences: StateFlow<RoutePreferences> = _routePreferences
     private var routePreviewJob: Job? = null
 
-    fun loadRoutePreferences(context: Context) {
+    fun loadRoutePreferences(context: Context) = routePreferencesLoadGate.loadOnce {
         val saved = context.applicationContext.getSharedPreferences(
             "moto_route_preferences", Context.MODE_PRIVATE)
-        val style = RouteStyle.entries.firstOrNull {
-            it.name == saved.getString("style", RouteStyle.FASTEST.name)
-        } ?: RouteStyle.FASTEST
-        _routePreferences.value = RoutePreferences(
-            style,
-            saved.getBoolean("avoid_highways", false),
-            saved.getBoolean("avoid_tolls", false),
-            saved.getBoolean("avoid_ferries", false),
-            saved.getInt("curve_level", 0).coerceIn(0, 3)
-        )
-        _defaultRoutePreferences.value = _routePreferences.value
+        val preferences = RoutePreferencesCodec.readShared(saved)
+        _defaultRoutePreferences.value = preferences
+        _routePreferences.value = preferences
     }
 
     fun updateRoutePreferences(context: Context, preferences: RoutePreferences) {
@@ -966,16 +965,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     private fun persistRoutePreferences(context: Context, preferences: RoutePreferences) {
+        routePreferencesLoadGate.markInitialized()
         _defaultRoutePreferences.value = preferences
         _routePreferences.value = preferences
-        context.applicationContext.getSharedPreferences(
-            "moto_route_preferences", Context.MODE_PRIVATE).edit()
-            .putString("style", preferences.style.name)
-            .putBoolean("avoid_highways", preferences.avoidHighways)
-            .putBoolean("avoid_tolls", preferences.avoidTolls)
-            .putBoolean("avoid_ferries", preferences.avoidFerries)
-            .putInt("curve_level", preferences.curveLevel)
-            .apply()
+        RoutePreferencesCodec.writeShared(context.applicationContext.getSharedPreferences(
+            "moto_route_preferences", Context.MODE_PRIVATE), preferences)
     }
 
     private val _routeOptions = MutableStateFlow<List<RouteOption>>(emptyList())
@@ -2446,7 +2440,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             _routeWaypoints.value = stops.mapIndexed { index, point ->
                 mandatory.getOrNull(index) ?: PlaceSearchResult(
                     "Tappa automatica ${index + 1}", "", "Tour automatico",
-                    point.first, point.second)
+                    point.first, point.second, automaticRouteHint = true)
             }
             val start = PlaceSearchResult("Ritorno al punto di partenza", "",
                 "Tour circolare", lat, lon)
@@ -2461,7 +2455,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 lat, lon, distanceKm, orientationDegrees, coordinates).map { points ->
                 points.mapIndexed { index, point ->
                     mandatory.getOrNull(index) ?: PlaceSearchResult(
-                        "Tappa automatica ${index + 1}", "", "Tour automatico", point.first, point.second)
+                        "Tappa automatica ${index + 1}", "", "Tour automatico", point.first, point.second,
+                        automaticRouteHint = true)
                 }
             }
             previewRouteInternal(start, maxDurationMin, alternatives)
@@ -2550,6 +2545,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                                 streetHints = stops.map { it.photonStreetHint } + listOf(null))
                                 ?: continue
                             val route = response.getJSONObject("route")
+                            AutomaticRouteHints.targets(route, stops)
                             val distance = route.getLong("total_distance_m")
                             val duration = route.getLong("estimated_duration_s")
                             if (distance <= 0 || duration <= 0) continue
@@ -4166,25 +4162,31 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         if (mapSceneUpdateJob?.isActive == true) return
         mapSceneUpdateJob = viewModelScope.launch(Dispatchers.IO) {
             try {
-                val repository = getOrCreateRepo(context)
                 val latE6 = (lat * 1e6).roundToInt()
                 val lonE6 = (lon * 1e6).roundToInt()
                 val deltaE6 = 5000
 
-                val segments = repository.loadFromRegionalFiles(
-                    queryMinLatE6 = latE6 - deltaE6,
-                    queryMinLonE6 = lonE6 - deltaE6,
-                    queryMaxLatE6 = latE6 + deltaE6,
-                    queryMaxLonE6 = lonE6 + deltaE6,
-                    shadowSource = "ble_context"
-                )
+                val segments = try {
+                    getOrCreateRepo(context).loadFromRegionalFiles(
+                        queryMinLatE6 = latE6 - deltaE6,
+                        queryMinLonE6 = lonE6 - deltaE6,
+                        queryMaxLatE6 = latE6 + deltaE6,
+                        queryMaxLonE6 = lonE6 + deltaE6,
+                        shadowSource = "ble_context")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastSpeedLimitKph = 0
+                    throw e
+                }
 
                 // Publish already cached vector geometry immediately; fetching a
                 // missing tile must never block a display update for ~minutes.
                 val usable = segments.filter { it.roadClass in 0..3 && it.points.size >= 2 }
-                // Missing Next context must not carry a previous road's speed limit forward.
-                if (usable.isEmpty() && com.motogps.android.map.next.Mn08Shadow.autonomous) {
-                    lastSpeedLimitKph = 0
+                // No usable road means unknown for BOTH V4 and Next. This
+                // is independent of retaining the last drawable road scene.
+                lastSpeedLimitKph = RoadSpeedLimit.select(usable) { a, b ->
+                    distanceToSegmentMeters(lat, lon, a, b)
                 }
                 val closestMeters = usable.minOfOrNull { seg ->
                     seg.points.minOf { pt ->
@@ -4200,21 +4202,6 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     // This trial deliberately leaves layer/grade filtering OFF.
                     // Read the whole local graph even after leaving the route.
                     val contextRoads = segments.filter { it.roadClass in 0..3 && it.points.size >= 2 }
-                    var minDistance = Double.MAX_VALUE
-                    var bestSpeed = 0
-
-                    // Measure distance to road segments (not only vertices) so long straight roads keep their speed limit.
-                    for (seg in contextRoads) {
-                        for (idx in 0 until seg.points.lastIndex) {
-                            val dist = distanceToSegmentMeters(lat, lon, seg.points[idx], seg.points[idx + 1])
-                            if (dist < minDistance) {
-                                minDistance = dist
-                                bestSpeed = seg.maxSpeedKph
-                            }
-                        }
-                    }
-
-                    lastSpeedLimitKph = if (minDistance <= 50.0) bestSpeed else 0
                     val nearbyRoute = currentGeometry?.let { geometry ->
                         RouteGeometryWindow.around(geometry, lat, lon,
                             routeProgressMatcher.matchedProgressMeters()).points
@@ -4340,6 +4327,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         "candidates=${segments.size} capacity=20/160")
                 ReplayTraceRecorder.scene(scene)
                 bleManager.sendMapScene(scene)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w("NavigationVM", "Error updating map scene and speed limit: ${e.message}")
             }
@@ -5066,6 +5055,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         val response = if (stops.any { it.smartStopRequest != null })
             checkedSmartRoute(lat to lon, place, stops, _routePreferences.value, false, null)
         else resolveRoute(lat, lon, place, waypoints = stops, offlineOnly = offlineOnly)
+        AutomaticRouteHints.targets(response.getJSONObject("route"), stops)
         return listOf(routeOptionFromResponse(place, response))
     }
 
@@ -5159,11 +5149,12 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             ?.optString("provider", "Valhalla") ?: "Valhalla"
         val (snapshot, geometry) = parseMotoRouteResponse(
             result, originLat, originLon, place, requireExplicitGeometry = transactionalEdit || constrained)
+        val route = result.getJSONObject("route")
+        val targets = StreetHintRouting.readTargets(route, pending.size + 1) +
+            AutomaticRouteHints.targets(route, pending)
         if (!transactionalEdit) lastRoutingProvider = provider
         return PlannedNavigation(
-            snapshot, geometry,
-            ValhallaTurnGuidance.fromRoute(result.getJSONObject("route")),
-            StreetHintRouting.readTargets(result.getJSONObject("route"), pending.size + 1), provider)
+            snapshot, geometry, ValhallaTurnGuidance.fromRoute(route), targets, provider)
     }
 
     private fun parseMotoRouteResponse(

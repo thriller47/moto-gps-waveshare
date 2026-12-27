@@ -33,7 +33,8 @@ internal object RoadDnaExplorer {
                 CircularTourPlanner.planStops(lat, lon, (km * scale).roundToInt().coerceIn(30, 300),
                     (orientation + offset + 360) % 360, coordinates)
                     .mapIndexed { i, point -> mandatory.getOrNull(i) ?: PlaceSearchResult(
-                        "Tappa automatica ${i + 1}", "", "Tour automatico", point.first, point.second) }
+                        "Tappa automatica ${i + 1}", "", "Tour automatico", point.first, point.second,
+                        automaticRouteHint = true) }
             }.distinctBy { stops -> stops.map { it.latitude to it.longitude } }
     }
 

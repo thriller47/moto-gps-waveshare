@@ -151,7 +151,8 @@ internal object RoadDnaRoadIndex {
                 val label = h.name.ifBlank { "Strada indicizzata" }
                 val coords = if(reverse) listOf(h.b,h.a) else listOf(h.a,h.b)
                 return coords.mapIndexed { i, point ->
-                    PlaceSearchResult(label + " · ${i+1}", "", "DNA stradale", point.first,point.second)
+                    PlaceSearchResult(label + " · ${i+1}", "", "DNA stradale", point.first,point.second,
+                        automaticRouteHint = true)
                 }
             }
             fun choice(stops: List<PlaceSearchResult>, hs: List<Hint>): Choice? {

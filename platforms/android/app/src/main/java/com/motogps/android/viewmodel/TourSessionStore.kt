@@ -2,7 +2,7 @@ package com.motogps.android.viewmodel
 
 import android.content.Context
 import com.motogps.android.routing.RoutePreferences
-import com.motogps.android.routing.RouteStyle
+import com.motogps.android.routing.RoutePreferencesCodec
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -33,6 +33,7 @@ internal object TourSessionStore {
     private fun placeToJson(p: PlaceSearchResult) = JSONObject()
         .put("name", p.name).put("address", p.address).put("area", p.displayArea)
         .put("lat", p.latitude).put("lon", p.longitude)
+        .put("automaticRouteHint", p.automaticRouteHint)
         .apply { p.photonStreetHint?.let { put("photonStreetHint", it) } }
 
     private fun placeFromJson(p: JSONObject): PlaceSearchResult {
@@ -42,13 +43,14 @@ internal object TourSessionStore {
             lat in -90.0..90.0 && lon in -180.0..180.0)
         return PlaceSearchResult(p.optString("name"), p.optString("address"),
             p.optString("area"), lat, lon,
-            photonStreetHint = PhotonStreetHint.clean(p.optString("photonStreetHint", "")))
+            photonStreetHint = PhotonStreetHint.clean(p.optString("photonStreetHint", "")),
+            automaticRouteHint = p.optBoolean("automaticRouteHint",
+                AutomaticRouteHints.legacySynthetic(p.optString("name"), p.optString("area"), p.optString("address"))))
     }
 
     internal fun encode(session: TourSession): String {
         require(session.completedStops in 0..session.stops.size)
         require(session.stops.size <= MAX_HISTORY_STOPS)
-        val prefs = session.preferences
         return JSONObject().put("version", 1)
             .put("destination", placeToJson(session.destination))
             .put("stops", JSONArray().apply {
@@ -59,12 +61,7 @@ internal object TourSessionStore {
             .put("pauseLon", session.pauseLongitude)
             .put("updatedAt", session.updatedAtMillis)
             .put("paused", session.paused)
-            .put("preferences", JSONObject()
-                .put("style", prefs.style.name)
-                .put("highways", prefs.avoidHighways)
-                .put("tolls", prefs.avoidTolls)
-                .put("ferries", prefs.avoidFerries)
-                .put("curves", prefs.curveLevel)).toString()
+            .put("preferences", RoutePreferencesCodec.encode(session.preferences)).toString()
     }
 
     internal fun decode(raw: String): TourSession {
@@ -83,16 +80,9 @@ internal object TourSessionStore {
             lat in -90.0..90.0 && lon in -180.0..180.0)
         val prefs = obj.getJSONObject("preferences")
         return TourSession(
-            placeFromJson(obj.getJSONObject("destination")),
+            placeFromJson(obj.getJSONObject("destination")).copy(automaticRouteHint = false),
             stops, completed,
-            RoutePreferences(
-                style = RouteStyle.entries.firstOrNull {
-                    it.name == prefs.optString("style")
-                } ?: RouteStyle.FASTEST,
-                avoidHighways = prefs.optBoolean("highways"),
-                avoidTolls = prefs.optBoolean("tolls"),
-                avoidFerries = prefs.optBoolean("ferries"),
-                curveLevel = prefs.optInt("curves").coerceIn(0, 3)),
+            RoutePreferencesCodec.decode(prefs),
             lat, lon, obj.getLong("updatedAt"), obj.getBoolean("paused"))
     }
 

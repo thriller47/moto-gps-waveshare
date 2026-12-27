@@ -3,6 +3,7 @@ package com.motogps.android.viewmodel
 import android.content.Context
 import com.motogps.android.routing.RoutePreferences
 import com.motogps.android.routing.RouteStyle
+import com.motogps.android.routing.RoutePreferencesCodec
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -67,20 +68,22 @@ internal object SavedCircularTourStore {
         .put("area", place.displayArea)
         .put("lat", place.latitude)
         .put("lon", place.longitude)
+        .put("automaticRouteHint", place.automaticRouteHint)
         .apply { place.photonStreetHint?.let { put("photonStreetHint", it) } }
 
-    private fun point(obj: JSONObject): PlaceSearchResult {
+    private fun point(obj: JSONObject, allowLegacySynthetic: Boolean = false): PlaceSearchResult {
         val lat = obj.getDouble("lat")
         val lon = obj.getDouble("lon")
         require(lat.isFinite() && lon.isFinite() &&
             lat in -90.0..90.0 && lon in -180.0..180.0)
         return PlaceSearchResult(obj.optString("name"), obj.optString("address"),
             obj.optString("area"), lat, lon,
-            photonStreetHint = PhotonStreetHint.clean(obj.optString("photonStreetHint", "")))
+            photonStreetHint = PhotonStreetHint.clean(obj.optString("photonStreetHint", "")),
+            automaticRouteHint = obj.optBoolean("automaticRouteHint", allowLegacySynthetic &&
+                AutomaticRouteHints.legacySynthetic(obj.optString("name"), obj.optString("area"), obj.optString("address"))))
     }
 
     private fun toJson(tour: SavedCircularTour): JSONObject {
-        val prefs = tour.preferences
         return JSONObject()
             .put("version", 1).put("id", tour.id).put("title", tour.title)
             .put("startLat", tour.departure.first).put("startLon", tour.departure.second)
@@ -88,12 +91,7 @@ internal object SavedCircularTourStore {
             .put("orientation", tour.orientationDegrees)
             .put("mandatory", JSONArray().apply { tour.mandatory.forEach { put(point(it)) } })
             .put("via", JSONArray().apply { tour.via.forEach { put(point(it)) } })
-            .put("preferences", JSONObject()
-                .put("style", prefs.style.name)
-                .put("highways", prefs.avoidHighways)
-                .put("tolls", prefs.avoidTolls)
-                .put("ferries", prefs.avoidFerries)
-                .put("curves", prefs.curveLevel))
+            .put("preferences", RoutePreferencesCodec.encode(tour.preferences))
     }
 
     private fun fromJson(obj: JSONObject): SavedCircularTour {
@@ -106,20 +104,21 @@ internal object SavedCircularTourStore {
         val orientation = obj.getInt("orientation")
         require(desired in 30..300 && orientation in 0..359)
         val pref = obj.getJSONObject("preferences")
-        val style = RouteStyle.entries.firstOrNull {
-            it.name == pref.optString("style")
-        } ?: RouteStyle.PANORAMIC
         val mandatory = obj.getJSONArray("mandatory").let { arr ->
-            (0 until arr.length()).map { point(arr.getJSONObject(it)) }
+            (0 until arr.length()).map { point(arr.getJSONObject(it)).copy(automaticRouteHint = false) }
         }
         val via = obj.getJSONArray("via").let { arr ->
-            (0 until arr.length()).map { point(arr.getJSONObject(it)) }
+            (0 until arr.length()).map { index ->
+                val item = arr.getJSONObject(index)
+                val decoded = point(item, allowLegacySynthetic = true)
+                // Never promote a saved compulsory user point to a synthetic hint.
+                if (mandatory.any { it.latitude == decoded.latitude && it.longitude == decoded.longitude &&
+                        it.name == decoded.name }) decoded.copy(automaticRouteHint = false) else decoded
+            }
         }
         require(via.size <= 8 && mandatory.size <= 8)
         return SavedCircularTour(obj.getString("id"), obj.getString("title"),
             lat to lon, desired, orientation, mandatory, via,
-            RoutePreferences(style,
-                pref.optBoolean("highways"), pref.optBoolean("tolls"),
-                pref.optBoolean("ferries"), pref.optInt("curves").coerceIn(0, 3)))
+            RoutePreferencesCodec.decode(pref, RouteStyle.PANORAMIC))
     }
 }

@@ -73,6 +73,7 @@ class MotoBLEManager(private val context: Context) {
 
     @Volatile private var handshakeState = HandshakeState.IDLE
     @Volatile private var currentSessionId: Long = 0L
+    private val waypointCommands = WaypointCommandGate()
     @Volatile private var deviceCapabilities: Long = 0L
 
     @Volatile private var isScanning = false
@@ -609,6 +610,7 @@ class MotoBLEManager(private val context: Context) {
                     mainHandler.removeCallbacks(connectionTimeout)
                     mainHandler.postDelayed(connectionTimeout, BleReconnectPolicy.HANDSHAKE_TIMEOUT_MS)
                     connectedDevice = gatt.device
+                    waypointCommands.begin()
                     handshakeState = HandshakeState.IDLE
                     synchronized(operationQueue) {
                         operationQueue.clear()
@@ -639,6 +641,7 @@ class MotoBLEManager(private val context: Context) {
                     mainHandler.removeCallbacks(cccdTimeoutRunnable)
                     cccdWritePending = false
                     cccdRetryCount = 0
+                    waypointCommands.begin()
                     handshakeState = HandshakeState.IDLE
                     mainHandler.post { onConnectionStateChange?.invoke("Non connesso") }
                     if (status != BluetoothGatt.GATT_SUCCESS && !unexpectedLoss) {
@@ -795,6 +798,7 @@ class MotoBLEManager(private val context: Context) {
     private fun startHandshakeAndHeartbeat() {
         if (handshakeState == HandshakeState.IDLE) {
             deviceCapabilities = 0L
+            waypointCommands.begin()
             currentSessionId = (System.currentTimeMillis() % 0x7FFFFFFF).coerceAtLeast(1)
             handshakeState = HandshakeState.STARTING_SENT
             if (codecPtr != 0L) {
@@ -859,7 +863,8 @@ class MotoBLEManager(private val context: Context) {
 
     private fun handleInboundFrame(gatt:BluetoothGatt,frame: ByteArray) {
         if (bluetoothGatt !== gatt || codecPtr == 0L) return
-        val inboundMessage = bleCodec.nativePushDeviceFrame(codecPtr, frame, System.currentTimeMillis())
+        val receivedEpoch = waypointCommands.epoch
+        val inboundMessage = bleCodec.nativePushDeviceFrame(codecPtr, frame, SystemClock.elapsedRealtime())
         if (bluetoothGatt !== gatt) return
         if (inboundMessage.complete) {
             val status = inboundMessage.connStatus
@@ -917,7 +922,30 @@ class MotoBLEManager(private val context: Context) {
             }
             val cmd = inboundMessage.command
             if (cmd != null) {
-                mainHandler.post { onDeviceCommandReceived?.invoke(cmd) }
+                mainHandler.post {
+                    if (bluetoothGatt !== gatt || waypointCommands.epoch != receivedEpoch || closed) return@post
+                    if (cmd.kind != 21) {
+                        onDeviceCommandReceived?.invoke(cmd)
+                        return@post
+                    }
+                    if (handshakeState != HandshakeState.COMPLETED) return@post
+                    val decision = waypointCommands.receive(receivedEpoch, cmd)
+                    if (decision == WaypointCommandGate.Decision.STALE) return@post
+                    if (decision == WaypointCommandGate.Decision.DELIVER) {
+                        onDeviceCommandReceived?.invoke(cmd)
+                    }
+                    // Receipt/duplicate ACK, not a claim that routing succeeded.
+                    // Preserve FIFO logical message sequence (no fragment interleaving).
+                    if (cmd.ackReq && codecPtr != 0L) {
+                        synchronized(writeQueue) {
+                            if (bluetoothGatt === gatt && waypointCommands.epoch == receivedEpoch)
+                                enqueueSendFramesTask(bleCodec.nativeEncodeAck(codecPtr,
+                                    cmd.sequence, if (decision == WaypointCommandGate.Decision.DUPLICATE) MotoBLEProtocolCodec.ACK_DUPLICATE
+                                    else MotoBLEProtocolCodec.ACK_OK,
+                                    cmd.commandId))
+                        }
+                    }
+                }
             }
             if (inboundMessage.diagnosticRecords.isNotEmpty()) {
                 onDiagnosticBatchReceived?.invoke(inboundMessage.diagnosticRecords)
@@ -1104,6 +1132,7 @@ class MotoBLEManager(private val context: Context) {
         readCharacteristic = null
         connectedDevice = null
         currentSessionId = 0L
+        waypointCommands.begin()
         deviceCapabilities = 0L
         handshakeState = HandshakeState.IDLE
         cccdWritePending = false

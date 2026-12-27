@@ -72,6 +72,8 @@ class MotoBLEProtocolCodec {
         const val MSG_CONNECTION_STATUS: Byte = 0x01
         const val MSG_HEARTBEAT: Byte = 0x02
         const val MSG_ACK: Byte = 0x03
+        const val ACK_OK = 0
+        const val ACK_DUPLICATE = 4
         const val MSG_NAVIGATION_SNAPSHOT: Byte = 0x10
         const val MSG_ROUTE_GEOMETRY: Byte = 0x11
         const val MSG_TRAFFIC_DEVIATION: Byte = 0x12
@@ -131,6 +133,7 @@ class MotoBLEProtocolCodec {
         var activeSequence: Int = 0
         var activeMessageLength: Int = 0
         var activeType: Byte = 0
+        var activeFlags: Int = 0
         var lastFragmentReceivedAtMs: Long = 0L
         val reassemblyBuffer = mutableListOf<Byte>()
 
@@ -151,6 +154,7 @@ class MotoBLEProtocolCodec {
             activeSequence = 0
             activeMessageLength = 0
             activeType = 0
+            activeFlags = 0
             reassemblyBuffer.clear()
             lastFragmentReceivedAtMs = 0L
         }
@@ -236,13 +240,14 @@ class MotoBLEProtocolCodec {
 
     fun nativeEncodeAck(ptr: Long, sequence: Int, status: Int, commandID: Int): Array<ByteArray> {
         val storage = instances[ptr] ?: return emptyArray()
+        if (sequence !in 1..0xffff || status !in 0..4 || commandID !in 0..0xffff) return emptyArray()
         val writer = Writer()
         writer.writeU8(PAYLOAD_REVISION.toInt())
         writer.writeU16(sequence)
         writer.writeU8(status)
         writer.writeU16(commandID)
         val payload = writer.toByteArray()
-        return fragmentMessage(storage, MSG_ACK, payload, ackRequested = true, urgent = true)
+        return fragmentMessage(storage, MSG_ACK, payload, ackRequested = false, urgent = true)
     }
 
     // Codec-only entry points. Callers must negotiate and serialize logical
@@ -469,17 +474,25 @@ class MotoBLEProtocolCodec {
                 storage.resetInbound()
             }
 
+            if (msgType == MSG_DEVICE_COMMAND &&
+                (sequence == 0 || flags and 0xF0 != 0 || (starts && fragmentOffset != 0))) {
+                storage.resetInbound()
+                return MotoBLEInboundMessage(0, false, false, false, null, null, null, null)
+            }
             if (starts) {
                 storage.resetInbound()
                 storage.activeSequence = sequence
                 storage.activeMessageLength = messageLength
                 storage.activeType = msgType
+                storage.activeFlags = flags and (ACK_REQUESTED or URGENT)
                 storage.lastFragmentReceivedAtMs = receivedAtMs
             } else {
                 // Verify sequence matching and contiguous fragmentOffset
                 if (storage.activeSequence == 0 ||
                     storage.activeSequence != sequence ||
                     storage.activeType != msgType ||
+                    (msgType == MSG_DEVICE_COMMAND && (messageLength != storage.activeMessageLength ||
+                        flags and (ACK_REQUESTED or URGENT) != storage.activeFlags)) ||
                     fragmentOffset != storage.reassemblyBuffer.size) {
                     storage.resetInbound()
                     return MotoBLEInboundMessage(0, false, false, false, null, null, null, null)
@@ -546,7 +559,7 @@ class MotoBLEProtocolCodec {
                                     }
                                 }
                                 MSG_DEVICE_COMMAND -> {
-                                    if (reader.remaining() >= 12) {
+                                    if (reader.remaining() == 12) {
                                         val kind = reader.readU8()
                                         val cmdId = reader.readU16()
                                         val page = reader.readU8()
@@ -554,7 +567,8 @@ class MotoBLEProtocolCodec {
                                         val y = reader.readU16()
                                         val eventTimeMs = reader.readU32()
                                         command = MotoBLEDeviceCommand(
-                                            sequence, false, kind, cmdId, page, x, y, eventTimeMs
+                                            sequence, storage.activeFlags and ACK_REQUESTED != 0,
+                                            kind, cmdId, page, x, y, eventTimeMs
                                         )
                                     }
                                 }
@@ -568,7 +582,7 @@ class MotoBLEProtocolCodec {
 
         return MotoBLEInboundMessage(
             sequence,
-            ackReq = false,
+            ackReq = command?.ackReq == true,
             complete = isComplete,
             duplicate = false,
             connStatus = connStatus,

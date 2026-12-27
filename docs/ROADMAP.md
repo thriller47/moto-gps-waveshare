@@ -3,7 +3,7 @@
 ## Consolidamento pre-merge — RC (27/12/2026)
 
 - [x] RC1: P1-01 PSRAM radio RAII; P1-02 lifetime ONNX operativo; P1-04 lease download/import/purge e check cancellazione OFM. Test host specifici 500 casi C++ e 7 JVM, non build dispositivo.
-- [ ] RC2: persistenza/rotazione preferenze P1-03, retry idempotente salto tappa BLE P1-05, badge limite P1-06; snap tappe automatiche P1-07 prima della promozione Explorer C7.
+- [x] RC2: codice P1-03/05/06 e correzione candidata P1-07 (28/28 test JVM host). Rotazione, ACK reale, badge V4/Next e avanzamento hint Explorer restano gate RC4; nessuna promozione Explorer C7.
 - [ ] RC3: correzioni P2 strettamente necessarie al consolidamento; niente nuove funzionalità.
 - [ ] RC4: build/test Android debug/release e ESP32 standard; collaudo da fermo e strada, gate separati Next/offload/shadow. Ripristinare MotoMap V4 prima di disattivare MN06 o installare APK senza MN06.
 - [ ] RC5: audit Motolab sul pin finale, autorizzazione utente, merge in valhalla e CI consolidata. Nessuna promozione sperimentale implicita.

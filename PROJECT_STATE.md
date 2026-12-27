@@ -2,18 +2,53 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**27/12/2026 · debug-gemini · RC1 (stabilità risorse); valhalla invariato.**
-Audit pre-merge Motolab sul pin 123bd31: NO-GO temporaneo, P1-01/02/04
-affrontati in RC1. PSRAM radio RAII; owner BERTino operativo dismesso
-off-Main al cambio motore/distruzione; lease cache fino a fine writer,
-annullamento cooperativo OFM. MN13, MN11.1, Shadow 1.5, pesi e flag invariati.
-Test host mirati: radio 500 percorsi simulati, JVM 7/7 con stub Android/JUnit
-e HTTP finto; build Android/ESP-IDF e misure hardware non eseguite.
-MN13 strada (ZIP 7, utente): 50/50 Android, 120/120 BLE, zero busy/timeout,
-21/21 audit, 4/4 ricalcoli; conferma visiva ancora attesa.
-Prossimo: RC2 (P1-03/05/06 e gate Explorer P1-07), poi build/collaudo
-consolidati e nuovo audit. Ripristinare V4 prima di build senza MN06.
-Nessun training, promozione, CI o merge in questa fase.
+**27/12/2026 · debug-gemini · RC2 (comportamento navigazione); valhalla invariato.**
+Audit pre-merge Motolab sul pin 123bd31: NO-GO temporaneo. RC1 P1-01/02/04;
+RC2 P1-03/05/06 e correzione candidata P1-07. Test host RC2 28/28
+(11 nuovi, 17 regressioni), non build Android/ESP-IDF o prova su strada.
+MN13, MN11.1, Shadow 1.5, pesi e flag invariati. MN13 strada (ZIP 7,
+utente): 50/50 Android, 120/120 BLE, zero busy/timeout, 21/21 audit,
+4/4 ricalcoli; conferma visiva ancora attesa.
+Prossimo RC3: P2 indispensabili; RC4 build e collaudo consolidati;
+RC5 audit indipendente prima di autorizzare merge. Ripristinare V4
+prima di build senza MN06. Nessun training, promozione, CI o merge in RC2.
+
+## 27/12/2026 · RC2 — navigazione e persistenza (base RC1 110e706)
+
+- P1-03: codec unico per i sette campi RoutePreferences in preferenze
+  globali, checkpoint e tour salvati (schema v1 retrocompatibile).
+  preferHighways/excludeUnpaved mancanti nei record vecchi = false;
+  caricamento default una volta per ViewModel; override dei tour
+  aperti/ripresi temporaneo, come C7. Rotazione Android da collaudare.
+- P1-05: salta tappa ESP32 Kind 21, reassembly conserva ACK_REQUESTED,
+  controlla offset/flag/revisione payload e lunghezza. Dedup per sessione BLE
+  (seq/commandId/eventTimeMs, ultimi 64 comandi); ACK Ok=0/Duplicate=4
+  con seq e commandId originali, senza richiedere un altro ACK.
+  Callback una sola volta, ACK di ricezione e non di successo del ricalcolo;
+  FIFO seriale invariata. Nessuna modifica firmware/protocollo.
+- P1-06: query stradale vuota, nessun segmento utile, limite non noto
+  o errore lettura -> limite 0 anche su V4 (Next idem); soglia esistente
+  50 m sul segmento. La mancata copertura non cancella la scena BLE valida.
+- P1-07: flag di provenienza per hint sintetici Explorer/anello/RoadDNA,
+  conservato in v1; endpoint reale Valhalla della tratta nell'ordine
+  delle leg_summaries, con snap <=300 m e geometria valida, usato nei
+  target GPS/BLE alla soglia precedente 60 m. Tappe obbligatorie e
+  destinazioni non sono promosse a hint automatici. Vecchie tappe
+  con etichetta auto univoca recuperate; vecchi anchor DNA privi
+  del flag non inferiti (ricreare tour per applicare la correzione).
+  Nessuna promozione Explorer C7 fino al collaudo.
+- Host Kotlin/JVM: 28/28 (160 combinazioni stile/flag, codec/checkpoint/tour/costing; SharedPreferences via proxy;
+  gate del ViewModel mantenuto e migrazione v1; BLE retry dopo skip, MTU 20/64,
+  ACK wire e reconnect, sequenze/CRC/offset; limite 90->0->40,
+  snap polilinea6 50/100/299/301 m, local/online, stop manuale).
+  Codec e helper reali, adapter e data class estratti dai sorgenti,
+  stub minimali Android/JUnit; niente provider, Gradle o hardware.
+- RC4: rotazione con override attivo, salvataggio/riapertura/pausa/ripresa
+  con entrambe le nuove preferenze; perdere ACK e ritrasmettere dopo
+  ricalcolo (solo una tappa, nuovo comando accettato), ripetere su reconnect;
+  transizione limite noto->vuoto->noto su V4 e Next; anello Explorer
+  con hint snap >60 m e tappa obbligatoria manuale, ricalcolo/salto/ripresa,
+  traccia visiva Android/ESP32. Gate P1-07 non chiuso su strada.
 
 ## 27/12/2026 · RC1 — stabilità risorse (base 123bd31)
 
