@@ -2,22 +2,18 @@
 
 ## STATO ATTUALE — RIPARTIRE DA QUI
 
-**27/12/2026 · debug-gemini · RC4 preflight (codice RC3 b2900d89); valhalla invariato 38232c70.**
-Audit pre-merge Motolab 123bd31: NO-GO temporaneo; RC1–RC3 correzioni
-P1/P2 nel codice, P1-07 ancora candidato da collaudare. RC4 host sul
-pin: 74/74 JVM (7 RC1, 28 RC2, 19 RC3, 20 ulteriori regressioni),
-14/14 Python MN05/MN06, BLE native golden, 500 casi buffer radio,
-MN07 wire e fixture isolamento/ripristino MN11 + guardia Stato PASS.
-Host con stub/esecuzione parti pure, non suite Gradle/ESP-IDF o hardware.
-MN13 strada ZIP 7 (utente, precedente): 50/50 Android, 120/120 BLE,
-zero busy/timeout, 21/21 audit, 4/4 ricalcoli; conferma visiva ancora attesa.
-Nessuna nuova build, CI, prova hardware o promozione. RC4 resta aperta.
-**Prossimo passo (utente):** seguire [collaudo RC4](docs/RC4_COLLAUDO.md),
-salvare diagnostica e ripristinare V4 PRIMA di cambiare APK/flag; poi
-build Android debug/release e firmware ESP32 standard, prove da fermo
-e strada. RC5 audit indipendente e autorizzazione prima del merge.
-P2 residui in roadmap, in particolare esito parziale/ripristino MotoPack
-e P1-07 da verificare; esperimenti Next/offload/shadow separati.
+**31/12/2026 · debug-gemini · RC5 consolidata (base db7581b); valhalla invariato 38232c70.**
+RC4: debug e firmware standard compilati/flashati dall'utente, strada V4 e MN13 positive; ricalcoli voluti 5/5 ciascuno. Ricalcolo per finestra diagnostica: V4 779 snapshot GPS (non 922 del giorno), MN13 903, zero stale, FPS movimento 34,454/34,541; Next 227/227 query e 26/26 direct audit. Motolab RC5 preliminare: GO condizionato al collaudo, NO-GO merge. RC5 integra correzioni trasversali del secondo report: LVGL, profilo display, ciclo vita Android/BLE, handshake, ACK e timeout GATT, pairing cifrato, DEM/lease e badge Android libero. Protocollo v1, modelli, mappe, rendering legacy e flag sperimentali invariati.
+**Verificato qui:** test C++ BLE protocol golden PASS; controlli statici e nuove fixture JVM aggiunte ma non eseguite (no Kotlin/Gradle/SDK/ESP-IDF in questo ambiente). Nessuna CI/build dispositivo RC5. Sicurezza Just Works non è ownership/MITM; nuovo APK e nuovo firmware devono essere installati insieme, prima associazione da fermo. Nessun erase o disinstallazione. Restano test radio/PSRAM, cambio motore, salto tappa, preferenze, anello manuale, recovery pack, release e gate sicurezza/memoria.
+**Prossimo passo:** seguire [collaudo RC5](docs/RC5_COLLAUDO.md); compilare entrambe le piattaforme, verificare pairing/riconnessione a banco prima della strada. Nessun merge/promozione senza conferma e audit finale.
+
+## 31/12/2026 · RC5 — correzioni consolidate dopo audit
+
+- Motolab: merge virtuale del pin RC4 pulito e tree candidato identico; 20 eseguibili C++ host, 1.300 percorsi radio, 25 diagnostics Python, 39 JS riferiti dall'audit. Nessun nuovo P0/P1 riprodotto; Kotlin indipendente, dispositivi e release non eseguiti. Dati di strada delimitati: 143 snapshot precedenti alla sessione V4 esclusi; marker shadow antecedenti. FPS e ricalcoli confermati. Nessuna nuova prova strada RC5 ancora.
+- ESP32: un solo teardown dei quattro timer LVGL prima della pulizia/recreate, reset dei puntatori widget anche a power-off; log high-water mark spegnimento da misurare (stack non aumentato arbitrariamente). Cifratura BLE Secure Connections Just Works + bonding NVS, RX richiede cifratura e TX condizionato allo stato reale; niente cancellazione automatica del bond su repeat pairing. CCCD auto NimBLE: permesso fisico di sottoscrizione da verificare sul target, payload comunque negato senza cifratura. Non certifica identificazione del proprietario/MITM. Recupero bond desincronizzato richiede procedura esplicita, non cancellazione indiscriminata NVS. Compatibilità operativa richiede aggiornamento APK+firmware insieme; nessun cambio UUID/wire. Timeout grace iniziale 60 s per prima associazione, short heartbeat dopo Ready invariato.
+- Android: `validDisplayProfile` allineato al contratto C++ (9 bit, 44 valido); callback non trattengono Activity distrutta; `free_flow` e `severe` codificati. BLE pairing di sistema prima discovery/CCCD; fallimento CCCD non avvia handshake. Callback GATT e heartbeat owner Main, id sessione casuale non zero, Ready doppio coerente e max frame negoziato, Degraded/Closing gestiti, ACK ricezione/duplicate/unsupported/invalid state, timeout write senza callback -> reconnect senza saltare frammenti. FIFO Write With Response preservata: non anticipare frame con sequence maggiore. No rewrite codec o no-response generalizzato.
+- Mappe: `DemInstallRecovery` ripristina backup prima di eliminare staging incompleto, mantiene active validato quando entrambi esistono; delete Photon/Valhalla usa lease PURGE; badge Android libero scade su query vuota/errore, non cancella scena valida. MotoPack multicomponente ancora non atomico, gate recovery aperto. Nessun test su pack reale qui.
+- Nuove fixture JVM `Rc5BlePolicyTest` e `Rc5DemRecoveryTest` per profilo, handshake, traffico e transazioni DEM; da eseguire con launcher Android. Native BLE golden invariato PASS a host. Nessuna modifica al routing o pesi; rinviati ottimizzazioni coffee idle, radio sample rate opzionale, watchdog/stack ulteriori solo se misure, refactoring e C7 promozione. Versione APK marcata RC5 (versionCode/package invariati).
 
 ## 27/12/2026 · RC4 — preflight e consegna per build locali
 

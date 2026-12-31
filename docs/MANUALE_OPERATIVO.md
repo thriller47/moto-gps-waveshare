@@ -1,10 +1,10 @@
 # Moto Chat GPS — Manuale operativo
 
-**Aggiornato:** 27 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Stabile:** valhalla · **Esperimento corrente:** debug-gemini.
+**Aggiornato:** 31 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Stabile:** valhalla · **Esperimento corrente:** debug-gemini.
 
 Guida pratica per ricreare gli ambienti su un PC nuovo, aggiornare i checkout, compilare, installare, generare i dati offline e raccogliere diagnostica. Per decisioni, risultati e collaudi consultare [PROJECT_STATE.md](../PROJECT_STATE.md) e [ROADMAP.md](ROADMAP.md). Le procedure di laboratorio stanno in [MOTOMAP_NEXT.md](MOTOMAP_NEXT.md), [VALHALLA_NEXT.md](VALHALLA_NEXT.md), [ANDROID_RENDER_OFFLOAD.md](ANDROID_RENDER_OFFLOAD.md) e [ESP32_E0_BASELINE.md](ESP32_E0_BASELINE.md). Il [manuale precedente integrale (19/12)](https://github.com/thriller47/moto-gps-waveshare/blob/591df2864995cd8fcd8e37cc89347b5edfff65e9/docs/MANUALE_OPERATIVO.md) conserva i comandi e i risultati storici rimossi da questa guida.
 
-**RC4 pre-merge:** seguire [piano collaudo RC4](RC4_COLLAUDO.md) prima di cambiare APK/firmware. Standard senza MN06, senza shadow/offload; ripristinare V4 prima di installare un APK privo di MN06.
+**RC5 pre-merge:** seguire [collaudo RC5](RC5_COLLAUDO.md) prima di cambiare APK/firmware. Standard senza MN06, senza shadow/offload; ripristinare V4 prima di installare un APK privo di MN06. APK e firmware RC5 vanno aggiornati insieme: associazione Bluetooth di sistema da fermo, non cancellare NVS o mappe. Le procedure RC4 restano riferimento storico per comandi e gate.
 
 ## 1. Comandi quotidiani e configurazione di riferimento
 
@@ -14,10 +14,10 @@ Aprire **PowerShell Windows** (prompt PS), non CMD o Ubuntu. I launcher aggiorna
 | --- | --- |
 | Android stabile: test, build, installazione | moto-android valhalla |
 | Android MN13 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
-| RC4 soltanto build Android standard (prima scelta) | moto-android debug-gemini -BuildOnly |
+| RC5 soltanto build Android standard (prima scelta) | moto-android debug-gemini -BuildOnly |
 | Soltanto build Android sperimentale MN13 | moto-android debug-gemini -Mn06 -BuildOnly |
 | ESP32 stabile: build, flash e monitor | moto-esp32 valhalla COM4 |
-| RC4 soltanto build ESP32 standard | moto-esp32 debug-gemini -BuildOnly |
+| RC5 soltanto build ESP32 standard | moto-esp32 debug-gemini -BuildOnly |
 | Soltanto build ESP32 stabile | moto-esp32 valhalla -BuildOnly |
 | Generazione MotoPack stabile | moto-motopack valhalla |
 | Ripresa MotoPack (stesso branch/ambiente) | moto-motopack valhalla -Resume |

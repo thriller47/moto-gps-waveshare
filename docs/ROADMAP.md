@@ -1,5 +1,11 @@
 # Moto Chat GPS — Roadmap operativa
 
+## RC5 consolidata (31/12/2026)
+
+- [x] Audit preliminare Motolab: merge virtuale esatto, V4/MN13 strada positive riferite, test hardware restanti e release non certificati. Secondo audit: correzioni mirate LVGL, display, Activity, BLE/sessione, pairing cifrato, DEM, delete lease e badge; native BLE golden PASS. JVM fixture aggiunte, da eseguire su PC utente.
+- [ ] [Collaudo RC5](RC5_COLLAUDO.md): due build locali + release, pairing cifrato e riconnessione (incl. reboot), skip tappa, rotazione, radio PSRAM, switch NLU, preferenze, anello manuale, mappe recupero e breve strada. Primo pairing solo da fermo; no erase. Nessuna promozione/merge.
+- [ ] Ownership fisica/MITM, recupero bond singolo su dispositivo, verifica permessi CCCD/risorse NimBLE; Just Works cifrato non è autenticazione del proprietario. Misurare high-water stack e consumo Coffee Pause; no aumento stack a priori. Offload, MN13 e C7 restano opt-in; niente refactoring strutturale durante gate.
+
 ## Consolidamento pre-merge — RC (27/12/2026)
 
 - [x] RC1: P1-01 PSRAM radio RAII; P1-02 lifetime ONNX operativo; P1-04 lease download/import/purge e check cancellazione OFM. Test host specifici 500 casi C++ e 7 JVM, non build dispositivo.

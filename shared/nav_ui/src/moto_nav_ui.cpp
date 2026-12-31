@@ -254,6 +254,26 @@ constexpr int road_stroke_width(std::uint8_t road_class) {
     return px(road_class <= 2U ? 4 : (road_class >= 4U ? 2 : 3));
 }
 
+void delete_navigation_timers() {
+    if(ui.nav_route_motion_timer != nullptr) {
+        lv_timer_delete(ui.nav_route_motion_timer);
+        ui.nav_route_motion_timer = nullptr;
+    }
+    if(ui.nav_lifecycle_timer != nullptr) {
+        lv_timer_delete(ui.nav_lifecycle_timer);
+        ui.nav_lifecycle_timer = nullptr;
+    }
+    if(ui.nav_success_timer != nullptr) {
+        lv_timer_delete(ui.nav_success_timer);
+        ui.nav_success_timer = nullptr;
+    }
+    if(ui.nav_waypoint_timer != nullptr) {
+        lv_timer_delete(ui.nav_waypoint_timer);
+        ui.nav_waypoint_timer = nullptr;
+    }
+    ui.nav_waypoint_notice = nullptr;
+}
+
 void reset_ui_state() {
     road_cache.invalidate();
     static_assert(std::is_trivially_copyable_v<Ui>,
@@ -1893,18 +1913,7 @@ extern "C" void moto_nav_ui_show_boot_screen(void) {
     /* This entry point is also used while the full UI is live. Delete every
        timer that retains widget pointers before reset_ui_state() and
        lv_obj_clean() invalidate the tree. */
-    if(ui.nav_route_motion_timer != nullptr) {
-        lv_timer_delete(ui.nav_route_motion_timer);
-        ui.nav_route_motion_timer = nullptr;
-    }
-    if(ui.nav_lifecycle_timer != nullptr) {
-        lv_timer_delete(ui.nav_lifecycle_timer);
-        ui.nav_lifecycle_timer = nullptr;
-    }
-    if(ui.nav_success_timer != nullptr) {
-        lv_timer_delete(ui.nav_success_timer);
-        ui.nav_success_timer = nullptr;
-    }
+    delete_navigation_timers();
     reset_ui_state();
     ui.screen = lv_screen_active();
     lv_obj_clean(ui.screen);
@@ -2009,20 +2018,11 @@ extern "C" void moto_nav_ui_show_boot_screen(void) {
 
 extern "C" void moto_nav_ui_show_power_off_screen(void) {
     if(ui.screen == nullptr) return;
-    if(ui.nav_route_motion_timer != nullptr) {
-        lv_timer_delete(ui.nav_route_motion_timer);
-        ui.nav_route_motion_timer = nullptr;
-    }
-    if(ui.nav_lifecycle_timer != nullptr) {
-        lv_timer_delete(ui.nav_lifecycle_timer);
-        ui.nav_lifecycle_timer = nullptr;
-    }
-    if(ui.nav_success_timer != nullptr) {
-        lv_timer_delete(ui.nav_success_timer);
-        ui.nav_success_timer = nullptr;
-    }
+    delete_navigation_timers();
 
-    ui.nav_page = nullptr;
+    lv_obj_t *screen = ui.screen;
+    reset_ui_state();
+    ui.screen = screen;
     lv_obj_clean(ui.screen);
     lv_obj_set_style_bg_color(ui.screen, LV_COLOR_MAKE(0x00, 0x00, 0x00), 0);
     lv_obj_set_style_bg_opa(ui.screen, LV_OPA_COVER, 0);
@@ -2044,6 +2044,7 @@ extern "C" void moto_nav_ui_show_power_off_screen(void) {
 }
 
 extern "C" void moto_nav_ui_create(void) {
+    delete_navigation_timers();
     reset_ui_state();
     ui.screen = lv_screen_active();
     lv_obj_clean(ui.screen);

@@ -73,6 +73,8 @@ class MotoBLEProtocolCodec {
         const val MSG_HEARTBEAT: Byte = 0x02
         const val MSG_ACK: Byte = 0x03
         const val ACK_OK = 0
+        const val ACK_UNSUPPORTED = 1
+        const val ACK_INVALID_STATE = 2
         const val ACK_DUPLICATE = 4
         const val MSG_NAVIGATION_SNAPSHOT: Byte = 0x10
         const val MSG_ROUTE_GEOMETRY: Byte = 0x11
@@ -106,6 +108,22 @@ class MotoBLEProtocolCodec {
 
         private val idGenerator = AtomicLong(1L)
         private val instances = ConcurrentHashMap<Long, CodecStorage>()
+
+        // Must match shared/ble_protocol validate(DeviceCommand).
+        fun validDisplayProfile(mhz: Int, flags: Int, page: Int): Boolean =
+            page == 0 && mhz in setOf(30, 40, 60, 80) && flags in 0..511 &&
+                ((flags and 510) == 0 || mhz == 30) &&
+                ((flags and 32) == 0 || (flags and 4) != 0) &&
+                ((flags and 128) == 0 || (flags and 64) != 0) &&
+                (flags and 272) != 272 && (flags and 10) != 10
+
+        internal fun trafficWireValue(name: String): Int = when (name) {
+            "clear", "free_flow" -> 1
+            "slow" -> 2
+            "congested" -> 3
+            "severe" -> 4
+            else -> 0
+        }
 
         fun crc16CcittFalse(data: ByteArray, length: Int): Int {
             var crc = 0xFFFF
@@ -650,12 +668,7 @@ class MotoBLEProtocolCodec {
             "arrive" -> 12
             else -> 1
         }
-        val traffic = when (snapshot.trafficName) {
-            "clear" -> 1
-            "slow" -> 2
-            "congested" -> 3
-            else -> 0
-        }
+        val traffic = trafficWireValue(snapshot.trafficName)
 
         var flags = 0
         if (snapshot.hasDestination) flags = flags or 1

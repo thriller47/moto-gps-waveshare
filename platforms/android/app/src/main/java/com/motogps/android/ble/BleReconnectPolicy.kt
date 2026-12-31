@@ -5,6 +5,7 @@ internal object BleReconnectPolicy {
     const val SCAN_WINDOW_MS = 12_000L
     const val SYSTEM_CONNECT_WINDOW_MS = 30_000L
     const val HANDSHAKE_TIMEOUT_MS = 20_000L
+    const val PAIRING_TIMEOUT_MS = 60_000L
 
     fun useSystemConnect(hasReadyDevice: Boolean, preferSystem: Boolean): Boolean =
         hasReadyDevice && preferSystem

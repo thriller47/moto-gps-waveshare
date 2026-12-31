@@ -44,8 +44,11 @@ internal object ValhallaElevationImporter {
         val active = File(parent, "elevation")
         val staging = File(parent, "elevation.import")
         val backup = File(parent, "elevation.previous")
-        if (staging.exists() || backup.exists())
-            throw IOException("Installazione DEM precedente incompleta: verificare elevation.import / elevation.previous")
+        // Recover an interrupted swap before deleting any old data. The active
+        // name is only published after a fully validated staging directory.
+        if (cancelled()) throw java.util.concurrent.CancellationException("Import DEM annullato")
+        if (backup.exists() || staging.exists()) OfflineValhallaRouter.close()
+        DemInstallRecovery.recover(active, staging, backup)
         if (!staging.mkdirs()) throw IOException("Impossibile preparare i dati DEM")
 
         var installed = false

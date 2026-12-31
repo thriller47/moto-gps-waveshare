@@ -149,6 +149,8 @@ void power_down(const char* reason) {
     moto_nav_ui_show_power_off_screen();
     board_port_unlock();
   }
+  ESP_LOGI(kTag, "POWER_STACK hwm_before_off=%u",
+           static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
   vTaskDelay(pdMS_TO_TICKS(300));
   const esp_err_t result = board_port_power_off();
   if (result != ESP_OK) {

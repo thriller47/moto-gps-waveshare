@@ -152,7 +152,7 @@ android {
         getByName("debug") {
             // MN06 JNI is built only for ARM64 and opt-in via -PmotoMn06Enabled=true.
             buildConfigField("boolean", "MN06_ENABLED", motoMn06Enabled.toString())
-            versionNameSuffix = if (motoMn06Enabled) "-MN13-C7b6.5" else "-C7b6.5"
+            versionNameSuffix = if (motoMn06Enabled) "-MN13-C7b6.5-RC5" else "-C7b6.5-RC5"
             // Keep using the familiar debug artifact, but sign it with the
             // same private key on every CI run once the secrets are configured.
             if (persistentSigning) {
@@ -160,6 +160,7 @@ android {
             }
         }
         release {
+            versionNameSuffix = "-RC5"
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (persistentSigning) {

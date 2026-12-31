@@ -1964,7 +1964,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 val fresh=!NavigationFixFreshness.isStaleWithSkewTolerance(hasFirstFix,now-fix)
                 val (lat,lon)=currentLocation.value
                 if(fresh && hasFirstFix) refreshAndroidRoadContext(lat,lon,context)
-                val roads=visibleAndroidRoadContext(lat, lon)?.roads.orEmpty()
+                val roads=if (androidRoadLimitValid) visibleAndroidRoadContext(lat, lon)?.roads.orEmpty() else emptyList()
                 if(fresh && hasFirstFix && (fix!=limitFix || roads!==limitRoads)) {
                     // Same local road evidence as guided mode, but do not
                     // inherit a speed limit from a completed itinerary.
@@ -2106,6 +2106,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     private var androidRoadJob: Job? = null
     private var androidRoadAttemptMs = 0L
     private var androidRoadSuccessMs = 0L
+    private var androidRoadLimitValid = false
 
     private fun visibleAndroidRoadContext(lat: Double, lon: Double): AndroidRoadContext? =
         androidRoadContext?.takeIf {
@@ -2126,18 +2127,20 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         androidRoadContext = null
         androidRoadAttemptMs = 0L
         androidRoadSuccessMs = 0L
+        androidRoadLimitValid = false
     }
 
     private fun refreshAndroidRoadContext(lat: Double, lon: Double, context: Context) {
         if (com.motogps.android.map.next.Mn08Shadow.contextInvalidated) {
             androidRoadContext = null
+            androidRoadLimitValid = false
             return
         }
         if (!androidCameraActive() || androidRoadJob?.isActive == true) return
         val now = SystemClock.elapsedRealtime()
         val previous = androidRoadContext
         if (now - androidRoadAttemptMs < 3_000L && androidRoadAttemptMs != 0L) return
-        if (previous != null && now - androidRoadSuccessMs < 25_000L &&
+        if (androidRoadLimitValid && previous != null && now - androidRoadSuccessMs < 25_000L &&
             calculateDistanceMeters(lat, lon, previous.center.latitudeE6 / 1e6,
                 previous.center.longitudeE6 / 1e6) < 180.0) return
         androidRoadAttemptMs = now
@@ -2162,6 +2165,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 }
                 if (session != navigationSessionId || !androidCameraActive() ||
                     free != _freeNavigation.value) return@launch
+                androidRoadLimitValid = roads.isNotEmpty() && !com.motogps.android.map.next.Mn08Shadow.contextInvalidated
                 if (com.motogps.android.map.next.Mn08Shadow.contextInvalidated) {
                     androidRoadContext = null
                 } else if (roads.isNotEmpty()) {
@@ -2173,6 +2177,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (session == navigationSessionId && androidCameraActive() && free == _freeNavigation.value)
+                    androidRoadLimitValid = false
                 Log.w("NavigationVM", "Android road context: ${e.message}")
             }
         }
@@ -4536,13 +4542,21 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     fun deletePhotonIndex(context: Context) {
-        if (_photonImporting.value || _isNavigating.value) return
-        viewModelScope.launch(Dispatchers.IO) {
-            val removed = OfflinePhotonPlaceSearch.delete(context.applicationContext)
-            _photonInstalledBytes.value = if (removed) 0L
-                else OfflinePhotonPlaceSearch.file(context).length()
-            _photonStatus.value = if (removed) "Indice Photon eliminato"
-                else "Impossibile eliminare l'indice Photon"
+        if (componentImportBlocked()) return
+        mapMutation.start(viewModelScope, MapMutationGate.Kind.PURGE) {
+            try {
+                withContext(Dispatchers.IO) {
+                    val removed = OfflinePhotonPlaceSearch.delete(context.applicationContext)
+                    _photonInstalledBytes.value = if (removed) 0L
+                        else OfflinePhotonPlaceSearch.file(context).length()
+                    _photonStatus.value = if (removed) "Indice Photon eliminato"
+                        else "Impossibile eliminare l'indice Photon"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _photonStatus.value = "Eliminazione fallita: " + e.message
+            }
         }
     }
 
@@ -4581,14 +4595,22 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
     }
 
     fun deleteValhallaGraph(context: Context) {
-        if (_isNavigating.value || _valhallaImporting.value) return
-        viewModelScope.launch(Dispatchers.IO) {
-            OfflineValhallaRouter.close()
-            val file = OfflineValhallaRouter.tileFile(context.applicationContext)
-            val deleted = !file.exists() || file.delete()
-            _valhallaInstalledBytes.value = if (deleted) 0L else file.length()
-            _valhallaStatus.value = if (deleted) "Grafo Valhalla eliminato"
-                else "Impossibile eliminare il grafo Valhalla"
+        if (componentImportBlocked()) return
+        mapMutation.start(viewModelScope, MapMutationGate.Kind.PURGE) {
+            try {
+                withContext(Dispatchers.IO) {
+                    OfflineValhallaRouter.close()
+                    val file = OfflineValhallaRouter.tileFile(context.applicationContext)
+                    val deleted = !file.exists() || file.delete()
+                    _valhallaInstalledBytes.value = if (deleted) 0L else file.length()
+                    _valhallaStatus.value = if (deleted) "Grafo Valhalla eliminato"
+                        else "Impossibile eliminare il grafo Valhalla"
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _valhallaStatus.value = "Eliminazione fallita: " + e.message
+            }
         }
     }
 

@@ -21,6 +21,7 @@ import android.os.SystemClock
 import com.motogps.android.viewmodel.LocalRenderFrame
 import android.util.Log
 import com.motogps.android.diagnostics.DiagnosticLog
+import com.motogps.android.jni.MotoBLEConnectionStatus
 import com.motogps.android.jni.MotoBLEDiagnosticRecord
 import com.motogps.android.jni.MotoBLEDeviceCommand
 import com.motogps.android.jni.MotoBLEMapScene
@@ -30,9 +31,6 @@ import com.motogps.android.jni.MotoBLERouteGeometry
 import com.motogps.android.jni.MotoBLESpeedAlert
 import java.util.ArrayDeque
 import java.util.UUID
-import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledExecutorService
-import java.util.concurrent.TimeUnit
 
 @SuppressLint("MissingPermission")
 class MotoBLEManager(private val context: Context) {
@@ -59,10 +57,24 @@ class MotoBLEManager(private val context: Context) {
         }
     }
 
-    private var heartbeatScheduler: ScheduledExecutorService? = null
+    // Heartbeat and BLE lifecycle share the main-looper owner. A callback
+    // from a retired GATT cannot create an orphan scheduler.
+    private val heartbeatTick = object : Runnable {
+        override fun run() {
+            if (closed || gracefulClosing || bluetoothGatt == null ||
+                handshakeState != HandshakeState.COMPLETED) return
+            synchronized(writeQueue) {
+                if (codecPtr != 0L && currentSessionId != 0L) {
+                    enqueueSendFramesTask(bleCodec.nativeEncodeHeartbeat(codecPtr, currentSessionId,
+                        SystemClock.elapsedRealtime() and 0xffffffffL))
+                }
+            }
+            mainHandler.postDelayed(this, 1000L)
+        }
+    }
 
     private val bleCodec = MotoBLEProtocolCodec()
-    private var codecPtr: Long = 0L
+    @Volatile private var codecPtr: Long = 0L
 
     private enum class HandshakeState {
         IDLE,
@@ -74,6 +86,7 @@ class MotoBLEManager(private val context: Context) {
     @Volatile private var handshakeState = HandshakeState.IDLE
     @Volatile private var currentSessionId: Long = 0L
     private val waypointCommands = WaypointCommandGate()
+    private var firstDeviceReady: MotoBLEConnectionStatus? = null
     @Volatile private var deviceCapabilities: Long = 0L
 
     @Volatile private var isScanning = false
@@ -87,6 +100,12 @@ class MotoBLEManager(private val context: Context) {
     private val connectionTimeout = Runnable {
         if (!closed && reconnectEnabled && bluetoothGatt != null &&
             handshakeState != HandshakeState.COMPLETED) {
+            if (bluetoothGatt?.device?.bondState != BluetoothDevice.BOND_BONDED) {
+                reconnectEnabled = false
+                onConnectionError?.invoke("Associazione BLE non completata: riprova da fermo")
+                disconnect(userRequested = false)
+                return@Runnable
+            }
             DiagnosticLog.event("BLE_RECONNECT", "phase=connect_timeout handshake=${handshakeState.name}")
             disconnect(userRequested = false)
             scheduleReconnect()
@@ -269,6 +288,13 @@ class MotoBLEManager(private val context: Context) {
     }
     // Protect the remaining fragments of a message whose START frame was sent.
     private var activeWriteFrame: ByteArray? = null
+    private val writeCallbackTimeout = Runnable {
+        if (bluetoothGatt != null && synchronized(writeQueue) { activeWriteFrame != null }) {
+            DiagnosticLog.event("BLE_WRITE_FAILURE", "phase=callback_timeout")
+            disconnect(userRequested = false)
+            if (!closed) scheduleReconnect()
+        }
+    }
     private var activeMessageSequence: Int? = null
     private fun sequenceOf(frame: ByteArray): Int =
         if (frame.size >= 6) (frame[4].toInt() and 0xff) or ((frame[5].toInt() and 0xff) shl 8) else -1
@@ -563,7 +589,10 @@ class MotoBLEManager(private val context: Context) {
             Log.w("MotoBLEManager", "GATT write could not start", e)
             false
         }
-        if (!accepted) {
+        if (accepted) {
+            mainHandler.removeCallbacks(writeCallbackTimeout)
+            mainHandler.postDelayed(writeCallbackTimeout, 3000L)
+        } else {
             // No callback is guaranteed after an unsuccessful write start.
             // Discard the entire remaining message rather than sending orphan fragments.
             synchronized(writeQueue) {
@@ -579,7 +608,7 @@ class MotoBLEManager(private val context: Context) {
                 }
                 activeMessageSequence = null
             }
-            mainHandler.postDelayed({ processNextWrite() }, 100L)
+            mainHandler.postDelayed({ if (bluetoothGatt === gatt) processNextWrite() }, 100L)
         }
     }
 
@@ -608,9 +637,12 @@ class MotoBLEManager(private val context: Context) {
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     mainHandler.removeCallbacks(connectionTimeout)
-                    mainHandler.postDelayed(connectionTimeout, BleReconnectPolicy.HANDSHAKE_TIMEOUT_MS)
+                    mainHandler.postDelayed(connectionTimeout, if (gatt.device.bondState == BluetoothDevice.BOND_BONDED)
+                        BleReconnectPolicy.HANDSHAKE_TIMEOUT_MS else BleReconnectPolicy.PAIRING_TIMEOUT_MS)
                     connectedDevice = gatt.device
                     waypointCommands.begin()
+                    firstDeviceReady = null
+                    currentSessionId = 0L
                     handshakeState = HandshakeState.IDLE
                     synchronized(operationQueue) {
                         operationQueue.clear()
@@ -618,30 +650,25 @@ class MotoBLEManager(private val context: Context) {
                     }
                     synchronized(writeQueue) {
                         clearShadowLocked()
+                        if (codecPtr != 0L) bleCodec.nativeSetMaximumFrameSize(codecPtr, 20)
                         writeQueue.clear()
                         activeWriteFrame = null
                         activeMessageSequence = null
                         writeInProgress = false
                     }
-                    mainHandler.postDelayed({
-                        if (bluetoothGatt !== gatt || closed) return@postDelayed
-                        enqueueOperation {
-                            val started = gatt.discoverServices()
-                            if (!started) {
-                                Log.e("MotoBLEManager", "gatt.discoverServices() returned false")
-                                completeOperation()
-                            }
-                        }
-                    }, 300)
+                    awaitBondThenDiscover(gatt, requestBond = true)
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     val unexpectedLoss = reconnectEnabled && !closed
                     mainHandler.removeCallbacks(connectionTimeout)
                     stopHeartbeat()
+                    mainHandler.removeCallbacks(writeCallbackTimeout)
                     mainHandler.removeCallbacks(cccdTimeoutRunnable)
                     cccdWritePending = false
                     cccdRetryCount = 0
                     waypointCommands.begin()
+                    firstDeviceReady = null
+                    currentSessionId = 0L
                     handshakeState = HandshakeState.IDLE
                     mainHandler.post { onConnectionStateChange?.invoke("Non connesso") }
                     if (status != BluetoothGatt.GATT_SUCCESS && !unexpectedLoss) {
@@ -670,6 +697,10 @@ class MotoBLEManager(private val context: Context) {
                     if (bluetoothGatt == gatt) {
                         bluetoothGatt = null
                     }
+                    if (closed) {
+                        finishDisconnect()
+                        return
+                    }
                     if (unexpectedLoss) {
                         // Applies to a live navigation session too, not just
                         // GATT 19 before first handshake completion.
@@ -682,6 +713,10 @@ class MotoBLEManager(private val context: Context) {
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            mainHandler.post { handleServicesDiscovered(gatt, status) }
+        }
+
+        private fun handleServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (bluetoothGatt !== gatt) return
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 val service = gatt.getService(serviceUuid)
@@ -709,6 +744,10 @@ class MotoBLEManager(private val context: Context) {
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            mainHandler.post { handleMtuChanged(gatt, mtu, status) }
+        }
+
+        private fun handleMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
             if (bluetoothGatt !== gatt) return
             if (status == BluetoothGatt.GATT_SUCCESS) {
                 if (codecPtr != 0L) {
@@ -727,8 +766,13 @@ class MotoBLEManager(private val context: Context) {
         }
 
         override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+            mainHandler.post { handleDescriptorWrite(gatt, descriptor, status) }
+        }
+
+        private fun handleDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
             if (bluetoothGatt !== gatt) return
             if (descriptor.uuid == cccdUuid) {
+                if (!cccdWritePending) return
                 mainHandler.removeCallbacks(cccdTimeoutRunnable)
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     cccdWritePending = false
@@ -743,7 +787,18 @@ class MotoBLEManager(private val context: Context) {
         }
 
         override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            if (bluetoothGatt !== gatt) return
+            mainHandler.post { handleCharacteristicWrite(gatt, characteristic, status) }
+        }
+
+        private fun handleCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            if (bluetoothGatt !== gatt || characteristic.uuid != phoneToDeviceUuid) return
+            mainHandler.removeCallbacks(writeCallbackTimeout)
+            if (status == BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION || status == BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION) {
+                DiagnosticLog.event("BLE_WRITE_FAILURE", "phase=security status=$status")
+                disconnect(userRequested = false)
+                scheduleReconnect()
+                return
+            }
             synchronized(writeQueue) {
                 if(bluetoothGatt !== gatt) return
                 val failed = activeWriteFrame
@@ -773,14 +828,49 @@ class MotoBLEManager(private val context: Context) {
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
             if (bluetoothGatt !== gatt) return
             @Suppress("DEPRECATION")
-            val data = characteristic.value ?: return
-            handleInboundFrame(gatt,data)
+            val data = characteristic.value?.copyOf() ?: return
+            mainHandler.post { handleInboundFrame(gatt, data) }
         }
 
         override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray) {
             if (bluetoothGatt !== gatt) return
-            handleInboundFrame(gatt,value)
+            val data = value.copyOf()
+            mainHandler.post { handleInboundFrame(gatt, data) }
         }
+    }
+
+    // Paired RC5 firmware is required. Do not silently downgrade to the old
+    // unencrypted GATT profile. The system owns the confirmation UI.
+    private fun awaitBondThenDiscover(gatt: BluetoothGatt, requestBond: Boolean) {
+        if (bluetoothGatt !== gatt || closed) return
+        when (gatt.device.bondState) {
+            BluetoothDevice.BOND_BONDED -> {
+                mainHandler.removeCallbacks(connectionTimeout)
+                mainHandler.postDelayed(connectionTimeout, BleReconnectPolicy.HANDSHAKE_TIMEOUT_MS)
+                mainHandler.postDelayed({
+                    if (bluetoothGatt !== gatt || closed) return@postDelayed
+                    enqueueOperation {
+                        if (!gatt.discoverServices()) {
+                            disconnect(userRequested = false)
+                            scheduleReconnect()
+                        }
+                    }
+                }, 300L)
+                return
+            }
+            BluetoothDevice.BOND_NONE -> {
+                if (requestBond) {
+                    val started = try { gatt.device.createBond() } catch (_: Exception) { false }
+                    if (!started && gatt.device.bondState == BluetoothDevice.BOND_NONE) {
+                        onConnectionError?.invoke("Associazione BLE non avviata: verifica firmware RC5")
+                        reconnectEnabled = false
+                        disconnect(userRequested = false)
+                        return
+                    }
+                }
+            }
+        }
+        mainHandler.postDelayed({ awaitBondThenDiscover(gatt, requestBond = false) }, 300L)
     }
 
     private fun doWriteDescriptor(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor): Boolean {
@@ -799,7 +889,8 @@ class MotoBLEManager(private val context: Context) {
         if (handshakeState == HandshakeState.IDLE) {
             deviceCapabilities = 0L
             waypointCommands.begin()
-            currentSessionId = (System.currentTimeMillis() % 0x7FFFFFFF).coerceAtLeast(1)
+            currentSessionId = (UUID.randomUUID().leastSignificantBits and 0xffffffffL).coerceAtLeast(1L)
+            firstDeviceReady = null
             handshakeState = HandshakeState.STARTING_SENT
             if (codecPtr != 0L) {
                 bleCodec.nativeResetInboundState(codecPtr)
@@ -809,7 +900,6 @@ class MotoBLEManager(private val context: Context) {
                     enqueueSendFramesTask(frames)
                 }
             }
-            startHeartbeat()
         }
     }
 
@@ -817,17 +907,18 @@ class MotoBLEManager(private val context: Context) {
         mainHandler.removeCallbacks(cccdTimeoutRunnable)
         if (cccdRetryCount < 3) {
             cccdRetryCount++
+            val expectedGatt = bluetoothGatt
             mainHandler.postDelayed({
                 val gatt = bluetoothGatt
-                if (gatt != null && cccdWritePending) {
+                if (gatt != null && gatt === expectedGatt && cccdWritePending) {
                     performCccdWrite(gatt)
                 }
             }, 300)
         } else {
-            Log.w("MotoBLEManager", "CCCD write reached 3 retries without callback; proceeding with handshake anyway")
+            Log.w("MotoBLEManager", "CCCD write failed; reconnect without starting an unconfirmed handshake")
             cccdWritePending = false
-            startHandshakeAndHeartbeat()
-            completeOperation()
+            disconnect(userRequested = false)
+            scheduleReconnect()
         }
     }
 
@@ -868,14 +959,38 @@ class MotoBLEManager(private val context: Context) {
         if (bluetoothGatt !== gatt) return
         if (inboundMessage.complete) {
             val status = inboundMessage.connStatus
-            if (status != null && status.role == 2 /* Device */ && status.state == 1 /* Ready */) {
+            if (status != null && status.role == 2 /* Device */) {
+                if (status.sessionId != currentSessionId || currentSessionId == 0L) return
+                if (status.state == 2 /* Degraded */ || status.state == 3 /* Closing */) {
+                    DiagnosticLog.event("BLE_RECONNECT", "phase=peer_status state=${status.state}")
+                    if (!gracefulClosing) {
+                        disconnect(userRequested = false)
+                        scheduleReconnect()
+                    }
+                    return
+                }
+                if (status.state != 1 /* Ready */) return
+                if (!BleReadyPolicy.valid(status, currentSessionId)) {
+                    disconnect(userRequested = false)
+                    scheduleReconnect()
+                    return
+                }
                 if (handshakeState == HandshakeState.STARTING_SENT) {
+                    firstDeviceReady = status
                     handshakeState = HandshakeState.READY_SENT
                     synchronized(writeQueue) {
+                        shadowFrameSize = minOf(shadowFrameSize, status.maxFrameSize)
+                        bleCodec.nativeSetMaximumFrameSize(codecPtr, shadowFrameSize)
                         val frames = bleCodec.nativeEncodePhoneReady(codecPtr,currentSessionId,renderModeAdvertised==1,renderModeAdvertised==2)
                         enqueueSendFramesTask(frames)
                     }
                 } else if (handshakeState == HandshakeState.READY_SENT) {
+                    if (!BleReadyPolicy.matches(firstDeviceReady, status, currentSessionId)) {
+                        DiagnosticLog.event("BLE_RECONNECT", "phase=ready_mismatch")
+                        disconnect(userRequested = false)
+                        scheduleReconnect()
+                        return
+                    }
                     deviceCapabilities = status.capabilities
                     synchronized(writeQueue) {
                         val cap=when(renderModeAdvertised) {
@@ -921,33 +1036,34 @@ class MotoBLEManager(private val context: Context) {
                 }
             }
             val cmd = inboundMessage.command
-            if (cmd != null) {
-                mainHandler.post {
-                    if (bluetoothGatt !== gatt || waypointCommands.epoch != receivedEpoch || closed) return@post
-                    if (cmd.kind != 21) {
-                        onDeviceCommandReceived?.invoke(cmd)
-                        return@post
-                    }
-                    if (handshakeState != HandshakeState.COMPLETED) return@post
-                    val decision = waypointCommands.receive(receivedEpoch, cmd)
-                    if (decision == WaypointCommandGate.Decision.STALE) return@post
-                    if (decision == WaypointCommandGate.Decision.DELIVER) {
-                        onDeviceCommandReceived?.invoke(cmd)
-                    }
-                    // Receipt/duplicate ACK, not a claim that routing succeeded.
-                    // Preserve FIFO logical message sequence (no fragment interleaving).
-                    if (cmd.ackReq && codecPtr != 0L) {
-                        synchronized(writeQueue) {
-                            if (bluetoothGatt === gatt && waypointCommands.epoch == receivedEpoch)
-                                enqueueSendFramesTask(bleCodec.nativeEncodeAck(codecPtr,
-                                    cmd.sequence, if (decision == WaypointCommandGate.Decision.DUPLICATE) MotoBLEProtocolCodec.ACK_DUPLICATE
-                                    else MotoBLEProtocolCodec.ACK_OK,
-                                    cmd.commandId))
+            if (cmd != null && bluetoothGatt === gatt && waypointCommands.epoch == receivedEpoch && !closed) {
+                val receipt = when {
+                    handshakeState != HandshakeState.COMPLETED -> MotoBLEProtocolCodec.ACK_INVALID_STATE
+                    cmd.kind == 21 -> when (waypointCommands.receive(receivedEpoch, cmd)) {
+                        WaypointCommandGate.Decision.STALE -> MotoBLEProtocolCodec.ACK_INVALID_STATE
+                        WaypointCommandGate.Decision.DUPLICATE -> MotoBLEProtocolCodec.ACK_DUPLICATE
+                        WaypointCommandGate.Decision.DELIVER -> {
+                            onDeviceCommandReceived?.invoke(cmd)
+                            MotoBLEProtocolCodec.ACK_OK
                         }
+                    }
+                    (cmd.kind == 0 && cmd.page in 0..3) || (cmd.kind == MotoBLEProtocolCodec.COMMAND_DISPLAY_STATUS &&
+                        MotoBLEProtocolCodec.validDisplayProfile(cmd.x, cmd.y, cmd.page)) -> {
+                        onDeviceCommandReceived?.invoke(cmd)
+                        MotoBLEProtocolCodec.ACK_OK
+                    }
+                    else -> MotoBLEProtocolCodec.ACK_UNSUPPORTED
+                }
+                // Acknowledgment means receipt, not routing success. Never reorder
+                // already encoded sequence numbers or interleave active fragments.
+                if (cmd.ackReq && cmd.sequence in 1..0xffff && cmd.commandId in 1..0xffff) {
+                    synchronized(writeQueue) {
+                        if (codecPtr != 0L && bluetoothGatt === gatt && waypointCommands.epoch == receivedEpoch)
+                            enqueueSendFramesTask(bleCodec.nativeEncodeAck(codecPtr, cmd.sequence, receipt, cmd.commandId))
                     }
                 }
             }
-            if (inboundMessage.diagnosticRecords.isNotEmpty()) {
+            if (handshakeState == HandshakeState.COMPLETED && inboundMessage.diagnosticRecords.isNotEmpty()) {
                 onDiagnosticBatchReceived?.invoke(inboundMessage.diagnosticRecords)
             }
         }
@@ -1015,6 +1131,10 @@ class MotoBLEManager(private val context: Context) {
     }
 
     fun startScan(automaticRetry: Boolean = false) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { startScan(automaticRetry) }
+            return
+        }
         if (closed || (automaticRetry && !reconnectEnabled)) return
         if (!automaticRetry) {
             reconnectEnabled = true
@@ -1060,30 +1180,19 @@ class MotoBLEManager(private val context: Context) {
     }
 
     private fun startHeartbeat() {
-        stopHeartbeat()
-        heartbeatScheduler = Executors.newSingleThreadScheduledExecutor()
-        heartbeatScheduler?.scheduleAtFixedRate({
-            try {
-                if (codecPtr != 0L && currentSessionId != 0L) {
-                    synchronized(writeQueue) {
-                        if(codecPtr!=0L && currentSessionId!=0L) {
-                            val frames = bleCodec.nativeEncodeHeartbeat(codecPtr,currentSessionId,System.currentTimeMillis() % Int.MAX_VALUE)
-                            enqueueSendFramesTask(frames)
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w("MotoBLEManager", "Heartbeat send failed: ${e.message}")
-            }
-        }, 1000, 1000, TimeUnit.MILLISECONDS)
+        mainHandler.removeCallbacks(heartbeatTick)
+        mainHandler.postDelayed(heartbeatTick, 1000L)
     }
 
     private fun stopHeartbeat() {
-        heartbeatScheduler?.shutdownNow()
-        heartbeatScheduler = null
+        mainHandler.removeCallbacks(heartbeatTick)
     }
 
     fun disconnect(userRequested: Boolean = true) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { disconnect(userRequested) }
+            return
+        }
         if (userRequested) {
             reconnectEnabled = false
             if (gracefulClosing) return
@@ -1107,7 +1216,10 @@ class MotoBLEManager(private val context: Context) {
                 DiagnosticLog.event("BLE_POWER_POLICY", "phase=voluntary_closing")
                 // Bound shutdown even if the GATT callback is lost. Give the ESP RX
                 // worker time to process the Closing message before link teardown.
-                mainHandler.postDelayed({ finishDisconnect() }, 1_500L)
+                val closingGatt = bluetoothGatt
+                mainHandler.postDelayed({
+                    if (bluetoothGatt === closingGatt && gracefulClosing) finishDisconnect()
+                }, 1_500L)
                 return
             }
         }
@@ -1132,6 +1244,7 @@ class MotoBLEManager(private val context: Context) {
         readCharacteristic = null
         connectedDevice = null
         currentSessionId = 0L
+        firstDeviceReady = null
         waypointCommands.begin()
         deviceCapabilities = 0L
         handshakeState = HandshakeState.IDLE
@@ -1158,13 +1271,19 @@ class MotoBLEManager(private val context: Context) {
             mainHandler.postDelayed(gattCloseFallbackRunnable, 1000L)
         }
         onConnectionStateChange?.invoke("Non connesso")
-        if (closed && codecPtr != 0L) {
-            bleCodec.nativeDestroy(codecPtr)
-            codecPtr = 0L
+        synchronized(writeQueue) {
+            if (closed && codecPtr != 0L) {
+                bleCodec.nativeDestroy(codecPtr)
+                codecPtr = 0L
+            }
         }
     }
 
     fun close() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { close() }
+            return
+        }
         closed = true
         disconnect()
         onConnectionStateChange = null

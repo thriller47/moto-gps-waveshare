@@ -14,6 +14,11 @@
 #include "nimble/nimble_port.h"
 #include "nimble/nimble_port_freertos.h"
 #include "nvs_flash.h"
+#include "sdkconfig.h"
+
+#if !CONFIG_BT_NIMBLE_SECURITY_ENABLE || !CONFIG_BT_NIMBLE_SM_SC || !CONFIG_BT_NIMBLE_NVS_PERSIST || CONFIG_BT_NIMBLE_SM_LEGACY
+#error "RC5 requires NimBLE Secure Connections and persistent bonding; update sdkconfig"
+#endif
 #include "os/os_mbuf.h"
 #include "services/gap/ble_svc_gap.h"
 #include "services/gatt/ble_svc_gatt.h"
@@ -27,6 +32,7 @@ constexpr char kDeviceName[] = "MOTO GPS";
 // CCCD subscription and the v1 handshake before its first application frame.
 // Do not apply the 3x-heartbeat timeout until Phone Ready is received.
 constexpr std::uint64_t kHandshakeGraceMs = 12'000U;
+constexpr std::uint64_t kPairingGraceMs = 60'000U;
 
 // BLE_UUID128_INIT takes the Bluetooth little-endian byte representation.
 const ble_uuid128_t kServiceUuid = BLE_UUID128_INIT(
@@ -102,11 +108,12 @@ esp_err_t BleNavTransport::start() {
   ble_hs_cfg.sync_cb = host_sync;
   ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
   ble_hs_cfg.sm_io_cap = BLE_HS_IO_NO_INPUT_OUTPUT;
-  ble_hs_cfg.sm_bonding = 0;
+  // Just Works Secure Connections: encryption + bond, not MITM/ownership.
+  ble_hs_cfg.sm_bonding = 1;
   ble_hs_cfg.sm_mitm = 0;
-  ble_hs_cfg.sm_sc = 0;
-  ble_hs_cfg.sm_our_key_dist = 0;
-  ble_hs_cfg.sm_their_key_dist = 0;
+  ble_hs_cfg.sm_sc = 1;
+  ble_hs_cfg.sm_our_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
+  ble_hs_cfg.sm_their_key_dist = BLE_SM_PAIR_KEY_DIST_ENC | BLE_SM_PAIR_KEY_DIST_ID;
 
   const int gatt_result = register_gatt_service();
   if (gatt_result != 0) {
@@ -155,7 +162,7 @@ int BleNavTransport::register_gatt_service() {
   g_characteristics[0].access_cb = gatt_access;
   g_characteristics[0].arg = this;
   g_characteristics[0].flags =
-      BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP;
+      BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP | BLE_GATT_CHR_F_WRITE_ENC;
   g_characteristics[0].val_handle = &g_rx_value_handle;
 
   g_characteristics[1].uuid = &kTxUuid.u;
@@ -178,7 +185,7 @@ int BleNavTransport::register_gatt_service() {
   return result;
 }
 
-int BleNavTransport::gatt_access(std::uint16_t,
+int BleNavTransport::gatt_access(std::uint16_t connection_handle,
                                  std::uint16_t attribute_handle,
                                  ble_gatt_access_ctxt* context,
                                  void* argument) {
@@ -189,6 +196,9 @@ int BleNavTransport::gatt_access(std::uint16_t,
     return BLE_ATT_ERR_UNLIKELY;
   }
 
+  if (self->connection_handle_.load() != connection_handle || !self->encrypted_.load()) {
+    return BLE_ATT_ERR_INSUFFICIENT_ENC;
+  }
   const std::uint16_t length = OS_MBUF_PKTLEN(context->om);
   if (length < moto::ble::kFrameOverhead ||
       length > kMaximumFrameSize) {
@@ -227,8 +237,8 @@ int BleNavTransport::gap_event(ble_gap_event* event, void* argument) {
       if (event->connect.status == 0) {
         self->connection_handle_.store(event->connect.conn_handle);
         self->connected_.store(true);
-        // Logical readiness flag (no link encryption when SM is disabled).
-        self->encrypted_.store(true);
+        self->encrypted_.store(false);
+        self->subscribed_.store(false);
         self->max_frame_size_.store(20);
         self->peer_max_frame_size_.store(20);
         self->session_id_.store(0);
@@ -238,6 +248,9 @@ int BleNavTransport::gap_event(ble_gap_event* event, void* argument) {
                  event->connect.conn_handle,
                  self->encrypted_.load() ? 1U : 0U,
                  self->subscribed_.load() ? 1U : 0U);
+        const int rc = ble_gap_security_initiate(event->connect.conn_handle);
+        if (rc != 0 && rc != BLE_HS_EALREADY)
+          ESP_LOGW(kTag, "BLE security initiation: rc=%d", rc);
       } else {
         ESP_LOGW(kTag, "connection failed: status=%d",
                  event->connect.status);
@@ -285,12 +298,9 @@ int BleNavTransport::gap_event(ble_gap_event* event, void* argument) {
       return 0;
 
     case BLE_GAP_EVENT_REPEAT_PAIRING: {
-      struct ble_gap_conn_desc description{};
-      if (ble_gap_conn_find(event->repeat_pairing.conn_handle,
-                            &description) == 0) {
-        ble_store_util_delete_peer(&description.peer_id_addr);
-      }
-      return BLE_GAP_REPEAT_PAIRING_RETRY;
+      // Never discard an established bond silently for an unauthenticated peer.
+      ESP_LOGW(kTag, "Repeat pairing refused; recover the bond explicitly");
+      return BLE_GAP_REPEAT_PAIRING_IGNORE;
     }
 
     case BLE_GAP_EVENT_ENC_CHANGE: {
@@ -299,9 +309,12 @@ int BleNavTransport::gap_event(ble_gap_event* event, void* argument) {
           event->enc_change.status == 0 &&
           ble_gap_conn_find(event->enc_change.conn_handle, &description) == 0 &&
           description.sec_state.encrypted != 0;
+      if (self->connection_handle_.load() != event->enc_change.conn_handle) return 0;
       self->encrypted_.store(encrypted);
       ESP_LOGI(kTag, "link encryption %s: status=%d",
                encrypted ? "ready" : "not ready", event->enc_change.status);
+      if (!encrypted)
+        ble_gap_terminate(event->enc_change.conn_handle, BLE_ERR_REM_USER_CONN_TERM);
       return 0;
     }
 
@@ -406,7 +419,7 @@ void BleNavTransport::run_rx_worker() {
   bool resynchronizing_after_loss = false;
   std::uint32_t observed_loss_epoch = 0;
   if (epoch_gate.connected()) {
-    watchdog_.set_timeout(kHandshakeGraceMs);
+    watchdog_.set_timeout(kPairingGraceMs);
     watchdog_.note_valid_frame(monotonic_ms());
     note_link(true);
   }
@@ -421,7 +434,7 @@ void BleNavTransport::run_rx_worker() {
     }
     reassembler_.reset();
     watchdog_.reset();
-    watchdog_.set_timeout(kHandshakeGraceMs);
+    watchdog_.set_timeout(kPairingGraceMs);
     disconnect_requested_ = false;
     protocol_ready = false;
     pending_device_ready = false;
@@ -456,7 +469,7 @@ void BleNavTransport::run_rx_worker() {
       // write wakes this worker while it was blocked in xQueueReceive, refresh
       // the epoch again before deciding whether the packet is stale.
       synchronize_connection_epoch();
-      if (!epoch_gate.accepts(packet.connection_epoch)) {
+      if (!epoch_gate.accepts(packet.connection_epoch) || !encrypted_.load()) {
         continue;
       }
       const std::uint64_t now = monotonic_ms();
@@ -551,7 +564,8 @@ void BleNavTransport::run_rx_worker() {
         const std::uint32_t previous_session = session_id_.load();
         reset_for_new_session =
             previous_session != 0 &&
-            previous_session != phone_status->session_id;
+            (previous_session != phone_status->session_id ||
+             phone_status->state == moto::ble::ConnectionState::Starting);
         if (reset_for_new_session) {
           note_link(false);
           note_link(true);
@@ -609,6 +623,8 @@ void BleNavTransport::run_rx_worker() {
             // Canonical v1 handshake: advertise device capabilities first;
             // display messages remain gated until Phone subsequently says
             // Ready.
+            protocol_ready = false;
+            watchdog_.set_timeout(kHandshakeGraceMs);
             pending_device_ready = !send_connection_status(moto::ble::ConnectionState::Ready);
           } else if (phone_status->state ==
                      moto::ble::ConnectionState::Ready) {
@@ -773,7 +789,8 @@ void BleNavTransport::service_pending_ack(std::uint64_t now_ms) {
         subscribed_.load()) {
       ESP_LOGW(kTag, "command ACK timeout; retry %u/2",
                static_cast<unsigned>(pending_ack_.retries + 1U));
-      notify_frames(pending_ack_.frames);
+      if (!notify_frames(pending_ack_.frames))
+        ESP_LOGW(kTag, "ACK retry submit failed; bounded retry budget retained");
       ++pending_ack_.retries;
       pending_ack_.deadline_ms = now_ms + 750U;
     } else {

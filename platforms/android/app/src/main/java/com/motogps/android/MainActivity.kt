@@ -300,8 +300,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
             }
             onDeviceCommandReceived = { command ->
                 if (command.kind == com.motogps.android.jni.MotoBLEProtocolCodec.COMMAND_DISPLAY_STATUS &&
-                    command.x in setOf(30, 40, 60, 80) && command.y in 0..15 &&
-                    ((command.y and 14) == 0 || command.x == 30) && (command.y and 10) != 10) {
+                    com.motogps.android.jni.MotoBLEProtocolCodec.validDisplayProfile(command.x, command.y, command.page)) {
                     val paced = (command.y and 2) != 0
                     val early = (command.y and 1) != 0
                     val core1 = (command.y and 4) != 0
@@ -329,7 +328,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 val sample = records.lastOrNull { it.event == 8 && it.values.size == 5 }
                 if (sample != null) {
                     runOnUiThread {
-                        if (sample.values[0] == displayProfileKey) {
+                        if (!isFinishing && !isDestroyed && sample.values[0] == displayProfileKey) {
                             displayProfileMetrics = java.lang.String.format(java.util.Locale.ITALY,
                                 "%.1f FPS · render %.1f / %.1f ms medio/max",
                                 sample.values[1] / 1000.0, sample.values[2] / 1000.0,
@@ -823,14 +822,15 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     override fun onDestroy() {
         DiagnosticLog.event("ACTIVITY_SCREEN",
             "destroy config_change=$isChangingConfigurations finishing=$isFinishing")
+        val vm = viewModel
         bleManager.onConnectionError = null
+        // The ViewModel owns BLE across rotation; keep logging without retaining UI.
+        bleManager.onDiagnosticBatchReceived = { records -> DiagnosticLog.esp32Batch(records) }
         bleManager.onConnectionStateChange = { state ->
             DiagnosticLog.event("BLE_LINK", state)
-            viewModel.setConnectionState(state)
+            vm.setConnectionState(state)
         }
-        bleManager.onDeviceCommandReceived = { command ->
-            viewModel.handleDeviceCommand(command)
-        }
+        bleManager.onDeviceCommandReceived = { command -> vm.handleDeviceCommand(command) }
         diagnosticTimeoutHandler.removeCallbacks(diagnosticRefresh)
         if (isFinishing) {
             stopService(Intent(this, LocationForegroundService::class.java))
