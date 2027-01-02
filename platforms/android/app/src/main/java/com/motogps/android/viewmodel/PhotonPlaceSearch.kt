@@ -187,7 +187,8 @@ internal object PhotonPlaceSearch {
             if (point.length() < 2) continue
             val lon = point.optDouble(0, Double.NaN)
             val lat = point.optDouble(1, Double.NaN)
-            if (!lat.isFinite() || !lon.isFinite()) continue
+            if (!lat.isFinite() || !lon.isFinite() ||
+                lat !in -85.0..85.0 || lon !in -180.0..180.0) continue
             val radLat = Math.toRadians(lat - latitude)
             val radLon = Math.toRadians(lon - longitude)
             val h = kotlin.math.sin(radLat / 2).let { it * it } +
@@ -214,6 +215,26 @@ internal object PhotonPlaceSearch {
         }.sortedBy { it.distanceMeters }.take(8)
     }
 
+    /** One explicit category request, at exactly the caller's radius. */
+    fun searchCategoriesAtRadius(categories: List<String>, latitude: Double, longitude: Double,
+                                 radiusKm: Double): List<PlaceSearchResult> {
+        val conn = (URL(categoryEndpoint(categories, latitude, longitude, radiusKm))
+            .openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 12_000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", "Moto-GPS-Android")
+        }
+        try {
+            if (conn.responseCode !in 200..299)
+                throw IOException("Photon category HTTP ${conn.responseCode}")
+            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            return categoryResults(json, categories, latitude, longitude, radiusKm)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     fun searchCategories(categories: List<String>,
                          gpsLocation: Pair<Double, Double>?): List<PlaceSearchResult> {
         if (categories.isEmpty()) return emptyList()
@@ -223,25 +244,12 @@ internal object PhotonPlaceSearch {
         } ?: return emptyList()
         val collected = LinkedHashMap<String, PlaceSearchResult>()
         for (radius in listOf(15.0, 50.0, 150.0)) {
-            val conn = (URL(categoryEndpoint(
-                categories, fix.first, fix.second, radius
-            )).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10_000
-                readTimeout = 12_000
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "Moto-GPS-Android")
-            }
             val results = try {
-                if (conn.responseCode !in 200..299)
-                    throw IOException("Photon category HTTP ${conn.responseCode}")
-                val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                categoryResults(json, categories, fix.first, fix.second, radius)
+                searchCategoriesAtRadius(categories, fix.first, fix.second, radius)
             } catch (e: IOException) {
                 if (collected.isEmpty()) throw e
                 // Preserve close validated matches if a wider request fails.
                 break
-            } finally {
-                conn.disconnect()
             }
             results.forEach { place ->
                 collected.putIfAbsent(

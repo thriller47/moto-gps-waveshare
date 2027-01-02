@@ -22,6 +22,28 @@ internal object OpenFreeMapRouteCorridor {
         val filename get() = "ofm_trial_${ZOOM}_${x}_${y}.motomap"
     }
 
+    /** Explicit area selected by the user from a stationary free-map fix.
+     * Same z14 tile format/limits as a corridor; centre and inner rings first. */
+    fun planArea(latitude: Double, longitude: Double): List<Tile> {
+        require(latitude.isFinite() && longitude.isFinite() &&
+            latitude in -85.0..85.0 && longitude in -180.0..180.0)
+        val center = GatewayRoadTiles.tileFor(latitude, longitude)
+        val size = 1 shl ZOOM
+        val x = center.x / 2
+        val y = center.y / 2
+        val result = LinkedHashSet<Tile>()
+        for (ring in 0..CORRIDOR_RADIUS_TILES) {
+            for (dy in -ring..ring) for (dx in -ring..ring) {
+                if (maxOf(kotlin.math.abs(dx), kotlin.math.abs(dy)) != ring) continue
+                val ty = y + dy
+                if (ty !in 0 until size) continue
+                val tx = ((x + dx) % size + size) % size
+                result.add(Tile(tx, ty))
+            }
+        }
+        return result.toList()
+    }
+
     fun plan(route: JSONObject): List<Tile> {
         val geometry = route.optJSONArray("geometry_gcj02")
             ?: route.optJSONArray("polyline") ?: route.optJSONArray("coordinates")

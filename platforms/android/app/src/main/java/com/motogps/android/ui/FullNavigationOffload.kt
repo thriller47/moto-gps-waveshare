@@ -34,7 +34,12 @@ fun FullNavigationOffload(
     isLoading: Boolean = false,
     onSkipNextWaypoint: () -> Unit = {},
     onEditItinerary: () -> Unit = {},
-    itineraryBusy: Boolean = false
+    itineraryBusy: Boolean = false,
+    onDownloadFreeArea: (() -> Unit)? = null,
+    freeDownloadBusy: Boolean = false,
+    freeDownloadStatus: String? = null,
+    freeDownloadProgress: Float = 0f,
+    onCancelFreeDownload: () -> Unit = {}
 ) {
     val view = LocalView.current
     DisposableEffect(view) {
@@ -156,6 +161,34 @@ fun FullNavigationOffload(
                     }
                 }
                 if (freeMode) {
+                    // Public tile service: every area download is an explicit,
+                    // stationary action; GPS movement never triggers requests.
+                    if (onDownloadFreeArea != null) {
+                        val areaDownloading = freeDownloadBusy && freeDownloadStatus != null
+                        val stopped = fresh && (snapshot?.speedDeciKPH ?: Int.MAX_VALUE) <= 10
+                        if (areaDownloading) {
+                            LinearProgressIndicator(
+                                progress = { freeDownloadProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth())
+                            TextButton(onClick = onCancelFreeDownload,
+                                modifier = Modifier.fillMaxWidth()) { Text("Annulla download zona") }
+                        } else {
+                            OutlinedButton(onClick = onDownloadFreeArea,
+                                enabled = stopped && !freeDownloadBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(horizontal = 4.dp)) {
+                                Text("Scarica zona")
+                            }
+                        }
+                        val message = if (areaDownloading) freeDownloadStatus
+                            else if (fresh && frame?.roads.isNullOrEmpty() &&
+                                freeDownloadStatus?.contains("non completato") != true &&
+                                freeDownloadStatus?.contains("interrotto") != true)
+                                "Strade non in cache: fermati per scaricare la zona"
+                            else freeDownloadStatus
+                        if (message != null) Text(message, fontSize = 12.sp, maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onToggleNight, modifier = Modifier.weight(1f)) {
                             Text(if (night) "Giorno" else "Notte")

@@ -33,8 +33,8 @@ if ($Azione -eq 'Stato') {
     Invoke-Volume 'stato' 'external'
     return
 }
-if ($Azione -eq 'Isola' -and -not ($info -match '^\s*versionName=1\.0\.2-C7b6\.5-RC5\s*$')) {
-    throw 'Installare prima APK debug standard RC5 senza -Mn06; ripristinare V4 prima di cambiare APK.'
+if ($Azione -eq 'Isola' -and -not ($info -match '^\s*versionName=1\.0\.2-C7b6\.5-RC[56]\s*$')) {
+    throw 'Installare prima APK debug standard RC5 o RC6 senza -Mn06; ripristinare V4 prima di cambiare APK.'
 }
 # Run only while parked, navigation/imports stopped, diagnostic ZIP exported.
 Invoke-OnlineAdb @('shell','am','force-stop',$package)

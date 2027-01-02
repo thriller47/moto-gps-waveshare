@@ -1,5 +1,7 @@
 # RC5 — collaudo consolidato Android/ESP32
 
+> Per RC6 usare [il piano RC6](RC6_COLLAUDO.md); questa procedura RC5 resta il riferimento per gate hardware e storico.
+
 Base RC4 `db7581b5ebe1361f468fefe518b95fbc9da5b5d1`. Verificare HEAD RC5 annunciato prima delle build. `valhalla` invariato. APK RC5 e firmware RC5 devono essere provati **insieme**, non usare l'ordine RC4 di test con vecchio firmware: l'APK RC5 richiede bonding e il firmware precedente ha SMP disabilitato. Nessun cambiamento ai pacchetti o modelli. Nessun merge, CI o promozione durante il collaudo.
 
 ## Prerequisiti e comandi (PowerShell)

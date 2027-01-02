@@ -17,12 +17,16 @@ import com.motogps.android.viewmodel.PhotonOfflineRanking
 import com.motogps.android.viewmodel.OfflineCoordinateSearch
 import com.motogps.android.viewmodel.OfflinePhotonPlaceSearch
 import com.motogps.android.viewmodel.OfflinePoiCategorySearch
+import com.motogps.android.viewmodel.PhotonPlaceSearch
+import com.motogps.android.viewmodel.ServicePoiCategoryFallback
 import com.motogps.android.viewmodel.PlaceSearchResult
 import java.text.Normalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -801,7 +805,8 @@ object MotoAiRouteMapper {
 
     /**
      * Resolves everyday service POIs (`restaurant`, `bar`, `cafe`, `hotel`, `fuel`) directly
-     * from `poi_places` inside `photon-italy.sqlite`, handling:
+     * from `poi_places` inside `photon-italy.sqlite` or, when the index is
+     * absent/unreadable, the same category/radius via Photon online, handling:
      * 1) Circular loop (`isRoundTrip == true`): searches either around a named town (`poiStopLocation`)
      *    or around the loop apex (`computeCircularLoopAnchor`) computed from [roundTripMandatoryStops]
      *    and loop distance, expanding radii 15 km -> 30 km and returning top 4 candidates.
@@ -823,15 +828,22 @@ object MotoAiRouteMapper {
         roundTripOrientationDegrees = roundTripOrientationDegrees,
         searchPlace = searchPlace
     ) { category, centerLat, centerLon, centerLabel ->
-        OfflinePoiCategorySearch.searchExactCategory(
-            context = context,
-            category = category,
-            centerLat = centerLat,
-            centerLon = centerLon,
-            radiiKm = if (intent.nearbyNamedAnchor) listOf(1.0, 3.0, 5.0) else listOf(15.0, 30.0),
-            limit = 4,
-            centerLabel = centerLabel
-        )
+        val radii = if (intent.nearbyNamedAnchor) listOf(1.0, 3.0, 5.0) else listOf(15.0, 30.0)
+        val result = withContext(Dispatchers.IO) {
+            ServicePoiCategoryFallback.resolve(centerLat, centerLon, radii, 4,
+                local = {
+                    OfflinePoiCategorySearch.searchExactCategory(
+                        context = context, category = category, centerLat = centerLat,
+                        centerLon = centerLon, radiiKm = radii, limit = 4, centerLabel = centerLabel)
+                },
+                online = { radius ->
+                    val canonical = requireNotNull(MotoAiRouteParser.normalizePoiCategory(category))
+                    PhotonPlaceSearch.searchCategoriesAtRadius(listOf(canonical), centerLat, centerLon, radius)
+                })
+        }
+        AiPipelineTrace.event("AI_POI_CATEGORY",
+            "index=${result.indexAvailable} online=${result.onlineStatus} radius_km=${result.radiusKmUsed} candidates=${result.candidates.size}")
+        result
     } }
 
     internal suspend fun resolveServicePoiSelectionWithSearch(
@@ -840,7 +852,7 @@ object MotoAiRouteMapper {
         roundTripMandatoryStops: List<PlaceSearchResult> = emptyList(),
         roundTripOrientationDegrees: Int = 0,
         searchPlace: suspend (query: String, bias: Pair<Double, Double>?) -> List<PlaceSearchResult>,
-        searchCategoryPois: (
+        searchCategoryPois: suspend (
             category: String,
             centerLat: Double,
             centerLon: Double,
@@ -1030,10 +1042,11 @@ object MotoAiRouteMapper {
 
         val queryResult = searchCategoryPois(category, centerLat, centerLon, centerLabel)
         val notFoundMessage = when {
-            !queryResult.indexAvailable ->
+            queryResult.onlineStatus == OfflinePoiCategorySearch.OnlineStatus.UNAVAILABLE ->
+                "Ricerca servizi online non disponibile. Verifica la connessione e riprova."
+            !queryResult.indexAvailable && queryResult.onlineStatus == OfflinePoiCategorySearch.OnlineStatus.NOT_TRIED ->
                 "${MotoAiRouteParser.poiCategoryNotFoundMessage(category)} (indice poi_places assente)"
-            queryResult.candidates.isEmpty() ->
-                MotoAiRouteParser.poiCategoryNotFoundMessage(category)
+            queryResult.candidates.isEmpty() -> MotoAiRouteParser.poiCategoryNotFoundMessage(category)
             else -> null
         }
         return AiPoiSelection(

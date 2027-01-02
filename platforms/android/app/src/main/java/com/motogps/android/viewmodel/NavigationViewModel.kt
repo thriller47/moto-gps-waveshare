@@ -1955,6 +1955,8 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         val context=freeMapContext ?: return
         if(!_freeNavigation.value || !freeMapForeground || freeMapJob?.isActive==true) return
         freeMapJob=viewModelScope.launch {
+            var packAvailable = withContext(Dispatchers.IO) { SpeedPackIndex.file(context).isFile }
+            var missingPackLogged = false
             var limitFix=-1L
             var limitRoads: List<MapRoadSegment>?=null
             var limit=0
@@ -1983,7 +1985,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                     limitFix=fix
                     limitRoads=roads
                 }
-                if(fresh && hasFirstFix && _speedPackDiagnostic.value &&
+                if (_speedPackDiagnostic.value && !packAvailable && !missingPackLogged) {
+                    missingPackLogged = true
+                    DiagnosticLog.event("FREE_SPEEDPACK_UNAVAILABLE", "reason=pack_missing")
+                }
+                if(fresh && hasFirstFix && _speedPackDiagnostic.value && packAvailable &&
                     now-freeCameraAttemptMs>=1000L && freeCameraJob?.isActive!=true) {
                     freeCameraAttemptMs=now
                     val matcher=freeCameraMatcher
@@ -2028,7 +2034,11 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                         } catch(e: CancellationException) { throw e }
                           catch(e: Exception) {
                             if(matcher===freeCameraMatcher) {
-                                DiagnosticLog.event("FREE_SPEEDPACK_ERROR","type=${e.javaClass.simpleName}")
+                                // A pack removed externally during the session is also
+                                // absence, not an error to retry at one hertz.
+                                packAvailable = withContext(Dispatchers.IO) { SpeedPackIndex.file(context).isFile }
+                                if (packAvailable)
+                                    DiagnosticLog.event("FREE_SPEEDPACK_ERROR","type=${e.javaClass.simpleName}")
                                 freeCameraResult=FreeMapSpeedPack.Result()
                                 freeCameraResultFix=0L
                             }
@@ -2038,7 +2048,7 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
                 val cameraMove=freeCameraResultOrigin?.let {
                     calculateDistanceMeters(lat,lon,it.first,it.second)
                 } ?: Double.POSITIVE_INFINITY
-                val cameraResult=if(fresh && _speedPackDiagnostic.value &&
+                val cameraResult=if(fresh && _speedPackDiagnostic.value && packAvailable &&
                     now-freeCameraResultFix in 0L..10000L && cameraMove<=250.0)
                     freeCameraResult else FreeMapSpeedPack.Result()
                 val displayCourse=androidRenderCourse
@@ -4400,6 +4410,58 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
         return if(_routeOptions.value.getOrNull(_selectedRouteIndex.value)===selected) result else -3
     }
 
+    fun downloadOpenFreeMapFreeArea(context: Context) {
+        if (!_freeNavigation.value || !freeMapForeground || _isNavigating.value ||
+            _isLoading.value || _isDownloadingMap.value || _photonImporting.value ||
+            _valhallaImporting.value || com.motogps.android.map.next.Mn08Shadow.autonomous) return
+        val now = SystemClock.elapsedRealtime()
+        if (!hasFirstFix || NavigationFixFreshness.isStaleWithSkewTolerance(hasFirstFix, now-lastFixElapsedMs) ||
+            lastGpsSpeedMs !in 0f..0.3f) {
+            _downloadStatus.value = "Zona libera: fermati e attendi un fix GPS valido"
+            return
+        }
+        val (lat, lon) = currentLocation.value
+        val app = context.applicationContext
+        mapMutation.start(viewModelScope, MapMutationGate.Kind.DOWNLOAD) {
+            _downloadProgress.value = 0f
+            _downloadStatus.value = "Zona libera: verifica copertura"
+            try {
+                val tiles = withContext(Dispatchers.IO) {
+                    OpenFreeMapRouteCorridor.missing(app, OpenFreeMapRouteCorridor.planArea(lat, lon))
+                }
+                DiagnosticLog.event("OFM_FREE_AREA", "phase=start missing=${tiles.size}")
+                withContext(Dispatchers.IO) {
+                    val job = currentCoroutineContext()[Job]
+                    val check: () -> Unit = { job?.ensureActive() }
+                    OpenFreeMapRouteCorridor.download(app, tiles, check) { done, total, bytes ->
+                        check()
+                        _downloadProgress.value = done.toFloat() / total.coerceAtLeast(1)
+                        _downloadStatus.value = "Zona libera: $done/$total tile, ${bytes / 1024} KiB"
+                    }
+                }
+                _downloadProgress.value = 1f
+                _downloadStatus.value = if (tiles.isEmpty()) "Zona libera: già in cache"
+                    else "Zona libera: ${tiles.size} nuove tile"
+                DiagnosticLog.event("OFM_FREE_AREA", "phase=complete tiles=${tiles.size}")
+                refreshSavedMaps(app)
+                if (_freeNavigation.value && freeMapForeground && hasFirstFix) {
+                    // Re-read the current fix, not the original download centre.
+                    androidRoadAttemptMs = 0L
+                    androidRoadSuccessMs = 0L
+                    val (newLat, newLon) = currentLocation.value
+                    updateSpeedLimitAndMapScene(newLat, newLon, app)
+                }
+            } catch (e: CancellationException) {
+                _downloadStatus.value = "Zona libera: download interrotto"
+                DiagnosticLog.event("OFM_FREE_AREA", "phase=cancelled")
+                throw e
+            } catch (e: Exception) {
+                _downloadStatus.value = "Zona libera: download non completato"
+                DiagnosticLog.event("OFM_FREE_AREA", "phase=error type=${e.javaClass.simpleName}")
+            }
+        }
+    }
+
     fun downloadOpenFreeMapCorridor(context: Context) {
         if (_isDownloadingMap.value || _photonImporting.value || _valhallaImporting.value) return
         val selected = _routeOptions.value.getOrNull(_selectedRouteIndex.value) ?: return
@@ -4620,8 +4682,10 @@ class NavigationViewModel(internal val bleManager: MotoBLEManager, private val a
             return
         }
         mapMutation.cancel { kind ->
-            _downloadStatus.value = if (kind == MapMutationGate.Kind.DOWNLOAD)
-                "Annullamento download..." else "Annullamento importazione..."
+            _downloadStatus.value = if (kind == MapMutationGate.Kind.DOWNLOAD) {
+                if (_downloadStatus.value?.startsWith("Zona libera:") == true)
+                    "Zona libera: annullamento..." else "Annullamento download..."
+            } else "Annullamento importazione..."
         }
     }
 

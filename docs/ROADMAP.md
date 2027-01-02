@@ -1,5 +1,12 @@
 # Moto Chat GPS — Roadmap operativa
 
+## RC6 · compatibilità online (02/01/2027)
+
+- [x] RC5 solo online: navigazione/indirizzi/tappe/skip/corridoio riferiti positivi; 13/13 routing online, 7/7 ricalcoli, 1.254/1.254 snapshot, zero stale. Tre lacune riprodotte e identificate (libera senza tile, POI indice mancante, SpeedPack assente).
+- [x] RC6: fallback Photon per categoria/raggio esatti in assenza di indice, area libera esplicita da fermo con lease e limiti OFM, stop alle eccezioni ricorrenti per SpeedPack assente. 11/11 JVM host e 9/9 shell; non build/telefono/CI.
+- [ ] [Collaudo RC6](RC6_COLLAUDO.md): ripristinare isolamento RC5 prima dell'aggiornamento; APK standard RC6 + firmware RC5 già flashato, isolare nuovamente; POI voce, libera zona vuota e download, cancellazione/ripresa rete da fermo, zero FREE_SPEEDPACK_ERROR in assenza pack, strada breve, arrivo e ripristino, controllo offline e MN13 separati.
+- [ ] Soste intelligenti temporali con garanzia deviazione ed Explorer/RoadDNA senza indici: limiti attuali da verificare separatamente. Release, stress radio/NLU, preferenze/anello, recovery componenti, sicurezza e audit finale restano aperti. Nessuna promozione o merge impliciti.
+
 ## RC5 consolidata (31/12/2026)
 
 - [x] Audit preliminare Motolab: merge virtuale esatto, V4/MN13 strada positive riferite, test hardware restanti e release non certificati. Secondo audit: correzioni mirate LVGL, display, Activity, BLE/sessione, pairing cifrato, DEM, delete lease e badge; native BLE golden PASS. JVM fixture aggiunte, da eseguire su PC utente.

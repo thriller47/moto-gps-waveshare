@@ -1,10 +1,10 @@
 # Moto Chat GPS — Manuale operativo
 
-**Aggiornato:** 31 dicembre 2026 · **Repository:** thriller47/moto-gps-waveshare · **Stabile:** valhalla · **Esperimento corrente:** debug-gemini.
+**Aggiornato:** 2 gennaio 2027 · **Repository:** thriller47/moto-gps-waveshare · **Stabile:** valhalla · **Esperimento corrente:** debug-gemini.
 
 Guida pratica per ricreare gli ambienti su un PC nuovo, aggiornare i checkout, compilare, installare, generare i dati offline e raccogliere diagnostica. Per decisioni, risultati e collaudi consultare [PROJECT_STATE.md](../PROJECT_STATE.md) e [ROADMAP.md](ROADMAP.md). Le procedure di laboratorio stanno in [MOTOMAP_NEXT.md](MOTOMAP_NEXT.md), [VALHALLA_NEXT.md](VALHALLA_NEXT.md), [ANDROID_RENDER_OFFLOAD.md](ANDROID_RENDER_OFFLOAD.md) e [ESP32_E0_BASELINE.md](ESP32_E0_BASELINE.md). Il [manuale precedente integrale (19/12)](https://github.com/thriller47/moto-gps-waveshare/blob/591df2864995cd8fcd8e37cc89347b5edfff65e9/docs/MANUALE_OPERATIVO.md) conserva i comandi e i risultati storici rimossi da questa guida.
 
-**RC5 pre-merge:** seguire [collaudo RC5](RC5_COLLAUDO.md) prima di cambiare APK/firmware. Standard senza MN06, senza shadow/offload; ripristinare V4 prima di installare un APK privo di MN06. APK e firmware RC5 vanno aggiornati insieme: associazione Bluetooth di sistema da fermo, non cancellare NVS o mappe. Le procedure RC4 restano riferimento storico per comandi e gate.
+**RC6 pre-merge:** seguire [collaudo RC6](RC6_COLLAUDO.md). APK RC6 solo Android, compatibile con firmware RC5 già flashato; nessun nuovo flash. Standard senza MN06, shadow/offload disabilitati. Prima di cambiare APK ripristinare un eventuale isolamento online-only e V4 trattenuta. [RC5](RC5_COLLAUDO.md) mantiene i gate hardware e pairing cifrato: non usare firmware pre-RC5, niente erase, disinstallazione o cancellazione mappe.
 
 ## 1. Comandi quotidiani e configurazione di riferimento
 
@@ -14,7 +14,7 @@ Aprire **PowerShell Windows** (prompt PS), non CMD o Ubuntu. I launcher aggiorna
 | --- | --- |
 | Android stabile: test, build, installazione | moto-android valhalla |
 | Android MN13 / C7b.6.5 (debug) | moto-android debug-gemini -Mn06 |
-| RC5 soltanto build Android standard (prima scelta) | moto-android debug-gemini -BuildOnly |
+| RC6 soltanto build Android standard (prima scelta) | moto-android debug-gemini -BuildOnly |
 | Soltanto build Android sperimentale MN13 | moto-android debug-gemini -Mn06 -BuildOnly |
 | ESP32 stabile: build, flash e monitor | moto-esp32 valhalla COM4 |
 | RC5 soltanto build ESP32 standard | moto-esp32 debug-gemini -BuildOnly |
@@ -981,17 +981,23 @@ Esportare current.log e previous.log via adb anche senza ESP32 come
 descritto per Shadow 1; nessuna nuova registrazione necessaria.
 
 
-### Test RC5 solo online senza mappe caricate
+### Test RC6 solo online senza mappe caricate
 
-Usare [la procedura completa RC5](RC5_COLLAUDO.md#gate-solo-online-senza-pacchetti).
+Usare [la procedura completa RC6](RC6_COLLAUDO.md). Il precedente gate RC5 è
+documentato nel [piano RC5](RC5_COLLAUDO.md#gate-solo-online-senza-pacchetti).
 mn09.ps1 Isola NON è una prova online-only: conserva Valhalla, Photon, DNA,
-Next e cache. Prima recuperare V4 se trattenuta, selezionare V4 e installare
-APK debug RC5 standard senza -Mn06; firmware RC5 invariato. Da fermo esportare
-lo ZIP precedente. Dal checkout aggiornato in PowerShell:
+Next e cache. Prima di cambiare APK ripristinare qualsiasi isolamento attivo,
+recuperare V4 se trattenuta, selezionare V4 e installare APK debug RC6 standard
+senza -Mn06; firmware RC5 invariato. Da fermo esportare lo ZIP precedente.
 
 ~~~powershell
 Set-Location C:\MotoGPS\moto-gps-waveshare
 .\online-only.ps1 Stato
+# Solo se isolamento attivo:
+# .\online-only.ps1 Ripristina
+# Controllare Stato NORMALE su entrambi i volumi.
+moto-android debug-gemini
+Set-Location C:\MotoGPS\moto-gps-waveshare
 .\online-only.ps1 Isola
 .\online-only.ps1 Stato
 # Riaprire app soltanto dopo ISOLAMENTO COMPLETO e verifica dei due volumi.
@@ -1000,12 +1006,23 @@ Set-Location C:\MotoGPS\moto-gps-waveshare
 .\online-only.ps1 Stato
 ~~~
 
+Navigazione libera: da fermo con GPS fresco, premere **Scarica zona**, se
+le strade non sono in cache. Una richiesta esplicita prepara al massimo 49
+tile z14 entro 50 MB, saltando quelle già coperte. Si può annullare.
+Non avviare download o interazioni durante la guida; oltre la copertura
+occorre fermarsi e scaricare una nuova zona. In MN13 Next-only la voce
+Scarica zona non è proposta: il lettore non usa quel fallback.
+Ricerca vocale POI servizio usa Photon online filtrato se manca l'indice.
+Le soste intelligenti temporali con vincoli di rotta continuano a richiedere
+gli indici e il grafo previsti.
+
 Il journal su ciascun volume conserva gli originali, e il ripristino separa
 le nuove cache senza sovrascriverli. Non cambiare APK, disinstallare, usare
 pm clear o importare pack mentre il test è attivo. Se l'operazione fallisce
 non avviare la app; usare Stato e Ripristina. Non rimuovere journal o
 archivi a mano. Verificare a fine prova pacchetti e routing offline.
-Fixture shell host PASS, prima prova PowerShell/ADB sul telefono in attesa.
+Fixture shell host PASS, isolamento RC5 su telefono riferito riuscito;
+ripristino e prova RC6 in attesa.
 
 ## 10. Simulatore LVGL/WASM in WSL
 

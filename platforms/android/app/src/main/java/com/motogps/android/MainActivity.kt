@@ -689,6 +689,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     freeRenderFrame = viewModel.freeRenderFrame,
                     onStartFreeNavigation = { viewModel.startFreeNavigation(this@MainActivity) },
                     onStopFreeNavigation = { viewModel.stopFreeNavigation() },
+                    onDownloadFreeArea = { viewModel.downloadOpenFreeMapFreeArea(this@MainActivity) },
                     currentLocation = currentLocation,
                     savedMaps = savedMaps,
                     onRouteOptionSelect = { index ->

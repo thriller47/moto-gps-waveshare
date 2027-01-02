@@ -16,10 +16,13 @@ internal object OfflinePoiCategorySearch {
     private const val DUPLICATE_SAME_NAME_DISTANCE_METERS = 150.0
     private const val DUPLICATE_SAME_SPOT_DISTANCE_METERS = 25.0
 
+    enum class OnlineStatus { NOT_TRIED, OK, UNAVAILABLE }
+
     data class ExactCategoryQueryResult(
         val indexAvailable: Boolean,
         val radiusKmUsed: Double,
-        val candidates: List<PlaceSearchResult>
+        val candidates: List<PlaceSearchResult>,
+        val onlineStatus: OnlineStatus = OnlineStatus.NOT_TRIED
     )
 
     private val synonyms = mapOf(

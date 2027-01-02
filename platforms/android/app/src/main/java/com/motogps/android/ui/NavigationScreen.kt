@@ -1113,6 +1113,7 @@ fun NavigationScreen(
     freeRenderFrame: kotlinx.coroutines.flow.StateFlow<com.motogps.android.viewmodel.LocalRenderFrame?>? = null,
     onStartFreeNavigation: () -> Unit = {},
     onStopFreeNavigation: () -> Unit = {},
+    onDownloadFreeArea: (() -> Unit)? = null,
     currentLocation: Pair<Double, Double>? = null,
     savedMaps: List<SavedMapInfo> = emptyList(),
     photonInstalledBytes: Long = 0L,
@@ -3689,7 +3690,14 @@ fun NavigationScreen(
             hasArrived = false,
             onOverview = onStopFreeNavigation,
             onStop = onStopFreeNavigation,
-            freeMode = true
+            freeMode = true,
+            onDownloadFreeArea = onDownloadFreeArea.takeUnless {
+                com.motogps.android.map.next.Mn08Shadow.autonomous
+            },
+            freeDownloadBusy = isDownloadingMap,
+            freeDownloadStatus = downloadStatus?.takeIf { it.startsWith("Zona libera:") },
+            freeDownloadProgress = downloadProgress,
+            onCancelFreeDownload = onCancelDownload
         )
         return
     }
