@@ -981,6 +981,32 @@ Esportare current.log e previous.log via adb anche senza ESP32 come
 descritto per Shadow 1; nessuna nuova registrazione necessaria.
 
 
+### Test RC5 solo online senza mappe caricate
+
+Usare [la procedura completa RC5](RC5_COLLAUDO.md#gate-solo-online-senza-pacchetti).
+mn09.ps1 Isola NON è una prova online-only: conserva Valhalla, Photon, DNA,
+Next e cache. Prima recuperare V4 se trattenuta, selezionare V4 e installare
+APK debug RC5 standard senza -Mn06; firmware RC5 invariato. Da fermo esportare
+lo ZIP precedente. Dal checkout aggiornato in PowerShell:
+
+~~~powershell
+Set-Location C:\MotoGPS\moto-gps-waveshare
+.\online-only.ps1 Stato
+.\online-only.ps1 Isola
+.\online-only.ps1 Stato
+# Riaprire app soltanto dopo ISOLAMENTO COMPLETO e verifica dei due volumi.
+# Rete attiva: effettuare il collaudo, esportare ZIP da fermo.
+.\online-only.ps1 Ripristina
+.\online-only.ps1 Stato
+~~~
+
+Il journal su ciascun volume conserva gli originali, e il ripristino separa
+le nuove cache senza sovrascriverli. Non cambiare APK, disinstallare, usare
+pm clear o importare pack mentre il test è attivo. Se l'operazione fallisce
+non avviare la app; usare Stato e Ripristina. Non rimuovere journal o
+archivi a mano. Verificare a fine prova pacchetti e routing offline.
+Fixture shell host PASS, prima prova PowerShell/ADB sul telefono in attesa.
+
 ## 10. Simulatore LVGL/WASM in WSL
 
 ### Prima installazione Emscripten

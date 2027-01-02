@@ -30,3 +30,78 @@ Verifica dopo ogni comando: HEAD RC5, unit test Gradle, versione APK standard `1
 ## Consegna
 
 HEAD, log build debug/release/ESP32 (incl. unit test), log primo pairing e reconnect, diagnostica completa, esito visivo e tabella dei test da fermo non eseguiti. Nessun merge automatico; audit finale sul delta RC5 e gate aperti. Se rollback, usare entrambi gli artefatti RC4 conservati, senza erase/disinstallazione; non considerare rollback di SMP un'azione ordinaria.
+
+## Gate solo online senza pacchetti
+
+Obiettivo: comportamento di una prima installazione senza MotoPack, SpeedPack e
+cache stradale locale, mantenendo impostazioni, bond e modelli vocali. Eseguire
+da fermi, con Internet disponibile e senza navigazione/importazioni/download in
+corso. Esportare prima il precedente ZIP completo. Nessun erase, disinstallazione
+o cancellazione dati. La prova non promuove MN13 o C7.
+
+1. Prima di cambiare APK, se V4 è trattenuta (v4_held=true) ripristinarla con
+   mn09.ps1 Ripristina. Se già attiva, non ripetere Ripristina. Selezionare V4,
+   quindi installare il debug **standard** RC5 (senza -Mn06), mantenendo
+   firmware RC5 già flashato e bond. Non usare Next-only: senza grafo non è
+   una baseline online. Da PowerShell:
+
+   ~~~powershell
+   Set-Location C:\MotoGPS\moto-gps-waveshare
+   .\mn09.ps1 Stato
+   # Solo se v4_held=true:
+   # .\mn09.ps1 Ripristina
+   .\mn09.ps1 V4
+   moto-android debug-gemini
+   Set-Location C:\MotoGPS\moto-gps-waveshare
+   .\online-only.ps1 Stato
+   .\online-only.ps1 Isola
+   .\online-only.ps1 Stato
+   ~~~
+
+2. Richiesti versione 1.0.2-C7b6.5-RC5, ISOLAMENTO COMPLETO e
+   ISOLATO su entrambi i volumi; prima di riaprire, tutti i percorsi
+   elencati devono avere attivo=no. Se errore, fermarsi, eseguire Stato
+   e Ripristina; non avviare app con isolamento parziale.
+3. Riaprire con rete attiva, legacy attivo, offload e shadow disabilitati.
+   Verificare Mappe offline: nessun pack/routing/Photon/DNA/SpeedPack
+   installato (cache OpenFreeMap vuota prima di una nuova richiesta).
+   Verificare ricerca indirizzo con civico e POI in una zona non consultata,
+   rotta semplice e con tappa, anteprima e ricalcolo, via testo e voce con
+   il motore abituale. Controllare che ricerca e routing siano realmente
+   online nel log: la sola mappa di anteprima non dimostra l'origine dei dati.
+   Provare anello e sosta se i servizi rispondono. RoadDNA stradale offline,
+   DEM e SpeedPack assenti: niente pretesa di parità per dati non installati.
+   Verificare assenza di falsi badge/avvisi e degradazione comprensibile.
+4. A banco: scollegare/ripristinare temporaneamente Internet mantenendo BLE
+   attivo, verificare messaggi e recupero; nessun itinerario nuovo deve essere
+   dichiarato calcolato offline senza grafo. Rete ripristinata e prova da
+   fermo positiva prima di partire. Su strada: navigazione libera e guidata,
+   strade grigie su Android/ESP32 (anche a una deviazione), ricalcolo voluto,
+   salto tappa/arrivo, fluidità e BLE. Operare lo schermo solo da fermi.
+   Annotare se il download OFM della rotta è richiesto: è una cache creata
+   online durante la prova, non un pacchetto preesistente; non importare mappe.
+5. Fermarsi, esportare ZIP diagnostico completo, quindi recuperare i dati:
+
+   ~~~powershell
+   Set-Location C:\MotoGPS\moto-gps-waveshare
+   .\online-only.ps1 Ripristina
+   .\online-only.ps1 Stato
+   ~~~
+
+   Stato NORMALE sui due volumi. Riaprire e verificare pack e percorso
+   offline (rete disattivata solo da fermi). Per tornare dopo a MN13:
+   moto-android debug-gemini -Mn06, poi .\mn09.ps1 Next e riavvio app,
+   attendendo preflight. Non cambiare APK/flag mentre il test è isolato.
+
+**Nota tecnica:** i dati originali sono rinominati, non copiati o cancellati,
+sullo stesso volume; dopo il ripristino le cache generate durante la prova
+sono conservate separatamente in .moto-online-retained-TIMESTAMP/generated
+nel volume interno/esterno. Tenerle fino alla verifica del ripristino.
+Lo script controlla i percorsi osmdroid noti e rifiuta una cache custom/condivisa
+esplicitamente configurata; non manipola cartelle condivise con altre app.
+Una eventuale cache di anteprima esterna non identificata non dimostra un
+routing offline. Nessuna nuova installazione, importazione o operazione
+pm clear durante l'isolamento. In caso di conflitto, non rinominare/eliminare
+manualmente le cartelle di backup: inviare Stato e l'errore.
+Verificato su 9 fixture host; PowerShell, ADB e filesystem Android da
+collaudare sul dispositivo. Usare -Serial / -Adb se diversi dai default.

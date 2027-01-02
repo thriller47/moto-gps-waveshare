@@ -6,6 +6,9 @@
 - [ ] [Collaudo RC5](RC5_COLLAUDO.md): due build locali + release, pairing cifrato e riconnessione (incl. reboot), skip tappa, rotazione, radio PSRAM, switch NLU, preferenze, anello manuale, mappe recupero e breve strada. Primo pairing solo da fermo; no erase. Nessuna promozione/merge.
 - [ ] Ownership fisica/MITM, recupero bond singolo su dispositivo, verifica permessi CCCD/risorse NimBLE; Just Works cifrato non è autenticazione del proprietario. Misurare high-water stack e consumo Coffee Pause; no aumento stack a priori. Offload, MN13 e C7 restano opt-in; niente refactoring strutturale durante gate.
 
+- [x] RC5 debug/ESP32 build e flash, banco positivo e MN13 strada positivo secondo utente; ZIP 31/12: 450/450 snapshot, 110/110 Next, 13/13 audit, zero stale/disconnessioni in marcia, ricalcolo voluto. Arrivo effettivo non provato.
+- [ ] **Gate solo online senza pack**: [procedura reversibile](RC5_COLLAUDO.md#gate-solo-online-senza-pacchetti) pronta, 9/9 fixture host; APK standard RC5, rete attiva, verifica assenza pacchetti, ricerca/POI e routing online, navigazione libera/guidata, ricalcolo, arrivo, perdita/ripresa rete da fermo, diagnostica e ripristino degli originali. Non equivale a MN13 Isola. PowerShell/ADB e prova reale ancora da validare.
+
 ## Consolidamento pre-merge — RC (27/12/2026)
 
 - [x] RC1: P1-01 PSRAM radio RAII; P1-02 lifetime ONNX operativo; P1-04 lease download/import/purge e check cancellazione OFM. Test host specifici 500 casi C++ e 7 JVM, non build dispositivo.
